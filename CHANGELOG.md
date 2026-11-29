@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.1] — 2026-11-29
+
+### Bug Fixes
+
+- **links:** Resolve link targets through lookups built once per path list (#844)
+- **search:** Cap a note's chunks and run embedding jobs one at a time (#843)
+- **search:** Return the index error when vault_search or vault_list_tags reads a damaged row (#841)
+
+### CI / Infrastructure
+
+- Bump umm-actually to v0.5.0 (#852)
+
+### Maintenance
+
+- **deps:** Bump node from `af02d57` to `4d00acb` (#851)
+
 ## [1.2.0] — 2026-11-27
 
 ### Features
