@@ -565,6 +565,13 @@ pull request merges (its Apply is the publish, with no separate step), or the
 deploy form keeps showing the old text. Existing deployments keep their
 settings until their owners redeploy.
 
+To check that a new hosting platform starts the image's entrypoint as PID 1,
+which s6-overlay v3 requires (under a platform-injected init it stops with
+`s6-overlay-suexec: fatal: can only run as pid 1`), deploy the `:remote` image
+there with no variables set. The deploy must reach the container's init
+scripts rather than fail in s6; with no Sync token, `init-check-auth` selects
+setup mode.
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the
