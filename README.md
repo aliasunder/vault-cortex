@@ -233,7 +233,7 @@ Files that describe what's current rather than what has been true (routines, act
 
 The whole layer is optional — set `MEMORY_ENABLED=false` to hide the memory tools and skip the folder auto-creation entirely.
 
-See [ARCHITECTURE.md → Memory](./ARCHITECTURE.md#memory) for the recall pipeline, indexing model, auto-initialization, and opt-out behavior, and [templates/memory](./templates/memory/) for the file format, entry-policy convention, and starter templates.
+See [ARCHITECTURE.md → Memory](./ARCHITECTURE.md#memory) for the recall pipeline, indexing model and auto-initialization, and [templates/memory](./templates/memory/) for the file format, entry-policy convention, and starter templates.
 
 ---
 
