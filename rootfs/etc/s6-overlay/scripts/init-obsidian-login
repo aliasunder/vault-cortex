@@ -16,7 +16,7 @@ fi
 # outage (an HTTP 5xx or an unreachable API), so every failure is retried.
 # The waits double from 5 s to 40 s, 75 s of waiting in all: long enough to
 # ride out a short run of server errors, and short enough that a rejected
-# token still stops the boot well inside the healthcheck's start period.
+# token still ends the login step well inside the healthcheck's start period.
 MAX_ATTEMPTS=5
 RETRY_DELAY=5
 
