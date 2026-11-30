@@ -705,7 +705,11 @@ describe("remote image boot — one Obsidian server error at login (OB_STUB_LOGI
     handle = await runContainer({
       name,
       image: IMAGE,
-      env: { ...BASE_ENV, OB_STUB_LOGIN_SERVER_ERRORS: "1" },
+      env: {
+        ...BASE_ENV,
+        OB_STUB_LOGIN_SERVER_ERRORS: "1",
+        PUBLIC_URL: "http://localhost:8000",
+      },
       volumes: [],
       publishPort: true,
     })
