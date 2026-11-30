@@ -5058,13 +5058,17 @@ describe("rebuildFromVault deferred PDF content", () => {
           },
           logger,
         )
-        await fixture.search.embedFileContent({ filePath: fixture.path, sourceVersion }, logger)
+        // Embedding jobs take turns, so the newer job waits behind the held PDF
+        // pass job and finishes after the release below
+        pendingPasses.push(
+          fixture.search.embedFileContent({ filePath: fixture.path, sourceVersion }, logger),
+        )
       } else {
         await rm(join(fixture.vaultPath, fixture.path))
         fixture.search.removeNonMdFile(fixture.path)
       }
       model.resolve(fixture.vectorFor("newcobalt"))
-      await pass
+      await Promise.all(pendingPasses)
       expect(fixture.keywordPaths("oldquartz")).toEqual([])
       expect(fixture.keywordPaths("delayedamber")).toEqual([])
       expect(fixture.targetChunks()).toEqual(
@@ -6378,7 +6382,7 @@ describe("rebuildFromVault", () => {
     ).toBe(1)
   })
 
-  it("does not let LIKE wildcards in the target match unrelated files", async () => {
+  it("matches a _ in a link target only to a _ in a file path", async () => {
     await mkdir(join(vaultDir, "foo/aXb"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\nSee [[a_b/c]].\n", "utf8")
     await writeFile(join(vaultDir, "foo/aXb/c.canvas"), "{}", "utf8")
@@ -6540,10 +6544,9 @@ describe("rebuildFromVault", () => {
     ).toBe(0)
   })
 
-  it("resolves a case-differing asset target through the SQL suffix tier's fold", async () => {
-    // The stored path differs from the link target only in case — the SQL
-    // suffix tier must match via LIKE's ASCII fold, mirroring the JS
-    // resolver's foldAsciiCase.
+  it("resolves a case-differing asset target through the suffix tier's ASCII fold", async () => {
+    // The stored path differs from the link target only in case, so only the
+    // path-suffix tier, which folds ASCII case in its first pass, matches it.
     await mkdir(join(vaultDir, "photos"), { recursive: true })
     await writeFile(join(vaultDir, "source.md"), "# Source\n\n![[sunset.png]]\n", "utf8")
     await writeFile(join(vaultDir, "photos", "Sunset.png"), "binary", "utf8")
@@ -7615,6 +7618,35 @@ describe("link-target limits", () => {
     },
     CHILD_TEST_TIMEOUT_MS,
   )
+
+  it(
+    "indexes 125 long missing links beside files 1,000 folders deep in about the time it takes beside shallow files",
+    () => {
+      const helperPath = new URL("./helpers/deep-file-link-growth.ts", import.meta.url)
+      const output = execFileSync(process.execPath, ["--import", "tsx", helperPath.pathname], {
+        encoding: "utf8",
+        timeout: LINEAR_TIMING_CHILD_DEADLINE_MS,
+        killSignal: "SIGKILL",
+        env: { ...process.env, LOG_LEVEL: "error" },
+      })
+      const { measurements } = JSON.parse(output)
+      const [shallow, deep] = measurements
+
+      type Measurement = { label: string; unresolved: number }
+
+      expect(
+        measurements.map(({ label, unresolved }: Measurement) => ({ label, unresolved })),
+      ).toEqual([
+        { label: "shallow", unresolved: 125 },
+        { label: "deep", unresolved: 125 },
+      ])
+      // Each link's cost depends on its own segments, not on how deep the
+      // files sit, so the deep run stays within a small multiple of the
+      // shallow one.
+      expect(deep.leastMs).toBeLessThanOrEqual(Math.max(TIMING_FLOOR_MS, shallow.leastMs) * 4)
+    },
+    CHILD_TEST_TIMEOUT_MS,
+  )
 })
 
 // ── Link rows ───────────────────────────────────────────────────
@@ -7781,6 +7813,41 @@ describe("links table schema", () => {
 
     expect(readLinkRows()).toEqual([
       { source: "source.md", target: "B.md", link_text: "B", link_kind: "link", link_name: "b" },
+    ])
+  })
+})
+
+describe("non-markdown file table schema", () => {
+  it("drops the file-path indexes an earlier release created on the table", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "old-non-md-files-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const dbPath = join(directory, "index.db")
+    const oldDb = new Database(dbPath)
+    oldDb.exec(`
+      CREATE TABLE non_md_files (
+        path TEXT PRIMARY KEY, base_path TEXT NOT NULL, basename TEXT NOT NULL, bytes INTEGER
+      );
+      CREATE INDEX idx_non_md_base_path ON non_md_files(base_path);
+      CREATE INDEX idx_non_md_basename ON non_md_files(basename);
+      CREATE INDEX idx_non_md_path_nocase ON non_md_files(path COLLATE NOCASE);
+      CREATE INDEX idx_non_md_base_path_nocase ON non_md_files(base_path COLLATE NOCASE);
+      CREATE INDEX idx_non_md_basename_nocase ON non_md_files(basename COLLATE NOCASE);
+    `)
+    oldDb.close()
+
+    createSearchIndex(dbPath)
+
+    const inspect = new Database(dbPath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const indexes = inspect
+      .prepare<[], { name: string }>(
+        "SELECT name FROM pragma_index_list('non_md_files') ORDER BY name",
+      )
+      .all()
+    expect(indexes.map((tableIndex) => tableIndex.name)).toEqual([
+      "sqlite_autoindex_non_md_files_1",
     ])
   })
 })
@@ -8696,6 +8763,34 @@ describe("links that differ from their file only in letter case", () => {
       expect(links.resolveAsset({ target, allAssetPaths: assetPaths, sourcePath })).toBe(expected)
     },
   )
+
+  it("leaves a link whose target holds a NUL unresolved, as links.resolveAsset does", () => {
+    index.upsertNonMdFile("dir/x", 100)
+    indexNote("source.md", "[[x\u0000garbage]]\n")
+
+    expect(
+      index.getOutgoingLinks(
+        { path: "source.md", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
+        logger,
+      ),
+    ).toEqual([
+      {
+        path: "x\u0000garbage",
+        title: null,
+        exists: false,
+        kind: "note",
+        bytes: null,
+        daily_note_forward_ref: false,
+      },
+    ])
+    expect(
+      links.resolveAsset({
+        target: "x\u0000garbage",
+        allAssetPaths: ["dir/x"],
+        sourcePath: "source.md",
+      }),
+    ).toBeNull()
+  })
 
   it("leaves a link to a non-ASCII file name in another case unresolved in both resolvers", () => {
     index.upsertNonMdFile("Éclair.png", 100)
@@ -9738,9 +9833,9 @@ describe("file targets written with extensions", () => {
     },
   )
 
-  it("does not let LIKE wildcards in the target match unrelated files via full-path suffix", () => {
-    // Only photo1final.png exists — if the _ in the target were treated as a
-    // LIKE wildcard it would match (1 satisfies _), giving a false resolution.
+  it("matches a _ in a full-path suffix target only to a _ in a file path", () => {
+    // Only photo1final.png exists, so a _ matching any character would give a
+    // false resolution.
     index.upsertNonMdFile("img/photo1final.png", 100)
     index.upsertNote(
       withBodyTags({
@@ -10873,19 +10968,22 @@ describe("canvas note catalog reuse", () => {
     search.upsertNonMdFile("Target.canvas", 100)
     saveCanvas(search, "Target")
     expect(outgoingPaths(search)).toEqual(["Target.canvas"])
+    // Each write that adds or removes a note reads the catalog once, when it
+    // re-resolves the canvas link, and the save after it reuses that read.
+    scans.mockClear()
     search.upsertNote(
       withBodyTags({ filePath: "Target.md", rawContent: "targetamber", fileStat: testStat(1000) }),
       logger,
     )
-    scans.mockClear()
     saveCanvas(search, "Target")
     expect(scans).toHaveBeenCalledTimes(1)
     expect(outgoingPaths(search)).toEqual(["Target.md"])
-    search.removeNote("Target.md")
     scans.mockClear()
+    search.removeNote("Target.md")
     saveCanvas(search, "Target")
     expect(scans).toHaveBeenCalledTimes(1)
     expect(outgoingPaths(search)).toEqual(["Target.canvas"])
+    scans.mockClear()
     search.upsertNote(
       withBodyTags({
         filePath: "Target.md",
@@ -10894,7 +10992,6 @@ describe("canvas note catalog reuse", () => {
       }),
       logger,
     )
-    scans.mockClear()
     saveCanvas(search, "Target")
     saveCanvas(search, "Target")
     expect(scans).toHaveBeenCalledTimes(1)
@@ -11006,6 +11103,237 @@ describe("canvas note catalog reuse", () => {
     await recovered.pdfPass
     saveCanvas(search, "Target")
     expect(outgoingPaths(search)).toEqual(["Target.md"])
+  })
+})
+
+describe("path lists links resolve against", () => {
+  const saveNote = (search: SearchIndex, filePath: string, rawContent: string): void => {
+    search.upsertNote(withBodyTags({ filePath, rawContent, fileStat: testStat(1000) }), logger)
+  }
+  const outgoingPaths = (search: SearchIndex, notePath: string): string[] => {
+    return search
+      .getOutgoingLinks({ path: notePath, dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT }, logger)
+      .map((link) => link.path)
+  }
+  const indexedNotePaths = (search: SearchIndex): string[] => {
+    return search
+      .recentNotes({}, logger)
+      .map((note) => note.path)
+      .toSorted()
+  }
+  const INJECTED_FAILURE = "injected failure"
+
+  // Each test fills the path lists before the change under test, so a write
+  // that kept a stale list would be caught:
+  // - most fill them through an edit of an existing note;
+  // - the rebuild tests fill them through a save before the rebuild, or
+  //   through the rebuild's own link pass.
+
+  it("a new note resolves a link to itself and claims a stored link that named it", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "source.md", "[[New]]")
+    saveNote(search, "source.md", "[[New]] edited")
+
+    saveNote(search, "New.md", "[[New]]")
+
+    expect(outgoingPaths(search, "New.md")).toEqual(["New.md"])
+    expect(outgoingPaths(search, "source.md")).toEqual(["New.md"])
+  })
+
+  it("a removed note's incoming links fall back to their text", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "Target.md", "# Target")
+    saveNote(search, "source.md", "[[Target]]")
+    saveNote(search, "source.md", "[[Target]] edited")
+    expect(outgoingPaths(search, "source.md")).toEqual(["Target.md"])
+
+    search.removeNote("Target.md")
+
+    expect(outgoingPaths(search, "source.md")).toEqual(["Target"])
+  })
+
+  it("a new non-markdown file claims a stored link that named it", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "source.md", "![[photo.png]]")
+    saveNote(search, "source.md", "![[photo.png]] edited")
+    expect(outgoingPaths(search, "source.md")).toEqual(["photo.png"])
+
+    search.upsertNonMdFile("assets/photo.png", 100)
+
+    expect(outgoingPaths(search, "source.md")).toEqual(["assets/photo.png"])
+  })
+
+  it("a removed non-markdown file's incoming links fall back to their text", () => {
+    const search = createSearchIndex(":memory:")
+    search.upsertNonMdFile("assets/photo.png", 100)
+    saveNote(search, "source.md", "![[photo.png]]")
+    saveNote(search, "source.md", "![[photo.png]] edited")
+    expect(outgoingPaths(search, "source.md")).toEqual(["assets/photo.png"])
+
+    search.removeNonMdFile("assets/photo.png")
+
+    expect(outgoingPaths(search, "source.md")).toEqual(["photo.png"])
+  })
+
+  it("two edits of an existing note resolve against the same note path list", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "Target.md", "# Target")
+    saveNote(search, "source.md", "[[Target]]")
+    const originalResolveNoteOrAsset = links.resolveNoteOrAsset
+    const notePathLists = new Set<readonly string[]>()
+    const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset").mockImplementation((params) => {
+      notePathLists.add(params.allPaths)
+      return originalResolveNoteOrAsset(params)
+    })
+    onTestFinished(() => resolveSpy.mockRestore())
+
+    saveNote(search, "source.md", "[[Target]] edited once")
+    saveNote(search, "source.md", "[[Target]] edited twice")
+
+    expect(resolveSpy).toHaveBeenCalledTimes(2)
+    expect(notePathLists.size).toBe(1)
+    expect(outgoingPaths(search, "source.md")).toEqual(["Target.md"])
+  })
+
+  it("an edit after a new note's upsert fails does not resolve to the rolled-back note", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "source.md", "[[Ghost]]")
+    saveNote(search, "other.md", "# Other")
+    const originalPathToLinkName = links.pathToLinkName
+    // insertLink keys every link through pathToLinkName, so the failure is
+    // limited to the new note's own path, which only its re-resolution step
+    // passes. That step runs after the link step refilled the note list.
+    const pathToLinkNameSpy = vi.spyOn(links, "pathToLinkName").mockImplementation((path) => {
+      if (path === "Ghost.md") throw new Error(INJECTED_FAILURE)
+      return originalPathToLinkName(path)
+    })
+    onTestFinished(() => pathToLinkNameSpy.mockRestore())
+
+    expect(() => saveNote(search, "Ghost.md", "[[other]]")).toThrow(new Error(INJECTED_FAILURE))
+    pathToLinkNameSpy.mockRestore()
+    expect(indexedNotePaths(search)).toEqual(["other.md", "source.md"])
+
+    saveNote(search, "source.md", "[[Ghost]] edited")
+
+    expect(outgoingPaths(search, "source.md")).toEqual(["Ghost"])
+  })
+
+  it("an edit after a note removal fails still resolves to the note the rollback kept", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "Target.md", "# Target")
+    saveNote(search, "source.md", "[[Target]]")
+    saveNote(search, "other.md", "[[Target]]")
+    // The removal's re-resolution reads the note list, without Target.md, and
+    // then calls links.resolveNoteOrAsset, which fails.
+    const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset").mockImplementationOnce(() => {
+      throw new Error(INJECTED_FAILURE)
+    })
+    onTestFinished(() => resolveSpy.mockRestore())
+
+    expect(() => search.removeNote("Target.md")).toThrow(new Error(INJECTED_FAILURE))
+    resolveSpy.mockRestore()
+    expect(indexedNotePaths(search)).toEqual(["Target.md", "other.md", "source.md"])
+
+    saveNote(search, "other.md", "[[Target]] edited")
+
+    expect(outgoingPaths(search, "other.md")).toEqual(["Target.md"])
+  })
+
+  it("an edit after a new file's upsert fails does not resolve to the rolled-back file", () => {
+    const search = createSearchIndex(":memory:")
+    saveNote(search, "source.md", "![[photo.png]]")
+    saveNote(search, "other.md", "# Other")
+    // The new file's re-resolution reads the file list, with the new file, and
+    // then calls links.resolveNoteOrAsset, which fails.
+    const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset").mockImplementationOnce(() => {
+      throw new Error(INJECTED_FAILURE)
+    })
+    onTestFinished(() => resolveSpy.mockRestore())
+
+    expect(() => search.upsertNonMdFile("assets/photo.png", 100)).toThrow(
+      new Error(INJECTED_FAILURE),
+    )
+    resolveSpy.mockRestore()
+
+    saveNote(search, "other.md", "![[photo.png]]")
+
+    expect(outgoingPaths(search, "other.md")).toEqual(["photo.png"])
+  })
+
+  it("an edit after a file removal fails still resolves to the file the rollback kept", () => {
+    const search = createSearchIndex(":memory:")
+    search.upsertNonMdFile("assets/photo.png", 100)
+    saveNote(search, "source.md", "![[photo.png]]")
+    saveNote(search, "other.md", "# Other")
+    // The removal's re-resolution reads the file list, without the file, and
+    // then calls links.resolveNoteOrAsset, which fails.
+    const resolveSpy = vi.spyOn(links, "resolveNoteOrAsset").mockImplementationOnce(() => {
+      throw new Error(INJECTED_FAILURE)
+    })
+    onTestFinished(() => resolveSpy.mockRestore())
+
+    expect(() => search.removeNonMdFile("assets/photo.png")).toThrow(new Error(INJECTED_FAILURE))
+    resolveSpy.mockRestore()
+
+    saveNote(search, "other.md", "![[photo.png]]")
+
+    expect(outgoingPaths(search, "other.md")).toEqual(["assets/photo.png"])
+  })
+
+  /** A vault holding source.md, which links to photo.png, and assets/photo.png. */
+  const createPhotoVault = async (): Promise<string> => {
+    const directory = await mkdtemp(join(tmpdir(), "path-lists-rebuild-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    await mkdir(join(directory, "assets"))
+    await writeFile(join(directory, "source.md"), "![[photo.png]]")
+    await writeFile(join(directory, "assets/photo.png"), "binary")
+    return directory
+  }
+  const rebuildParams = (vaultPath: string) => {
+    return {
+      vaultPath,
+      bodyTagParser: inProcessBodyTagParser,
+      pdfExtractor: createInProcessPdfExtractor(vaultPath),
+      maxFileBytes: 10_000_000,
+    }
+  }
+
+  it("a rebuild resolves file links against the files it indexes, not a list read before it", async () => {
+    const vaultPath = await createPhotoVault()
+    const search = createSearchIndex(":memory:")
+    search.upsertNonMdFile("old/photo.png", 100)
+    saveNote(search, "source.md", "![[photo.png]]")
+    expect(outgoingPaths(search, "source.md")).toEqual(["old/photo.png"])
+
+    const rebuilt = await search.rebuildFromVault(rebuildParams(vaultPath), logger)
+    await rebuilt.embedding
+    await rebuilt.pdfPass
+
+    expect(outgoingPaths(search, "source.md")).toEqual(["assets/photo.png"])
+  })
+
+  it("a link saved after a rebuild rolls back does not resolve to a file the rollback removed", async () => {
+    const vaultPath = await createPhotoVault()
+    // The canvas is indexed after the rebuild's link pass has read the file
+    // list, and its failure rolls the whole rebuild back.
+    await writeFile(join(vaultPath, "failed.canvas"), JSON.stringify({ nodes: [], edges: [] }))
+    const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+    const rebuildLogger = logger.child({ operation: "controlled-rebuild" })
+    vi.spyOn(rebuildLogger, "debug").mockImplementation((message) => {
+      if (message === "indexed file content") throw new Error(INJECTED_FAILURE)
+    })
+    vi.spyOn(rebuildLogger, "warn").mockImplementation(() => {
+      throw new Error(INJECTED_FAILURE)
+    })
+
+    await expect(search.rebuildFromVault(rebuildParams(vaultPath), rebuildLogger)).rejects.toThrow(
+      new Error(INJECTED_FAILURE),
+    )
+    expect(indexedNotePaths(search)).toEqual([])
+
+    saveNote(search, "other.md", "![[photo.png]]")
+
+    expect(outgoingPaths(search, "other.md")).toEqual(["photo.png"])
   })
 })
 
@@ -13043,6 +13371,10 @@ describe("committed embedding source versions", () => {
       const replacementContent =
         sourceKind === "note" ? "---\ntitle: New\n---\nNew newcobalt" : "New newcobalt"
       const replacementTitle = sourceKind === "note" ? "New" : "reuse"
+      onTestFinished(() => {
+        oldModel.resolve(new Float32Array(384).fill(0.1))
+        replacementModel.resolve(new Float32Array(384).fill(0.1))
+      })
       const originalVersion = fixture.upsert(originalContent)
       const oldJob = fixture.embed(originalContent, originalVersion)
       await letQueuedWorkRun()
@@ -13050,10 +13382,13 @@ describe("committed embedding source versions", () => {
       const replacementVersion = fixture.upsert(replacementContent)
       const replacementJob = fixture.embed(replacementContent, replacementVersion)
       await letQueuedWorkRun()
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+      // Embedding jobs take turns, so the replacement waits behind the held old job
+      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
 
       oldModel.resolve(new Float32Array(384).fill(0.1))
       await oldJob
+      await letQueuedWorkRun()
+      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
       expect(
         fixture.inspect.prepare(`SELECT title, content FROM ${fixture.sourceTable}`).all(),
       ).toEqual([{ title: replacementTitle, content: "New newcobalt" }])
@@ -13091,18 +13426,23 @@ describe("committed embedding source versions", () => {
     async (sourceKind) => {
       const fixture = await createEmbeddingRaceIndex(sourceKind)
       const staleModel = Promise.withResolvers<Float32Array>()
+      onTestFinished(() => staleModel.resolve(new Float32Array(384).fill(0.1)))
+      const longContent = Array.from({ length: 8 }, (_, paragraphIndex) => {
+        return `## Section ${String(paragraphIndex)}\n\n${"Current content about cobalt systems. ".repeat(25)}`
+      }).join("\n\n")
+      await fixture.embed(longContent, fixture.upsert(longContent))
+      const currentChunks = fixture.chunks()
+      expect(currentChunks.length).toBeGreaterThan(1)
+      expect(fixture.vectorCount()).toBe(currentChunks.length)
+
+      // Embedding jobs take turns, so the stale job's model call is held while
+      // the long content is committed again and its own job has not run: a
+      // stale prune would remove the long source's stored tail
       const shortVersion = fixture.upsert("Short obsolete body.")
       fixture.embedder.embedText.mockImplementationOnce(() => staleModel.promise)
       const staleJob = fixture.embed("Short obsolete body.", shortVersion)
       await letQueuedWorkRun()
-      const longContent = Array.from({ length: 8 }, (_, paragraphIndex) => {
-        return `## Section ${String(paragraphIndex)}\n\n${"Current content about cobalt systems. ".repeat(25)}`
-      }).join("\n\n")
-      const currentVersion = fixture.upsert(longContent)
-      await fixture.embed(longContent, currentVersion)
-      const currentChunks = fixture.chunks()
-      expect(currentChunks.length).toBeGreaterThan(1)
-      expect(fixture.vectorCount()).toBe(currentChunks.length)
+      fixture.upsert(longContent)
 
       staleModel.resolve(new Float32Array(384).fill(0.1))
       await staleJob
@@ -13201,6 +13541,7 @@ describe("committed embedding source versions", () => {
       },
       logger,
     )
+    await letQueuedWorkRun()
     expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
     const secondMtime = fixture.inspect
       .prepare<[], { mtime: number }>("SELECT mtime FROM notes WHERE path = 'b.md'")
@@ -13225,16 +13566,21 @@ describe("committed embedding source versions", () => {
       { filePath: "queued.txt", rawContent: "New current file.", fileStat: testStat(fileMtime) },
       logger,
     )
-    await fixture.searchIndex.embedNote(
-      { notePath: "b.md", rawContent: "New current note.", sourceVersion: noteVersion },
-      logger,
-    )
-    await fixture.searchIndex.embedFileContent(
-      { filePath: "queued.txt", sourceVersion: fileVersion },
-      logger,
-    )
+    // Embedding jobs take turns, so these two wait behind the rebuild's held
+    // job and finish after the release below
+    const watcherJobs = Promise.all([
+      fixture.searchIndex.embedNote(
+        { notePath: "b.md", rawContent: "New current note.", sourceVersion: noteVersion },
+        logger,
+      ),
+      fixture.searchIndex.embedFileContent(
+        { filePath: "queued.txt", sourceVersion: fileVersion },
+        logger,
+      ),
+    ])
     model.resolve(new Float32Array(384).fill(0.1))
     await embedding
+    await watcherJobs
 
     expect(fixture.embedder.embedText).toHaveBeenCalledTimes(3)
     expect(
@@ -13480,6 +13826,261 @@ describe("committed embedding source versions", () => {
     }
     expect(embedder.embedText).not.toHaveBeenCalled()
     expect(embedder.embedBatch).not.toHaveBeenCalled()
+  })
+})
+
+describe("embedding job queue", () => {
+  const modelVector = (): Float32Array => new Float32Array(384).fill(0.1)
+
+  it("starts a second note's model call only after the first note's job has written its chunk", async () => {
+    const fixture = await createEmbeddingRaceIndex("note")
+    const firstModel = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => firstModel.resolve(modelVector()))
+    const firstNoteChunksAtSecondCall: number[] = []
+    fixture.embedder.embedText
+      .mockImplementationOnce(() => firstModel.promise)
+      .mockImplementationOnce(() => {
+        const firstNoteChunks = fixture.inspect
+          .prepare("SELECT COUNT(*) AS count FROM note_chunks WHERE note_path = 'first.md'")
+          .get()
+        firstNoteChunksAtSecondCall.push(countRow(firstNoteChunks).count)
+        return Promise.resolve(modelVector())
+      })
+    const firstVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "first.md",
+      rawContent: "First quartz note.",
+    })
+    const secondVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "second.md",
+      rawContent: "Second cobalt note.",
+    })
+
+    const firstJob = fixture.searchIndex.embedNote(
+      { notePath: "first.md", rawContent: "First quartz note.", sourceVersion: firstVersion },
+      logger,
+    )
+    const secondJob = fixture.searchIndex.embedNote(
+      { notePath: "second.md", rawContent: "Second cobalt note.", sourceVersion: secondVersion },
+      logger,
+    )
+    await letQueuedWorkRun()
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("first\n\nFirst quartz note.")
+
+    firstModel.resolve(modelVector())
+    await Promise.all([firstJob, secondJob])
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("second\n\nSecond cobalt note.")
+    expect(firstNoteChunksAtSecondCall).toEqual([1])
+  })
+
+  it("runs a watched note's job after the rebuild pass's held job", async () => {
+    const fixture = await createEmbeddingRaceIndex("note")
+    const vaultPath = join(fixture.dir, "vault")
+    await mkdir(vaultPath)
+    await writeFile(join(vaultPath, "rebuilt.md"), "Rebuilt quartz note.")
+    const rebuildModel = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => rebuildModel.resolve(modelVector()))
+    fixture.embedder.embedText.mockImplementationOnce(() => rebuildModel.promise)
+    const { embedding, pdfPass } = await fixture.searchIndex.rebuildFromVault(
+      {
+        vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(vaultPath),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await letQueuedWorkRun()
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+
+    const watchedVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "watched.md",
+      rawContent: "Watched cobalt note.",
+    })
+    const watchedJob = fixture.searchIndex.embedNote(
+      { notePath: "watched.md", rawContent: "Watched cobalt note.", sourceVersion: watchedVersion },
+      logger,
+    )
+    await letQueuedWorkRun()
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+
+    rebuildModel.resolve(modelVector())
+    await Promise.all([embedding, pdfPass, watchedJob])
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(1, "rebuilt\n\nRebuilt quartz note.")
+    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(2, "watched\n\nWatched cobalt note.")
+  })
+
+  it("runs a file's job after a held note job", async () => {
+    const fixture = await createEmbeddingRaceIndex("note")
+    const noteModel = Promise.withResolvers<Float32Array>()
+    onTestFinished(() => noteModel.resolve(modelVector()))
+    fixture.embedder.embedText.mockImplementationOnce(() => noteModel.promise)
+    const noteVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "held.md",
+      rawContent: "Held quartz note.",
+    })
+    const fileVersion = fixture.searchIndex.upsertFileContent(
+      { filePath: "queued.txt", rawContent: "Queued cobalt file.", fileStat: testStat(1000) },
+      logger,
+    )
+
+    const noteJob = fixture.searchIndex.embedNote(
+      { notePath: "held.md", rawContent: "Held quartz note.", sourceVersion: noteVersion },
+      logger,
+    )
+    const fileJob = fixture.searchIndex.embedFileContent(
+      { filePath: "queued.txt", sourceVersion: fileVersion },
+      logger,
+    )
+    await letQueuedWorkRun()
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+
+    noteModel.resolve(modelVector())
+    await Promise.all([noteJob, fileJob])
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(1, "held\n\nHeld quartz note.")
+    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(2, "queued\n\nQueued cobalt file.")
+  })
+
+  it("runs the next note's job after a job whose model call fails", async () => {
+    const fixture = await createEmbeddingRaceIndex("note")
+    fixture.embedder.embedText.mockImplementationOnce(() => {
+      return Promise.reject(new Error("model crashed"))
+    })
+    const failedVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "failed.md",
+      rawContent: "Failed quartz note.",
+    })
+    const nextVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "next.md",
+      rawContent: "Next cobalt note.",
+    })
+
+    const failedJob = fixture.searchIndex.embedNote(
+      { notePath: "failed.md", rawContent: "Failed quartz note.", sourceVersion: failedVersion },
+      logger,
+    )
+    const nextJob = fixture.searchIndex.embedNote(
+      { notePath: "next.md", rawContent: "Next cobalt note.", sourceVersion: nextVersion },
+      logger,
+    )
+    await expect(failedJob).rejects.toThrow(new Error("model crashed"))
+    await nextJob
+
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("next\n\nNext cobalt note.")
+    expect(fixture.inspect.prepare("SELECT note_path, chunk_text FROM note_chunks").all()).toEqual([
+      { note_path: "next.md", chunk_text: "next\n\nNext cobalt note." },
+    ])
+  })
+})
+
+describe("embedding a source stored past the chunk count cap", () => {
+  /** Writes a chunk row and a vector for each text, as an index written before
+   *  the count cap holds them. */
+  const storeChunksWithVectors = (params: {
+    inspect: Database.Database
+    sourceKind: "note" | "file"
+    sourcePath: string
+    chunkTexts: readonly string[]
+  }): void => {
+    const chunkTable = params.sourceKind === "note" ? "note_chunks" : "file_content_chunks"
+    const pathColumn = params.sourceKind === "note" ? "note_path" : "file_path"
+    const vectorTable = params.sourceKind === "note" ? "note_vectors" : "file_content_vectors"
+    const insertChunk = params.inspect.prepare(
+      `INSERT INTO ${chunkTable} (${pathColumn}, chunk_index, chunk_text, content_hash) VALUES (?, ?, ?, ?)`,
+    )
+    const insertVector = params.inspect.prepare(
+      `INSERT INTO ${vectorTable} (chunk_id, embedding) VALUES (?, ?)`,
+    )
+    const storedVectorBytes = Buffer.from(new Float32Array(384).fill(0.1).buffer)
+
+    params.inspect.transaction(() => {
+      for (const [chunkIndex, chunkText] of params.chunkTexts.entries()) {
+        const chunkHash = createHash("sha256").update(chunkText).digest("hex")
+        const { lastInsertRowid } = insertChunk.run(
+          params.sourcePath,
+          chunkIndex,
+          chunkText,
+          chunkHash,
+        )
+        insertVector.run(BigInt(lastInsertRowid), storedVectorBytes)
+      }
+    })()
+  }
+
+  it("trims a note stored with 20,000 chunks to 16,385 in one embedding", async () => {
+    const fixture = await createEmbeddingRaceIndex("note")
+    const sectionIndices = Array.from({ length: 20_000 }, (_, sectionIndex) => sectionIndex)
+    const rawContent = `---\ntitle: Note\n---\n${sectionIndices.map((sectionIndex) => `## s${sectionIndex}\nw${sectionIndex}`).join("\n")}`
+    const sectionChunkText = (sectionIndex: number): string => {
+      return `Note\nSection: s${sectionIndex}\n\nw${sectionIndex}`
+    }
+    // The table-of-contents chunk holds the first 449 one-token section names
+    const tableOfContentsText = `Note\n\n${sectionIndices
+      .slice(0, 449)
+      .map((sectionIndex) => `s${sectionIndex}`)
+      .join("\n")}`
+    const sourceVersion = seedEmbeddingSource(fixture.searchIndex, {
+      notePath: "big.md",
+      rawContent,
+    })
+    storeChunksWithVectors({
+      inspect: fixture.inspect,
+      sourceKind: "note",
+      sourcePath: "big.md",
+      chunkTexts: sectionIndices.map(sectionChunkText),
+    })
+    expect(fixture.chunks()).toHaveLength(20_000)
+
+    await fixture.searchIndex.embedNote({ notePath: "big.md", rawContent, sourceVersion }, logger)
+
+    // Only index 16,384 changed, from a section to the table of contents
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedText).toHaveBeenCalledWith(tableOfContentsText)
+    expect(fixture.chunks()).toEqual([
+      ...sectionIndices.slice(0, 16_384).map((sectionIndex) => ({
+        chunk_index: sectionIndex,
+        chunk_text: sectionChunkText(sectionIndex),
+      })),
+      { chunk_index: 16_384, chunk_text: tableOfContentsText },
+    ])
+    expect(fixture.vectorCount()).toBe(16_385)
+  })
+
+  it("trims a file stored with 17,000 chunks to 16,385 in one embedding", async () => {
+    const fixture = await createEmbeddingRaceIndex("file")
+    // 17,000 six-byte sections fit in the 102,400 bytes of a file's text that
+    // search keeps, so every section reaches the chunker
+    const rawContent = Array.from({ length: 17_000 }, () => "# a\nb").join("\n")
+    const sectionChunkText = "reuse\nSection: a\n\nb"
+    // A file's table-of-contents chunk opens with its path, then holds the
+    // first 449 one-token section names
+    const tableOfContentsText = `reuse.txt\n\n${Array.from({ length: 449 }, () => "a").join("\n")}`
+    const sourceVersion = fixture.upsert(rawContent)
+    storeChunksWithVectors({
+      inspect: fixture.inspect,
+      sourceKind: "file",
+      sourcePath: fixture.path,
+      chunkTexts: Array.from({ length: 17_000 }, () => sectionChunkText),
+    })
+    expect(fixture.chunks()).toHaveLength(17_000)
+
+    await fixture.embed(rawContent, sourceVersion)
+
+    // Only index 16,384 changed, from a section to the table of contents
+    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedText).toHaveBeenCalledWith(tableOfContentsText)
+    expect(fixture.chunks()).toEqual([
+      ...Array.from({ length: 16_384 }, (_, chunkIndex) => ({
+        chunk_index: chunkIndex,
+        chunk_text: sectionChunkText,
+      })),
+      { chunk_index: 16_384, chunk_text: tableOfContentsText },
+    ])
+    expect(fixture.vectorCount()).toBe(16_385)
   })
 })
 
