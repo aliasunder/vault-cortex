@@ -70,7 +70,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **A prompt never embeds a procedure that can go stale.** Prompts assemble live vault content over the same data layer the tools use, plus thin durable instruction ([MCP Prompts](#mcp-prompts)).
 - **Error responses never carry the server's own paths or stack traces.** Every tool handler is wrapped, a Node error's paths are rewritten vault-relative, and a library error that would quote install paths is replaced by the server's own message with the original kept as the cause ([Error boundary + info-leak prevention](#error-boundary--info-leak-prevention)).
 - **The server never trusts an upstream authorizer.** Express verifies every token itself, so the reference deployment's Lambda authorizer is a second layer rather than the only one, and a direct hit on the instance port is still rejected ([Auth](#auth-oauth-21--defense-in-depth)).
-- **`vault` is the only OAuth scope the server advertises.** Every sign-in is granted it whatever the client requests, and a refresh may narrow a grant but never widen it, so every token carries the same authority as the static token ([Auth](#auth-oauth-21--defense-in-depth)).
+- **`vault` is the only OAuth scope the server advertises.** Every sign-in is granted it whatever the client requests, and a refresh may narrow a grant but never widen it, so no token carries more authority than the static token ([Auth](#auth-oauth-21--defense-in-depth)).
 - **The server never sends a server-initiated MCP message.** It therefore offers no standalone SSE stream and answers `GET /mcp` with 405, so no idle connection sits open for a proxy to time out ([Key Decisions](#key-decisions)).
 
 ## Component Diagram

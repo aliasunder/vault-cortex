@@ -125,7 +125,7 @@ Prompts adapt to your configuration and work for any vault out of the box.
 
 ## Properties
 
-Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+formatting/Properties) in your notes, but five get **promoted** treatment — they filter fastest and appear as top-level fields in every search and discovery result:
+Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+formatting/Properties) in your notes, but five get **promoted** treatment — they filter faster than the rest and appear as top-level fields in every search and discovery result:
 
 | Property | What you can do |
 | --------- | ------------------------------------------------------------------------------------------------------------ |
