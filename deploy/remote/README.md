@@ -20,7 +20,10 @@ container runtime works in place of Docker.
 ## Prerequisites
 
 - A VPS or cloud server with [Docker](https://docs.docker.com/engine/install/)
-  installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`)
+  installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`). 2 GiB of
+  memory handles semantic search for a typical vault, and 4 GiB adds headroom
+  for concurrent search and larger vaults. Keyword-only search
+  (`EMBEDDING_ENABLED=false`) runs in less
 - An [Obsidian Sync](https://obsidian.md/sync) subscription
 - A domain name or public IP address for your server
 
@@ -280,9 +283,7 @@ tunnel and then sets `TRUST_FORWARDED_HOPS=1`; it also adds a Lambda
 authorizer for an extra auth layer.
 
 > **Need a VPS?** Any provider works — [AWS Lightsail](https://aws.amazon.com/lightsail/),
-> DigitalOcean, Hetzner, etc. A 2 GiB instance handles semantic search fine for
-> a typical vault; 4 GiB adds headroom for concurrent search and larger vaults.
-> Add $4 USD/mo for [Obsidian Sync](https://obsidian.md/sync). For a fully automated
+> DigitalOcean, Hetzner, etc. Add $4 USD/mo for [Obsidian Sync](https://obsidian.md/sync). For a fully automated
 > AWS setup, Vault Cortex also includes an [SST IaC deployment](../../DEPLOY.md)
 > that provisions Lightsail, API Gateway, and a Lambda authorizer in one command.
 
