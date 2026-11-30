@@ -12,20 +12,39 @@ if [ "${SETUP_MODE:-}" = 1 ]; then
   exit 0
 fi
 
+# `ob login` exits the same way for a rejected token and for an Obsidian
+# outage (an HTTP 5xx or an unreachable API), so every failure is retried.
+# The waits double from 5 s to 40 s, 75 s of waiting in all: long enough to
+# ride out a short run of server errors, and short enough that a rejected
+# token still stops the boot well inside the healthcheck's start period.
+MAX_ATTEMPTS=5
+RETRY_DELAY=5
+
 echo "[obsidian-sync] Authenticating with Obsidian..."
-if s6-setuidgid obsidian ob login; then
-  echo "[obsidian-sync] Authenticated."
-  exit 0
-fi
+ATTEMPT=1
+while :; do
+  if s6-setuidgid obsidian ob login; then
+    echo "[obsidian-sync] Authenticated."
+    exit 0
+  fi
+  if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+    break
+  fi
+  echo "[obsidian-sync] Login failed (attempt ${ATTEMPT}/${MAX_ATTEMPTS}) — retrying in ${RETRY_DELAY}s..." >&2
+  sleep "$RETRY_DELAY"
+  ATTEMPT=$((ATTEMPT + 1))
+  RETRY_DELAY=$((RETRY_DELAY * 2))
+done
 
 if [ -n "${OBSIDIAN_AUTH_TOKEN:-}" ]; then
-  echo "[obsidian-sync] ERROR: login was rejected — the auth token may be" >&2
-  echo "[obsidian-sync] stale. Generate a fresh one with get-sync-token." >&2
+  echo "[obsidian-sync] ERROR: could not log in to Obsidian after ${MAX_ATTEMPTS} attempts." >&2
+  echo "[obsidian-sync] An \"HTTP Error\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries." >&2
+  echo "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token." >&2
   exit 1
 fi
 
-# The token came from the file the /setup page wrote. `ob login` exits the
-# same way for a revoked token and for an unreachable API, so the file is
+# The token came from the file the /setup page wrote. The failures above
+# cannot tell a revoked token from an unreachable API, so the file is
 # kept: a fresh sign-in on /setup overwrites it, a restart retries it.
 # Setup mode is published for the later stages (they re-read the
 # environment directory when they start) and the boot continues into the
@@ -33,6 +52,6 @@ fi
 CONTAINER_ENVIRONMENT_DIR="${CONTAINER_ENVIRONMENT_DIR:-/run/s6/container_environment}"
 printf '%s' 1 > "$CONTAINER_ENVIRONMENT_DIR/SETUP_MODE"
 printf '%s' login-failed > "$CONTAINER_ENVIRONMENT_DIR/SETUP_REASON"
-echo "[obsidian-sync] WARNING: the saved Obsidian Sync login was rejected — starting in setup mode." >&2
+echo "[obsidian-sync] WARNING: the saved Obsidian Sync login failed after ${MAX_ATTEMPTS} attempts — starting in setup mode." >&2
 echo "[obsidian-sync] Sign in again at ${PUBLIC_URL:-http://<your-server>:${PORT:-8000}}/setup, or restart the container to retry the saved login." >&2
 exit 0
