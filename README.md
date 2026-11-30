@@ -270,7 +270,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
   - without Obsidian Sync, Obsidian's default "Deleted files" setting moves it to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 
-Search covers the first 100 KB of each indexed file's text, and a PDF's first 500 pages; a scanned PDF, one whose text can't be extracted or one over `MAX_FILE_BYTES` (50 MB by default), and a page or script over 16 MB, are found by name only.
+Search covers the first 100 KB of each indexed file's text, and a PDF's first 500 pages; a PDF with no extractable text (a scan without OCR), one whose extraction fails or one over `MAX_FILE_BYTES` (50 MB by default), and a page or script over 16 MB, are found by name only.
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools, or `DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but turn off writing and deleting them.
 

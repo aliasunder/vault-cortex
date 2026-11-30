@@ -368,6 +368,10 @@ Sync client accepts:
 `/authorize` needs no sign-in, so the consent requests it holds in memory
 while the owner decides are bounded:
 
+- **Disclosed before approval** — the page shows where Approve sends
+  access (the redirect address's scheme and host, or the whole address
+  when it has no host) and a fixed description of the grant, so the owner
+  approves a named destination, never a bare client ID
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with
