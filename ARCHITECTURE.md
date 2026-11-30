@@ -191,7 +191,7 @@ Every tool handles a note's properties block by the same rules, so a write never
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under the protected folders ([Data Integrity](#data-integrity) has the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown; setting `DAILY_NOTES_FOLDER` skips the file.
+`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown; setting `DAILY_NOTES_FOLDER` skips the file.
 
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename:
 
@@ -293,7 +293,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
-**Auto-initialization:** startup seeds the memory folder from `templates/memory/` when it is missing ([Container startup](#container-startup) has the conditions), and `vault_update_memory` creates a missing file or section on write — a new file gets a placeholder scope callout, a new section heading gets "(newest first)" — so growth beyond the seeded structure needs no manual setup.
+**Auto-initialization:** startup seeds the memory folder from `templates/memory/` when the folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false ([Container startup](#container-startup) says where in the boot it runs), and `vault_update_memory` creates a missing file or section on write — a new file gets a placeholder scope callout, a new section heading gets "(newest first)" — so growth beyond the seeded structure needs no manual setup.
 
 **Listing:** `vault_list_memory_files` lists only the files a memory tool can name. `memoryFilePath` refuses hidden names and names ending in `.md` twice (`Opinions.md.md`), so the listing skips them too, whether or not a file has frontmatter or a scope callout.
 
@@ -965,8 +965,8 @@ graph LR
    incremental.
 3. **`svc-vault-mcp`** — MCP server. Drops to the same `obsidian` user, so
    both processes read/write the shared `/vault` volume. On startup it
-   bootstraps the memory templates when [Memory](#memory)'s
-   auto-initialization applies, then starts the file watcher and builds the
+   bootstraps the memory templates under the conditions [Memory](#memory)'s
+   auto-initialization states, then starts the file watcher and builds the
    index in the order **Startup order** under [Indexing](#indexing) gives.
 
 `svc-vault-mcp` declares `svc-obsidian-sync` in its `dependencies.d`, so the
@@ -1286,10 +1286,11 @@ Docker hardening, and durability seatbelts above.
   like `../../outside` cannot escape the memory directory — and leading
   dots, which would create hidden files (memory paths are built via
   `join`, bypassing `resolveSafePath`'s hidden-path guard).
-- **Protected paths**: `PROTECTED_PATHS` (defaults as
-  [Vault read/write](#vault-readwrite) gives) blocks deleting notes and
-  files in, moving notes out of, and moving notes into configured
-  folders. The check (`isProtectedPath()`, shared by delete and move)
+- **Protected paths**: `PROTECTED_PATHS` (default: `MEMORY_DIR` plus the
+  daily notes folder, resolved from `DAILY_NOTES_FOLDER`, then
+  `.obsidian/daily-notes.json`, then `Daily Notes`; none for a vault-root
+  or blank folder setting) blocks deleting notes and files in, moving
+  notes out of, and moving notes into configured folders. The check (`isProtectedPath()`, shared by delete and move)
   runs on the canonical vault-relative path with a case-folded
   comparison, so a case-aliased spelling on a case-insensitive
   filesystem is refused too.

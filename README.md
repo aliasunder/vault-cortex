@@ -114,7 +114,7 @@ All three need an [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD
 
 #### Self-hosted: your own VPS
 
-The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you run — you manage the server, the image, and updates.
+The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you run (Node.js >= 22.12 for the CLI itself; the server runs in Docker) — you manage the server, the image, and updates.
 
 ```bash
 # On your VPS:
@@ -266,9 +266,11 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **HTML pages and scripts** — a saved page searchable by the text a browser shows, Python, shell and PowerShell scripts by keyword; any other UTF-8 file (`.js`, `.toml`, no extension) reads as text but isn't indexed
 - **Browse** — any visible folder's files with sizes and per-extension counts
 - **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions (attachments for two weeks)
-- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes follows the same rules as a deleted note ([Data Integrity](#data-integrity) has the rule):
+- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes follows the same rules as a deleted note ([Data Integrity](#data-integrity) has every case):
   - without Obsidian Sync, Obsidian's default "Deleted files" setting moves it to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
+
+Search covers the first 100 KB of each file's text, and a PDF's first 500 pages; a PDF over `MAX_FILE_BYTES` (50 MB by default), or a page or script over 16 MB, is found by its name only.
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools, or `DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but turn off writing and deleting them.
 
@@ -390,13 +392,13 @@ The `PROTECTED_PATHS` default leaves out daily notes kept in the vault root, or 
 
 Vault Cortex writes to personal notes — the file safety layer is built to prevent corruption, not just errors.
 
-- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move creates its destination with `link()` (POSIX no-clobber), closing the TOCTOU window.
+- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move creates its destination with `link()` (POSIX no-clobber), closing the TOCTOU window; on Windows (`WINDOWS_MODE=true`), where hard links aren't available, the destination is reserved empty for an instant instead.
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
 - **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, or is refused when the block isn't properties the server can keep, leaving the note unchanged and saying how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
 - **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach.
 - **Deletes follow Obsidian's "Deleted files" setting:**
-  - without Obsidian Sync, the default setting moves a deleted note or file to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`; the server clears only what it trashed
+  - without Obsidian Sync, the default setting moves a deleted note or file to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`. The server clears only what it trashed; "Move to Obsidian trash" keeps a file until you empty the folder, and "Permanently delete" removes it for good
   - with Obsidian Sync, a delete is permanent on every device, and recovery is Sync's version history
 - **Protected folders** — notes and files in `PROTECTED_PATHS` (by default the memory folder and the daily notes folder) can't be deleted, and no note moves out of or into them.
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that edits the vault, so a connected client can read and search but never change a note or file.
