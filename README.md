@@ -382,7 +382,7 @@ All settings are environment variables with sensible defaults, set in `.env`, or
 
 ### Daily notes
 
-`vault_get_daily_note` and the daily-review prompt find your daily notes using the folder and filename date format set in Obsidian's Daily notes options. In local mode there is nothing to set up ([local guide](./deploy/local/README.md#daily-notes)). In remote mode your devices must send those settings, so turn on Obsidian Settings → Sync → **Vault configuration sync** on each device ([remote guide](./deploy/remote/README.md#daily-notes)). If you use the Periodic Notes plugin, or the settings can't reach the server, set `DAILY_NOTES_FOLDER` or `DAILY_NOTES_FORMAT` instead; both are in the [local](./deploy/local/README.md#configuration) and [remote](./deploy/remote/README.md#configuration) guides' Configuration tables.
+`vault_get_daily_note` and the daily-review prompt find your daily notes using the folder and filename date format set in Obsidian's Daily notes options; in remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so those settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin and the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides.
 
 The `PROTECTED_PATHS` default leaves out daily notes kept in the vault root, or in Obsidian's **Default location for new notes** folder when Daily notes' **New file location** is empty, because protecting either would protect every other note there.
 

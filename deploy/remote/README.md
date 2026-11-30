@@ -500,7 +500,7 @@ docker compose down            # Compose
 # Stop and delete all volumes (vault re-syncs on next start; index rebuilds):
 docker compose down -v                                                   # Compose
 docker rm -f vault-cortex && docker volume rm vault-cortex_vault_data \
-  vault-cortex_mcp_data vault-cortex_obsidian_config                     # docker run / CLI
+  vault-cortex_mcp_data vault-cortex_obsidian_config                     # docker run / CLI; a named install uses its INSTANCE_NAME prefix
 docker rm -f vault-cortex && docker volume rm vault-cortex_storage       # single volume
 
 # Stop without removing (any setup method; docker start resumes):
