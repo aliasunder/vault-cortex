@@ -728,21 +728,23 @@ describe("remote image boot — one Obsidian server error at login (OB_STUB_LOGI
     })
     const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()
     expect({ callLog, health }).toEqual({
-      callLog: callLogOf(["login"], FIRST_BOOT_SEQUENCE),
+      callLog: callLogOf(["login", ...FIRST_BOOT_SEQUENCE]),
       health: { ok: true },
     })
   })
 
   it("logs the server error and the retry, then the successful login", async () => {
     const { stdout, stderr } = await containerLogStreams(name)
-    expect(stderr.split("\n").filter((line) => line.includes("Login failed"))).toEqual([
-      "Login failed: Error: HTTP Error 520",
-      "[obsidian-sync] Login failed (attempt 1/5) — retrying in 5s...",
-    ])
-    expect(stdout.split("\n").filter((line) => line.includes("Authenticat"))).toEqual([
-      "[obsidian-sync] Authenticating with Obsidian...",
-      "[obsidian-sync] Authenticated.",
-    ])
+    expect({
+      stdout: stdout.split("\n").filter((line) => line.includes("Authenticat")),
+      stderr: stderr.split("\n").filter((line) => line.includes("Login failed")),
+    }).toEqual({
+      stdout: ["[obsidian-sync] Authenticating with Obsidian...", "[obsidian-sync] Authenticated."],
+      stderr: [
+        "Login failed: Error: HTTP Error 520",
+        "[obsidian-sync] Login failed (attempt 1/5) — retrying in 5s...",
+      ],
+    })
   })
 })
 
