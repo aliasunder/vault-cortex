@@ -50,7 +50,7 @@ to get started.
    npm run build
    ```
 
-   CI runs the full suite:
+   CI runs every check:
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build

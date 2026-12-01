@@ -25,13 +25,16 @@ Vault Cortex packs the entire vault-to-agent chain into one always-on Docker con
 
 See the [README](./README.md) for the full value proposition.
 
-Most of this document is deployment-independent. The
-[Component Diagram](#component-diagram), [Data Flow](#data-flow) and
-[Cost](#cost) sections, and the Lambda authorizer, hardening and durability
-parts of [Infrastructure](#infrastructure), describe the
-**reference deployment** — the AWS setup
-this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
-[`DEPLOY.md`](./DEPLOY.md)) — but Vault Cortex runs anywhere Docker does.
+Most of this document is deployment-independent, and Vault Cortex runs
+anywhere Docker does. These parts describe the **reference deployment**, the
+AWS setup this repo's own IaC provisions (Lightsail + API Gateway via SST,
+walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
+
+- the [Component Diagram](#component-diagram)
+- the four flows that open [Data Flow](#data-flow)
+- the Lambda authorizer, Optional hardening and Durability parts of
+  [Infrastructure](#infrastructure)
+- [Cost](#cost)
 
 ## Capabilities
 
@@ -57,11 +60,11 @@ The constraints that shaped every decision below:
 Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
 
 - **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup rebuild derive SQLite from the files, so the index can be deleted and rebuilt at any time ([Indexing](#indexing)).
-- **Only the startup rebuild and the watcher index vault content.** A tool's own vault write reaches the index as a watcher event, so startup can hold the watcher while the rebuild reads. Bookkeeping the tools write directly, such as trash records, lives in the same database but is not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
-- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing: `FILE_TOOLS_ENABLED=false` stops file-content indexing and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
+- **Vault content is indexed only by the startup rebuild and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold the watcher while the rebuild reads. Bookkeeping the tools write directly, such as trash records, lives in the same database but is not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, that create reserves the path empty and renames over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, those two reserve the path empty and rename over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** A settings file that exists but cannot be read refuses the delete or move it protects, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the process that parses PDFs.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input ([Files](#files)).
@@ -208,7 +211,7 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Body edits** write the block back as written, with LF line breaks, so they accept any block: the five body-edit tools, both memory writes, and a move that changes links only in note bodies.
 - **Rewrites** of the properties refuse a block they would lose: invalid YAML, a list, a single value, or a value with an explicit YAML tag. They are `vault_update_properties` merges, `vault_write_note` overwrites, the task tools (which write the note back from its parsed properties), and a move that must change a link inside the block. A move reads a block that is not valid YAML as no properties, as Obsidian does, so it rewrites that note's body links and leaves the links inside the block as they were.
 - **Results** are checked unless the write keeps the block as written: a write is refused when the note would open with a block the server could not read or keep. With no properties to write, a body that starts with `---` lines becomes the properties block. This happens with a `vault_write_note` body that starts that way (when no properties are passed or kept from an overwritten note, or every key is set to `null`), an edit to a note without a properties block that removes the text above such lines (deleting a heading that sits above them), or a call that removes every property.
-- **Refusals** carry the YAML parser's own message, with the line and column when it reports a position, plus a repair path keyed on the served tools: `vault_read_note` and `vault_update_properties` with `replace: true` (and `vault_patch_note` when the block may hold prose to put back), or Obsidian when any of them is not served; a write that would open the note with such a block is told the ways around it instead.
+- **Refusals** carry the YAML parser's own message, with the line and column when it reports a position, plus a repair path keyed on the served tools: `vault_read_note` and `vault_update_properties` with `replace: true` (and `vault_patch_note` when the block may hold prose to put back), or Obsidian when any of them is not served. `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. A write that would open the note with such a block is told the ways around it instead.
 - **YAML comments** survive body edits. A rewrite of the properties writes the block from its parsed values, so it drops any comments, and a block holding only comments reads as no properties and is written back as none.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
@@ -563,7 +566,7 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher in a holding mode before `rebuildFromVault` runs, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read. Three rules hold that order together:
 
-- **The watcher holds the only other route.** A tool's vault write reaches the index as a watcher event, so nothing indexes a vault change during the rebuild's read.
+- **The watcher is the only route into the index besides the rebuild.** A tool's vault write reaches the index as a watcher event, so nothing indexes a vault change during the rebuild's read.
 - **A live change beats the startup batch.** Once the rebuild returns, the watcher goes live and one batch re-reads the held paths from disk under the rebuild's own file-read bound (`INDEXING_FILE_READ_CONCURRENCY` in `search-index.ts`), ordered so that a live change which indexes a held path wins over the batch's older read; `applyHeldChanges` carries the ordering constraints. Each held PDF gets its file-name row and joins the PDF pass's queue.
 - **Listening is not held past a deadline.** The server accepts requests once the batch has written its non-PDF files, or at `DEFAULT_HELD_CHANGES_DEADLINE_MS` when a Sync backlog makes the batch longer; the batch then finishes in the background, so a live change that indexes a held path can finish just after the server starts.
 
@@ -578,7 +581,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a long tool call is delayed by one model call for every `BACKGROUND_EMBED_MAX_WAIT_MS` it runs. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
 - The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under `CHUNK_THRESHOLD_TOKENS` body tokens) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
@@ -986,8 +989,8 @@ graph LR
    `VAULT_NAME`'s, or when `SYNC_MODE` fails to apply, so the client syncs
    only `VAULT_NAME`'s vault, in the requested mode.
 
-2. **`svc-obsidian-sync`** — bidirectional Obsidian Sync
-   (`ob sync --continuous`). Stores sync state in the config volume at
+2. **`svc-obsidian-sync`** — continuous Obsidian Sync
+   (`ob sync --continuous`) in the configured `SYNC_MODE`. Stores sync state in the config volume at
    `/home/obsidian/.config`, which persists across restarts so sync stays
    incremental.
 3. **`svc-vault-mcp`** — MCP server. Drops to the same `obsidian` user, so
@@ -1139,10 +1142,10 @@ random, so the Sync device name cannot fall back to it.
 - the Railway template lives in Railway's Template Composer; its definition
   is recorded in `CONTRIBUTING.md` → Railway template
 
-A platform qualifies only if it starts the image's entrypoint as PID 1,
-which s6-overlay v3 requires;
+A platform qualifies only if it starts the image's entrypoint as PID 1, which
+s6-overlay v3 requires, and both platforms above do.
 [CONTRIBUTING.md → Adding a hosting platform](./CONTRIBUTING.md#adding-a-hosting-platform)
-gives the check. Both platforms above do.
+gives the check.
 
 The local target (`:latest`) skips all of this — no s6, no sync; tini runs
 the MCP server as PID 1's only child.

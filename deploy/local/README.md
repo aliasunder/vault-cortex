@@ -18,8 +18,8 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 npx vault-cortex@latest init
 ```
 
-The CLI asks for your vault path, generates the auth token and config files,
-starts the server, and prints the connection details for your MCP client
+The CLI asks for your vault path, generates the config files and the MCP
+token (`MCP_AUTH_TOKEN`), starts the server, and prints the connection details for your MCP client
 ([CLI reference →](../../cli/)).
 
 What happens on first start:
@@ -138,17 +138,17 @@ an env var instead: `"--header", "Authorization:${AUTH_HEADER}"` with
 
 ### Bearer token (MCP Inspector, scripts, clients without OAuth)
 
-Enter `http://localhost:8000/mcp` as the server URL and your token as the
-Bearer token.
+Enter `http://localhost:8000/mcp` as the server URL and your
+`MCP_AUTH_TOKEN` as the Bearer token.
 
 **curl:**
 
 ```bash
-curl -H "Authorization: Bearer <your-token>" http://localhost:8000/mcp
+curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" http://localhost:8000/mcp
 ```
 
-A `405` answer means the token was accepted (MCP clients use `POST`); `401`
-means it was not.
+The first line shows the status. `405` means the token was accepted (MCP
+clients use `POST`), and `401` means it was not.
 
 ### Other computers on your network
 

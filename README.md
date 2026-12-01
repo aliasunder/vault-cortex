@@ -61,7 +61,7 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, generates the config files and the MCP token (`MCP_AUTH_TOKEN`, the token you enter on the consent page), starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)).
+That's it — the CLI asks for your vault path, generates the config files and the MCP token (`MCP_AUTH_TOKEN`), starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)).
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
@@ -123,7 +123,7 @@ The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you r
 npx vault-cortex@latest init --mode remote
 ```
 
-That's it — once you answer its questions, the CLI starts the server, and from then on it handles updates and restarts too ([CLI reference →](./cli/)).
+That's it — the CLI asks its questions and starts the server, and its `upgrade` and `restart` commands update and restart it later ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -138,7 +138,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) first, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)); the sign-in form sends your Obsidian password to the server.
+Left `OBSIDIAN_AUTH_TOKEN` empty? The sign-in form sends your Obsidian password to the server, so set up [HTTPS](./deploy/remote/#https-access) first, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)).
 
 </details>
 
@@ -152,7 +152,7 @@ Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) 
 | **Remote (one-click)**   | `https://<host>/mcp` — `<host>` is the domain Render or Railway shows on the service page |
 | **Remote (self-hosted)** | `<PUBLIC_URL>/mcp`                                                                        |
 
-Add the server URL in any MCP client — Claude Code, Claude Desktop, Cursor, OpenCode, or any other. OAuth clients open a consent page in your browser — approve with your token, and the client handles token renewal from then on. Clients without OAuth (MCP Inspector, scripts) send the token directly as an `Authorization: Bearer` header.
+Add the server URL in any MCP client — Claude Code, Claude Desktop, Cursor, OpenCode, or any other. OAuth clients open a consent page in your browser — approve with your `MCP_AUTH_TOKEN`, and the client handles token renewal from then on. Clients without OAuth (MCP Inspector, scripts) send the token directly as an `Authorization: Bearer` header.
 
 **Claude Code:**
 
@@ -265,8 +265,8 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **Text and data files** — TXT, SVG, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
 - **HTML pages and scripts** — read as their source text; a saved page is searchable by the text a browser shows, and Python, shell and PowerShell scripts by keyword. Any other UTF-8 file (`.js`, `.toml`, no extension) reads as text too, but stays out of search
 - **Browse** — the files in any non-hidden folder, with sizes and per-extension counts
-- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions
-- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes matches a deleted note:
+- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions (two weeks for an attachment)
+- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. A deleted file goes where a deleted note goes:
   - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 
@@ -390,13 +390,13 @@ When your daily notes live in the vault root, or in the **Default location for n
 
 Vault Cortex writes to personal notes — the file safety layer is built to prevent corruption, not just errors.
 
-- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move, and a new file written by `vault_write_file`, reach their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
+- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move and a new file from `vault_write_file` both reach their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
 - **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, but not YAML comments. When the block is one the server can't keep, the rewrite is refused, the note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
 - **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a deleted note or file restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
-- **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. Daily notes kept in the vault root or the new-note folder are left out, as [Daily notes](#daily-notes) explains.
+- **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. The default does not protect daily notes kept in the vault root or in the **Default location for new notes** folder, as [Daily notes](#daily-notes) explains.
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
 - **Hardened runtime** — parameterized, FTS5-sanitized search queries; vault content in prompts wrapped as data with closing-tag escaping; a non-root user, a PID 1 init, a digest-pinned base image and no package managers in the runtime image.
 
@@ -458,8 +458,9 @@ npm test
 tool and prompt over HTTP — verifying auth enforcement, config-gated tool
 surfaces, write mutation integrity (each write is read back), and boot
 rejection on misconfiguration. See [SECURITY.md](./SECURITY.md#testing-verification)
-for the security-relevant coverage, and [CONTRIBUTING.md](./CONTRIBUTING.md#development-modes)
-for the dev server and the full check suite.
+for the security-relevant coverage, and CONTRIBUTING.md for the
+[full check suite](./CONTRIBUTING.md#quick-start) and the
+[dev server](./CONTRIBUTING.md#development-modes).
 
 ---
 

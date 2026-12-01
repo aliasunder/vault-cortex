@@ -24,7 +24,7 @@ notes below describe what the maintainer uses.
 - **File system access** — vault reads and writes. Path traversal is blocked by
   `resolveSafePath()` (resolve + prefix check), and hidden paths (any
   dot-prefixed segment, e.g. `.obsidian/`) are rejected for every read and
-  write. Notes and files in protected folders (`PROTECTED_PATHS`) can't be
+  write that names them. Notes and files in protected folders (`PROTECTED_PATHS`) can't be
   deleted, notes there can't be moved, no note can be moved into one, and
   `READONLY_MODE=true` removes every vault-writing tool from the server
   entirely
@@ -113,10 +113,10 @@ mechanism-level detail.
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
-- Search indexes the first 100 KiB of each visible text file (`.txt`,
-  `.json`, `.yaml`, `.yml`, `.csv`, `.xml`, `.log`, `.svg`, `.base`, and HTML
-  pages and scripts), so
-  `vault_search` returns snippets of a credential kept in one.
+- Search indexes the first 100 KiB of each visible text file in the formats
+  [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) lists (`.txt`, `.json`
+  and `.yaml` among them), so `vault_search` returns snippets of a credential
+  kept in one.
   `FILE_TOOLS_ENABLED=false` removes the file tools and file-content search
   together.
 - On the `:remote` image, the default `SYNC_FILE_TYPES` downloads the text
@@ -381,9 +381,9 @@ submissions it accepts while the owner decides, and never redirects on an
 error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
-  client's redirect address, where Approve sends access, or the whole address
-  when it has no host, with a fixed description of the grant, so the owner approves a named
-  destination, never a bare client ID
+  client's redirect address (the whole address when it has no host), which is
+  where Approve sends access, and a fixed description of the grant, so the
+  owner approves a named destination, never a bare client ID
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with

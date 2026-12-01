@@ -9,10 +9,10 @@ Everything runs in **one container**: the `vault-cortex:remote` image bundles
 the Obsidian Sync process and the MCP server, supervised together so both
 restart automatically
 ([how the container is put together →](../../ARCHITECTURE.md#container-startup)).
-The CLI and the Compose file produce the same container, restart policy,
-log rotation and health check included, and the spelled-out `docker run`
-command below matches them except that it publishes port 8000 on every
-address. Podman or any OCI-compatible container runtime works in place of
+
+The CLI, the Compose file and the spelled-out `docker run` command below all
+produce the same container, with the same restart policy, log rotation and
+health check. Only the `docker run` command ignores `BIND_ADDRESS`. Podman or any OCI-compatible container runtime works in place of
 Docker. A hosting platform that allows only one volume runs the same image in the
 single-volume layout under [Setup](#setup).
 
@@ -30,17 +30,18 @@ single-volume layout under [Setup](#setup).
 
 ## Setup
 
+Pick an [HTTPS access](#https-access) option before running the CLI,
+because the CLI asks for the public URL that option gives you.
+
 ```bash
 npx vault-cortex@latest init --mode remote
 ```
 
-Pick an [HTTPS access](#https-access) option before running the CLI,
-because the CLI asks for the public URL that option gives you. It also asks
-for your vault name and, for an encrypted vault, its password. It can sign in
-to your Obsidian account and [capture the Sync token](../../cli/#get-sync-token)
-for you, generates the MCP token (`MCP_AUTH_TOKEN`), then
-starts the server and prints the connection details for your MCP client
-([CLI reference →](../../cli/)).
+The CLI asks for that public URL, your vault name and, for an encrypted
+vault, its password. It can sign in to your Obsidian account and
+[capture the Sync token](../../cli/#get-sync-token) for you. It then
+generates the MCP token (`MCP_AUTH_TOKEN`), starts the server and prints the
+connection details for your MCP client ([CLI reference →](../../cli/)).
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
@@ -90,8 +91,8 @@ docker run --rm -it --entrypoint get-sync-token \
 ```
 
 Or leave `OBSIDIAN_AUTH_TOKEN` blank in `.env` and sign in through the
-`/setup` page after starting the container — you sign in with Obsidian
-directly; the server keeps only the Sync token from that sign-in
+`/setup` page after starting the container. The server keeps only the Sync
+token from that sign-in
 ([Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) walks through it).
 Configure [HTTPS access](#https-access) first, since the sign-in form
 sends your Obsidian password to the server.
@@ -383,11 +384,11 @@ claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ### Static bearer token (CLI tools, curl)
 
 ```bash
-curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
+curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
 ```
 
-A `405` answer means the token was accepted (MCP clients use `POST`); `401`
-means it was not.
+The first line shows the status. `405` means the token was accepted (MCP
+clients use `POST`), and `401` means it was not.
 
 ## Verify
 
