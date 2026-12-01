@@ -43,7 +43,9 @@ describe("renderSetupPage — sign-in", () => {
   it("warns when the page was served over plain HTTP", () => {
     const html = renderSetupPage({ ...SIGN_IN, insecureTransport: true })
 
-    expect(html).toContain("This page is not using HTTPS")
+    expect(html).toContain(
+      '<div class="notice">This page is not using HTTPS, so your password would travel unencrypted. Set up HTTPS before signing in.</div>',
+    )
   })
 
   it("escapes the error text", () => {

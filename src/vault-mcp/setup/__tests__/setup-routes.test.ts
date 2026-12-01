@@ -252,7 +252,9 @@ describe("GET /setup", () => {
     const ipv6 = await pageForHost("[::1]:8000")
     const named = await pageForHost("localhost:8000")
 
-    expect(remote).toContain("This page is not using HTTPS")
+    expect(remote).toContain(
+      '<div class="notice">This page is not using HTTPS, so your password would travel unencrypted. Set up HTTPS before signing in.</div>',
+    )
     expect(ipv4).not.toContain("This page is not using HTTPS")
     expect(ipv6).not.toContain("This page is not using HTTPS")
     expect(named).not.toContain("This page is not using HTTPS")
