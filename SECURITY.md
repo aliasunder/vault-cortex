@@ -333,7 +333,7 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Setup mode (remote image)
 
 When the `:remote` image starts without a working Obsidian Sync token —
-none set, or the Sync client rejected the saved one — it serves a `/setup`
+none set, or the saved one keeps failing to log in — it serves a `/setup`
 page where the owner signs in to Obsidian from the browser instead of
 running `get-sync-token` on their own computer. The sign-in form is served only until the server has a token the
 Sync client accepts:

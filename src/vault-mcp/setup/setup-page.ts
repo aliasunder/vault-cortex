@@ -43,7 +43,7 @@ export type SetupView =
   | {
       kind: "sign-in"
       error?: string | undefined
-      /** The saved login was rejected at boot — say so above the form. */
+      /** The saved login kept failing at boot — say so above the form. */
       savedLoginRejected: boolean
       /** The page arrived over plain HTTP from a non-local address. */
       insecureTransport: boolean

@@ -210,7 +210,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `rootfs/etc/s6-overlay/s6-rc.d/svc-vault-mcp/run` starts `setup-server.ts`
   instead of `server.ts` when the init chain sets `SETUP_MODE`:
   `init-check-auth` when no token exists, `init-obsidian-login` when the
-  saved token's login is rejected.
+  saved token's login keeps failing.
 - **`utils/`** (at `src/`) — generic cross-cutting helpers.
 
 Three rules keep this honest:

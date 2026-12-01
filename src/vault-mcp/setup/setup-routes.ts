@@ -33,7 +33,7 @@ type SetupRoutesOptions = {
   /** The Sync client's credential file, `<config home>/obsidian-headless/auth_token`. */
   tokenFilePath: string
   obsidianApiBaseUrl: string
-  /** Set when the boot chain rejected a token already on the volume. */
+  /** Set when a token already on the volume kept failing to log in at boot. */
   savedLoginRejected: boolean
   /** Lets the page name the platform's settings tab; undefined keeps the
    *  generic wording. */
