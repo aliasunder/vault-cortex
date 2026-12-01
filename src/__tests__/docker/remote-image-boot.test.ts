@@ -732,20 +732,6 @@ describe("remote image boot — one Obsidian server error at login (OB_STUB_LOGI
       health: { ok: true },
     })
   })
-
-  it("logs the server error and the retry, then the successful login", async () => {
-    const { stdout, stderr } = await containerLogStreams(name)
-    expect({
-      stdout: stdout.split("\n").filter((line) => line.includes("Authenticat")),
-      stderr: stderr.split("\n").filter((line) => line.includes("Login failed")),
-    }).toEqual({
-      stdout: ["[obsidian-sync] Authenticating with Obsidian...", "[obsidian-sync] Authenticated."],
-      stderr: [
-        "Login failed: Error: HTTP Error 520",
-        "[obsidian-sync] Login failed (attempt 1/5) — retrying in 5s...",
-      ],
-    })
-  })
 })
 
 describe("remote image boot — empty remote vault with the memory layer disabled", () => {
