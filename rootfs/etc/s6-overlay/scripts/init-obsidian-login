@@ -38,7 +38,7 @@ done
 
 if [ -n "${OBSIDIAN_AUTH_TOKEN:-}" ]; then
   echo "[obsidian-sync] ERROR: could not log in to Obsidian after ${MAX_ATTEMPTS} attempts." >&2
-  echo "[obsidian-sync] An \"HTTP Error\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries." >&2
+  echo "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries." >&2
   echo "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token." >&2
   exit 1
 fi

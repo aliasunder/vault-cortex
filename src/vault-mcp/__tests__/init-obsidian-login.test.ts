@@ -196,7 +196,7 @@ describe("init-obsidian-login script", () => {
       stderr:
         RETRY_LINES.join("") +
         "[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.\n" +
-        "[obsidian-sync] An \"HTTP Error\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.\n" +
+        "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.\n" +
         "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token.\n",
       obCalls: FIVE_LOGIN_CALLS,
       sleepCalls: RETRY_WAITS,
