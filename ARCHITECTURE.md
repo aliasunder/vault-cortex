@@ -1307,11 +1307,16 @@ flowchart TD
    Railway's default policy ("On Failure") treats 0 as finished.
 
 `init-obsidian-login` tries `ob login` five times, with waits doubling
-from 5 s, because the Sync client exits the same way for a rejected token
-and for an Obsidian outage. A file-sourced token that still fails is kept:
-the script publishes `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and
-the sign-in page tells the owner their saved login stopped working. A
-fresh sign-in overwrites the file, and the next restart retries it.
+from 5 s, so a short Obsidian outage does not end the login. The Sync
+client exits the same way for an outage and for a rejected token, so a
+rejected token gets the same five tries. When the last one fails:
+
+- A token from `OBSIDIAN_AUTH_TOKEN` stops the container: a sign-in on
+  `/setup` writes only the file, which the env var overrides.
+- A file-sourced token is kept: the script publishes `SETUP_MODE=1` and
+  `SETUP_REASON=login-failed`, and the sign-in page tells the owner their
+  saved login stopped working. A fresh sign-in overwrites the file, and
+  the next restart retries it.
 
 Once a token exists, `/setup` on the full server answers a static "already
 set up" page. Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`,

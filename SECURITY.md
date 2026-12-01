@@ -333,10 +333,11 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Setup mode (remote image)
 
 When the `:remote` image starts without a working Obsidian Sync token —
-none set, or the saved one keeps failing to log in — it serves a `/setup`
-page where the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer. The sign-in form is served only until the server has a token the
-Sync client accepts:
+none set, or the one saved on the volume keeps failing to log in — it
+serves a `/setup` page where the owner signs in to Obsidian from the
+browser instead of running `get-sync-token` on their own computer. The
+sign-in form is served only until the container logs in to Obsidian at
+boot:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the
