@@ -1708,7 +1708,9 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     const token = await readContainerFile({ name, path: SYNC_TOKEN_FILE })
     const html = await (await fetch(`http://127.0.0.1:${port}/setup`)).text()
     expect(token).toBe("fake-stale-sync-token")
-    expect(html).toContain("Your saved Obsidian login stopped working")
+    expect(html).toContain(
+      '<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>',
+    )
   })
 
   it("restarts the setup server, not the container, when it dies before a sign-in", async () => {
