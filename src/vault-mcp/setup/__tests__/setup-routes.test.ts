@@ -206,7 +206,7 @@ describe("GET /setup", () => {
     expect(html).not.toContain("saved Obsidian login stopped working")
   })
 
-  it("mentions the rejected saved login when the boot chain reported one", async () => {
+  it("mentions the failed saved login when the boot chain reported one", async () => {
     const harness = await startHarness({ savedLoginFailed: true })
 
     const html = await (await fetch(`${harness.baseUrl}/setup`)).text()
