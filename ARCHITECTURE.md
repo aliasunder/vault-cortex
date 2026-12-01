@@ -36,7 +36,7 @@ this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out; `READONLY_MODE` and `DISABLED_TOOLS` cut across both (see [Tool gating](#mcp-tools)).
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out; `READONLY_MODE` and `DISABLED_TOOLS` cut across every group, the always-on base included (see [Tool gating](#mcp-tools)).
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
