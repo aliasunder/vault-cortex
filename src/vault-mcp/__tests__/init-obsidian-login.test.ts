@@ -17,11 +17,13 @@ import { describe, expect, it, onTestFinished } from "vitest"
 const SCRIPT_PATH = resolve(__dirname, "../../../rootfs/etc/s6-overlay/scripts/init-obsidian-login")
 
 /** Stub `ob`: logs each invocation; the first OB_LOGIN_FAILURES `login`
- *  calls exit 2, the real client's code for every login failure, and later
- *  ones succeed. The call log already holds the current call when it counts. */
+ *  calls print an error and exit 2, as the real client does for every login
+ *  failure, and later ones succeed. The call log already holds the current
+ *  call when it counts. */
 const OB_STUB = `#!/bin/sh
 echo "$*" >> "$OB_CALL_LOG"
 if [ "$1" = "login" ] && [ "$(grep -c '^login$' "$OB_CALL_LOG")" -le "$OB_LOGIN_FAILURES" ]; then
+  echo "Login failed: stub error" >&2
   exit 2
 fi
 exit 0
@@ -54,8 +56,23 @@ const RETRY_LINES = [
 const RETRY_WAITS = ["5", "10", "20", "40"]
 const FIVE_LOGIN_CALLS = ["login", "login", "login", "login", "login"]
 
+/** The stub's error line for a failing login. The closing messages tell the
+ *  operator to read "the errors above", so each failure's error must reach
+ *  stderr ahead of them. */
+const OB_LOGIN_ERROR_LINE = "Login failed: stub error\n"
+
+/** stderr from `failedAttempts` failed logins that each led to a retry. */
+const retriedAttemptLines = (failedAttempts: number): string => {
+  return RETRY_LINES.slice(0, failedAttempts)
+    .map((retryLine) => OB_LOGIN_ERROR_LINE + retryLine)
+    .join("")
+}
+
+/** stderr from five failed logins, before the script's closing lines. */
+const FIVE_FAILED_ATTEMPTS_LINES = retriedAttemptLines(4) + OB_LOGIN_ERROR_LINE
+
 /** Test-owned copy of the lines that close a run whose env var token never
- *  logged in, after the retry lines. */
+ *  logged in, after the failed attempts. */
 const ENV_TOKEN_FAILURE_LINES =
   "[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.\n" +
   "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.\n" +
@@ -187,7 +204,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 0,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n[obsidian-sync] Authenticated.\n",
-      stderr: RETRY_LINES.slice(0, 3).join(""),
+      stderr: retriedAttemptLines(3),
       obCalls: ["login", "login", "login", "login"],
       sleepCalls: ["5", "10", "20"],
       tokenFile: undefined,
@@ -202,7 +219,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 1,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n",
-      stderr: RETRY_LINES.join("") + ENV_TOKEN_FAILURE_LINES,
+      stderr: FIVE_FAILED_ATTEMPTS_LINES + ENV_TOKEN_FAILURE_LINES,
       obCalls: FIVE_LOGIN_CALLS,
       sleepCalls: RETRY_WAITS,
       tokenFile: undefined,
@@ -222,7 +239,7 @@ describe("init-obsidian-login script", () => {
       status: 0,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n",
       stderr:
-        RETRY_LINES.join("") +
+        FIVE_FAILED_ATTEMPTS_LINES +
         "[obsidian-sync] WARNING: the saved Obsidian Sync login failed after 5 attempts — starting in setup mode.\n" +
         "[obsidian-sync] Sign in again at https://vault.example.com/setup, or restart the container to retry the saved login.\n",
       obCalls: FIVE_LOGIN_CALLS,
@@ -245,7 +262,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 1,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n",
-      stderr: RETRY_LINES.join("") + ENV_TOKEN_FAILURE_LINES,
+      stderr: FIVE_FAILED_ATTEMPTS_LINES + ENV_TOKEN_FAILURE_LINES,
       obCalls: FIVE_LOGIN_CALLS,
       sleepCalls: RETRY_WAITS,
       tokenFile: TOKEN_FILE_CONTENT,
@@ -260,7 +277,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 0,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n[obsidian-sync] Authenticated.\n",
-      stderr: RETRY_LINES[0],
+      stderr: retriedAttemptLines(1),
       obCalls: ["login", "login"],
       sleepCalls: ["5"],
       tokenFile: TOKEN_FILE_CONTENT,
@@ -275,7 +292,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 0,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n[obsidian-sync] Authenticated.\n",
-      stderr: RETRY_LINES.join(""),
+      stderr: retriedAttemptLines(4),
       obCalls: FIVE_LOGIN_CALLS,
       sleepCalls: RETRY_WAITS,
       tokenFile: TOKEN_FILE_CONTENT,
