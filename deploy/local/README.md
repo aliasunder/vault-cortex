@@ -183,7 +183,7 @@ curl http://localhost:8000/.well-known/oauth-protected-resource/mcp
 
 # Server logs (structured JSON lines):
 npx vault-cortex@latest logs   # set up with the CLI (run from your init directory)
-docker logs vault-cortex       # Compose or docker run
+docker logs vault-cortex       # Compose
 ```
 
 ## Monitoring
@@ -191,7 +191,7 @@ docker logs vault-cortex       # Compose or docker run
 ```bash
 # Follow the server logs until ctrl-C:
 npx vault-cortex@latest logs --follow   # set up with the CLI
-docker logs -f vault-cortex             # Compose or docker run
+docker logs -f vault-cortex             # Compose
 
 # Container status — "healthy" tracks the server's /healthz:
 docker ps
@@ -232,8 +232,8 @@ The server runs these startup tasks on every boot:
    or deleted while the server started.
 
 Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for both setup methods, since both name
-the container after `INSTANCE_NAME` (`vault-cortex` unless you set it):
+behavior). The command is the same for both setup methods; an install with
+its own `INSTANCE_NAME` uses that name in place of `vault-cortex`:
 
 ```bash
 docker restart vault-cortex
@@ -259,7 +259,7 @@ docker compose down            # Compose
 
 # Stop and delete all volumes (rebuilds the index; reconnect each MCP client):
 docker compose down -v                   # Compose
-npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # CLI; a named install uses <INSTANCE_NAME>_mcp_data
+npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # CLI
 
 # Stop without removing (any setup method; docker start resumes):
 docker stop vault-cortex
@@ -317,9 +317,10 @@ For each install:
     to restart.
   - With Compose: `docker compose pull && docker compose up -d` in its folder.
 - **Use its name in `docker` commands.** The commands in this guide that name
-  the container (`docker logs vault-cortex`, `docker restart vault-cortex`,
-  `docker stop vault-cortex`) take the install's `INSTANCE_NAME` instead, for
-  example `docker logs work`.
+  the container or its volume (`docker logs vault-cortex`,
+  `docker restart vault-cortex`, `docker stop vault-cortex`,
+  `vault-cortex_mcp_data`) take the install's `INSTANCE_NAME` instead, for
+  example `docker logs work` and `work_mcp_data`.
 
 ## Windows (Docker Desktop)
 
@@ -369,8 +370,9 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
 `vault_list_files`) are enabled by default. Set `FILE_TOOLS_ENABLED=false` in
-your `.env` to hide them, or `DISABLED_TOOLS=vault_write_file,vault_delete_file`
-to keep reading files but turn off writing and deleting them.
+your `.env` to hide them and leave file content out of search, or
+`DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but
+turn off writing and deleting them.
 
 ## Read-only mode
 
@@ -393,15 +395,12 @@ links), for notes and for other files alike:
 - **"Move to system trash" (Obsidian's default)** — the container has no
   system trash, so a deleted note or file moves to the `.trash` folder inside
   your vault, the same fallback Obsidian itself uses when a system trash isn't
-  available. The server cleans up what it put there after 30 days —
-  set `TRASH_RETENTION_DAYS` in `.env` to change the window, or
-  `TRASH_RETENTION_DAYS=none` to keep them forever. Only notes and files the
-  server moved there are cleaned up; anything you or Obsidian put in `.trash`
-  is never touched. Notes the server moved there with version 0.54.11 or
-  earlier also stay. To reclaim space sooner, or to clear those older
-  notes, empty the `.trash` folder yourself (it's hidden — press
-  Cmd+Shift+. in Finder, or Ctrl+H in most Linux file managers, to show
-  it).
+  available. The server removes what it moved there after 30 days
+  (`TRASH_RETENTION_DAYS` in `.env` changes the window, and `none` keeps
+  them forever). Anything you or Obsidian put in `.trash`, and notes the
+  server trashed with version 0.54.11 or earlier, stay until you empty the
+  folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
+  most Linux file managers shows it.
 - **"Move to Obsidian trash (.trash folder)"** — a deleted note or file
   moves to the same `.trash` folder and stays there until you empty it,
   exactly as in Obsidian.
@@ -416,13 +415,14 @@ format set in Obsidian's Daily notes options. The server reads them from
 `.obsidian/daily-notes.json` in your vault folder, so there is nothing to set
 up; changes you make in Obsidian apply on the next call.
 
-The folder the server looks in depends on that file:
+The folder and format the server uses depend on that file:
 
-| In `daily-notes.json`                | Folder the server uses                                                                                                                                                                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The file is missing or unreadable    | `Daily Notes`                                                                                                                                                                                                                         |
-| **New file location** is empty       | The folder **Default location for new notes** names (Settings → Files and links, stored in `.obsidian/app.json`). **Same folder as current file** counts as the vault root, where Obsidian itself puts daily notes under that setting |
-| **New file location** names a folder | That folder                                                                                                                                                                                                                           |
+| In `daily-notes.json`                                                                                    | Folder and format the server uses                                          |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| The file is missing or unreadable                                                                        | `Daily Notes`, with the `YYYY-MM-DD` filename format                       |
+| **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links) |
+| **New file location** is empty and **Default location for new notes** is **Same folder as current file** | The vault root, as in Obsidian                                             |
+| **New file location** names a folder                                                                     | That folder                                                                |
 
 When daily notes land in the vault root, or in the **Default location for
 new notes** folder because **New file location** is empty, the
@@ -435,21 +435,19 @@ If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (same
 tokens as Obsidian's date format setting), or both, in `.env`. A set value
-always wins over `daily-notes.json`. When that file is missing or
-unreadable and `DAILY_NOTES_FORMAT` is unset, the format is `YYYY-MM-DD`. Apply `.env` edits as the
+always wins over `daily-notes.json`. Apply `.env` edits as the
 **Changed `.env`?** note under [Restart](#restart) says.
 
 A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,
 `wo`), `dd` (2-letter weekday), `d` (weekday number), `e` (locale weekday
 number), `k`/`kk` (hour 1–24), `w` (week number), `Q` (quarter), `Z`/`ZZ`
-(UTC offset), and the localized formats (`L`–`LLLL`, `LT`, `LTS`). If your format uses any of them,
-`vault_get_daily_note` returns an error; change the format in Obsidian or set
+(UTC offset), and the localized formats (`L`–`LLLL`, `LT`, `LTS`). If your
+format uses any of them, `vault_get_daily_note` returns an error; change the format in Obsidian or set
 `DAILY_NOTES_FORMAT` to a supported alternative.
 
 ## Configuration
 
-Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required; `VAULT_PATH` must not
-contain `*`, `?`, or `[`. The table lists every optional setting, and
+Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
 [`.env.example`](./.env.example) documents each one.
 
 | Setting                     | Default                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -457,20 +455,20 @@ contain `*`, `?`, or `[`. The table lists every optional setting, and
 | `PUBLIC_URL`                | `http://localhost:8000`                       | The URL clients connect to, used for OAuth sign-in. When you change `PORT` or reach the server through another address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                        |
 | `PORT`                      | `8000`                                        | Host port the server is published on                                                                                                                                                                                                                                                                                                                                                            |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                               |
-| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                              |
+| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                             |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                          |
-| `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, no hybrid search                                                                                                                                                                                                                                                                                               |
-| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                                             |
+| `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                |
+| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking for lower latency. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                           |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                           |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                |
-| `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools; `DISABLED_TOOLS=vault_write_file,vault_delete_file` hides only writing and deleting                                                                                                                                                                                                                                                                         |
+| `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file` hides only writing and deleting                                                                                                                                                                                                                                    |
 | `READONLY_MODE`             | `false`                                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                |
 | `DISABLED_TOOLS`            | none hidden                                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                       |
 | `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder              | Comma-separated folders whose notes and files can't be deleted, whose notes can't be moved, and that no note can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected |
 | `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR` | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                           |
 | `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                       | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                                                   |
 | `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                       | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                    |
-| `TRASH_RETENTION_DAYS`      | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps them forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                         |
+| `TRASH_RETENTION_DAYS`      | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps it forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                           |
 | `WINDOWS_MODE`              | `false`                                       | On Windows, set `true`: the file watcher switches to polling, and note moves and new files from `vault_write_file` switch to rename-based writes, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                              |
 | `MAX_FILE_BYTES`            | `52428800` (50 MiB)                           | Largest file `vault_read_file` reads, in bytes; a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                                                                  |
 | `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                              | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                               |
@@ -487,8 +485,9 @@ contain `*`, `?`, or `[`. The table lists every optional setting, and
 
 **"This sign-in can't continue" in the browser instead of the consent page.**
 Your MCP client saved login details the server no longer has. Deleting the
-server's data (`docker compose down -v`, or a fresh install under a new name)
-resets the server's record of connected clients, so the client's saved login
+server's volumes, with the **Stop and delete all volumes** commands under
+[Stop](#stop) or by starting a fresh install under a new name, resets the
+server's record of connected clients, so the client's saved login
 no longer matches. The same happens when a sign-in was started more than an
 hour ago and never approved. That page lists these steps too. Clear the
 client's stored authorization for this server and reconnect so it registers

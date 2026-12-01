@@ -95,8 +95,9 @@ mechanism-level detail.
   (`.obsidian/`, `.trash/`, dotfiles) before filesystem access — every
   read, write, move, and delete refuses hidden paths, matching Obsidian,
   which ignores them entirely. This also keeps any third-party API keys
-  community plugins store in `.obsidian/plugins/*/data.json` out of a
-  compromised MCP token's reach — relevant in the default remote
+  community plugins store in `.obsidian/plugins/*/data.json` out of reach of
+  any path a compromised MCP token can name (the last bullet in this list
+  covers a visible symlink) — relevant in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
   the server whenever the desktop pushes them.
 - The search index and OAuth databases live outside the vault (the
@@ -110,6 +111,10 @@ mechanism-level detail.
 - `vault_read_file` returns any visible non-markdown file whose bytes are
   UTF-8 text, whatever its extension, so a credential kept in a visible vault
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
+  When it is a text format search indexes (`.txt`, `.json`, `.yaml` and the
+  others README → Files lists), its first 100 KiB is searchable too, so
+  `vault_search` returns snippets from it; `FILE_TOOLS_ENABLED=false` removes
+  both the file tools and file-content search.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
 - On the `:remote` image, the default `SYNC_FILE_TYPES` downloads the text
@@ -150,10 +155,11 @@ mechanism-level detail.
 
 ### TOCTOU race prevention
 
-- `atomicWriteFileExclusive()` uses `link()` on POSIX, or an `O_EXCL`
-  reserve + rename fallback when hard links are unavailable (Windows-drive
-  Docker bind mounts), to atomically create the destination — no
-  check-then-write window
+- `atomicWriteFileExclusive()` creates the destination with `link()` on
+  POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
+  a Windows-drive bind mount has no hard links, it reserves the path with an
+  exclusive create and renames the staged file over it, so a file that lands
+  between the reserve and the rename is replaced
 - `moveNote` reads and plans every rewrite before writing anything;
   existence checks run inside the lock so the vault state is stable
   during the entire read-plan-write span
@@ -335,8 +341,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 When the `:remote` image starts without a working Obsidian Sync token —
 none set, or the Sync client rejected the saved one — it serves a `/setup`
 page where the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer. The sign-in form is served only until the server has a token the
-Sync client accepts:
+running `get-sync-token` on their own computer. Every other path sends a
+browser to `/setup`. The sign-in form is served only until the server has a
+token the Sync client accepts:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the
@@ -365,13 +372,14 @@ Sync client accepts:
 
 ### OAuth consent requests
 
-`/authorize` needs no sign-in, so the consent requests it holds in memory
-while the owner decides are bounded:
+`/authorize` needs no sign-in, so the consent page bounds what it
+discloses, how many requests it holds in memory while the owner decides,
+and where an error can send a visitor:
 
-- **Disclosed before approval** — the page shows where Approve sends
-  access (the redirect address's scheme and host, or the whole address
-  when it has no host) and a fixed description of the grant, so the owner
-  approves a named destination, never a bare client ID
+- **Disclosed before approval** — the page shows the scheme and host of the
+  address Approve sends access to, or the whole address for one without a
+  host, with a fixed description of the grant, so the owner approves a named
+  destination, never a bare client ID
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with
@@ -399,8 +407,8 @@ while the owner decides are bounded:
   send no `Origin`; a browser page on another site does, so a page cannot
   reach a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
-  `MCP_AUTH_TOKEN` is under 32 characters, 30 answers of 401 a minute from
-  one client IP (an IPv6 client by its /56) turn into 429 for the rest of
+  `MCP_AUTH_TOKEN` is under 32 characters, 30 requests a minute that were
+  answered 401 or are still unanswered, from one client IP (an IPv6 client by its /56) turn into 429 for the rest of
   that minute, valid tokens from that IP included, and the server warns at
   boot. A generated token (every install guide makes one of 256 random
   bits) cannot be guessed, so the limiter stays off and no one sharing the

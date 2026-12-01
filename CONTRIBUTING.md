@@ -50,6 +50,9 @@ to get started.
    npm run build
    ```
 
+   The full suite CI runs is
+   `npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build`.
+
 `npm test` runs the full suite: unit tests for individual modules, and
 integration tests that boot a real server as a child process and call
 every tool and prompt over real HTTP. The integration tests verify that
@@ -112,11 +115,10 @@ mkdir -p .data && PUBLIC_URL=http://localhost:8000 MCP_AUTH_TOKEN=local-dev-toke
 
 # Terminal 2 — launch the inspector
 npx @modelcontextprotocol/inspector
-# Enter http://localhost:8000/mcp as the URL and local-dev-token as the Bearer token
 ```
 
-The [README's Development section](./README.md#development) also gives the full
-check suite command.
+In the Inspector, enter `http://localhost:8000/mcp` as the URL and
+`local-dev-token` as the Bearer token.
 
 ## Agent command setup
 
@@ -565,12 +567,17 @@ pull request merges (its Apply is the publish, with no separate step), or the
 deploy form keeps showing the old text. Existing deployments keep their
 settings until their owners redeploy.
 
-To check that a new hosting platform starts the image's entrypoint as PID 1,
-which s6-overlay v3 requires (under a platform-injected init it stops with
-`s6-overlay-suexec: fatal: can only run as pid 1`), deploy the `:remote` image
-there with no variables set. The deploy must reach the container's init
-scripts rather than fail in s6; with no Sync token, `init-check-auth` selects
-setup mode.
+## Adding a hosting platform
+
+Before adding a hosting platform, confirm it runs the image's entrypoint as
+PID 1, which s6-overlay v3 requires:
+
+1. Deploy the `:remote` image there with no variables set.
+2. Read the container log. A platform that injects its own init stops at
+   `s6-overlay-suexec: fatal: can only run as pid 1`.
+3. A platform that passes reaches the init scripts; with no Sync token,
+   `init-check-auth` puts the container in setup mode, and `/healthz`
+   answers `{"ok":true,"mode":"setup"}`.
 
 ## License
 
