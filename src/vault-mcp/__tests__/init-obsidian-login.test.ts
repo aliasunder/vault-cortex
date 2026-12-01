@@ -173,14 +173,16 @@ describe("init-obsidian-login script", () => {
   })
 
   it("retries failed logins with doubling waits and exits 0 when a later attempt succeeds", () => {
-    const run = runLoginScript({ envToken: "env-token", loginFailures: 2 })
+    // Three failures, because the first two waits (5 s, 10 s) would also fit
+    // waits that grow by 5 s. The third wait, 20 s, shows the doubling.
+    const run = runLoginScript({ envToken: "env-token", loginFailures: 3 })
 
     expect(run).toEqual({
       status: 0,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n[obsidian-sync] Authenticated.\n",
-      stderr: RETRY_LINES.slice(0, 2).join(""),
-      obCalls: ["login", "login", "login"],
-      sleepCalls: ["5", "10"],
+      stderr: RETRY_LINES.slice(0, 3).join(""),
+      obCalls: ["login", "login", "login", "login"],
+      sleepCalls: ["5", "10", "20"],
       tokenFile: undefined,
       setupMode: undefined,
       setupReason: undefined,
@@ -237,6 +239,21 @@ describe("init-obsidian-login script", () => {
       stderr: RETRY_LINES[0],
       obCalls: ["login", "login"],
       sleepCalls: ["5"],
+      tokenFile: TOKEN_FILE_CONTENT,
+      setupMode: undefined,
+      setupReason: undefined,
+    })
+  })
+
+  it("stays out of setup mode when the file token's login succeeds on the fifth and last attempt", () => {
+    const run = runLoginScript({ fileToken: true, loginFailures: 4 })
+
+    expect(run).toEqual({
+      status: 0,
+      stdout: "[obsidian-sync] Authenticating with Obsidian...\n[obsidian-sync] Authenticated.\n",
+      stderr: RETRY_LINES.join(""),
+      obCalls: FIVE_LOGIN_CALLS,
+      sleepCalls: RETRY_WAITS,
       tokenFile: TOKEN_FILE_CONTENT,
       setupMode: undefined,
       setupReason: undefined,
