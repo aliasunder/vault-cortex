@@ -54,6 +54,13 @@ const RETRY_LINES = [
 const RETRY_WAITS = ["5", "10", "20", "40"]
 const FIVE_LOGIN_CALLS = ["login", "login", "login", "login", "login"]
 
+/** Test-owned copy of the lines that close a run whose env var token never
+ *  logged in, after the retry lines. */
+const ENV_TOKEN_FAILURE_LINES =
+  "[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.\n" +
+  "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.\n" +
+  "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token.\n"
+
 type LoginRun = {
   status: number | null
   stdout: string
@@ -195,11 +202,7 @@ describe("init-obsidian-login script", () => {
     expect(run).toEqual({
       status: 1,
       stdout: "[obsidian-sync] Authenticating with Obsidian...\n",
-      stderr:
-        RETRY_LINES.join("") +
-        "[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.\n" +
-        "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.\n" +
-        "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token.\n",
+      stderr: RETRY_LINES.join("") + ENV_TOKEN_FAILURE_LINES,
       obCalls: FIVE_LOGIN_CALLS,
       sleepCalls: RETRY_WAITS,
       tokenFile: undefined,
@@ -227,6 +230,27 @@ describe("init-obsidian-login script", () => {
       tokenFile: TOKEN_FILE_CONTENT,
       setupMode: "1",
       setupReason: "login-failed",
+    })
+  })
+
+  it("exits 1 without entering setup mode when the env var token fails and a token file also exists", () => {
+    // The env var wins over the file, so a sign-in on /setup could never
+    // replace it: the env branch must run even with a file on the volume.
+    const run = runLoginScript({
+      envToken: "env-token",
+      fileToken: true,
+      loginFailures: EVERY_LOGIN_FAILS,
+    })
+
+    expect(run).toEqual({
+      status: 1,
+      stdout: "[obsidian-sync] Authenticating with Obsidian...\n",
+      stderr: RETRY_LINES.join("") + ENV_TOKEN_FAILURE_LINES,
+      obCalls: FIVE_LOGIN_CALLS,
+      sleepCalls: RETRY_WAITS,
+      tokenFile: TOKEN_FILE_CONTENT,
+      setupMode: undefined,
+      setupReason: undefined,
     })
   })
 
