@@ -360,9 +360,8 @@ boot:
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
 - **No re-entry while the full server runs** — it answers `/setup` with a
-  static page, and only a boot where the token saved on the volume keeps
-  failing to log in serves the form again; changing accounts goes through
-  `OBSIDIAN_AUTH_TOKEN`
+  static page, and only a later boot without a working token serves the
+  form again; changing accounts goes through `OBSIDIAN_AUTH_TOKEN`
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 
