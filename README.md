@@ -43,11 +43,11 @@
 - **[Structured memory](#memory)** — dated, append-only entries accumulate into a personal knowledge layer, auto-initialized for AI personalization. Topic recall answers "what do I think about X?" with the current take and the dated history behind it — evolution included.
 - **[Tasks](#tasks)** — Kanban-aware task queries and updates: triage by status, dates, or priority, then complete, reprioritize, or move tasks between lanes in one call. Completing a recurring task spawns its next occurrence. Parses both [Tasks plugin](https://publish.obsidian.md/tasks/) emoji and [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline-field formats.
 - **[Hybrid search](#hybrid-search)** — FTS5 keyword matching + vector semantic similarity via RRF fusion, refined by cross-encoder reranking for intent-heavy queries. Keywords stay precise on exact terms and jargon; vectors find notes even when your words differ from the vault's.
-- **[Files](#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and any non-markdown file can be deleted
-- **[Obsidian-native](#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](#daily-notes)
-  - **[Link graph](#tools)** — backlinks, outgoing links, and orphan detection across the vault
+- **[Files](#files)** — read the vault's non-markdown files too: images arrive as actual images (shrunk to fit when needed), PDFs as structured text or rendered pages, canvases as readable outlines, data files, HTML pages, and scripts as text. Canvases, Bases, and other text files can be written back, and any non-markdown file can be deleted.
+- **[Obsidian-native](#properties)** — understands frontmatter, wikilinks, tags, headings, and [daily notes](#daily-notes).
+  - **[Link graph](#tools)** — backlinks, outgoing links, and orphan detection across the vault.
 - **[Plugin-free](#how-it-works)** — Obsidian doesn't need to be running. The server works directly with `.md` files on disk. Headless sync keeps the vault current.
-- **[Guided workflows](#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time
+- **[Guided workflows](#prompts)** — built-in prompts for vault health, memory review, and daily reconciliation — assembled from live vault data each time.
 
 ---
 
@@ -93,8 +93,10 @@ docker compose up
 
 Your vault on a server, kept current by Obsidian Sync, reachable from any MCP client. This is the setup claude.ai and your phone connect to, and it keeps working while your laptop is closed.
 
-- **One click (Railway or Render):** you give your vault name and timezone (plus the vault password if your vault is encrypted). The platform handles HTTPS, restarts and persistent storage, and generates the MCP token; the **Your URL and token** section of the Railway or Render guide shows where to find it.
-- **Your own server:** the CLI asks for the public URL and vault name (plus the vault password if your vault is encrypted), captures your Obsidian Sync token for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up.
+Both paths ask for your vault name and, if your vault is encrypted, its password.
+
+- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token, which the **Your URL and token** section of the Railway or Render guide shows you where to copy.
+- **Your own server:** the CLI also asks for your public URL, captures your Obsidian Sync token for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up.
 
 | **Setup**      | Railway                                                                                                                                                                             | Render                                                                                                                                                  | Self-hosted                                                  |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -114,14 +116,14 @@ All three need an [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD
 
 #### Self-hosted: your own VPS
 
-The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you run (Node.js >= 22.12 for the CLI itself; the server runs in Docker) — you manage the server, the image, and updates.
+The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you run. The CLI needs Node.js >= 22.12, and the server itself runs in Docker. You manage the server, the image, and updates.
 
 ```bash
 # On your VPS:
 npx vault-cortex@latest init --mode remote
 ```
 
-That's it — the CLI walks through the settings listed under **Your own server** above, then starts the server ([CLI reference →](./cli/)).
+That's it — the CLI asks for your public URL, vault name and Obsidian Sync token, then starts the server ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -136,11 +138,11 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) first, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)).
+Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) first, because the sign-in form sends your Obsidian password to the server, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)).
 
 </details>
 
-**Set up with Compose?** Keep updating with Compose, as [under the local setup](#local-2-minutes--docker--your-vault-folder).
+**Set up with Compose?** Keep updating with Compose (`docker compose pull && docker compose up -d`); the CLI and Compose manage the container independently.
 
 ### Connect your MCP client
 
@@ -163,7 +165,7 @@ claude mcp add --scope user --transport http vault-cortex http://localhost:8000/
 <details>
 <summary><strong>Claude Desktop</strong> (http URLs require the mcp-remote bridge)</summary>
 
-A remote server with a publicly reachable `https` URL adds directly in Claude Desktop's "Add custom connector" dialog — no file editing. Any `http` URL — localhost included — is rejected by that dialog, so register it in `claude_desktop_config.json` through the [mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge; the [local guide](./deploy/local/#claude-desktop) has the config to paste.
+Claude Desktop's "Add custom connector" dialog accepts `https` URLs only. A remote server goes in there with no file editing, and a local or other `http` server is registered in `claude_desktop_config.json` through the [mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge; the [local guide](./deploy/local/#claude-desktop) has the config to paste.
 
 </details>
 
@@ -207,11 +209,9 @@ Keyword search alone fails when your vocabulary doesn't match the vault's — "a
 
 Hybrid search fuses the keyword and vector rankings via Reciprocal Rank Fusion, then the reranker refines the fused result:
 
-- **Keywords** (FTS5) stay precise on exact terms, jargon, and property values
+- **Keywords** (FTS5) stay precise on exact terms, jargon, property values and a note's [aliases](https://obsidian.md/help/aliases), which match like its title
 - **Vectors** (sqlite-vec) bridge the vocabulary gap by matching on meaning
 - **Reranker** (cross-encoder) reads the query and each top fused result together and reorders them, so a note that matches the intent rather than the words rises
-
-Search treats a note's [aliases](https://obsidian.md/help/aliases) as names for it, so searching an alias finds the note the way searching its title does.
 
 All models run locally (~59MB total, no external API). Set `EMBEDDING_ENABLED=false` for keyword-only search, or `RERANK_MODE=none` to skip reranking for lower latency.
 
@@ -225,11 +225,11 @@ The memory layer is a folder of plain Markdown files (default: `About Me/`) hold
 
 A layer that only grows is only useful if agents can retrieve the right entries without reading everything back every time. Once you have hundreds of dated entries across multiple files — preferences, principles, communication style, ongoing commitments — whole-file reads bury the signal in irrelevant material. The memory system is designed for targeted retrieval. Three properties make it work:
 
-- **Append-only** — the memory tools add dated entries and never rewrite one, so a changed view arrives as a new entry and the layer captures your current state _and_ the evolution behind it. `vault_delete_memory` removes an entry that was wrong when it was written
+- **Append-only** — the memory tools add dated entries and never rewrite one, so a changed view arrives as a new entry and the layer captures your current state _and_ the evolution behind it
 - **Topic recall** — `vault_memory_recall` retrieves every relevant entry across all memory files at once, matched by keyword and by meaning, oldest first. Ask "what do I think about X?" and get the current take plus the dated history of how it developed — no need to read entire files or guess which file holds what
-- **Grows without degrading** — a capped result keeps the most relevant entries, whatever their dates. A memory layer with 500 entries serves a targeted query as well as one with 50
+- **Grows without degrading** — a capped result keeps the most relevant entries rather than the most recent. A memory layer with 500 entries serves a targeted query as well as one with 50
 
-Files that describe what's current rather than what has been true (routines, active commitments) can declare `entry-policy: living` in frontmatter; agents then also delete those files' expired entries, keeping the current-state picture accurate.
+Two deletions are allowed. `vault_delete_memory` removes an entry that was wrong when it was written, and in a file that declares `entry-policy: living` in frontmatter (routines, active commitments, what is current rather than what has been true), agents also remove entries that have expired, so the current-state picture stays accurate.
 
 The whole layer is optional — set `MEMORY_ENABLED=false` to hide the memory tools and skip the folder auto-creation entirely.
 
@@ -244,12 +244,12 @@ Task metadata lives in plain markdown — scattered across files, encoded in emo
 The task layer handles this so agents don't have to:
 
 - **Find** — filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
-- **Create** — add a correctly-formatted task in one step — description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items — under a heading at a chosen position, or nested under a parent task as a sub-task. Sub-tasks on a Kanban board take no block ID, which keeps the card's own ID intact
-- **Update** — complete, reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
-- **Complete** — marking a task done auto-detects the done lane and stamps the completion date, honoring the plugin's "Set done date" setting; reversing it removes the date. Completion also runs the Tasks plugin's own behaviors:
+- **Create** — add a correctly-formatted task in one step — description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items — under a heading at a chosen position, or nested under a parent task as a sub-task. On a Kanban board a sub-task takes no block ID, because the Kanban plugin would copy it onto the card
+- **Update** — reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
+- **Complete** — marking a task done moves it to the done lane on a Kanban board and stamps the completion date when the plugin's "Set done date" setting is on; marking it not done removes the date. Completion also runs the Tasks plugin's own behaviors:
   - a recurring task spawns its next occurrence, dates advanced the way the plugin computes them
   - a task set to delete "On completion" disappears from the note
-- **Both formats** — [Tasks plugin](https://publish.obsidian.md/tasks/) emoji signifiers or [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline fields; the server reads both and writes in the format your Tasks plugin is set to, or emoji signifiers when the plugin's settings haven't reached the server
+- **Both formats** — [Tasks plugin](https://publish.obsidian.md/tasks/) emoji signifiers or [Dataview](https://blacksmithgu.github.io/obsidian-dataview/) inline fields; the server reads both and writes in the format your Tasks plugin is set to, or emoji signifiers when the server has no copy of the plugin's settings
 
 See [ARCHITECTURE.md → Tasks](./ARCHITECTURE.md#tasks) for the indexing model, date cascade sorting, and Kanban lane detection.
 
@@ -257,20 +257,20 @@ See [ARCHITECTURE.md → Tasks](./ARCHITECTURE.md#tasks) for the indexing model,
 
 ## Files
 
-Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it — linked, sized, readable, deletable, and for text formats writable, each in the form an agent can use:
+Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it. Each kind arrives in the form an agent can use, and the agent can browse them, write text formats back and delete them:
 
-- **Images** — the image itself, not the filename, shrunk to fit when the client's limit needs it, so a phone session can look at a 5MB architecture diagram
-- **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable, with the links and files on it in the link graph like note-to-note links
+- **Images** — the image itself, not the filename, shrunk to a size every mainstream client accepts, so a phone session can look at a 5MB architecture diagram
+- **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable; the links and files on its cards join the link graph like a note's links
 - **PDFs** — text with headings, code blocks and hyperlinks kept, full-text searchable, or pages rendered as images when layout matters or the PDF is a scan
 - **Text and data files** — TXT, SVG, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
-- **HTML pages and scripts** — a saved page searchable by the text a browser shows, Python, shell and PowerShell scripts by keyword; any other UTF-8 file (`.js`, `.toml`, no extension) reads as text but isn't indexed
-- **Browse** — any visible folder's files with sizes and per-extension counts
-- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions (attachments for two weeks)
-- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes follows the same rules as a deleted note ([Data Integrity](#data-integrity) has every case):
-  - without Obsidian Sync, Obsidian's default "Deleted files" setting moves it to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`
+- **HTML pages and scripts** — read as their source text; a saved page is searchable by the text a browser shows, and Python, shell and PowerShell scripts by keyword. Any other UTF-8 file (`.js`, `.toml`, no extension) reads as text too, but stays out of search
+- **Browse** — the files in any folder except hidden ones, with sizes and per-extension counts
+- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions, attachments for two weeks
+- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes follows Obsidian's "Deleted files" setting, as for a deleted note:
+  - without Obsidian Sync, the default "Move to system trash" moves it to the vault's `.trash/` folder, the fallback Obsidian itself uses when no system trash exists, and moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`; the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 
-Search covers the first 100 KB of each indexed file's text, and for a PDF no more than its first 500 pages; a PDF with no extractable text (a scan without OCR), one whose extraction fails or one over `MAX_FILE_BYTES` (50 MB by default), and a page or script over 16 MB, are found by name only.
+Search reads the first 100 KiB of text in each file, so a phrase deep in a long PDF or log can go unmatched even though the agent can open the file and read it. A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file.
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools, or `DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but turn off writing and deleting them.
 
@@ -334,7 +334,7 @@ Tools are model-driven — the assistant calls them. **Prompts** are workflows _
 
 `memory-review` is hidden when `MEMORY_ENABLED=false`, `READONLY_MODE=true` or `DISABLED_TOOLS` includes `vault_update_memory`.
 
-Prompts adapt to your configuration and work for any vault out of the box; `max_chars` caps the daily-note or memory text a prompt embeds, for clients with payload limits.
+Prompts work for any vault out of the box. `max_chars` caps the daily-note or memory text a prompt embeds, for clients with payload limits.
 
 > **Client support:** Prompts work in Claude Desktop (Chat and Cowork — via the **+** menu under your connector), Claude Code (slash commands), and OpenCode. Support in other clients (Cursor, Windsurf) varies — see the [MCP clients matrix](https://modelcontextprotocol.io/clients) for the latest.
 
@@ -352,9 +352,7 @@ Vault Cortex indexes every [property](https://help.obsidian.md/Editing+and+forma
 | `created` | Sort by creation date and see when each note was created alongside every search result                       |
 | `related` | Filter for notes that cross-reference a specific link — surfaces connections invisible without a graph query |
 
-**All other properties** are still fully queryable, on their own or combined with a text search, and the property tools list which keys and values your vault uses.
-
-The five promoted names are conventions, not requirements — Vault Cortex works with any property schema.
+**All other properties** are fully queryable too, on their own or combined with a text search, and the property tools list which keys and values your vault uses. The five promoted names are conventions, not requirements, so Vault Cortex works with any property schema.
 
 **Leading callouts** are promoted too. When a note opens with an Obsidian [callout](https://help.obsidian.md/Editing+and+formatting/Callouts) (`> [!type]`) — either right after frontmatter or right after the title heading — it's indexed and surfaced alongside discovery results, so an agent scanning results can see what each note is _for_ before deciding which to read. The memory templates use `> [!info] Scope of this file` callouts for this, and any note in your vault can use the same pattern.
 
@@ -362,7 +360,7 @@ The five promoted names are conventions, not requirements — Vault Cortex works
 
 ## Configuration
 
-All settings are environment variables with sensible defaults, set in `.env`, or in the service's **Variables** tab on Railway or **Environment** tab on Render. The table lists the required settings and the switches most installs change. Every optional setting, with its default and limits, is in the [local](./deploy/local/README.md#configuration) and [remote](./deploy/remote/README.md#configuration) guides' Configuration tables; the remote guide's table also covers Obsidian Sync's own settings.
+Every setting is an environment variable, set in `.env` or, on Railway and Render, in the service's **Variables** or **Environment** tab. The table lists the required settings and the switches most installs change. Every optional setting, with its default and limits, is in the [local](./deploy/local/README.md#configuration) and [remote](./deploy/remote/README.md#configuration) guides' Configuration tables; the remote guide's table also covers Obsidian Sync's own settings.
 
 | Variable               | Required for | Default                                                     | Description                                                                                                                                                                                                                                             |
 | ---------------------- | ------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -376,15 +374,15 @@ All settings are environment variables with sensible defaults, set in `.env`, or
 | `FILE_TOOLS_ENABLED`   | —            | `true`                                                      | Set `false` to hide the file tools. To keep reading files but turn off writing and deleting them, set `DISABLED_TOOLS=vault_write_file,vault_delete_file` instead.                                                                                      |
 | `READONLY_MODE`        | —            | `false`                                                     | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit.                                                                                                       |
 | `DISABLED_TOOLS`       | —            | —                                                           | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup. |
-| `PROTECTED_PATHS`      | —            | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted, whose notes can't be moved, and that no note can be moved into; their notes stay editable. A value you set replaces both default folders.                                               |
+| `PROTECTED_PATHS`      | —            | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted, whose notes can't be moved, and that no note can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected.      |
 | `TZ`                   | —            | `UTC`                                                       | IANA timezone for timestamps and daily note resolution                                                                                                                                                                                                  |
-| `TRASH_RETENTION_DAYS` | —            | `30`                                                        | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps them forever. Unused with Obsidian Sync, whose deletes are permanent.                               |
+| `TRASH_RETENTION_DAYS` | —            | `30`                                                        | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Unused with Obsidian Sync, whose deletes are permanent.                                 |
 
 ### Daily notes
 
 `vault_get_daily_note` and the daily-review prompt find your daily notes using the folder and filename date format set in Obsidian's Daily notes options; in remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so those settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin and the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides.
 
-The `PROTECTED_PATHS` default leaves out daily notes kept in the vault root, or in Obsidian's **Default location for new notes** folder when Daily notes' **New file location** is empty, because protecting either would protect every other note there.
+When your daily notes live in the vault root, or in the **Default location for new notes** folder because Daily notes' **New file location** is empty, the `PROTECTED_PATHS` default does not protect them, since protecting that folder would protect every other note in it.
 
 ---
 
@@ -392,16 +390,14 @@ The `PROTECTED_PATHS` default leaves out daily notes kept in the vault root, or 
 
 Vault Cortex writes to personal notes — the file safety layer is built to prevent corruption, not just errors.
 
-- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move creates its destination with `link()` (POSIX no-clobber), closing the TOCTOU window; on Windows (`WINDOWS_MODE=true`), where hard links aren't available, the destination is reserved empty for an instant instead.
+- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move, and a new file from `vault_write_file`, create their destination with `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
-- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, or is refused when the block isn't properties the server can keep, leaving the note unchanged and saying how to repair it.
+- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value; a block the server can't keep is refused, with the note unchanged and a repair path in the error.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
 - **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted directly, matching Obsidian, so plugin configs and their API keys stay out of reach.
-- **Deletes follow Obsidian's "Deleted files" setting:**
-  - without Obsidian Sync, the default setting moves a deleted note or file to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`. The server clears only what it trashed; "Move to Obsidian trash" keeps a file until you empty the folder, and "Permanently delete" removes it for good
-  - with Obsidian Sync, a delete is permanent on every device, and recovery is Sync's version history
+- **Deletes follow Obsidian's "Deleted files" setting** — under its default, a note or file deleted without Obsidian Sync can be restored from the vault's `.trash/` folder, and with Sync from Sync's version history ([Files → Delete](#files) has both cases).
 - **Protected folders** — notes and files in `PROTECTED_PATHS` (by default the memory folder and the daily notes folder) can't be deleted, and no note moves out of or into them.
-- **Read-only mode** — `READONLY_MODE=true` hides every tool that edits the vault, so a connected client can read and search but never change a note or file.
+- **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
 - **Hardened runtime** — parameterized, FTS5-sanitized search queries; vault content in prompts wrapped as data with closing-tag escaping; a non-root user, a PID 1 init, a digest-pinned base image and no package managers in the runtime image.
 
 See [ARCHITECTURE.md → Data Integrity](./ARCHITECTURE.md#data-integrity) for the mechanism behind each guarantee and [SECURITY.md → Runtime Hardening](./SECURITY.md#runtime-hardening) for how each part of the server is hardened.
@@ -410,7 +406,7 @@ See [ARCHITECTURE.md → Data Integrity](./ARCHITECTURE.md#data-integrity) for t
 
 ## Authentication
 
-For a server with read/write access to personal notes, authentication is not optional. Vault Cortex implements OAuth 2.1 with Authorization Code and PKCE, dynamic client registration and refresh-token rotation. The [reference AWS deployment](#deployment-options) (SST) adds defense-in-depth: requests are validated at two independent layers (API Gateway Lambda authorizer + Express middleware). Per [BlueRock's 2026 MCP security analysis](https://www.bluerock.io/use-cases/safely-adopt-mcp), only 8.5% of MCP servers implement OAuth; 41% have no authentication at all.
+For a server with read/write access to personal notes, authentication is not optional. Vault Cortex implements OAuth 2.1 with Authorization Code and PKCE, refresh-token rotation and dynamic client registration, so no Client ID or Secret is typed by hand. The [reference AWS deployment](#deployment-options) (SST) adds defense-in-depth: requests are validated at two independent layers (API Gateway Lambda authorizer + Express middleware). Per [BlueRock's 2026 MCP security analysis](https://www.bluerock.io/use-cases/safely-adopt-mcp), only 8.5% of MCP servers implement OAuth; 41% have no authentication at all.
 
 Two methods:
 
@@ -418,8 +414,6 @@ Two methods:
 | ----------------- | -------------------------------------------------------- | ---------------------------------------------- |
 | **OAuth 2.1**     | Claude Desktop, Claude Code, claude.ai, any OAuth client | JWT (HS256), 6h access, 60-day sliding refresh |
 | **Static bearer** | MCP Inspector, curl                                      | Raw `MCP_AUTH_TOKEN`                           |
-
-OAuth uses dynamic client registration — no manual Client ID or Secret needed.
 
 Access tokens are bound to your server's URL, so a token minted for one deployment is never accepted by another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
 
@@ -501,7 +495,7 @@ they are announced, and how the server and CLI versions relate.
 
 ## Acknowledgments
 
-Obsidian sync is powered by [obsidian-headless](https://obsidian.md/help/headless) — containerization approach inspired by [@Belphemur](https://github.com/Belphemur)'s [obsidian-headless-sync-docker](https://github.com/Belphemur/obsidian-headless-sync-docker). The `:remote` image's s6-overlay supervision scaffolding was absorbed from that project's [maintained fork](https://github.com/aliasunder/obsidian-headless-sync-docker) and now lives in this repo.
+Obsidian Sync is powered by [obsidian-headless](https://obsidian.md/help/headless) — containerization approach inspired by [@Belphemur](https://github.com/Belphemur)'s [obsidian-headless-sync-docker](https://github.com/Belphemur/obsidian-headless-sync-docker). The `:remote` image's s6-overlay supervision scaffolding was absorbed from that project's [maintained fork](https://github.com/aliasunder/obsidian-headless-sync-docker) and now lives in this repo.
 
 The hybrid search pipeline draws on patterns from [@tobi](https://github.com/tobi)'s [qmd](https://github.com/tobi/qmd) — RRF fusion with rank bonuses, position-aware score blending for cross-encoder reranking, content-hash gating, and heading-aware chunking.
 
