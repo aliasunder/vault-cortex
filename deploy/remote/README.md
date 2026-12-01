@@ -23,7 +23,7 @@ container runtime works in place of Docker.
   installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`). 2 GiB of
   memory handles semantic search for a typical vault, and 4 GiB adds headroom
   for concurrent search and larger vaults. Keyword-only search
-  (`EMBEDDING_ENABLED=false`) runs in less
+  (`EMBEDDING_ENABLED=false`) runs in less memory
 - An [Obsidian Sync](https://obsidian.md/sync) subscription
 - A domain name or public IP address for your server
 
