@@ -1265,7 +1265,8 @@ running `get-sync-token` on their own computer.
 ```mermaid
 flowchart TD
     A["init-check-auth"] -->|token found| B["normal boot:<br/>login → sync-setup →<br/>first sync → MCP server"]
-    A -->|no working token| C["setup mode"]
+    A -->|no token| C["setup mode"]
+    B -->|token file keeps failing at login| C
     C --> D["/setup sign-in page<br/>on :8000"]
     D -->|owner signs in| E["token written<br/>to volume"]
     E --> F["container exits 1"]
