@@ -334,7 +334,7 @@ Tools are model-driven — the assistant calls them. **Prompts** are workflows _
 
 `memory-review` is hidden when `MEMORY_ENABLED=false`, `READONLY_MODE=true` or `DISABLED_TOOLS` includes `vault_update_memory`.
 
-Prompts adapt to your configuration and work for any vault out of the box.
+Prompts adapt to your configuration and work for any vault out of the box; `max_chars` caps the content a prompt embeds, for clients with payload limits.
 
 > **Client support:** Prompts work in Claude Desktop (Chat and Cowork — via the **+** menu under your connector), Claude Code (slash commands), and OpenCode. Support in other clients (Cursor, Windsurf) varies — see the [MCP clients matrix](https://modelcontextprotocol.io/clients) for the latest.
 
@@ -396,7 +396,7 @@ Vault Cortex writes to personal notes — the file safety layer is built to prev
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
 - **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, or is refused when the block isn't properties the server can keep, leaving the note unchanged and saying how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
-- **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach.
+- **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted directly, matching Obsidian, so plugin configs and their API keys stay out of reach.
 - **Deletes follow Obsidian's "Deleted files" setting:**
   - without Obsidian Sync, the default setting moves a deleted note or file to the vault's `.trash/` folder, where moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`. The server clears only what it trashed; "Move to Obsidian trash" keeps a file until you empty the folder, and "Permanently delete" removes it for good
   - with Obsidian Sync, a delete is permanent on every device, and recovery is Sync's version history
