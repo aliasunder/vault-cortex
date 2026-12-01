@@ -34,7 +34,7 @@ type SetupRoutesOptions = {
   tokenFilePath: string
   obsidianApiBaseUrl: string
   /** Set when a token already on the volume kept failing to log in at boot. */
-  savedLoginRejected: boolean
+  savedLoginFailed: boolean
   /** Lets the page name the platform's settings tab; undefined keeps the
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
@@ -67,7 +67,7 @@ export const createSetupRoutes = ({
   vaultPassword,
   tokenFilePath,
   obsidianApiBaseUrl,
-  savedLoginRejected,
+  savedLoginFailed,
   hostingPlatform,
   trustForwardedHops,
   onSetupComplete,
@@ -164,7 +164,7 @@ export const createSetupRoutes = ({
         renderSetupPage({
           kind: "sign-in",
           error,
-          savedLoginRejected,
+          savedLoginFailed,
           insecureTransport: isInsecureTransport(req),
           hostingPlatform,
         }),

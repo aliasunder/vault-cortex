@@ -3,7 +3,7 @@ import { renderSetupPage } from "../setup-page.js"
 
 const SIGN_IN = {
   kind: "sign-in" as const,
-  savedLoginRejected: false,
+  savedLoginFailed: false,
   insecureTransport: false,
 }
 
@@ -31,7 +31,7 @@ describe("renderSetupPage — sign-in", () => {
   })
 
   it("explains a rejected saved login above the form", () => {
-    const html = renderSetupPage({ ...SIGN_IN, savedLoginRejected: true })
+    const html = renderSetupPage({ ...SIGN_IN, savedLoginFailed: true })
 
     expect(html).toContain(
       "Your saved Obsidian login stopped working. Sign in again to replace it.",

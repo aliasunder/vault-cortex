@@ -44,7 +44,7 @@ export type SetupView =
       kind: "sign-in"
       error?: string | undefined
       /** The saved login kept failing at boot — say so above the form. */
-      savedLoginRejected: boolean
+      savedLoginFailed: boolean
       /** The page arrived over plain HTTP from a non-local address. */
       insecureTransport: boolean
       hostingPlatform?: HostingPlatform | undefined
@@ -121,7 +121,7 @@ const tokenField = (settingsLocationPhrase: string): string => `<div class="fiel
 
 const renderSignIn = ({
   error,
-  savedLoginRejected,
+  savedLoginFailed,
   insecureTransport,
   hostingPlatform,
 }: Extract<SetupView, { kind: "sign-in" }>): string =>
@@ -129,7 +129,7 @@ const renderSignIn = ({
     "Connect Obsidian Sync",
     `<h1>Connect Obsidian Sync</h1>
   ${
-    savedLoginRejected
+    savedLoginFailed
       ? `<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>`
       : ""
   }

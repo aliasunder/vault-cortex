@@ -96,7 +96,7 @@ const startHarness = async ({
   api = {},
   vaultPasswordSet = false,
   vaultPasswordWrong = false,
-  savedLoginRejected = false,
+  savedLoginFailed = false,
   // Flags rather than optional values: an explicit `undefined` would take
   // the destructuring default and silently test the wrong thing.
   vaultNameUnset = false,
@@ -107,7 +107,7 @@ const startHarness = async ({
   api?: ApiScript
   vaultPasswordSet?: boolean
   vaultPasswordWrong?: boolean
-  savedLoginRejected?: boolean
+  savedLoginFailed?: boolean
   vaultNameUnset?: boolean
   publicUrlUnset?: boolean
   forwardedHeaderTrusted?: boolean
@@ -144,7 +144,7 @@ const startHarness = async ({
       vaultPassword,
       tokenFilePath,
       obsidianApiBaseUrl: fakeApi.baseUrl,
-      savedLoginRejected,
+      savedLoginFailed,
       hostingPlatform,
       trustForwardedHops: forwardedHeaderTrusted ? 1 : 0,
       onSetupComplete,
@@ -207,7 +207,7 @@ describe("GET /setup", () => {
   })
 
   it("mentions the rejected saved login when the boot chain reported one", async () => {
-    const harness = await startHarness({ savedLoginRejected: true })
+    const harness = await startHarness({ savedLoginFailed: true })
 
     const html = await (await fetch(`${harness.baseUrl}/setup`)).text()
 
