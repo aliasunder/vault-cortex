@@ -426,7 +426,7 @@ Search indexes file content, cut to 100 KiB before FTS insertion. Each kind is i
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
-**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the four file tools ([Tool gating](#mcp-tools)); the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
+**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the four file tools ([Tool gating](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
 
 ### Tasks
 
