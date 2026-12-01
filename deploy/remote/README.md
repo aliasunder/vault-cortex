@@ -10,10 +10,10 @@ the Obsidian Sync process and the MCP server, supervised together so both
 restart automatically
 ([how the container is put together →](../../ARCHITECTURE.md#container-startup)).
 The CLI, the Compose file and the spelled-out `docker run` command below all
-produce the same container, restart policy, log rotation and health check
-included, and Podman or any OCI-compatible container runtime works in place
-of Docker. A hosting platform that allows one volume uses the single-volume
-variant of that command.
+produce the same container — restart policy, log rotation and health check
+included. Podman or any OCI-compatible container runtime works in place of
+Docker. A hosting platform that allows one volume runs the same image in the
+single-volume layout under [Setup](#setup).
 
 **Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Troubleshooting](#troubleshooting)
 
@@ -105,7 +105,7 @@ cp .env.example .env
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                     |
 | `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below) |
-| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or leave it empty to sign in through the `/setup` page after starting. The `OBSIDIAN_AUTH_TOKEN` row under [Configuration](#configuration) covers switching accounts                 |
+| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or empty to sign in through the `/setup` page after starting                                                                                                                         |
 | `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                          |
 
 **6. Start the server:**
@@ -126,10 +126,9 @@ and serves the `/setup` sign-in page instead
 ([Sign in to Obsidian Sync](#sign-in-to-obsidian-sync)); after you sign in
 there it restarts and performs this first sync.
 
-With the default two-way sync, if the first sync can't complete on a
-brand-new setup, the server stops instead of starting with an incomplete
-vault, and Docker retries automatically. On
-later boots a catch-up sync runs before the server starts.
+On a brand-new setup with the default two-way sync, a first sync that can't
+complete stops the server instead of starting it with an incomplete vault,
+and Docker retries automatically. On later boots a catch-up sync runs before the server starts.
 
 **docker run (no Compose):** The command the CLI runs for you, spelled out —
 for when you have neither Node.js nor Compose, invoke a different runtime
@@ -591,8 +590,8 @@ For each install:
 ### Another vault's Sync setup
 
 The container keeps an Obsidian Sync setup in its `obsidian_config` volume,
-or the `config` folder of a single volume. That setup is the record of which vault in your
-account it syncs. When that setup is for a different vault than `VAULT_NAME`,
+or the `config` directory of a single volume. That setup is the record of
+which vault in your account it syncs. When that setup is for a different vault than `VAULT_NAME`,
 the container stops before it syncs or changes anything, because starting
 would merge the two vaults' notes through Obsidian Sync. `docker logs` then
 shows:
@@ -746,12 +745,12 @@ delete and move work on them, and orphan results (`vault_find_orphans`) can
 list them. Protecting or excluding that folder would also cover every other
 note in it.
 
-If the settings can't sync — or you use the Periodic Notes plugin, whose
-settings `daily-notes.json` doesn't hold — set `DAILY_NOTES_FOLDER` (any
+If the settings can't sync, or you use the Periodic Notes plugin, whose
+settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (any
 vault-relative path: `Journal`, `Planner/Daily`, or `/` for the vault root)
 and `DAILY_NOTES_FORMAT` (same tokens as Obsidian's date format setting) in
-`.env`. You can set one or both — a set value always wins over the config
-file. A value you leave unset while `daily-notes.json` hasn't reached the
+`.env`. You can set one or both, and a set value always wins over
+`daily-notes.json`. A value you leave unset while `daily-notes.json` hasn't reached the
 server comes from the fallbacks: the `Daily Notes` folder and `YYYY-MM-DD`.
 
 A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,

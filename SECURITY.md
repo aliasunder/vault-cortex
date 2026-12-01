@@ -95,9 +95,9 @@ mechanism-level detail.
   (`.obsidian/`, `.trash/`, dotfiles) before filesystem access — every
   read, write, move, and delete refuses hidden paths, matching Obsidian,
   which ignores them entirely. This also keeps any third-party API keys
-  community plugins store in `.obsidian/plugins/*/data.json` out of reach of
-  any path a compromised MCP token can name (the last bullet in this list
-  covers a visible symlink) — relevant in the default remote
+  community plugins store in `.obsidian/plugins/*/data.json` out of a
+  compromised MCP token's reach unless a visible symlink leads there, the
+  case the last bullet in this list covers — relevant in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
   the server whenever the desktop pushes them.
 - The search index and OAuth databases live outside the vault (the
@@ -111,12 +111,13 @@ mechanism-level detail.
 - `vault_read_file` returns any visible non-markdown file whose bytes are
   UTF-8 text, whatever its extension, so a credential kept in a visible vault
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
-  When it is a text format search indexes (`.txt`, `.json`, `.yaml` and the
-  others README → Files lists), its first 100 KiB is searchable too, so
-  `vault_search` returns snippets from it; `FILE_TOOLS_ENABLED=false` removes
-  both the file tools and file-content search.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
+- Search indexes the first 100 KiB of each visible text file in the formats
+  README → Files lists (`.txt`, `.json`, `.yaml` among them), so
+  `vault_search` returns snippets of a credential kept in one.
+  `FILE_TOOLS_ENABLED=false` removes the file tools and file-content search
+  together.
 - On the `:remote` image, the default `SYNC_FILE_TYPES` downloads the text
   files of every device that has **Sync all other types** turned on.
   `SYNC_FILE_TYPES=image,audio,video,pdf` keeps new ones off the server.
@@ -341,8 +342,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 When the `:remote` image starts without a working Obsidian Sync token —
 none set, or the Sync client rejected the saved one — it serves a `/setup`
 page where the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer. Every other path sends a
-browser to `/setup`. The sign-in form is served only until the server has a
+running `get-sync-token` on their own computer. Besides `/setup` and
+`/healthz`, every path redirects a browser to `/setup` and answers any other
+client with 503. The sign-in form is served only until the server has a
 token the Sync client accepts:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
@@ -372,9 +374,9 @@ token the Sync client accepts:
 
 ### OAuth consent requests
 
-`/authorize` needs no sign-in, so the consent page bounds what it
-discloses, how many requests it holds in memory while the owner decides,
-and where an error can send a visitor:
+`/authorize` needs no sign-in, so the server names the destination before
+approval, bounds the consent requests it holds in memory while the owner
+decides, and never redirects on an error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   address Approve sends access to, or the whole address for one without a
@@ -407,10 +409,10 @@ and where an error can send a visitor:
   send no `Origin`; a browser page on another site does, so a page cannot
   reach a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
-  `MCP_AUTH_TOKEN` is under 32 characters, 30 requests a minute that were
-  answered 401 or are still unanswered, from one client IP (an IPv6 client by its /56) turn into 429 for the rest of
-  that minute, valid tokens from that IP included, and the server warns at
-  boot. A generated token (every install guide makes one of 256 random
+  `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
+  client by its /56) has 30 requests in a minute answered 401 or still
+  unanswered, that IP gets 429 for the rest of that minute, valid tokens
+  included, and the server warns at boot. A generated token (every install guide makes one of 256 random
   bits) cannot be guessed, so the limiter stays off and no one sharing the
   owner's IP or proxy can lock the owner's clients out
 - **Sessions expire** — an MCP session idle for 24 hours closes, and the

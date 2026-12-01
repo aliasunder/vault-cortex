@@ -59,8 +59,8 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **Gating never touches search, indexing or the file watcher.** `READONLY_MODE` and `DISABLED_TOOLS` decide which tools are served, and the index database sits outside the vault, so it is written in every mode ([MCP Tools](#mcp-tools)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a create links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, a create reserves the path empty and renames over it, so a new file alone can be seen empty for an instant ([Data integrity](#data-integrity)).
-- **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions, the `.obsidian/` config readers and the memory store's own file paths, carry their own guards, which the same section names ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
+- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a create links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, a create reserves the path empty and renames over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
+- **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** A settings file that exists but cannot be read refuses the delete or move it protects, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the process that parses PDFs.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
@@ -206,17 +206,17 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Body edits** write the block back as written, with LF line breaks, so they accept any block: the five body-edit tools, both memory writes, and a move that changes links only in note bodies.
 - **Rewrites** of the properties refuse a block they would lose: invalid YAML, a list, a single value, or a value with an explicit YAML tag. They are `vault_update_properties` merges, `vault_write_note` overwrites, the task tools (which write the note back from its parsed properties), and a move that must change a link inside the block. A move reads a block that is not valid YAML as no properties, as Obsidian does, so it rewrites that note's body links and leaves the links inside the block as they were.
 - **Results** are checked unless the write keeps the block as written: a write is refused when the note would open with a block the server could not read or keep. With no properties to write, a body that starts with `---` lines becomes the properties block. This happens with a `vault_write_note` body that starts that way (when no properties are passed or kept from an overwritten note, or every key is set to `null`), an edit to a note without a properties block that removes the text above such lines (deleting a heading that sits above them), or a call that removes every property.
-- **Refusals** carry the YAML parser's own message, with the line and column when it reports a position, plus a repair path keyed on the served tools: `vault_read_note` and `vault_update_properties` with `replace: true`, which writes the whole block without parsing the old one (and `vault_patch_note` when the block may hold prose to put back), or Obsidian when any of them is not served; a write that would open the note with such a block is told the ways around it instead.
+- **Refusals** carry the YAML parser's own message, with the line and column when it reports a position, plus a repair path keyed on the served tools: `vault_read_note` and `vault_update_properties` with `replace: true` (and `vault_patch_note` when the block may hold prose to put back), or Obsidian when any of them is not served; a write that would open the note with such a block is told the ways around it instead.
 - **YAML comments** survive body edits. A rewrite of the properties writes the block from its parsed values, so it drops any comments, and a block holding only comments reads as no properties and is written back as none.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the file is never read.
+`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
 `vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved note gets the note's new path. Obsidian opens a file card by its exact path, so a card that names the note any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes, so a move changes no link that still resolves as written
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes
 
 ### Search
 
@@ -258,7 +258,8 @@ Every tag query reads both tag columns (see **Body tags column** below): `vault_
     - the pass and the file watcher (`search/file-watcher.ts`) each write a parse result only while the note version they read is still current
     - when the worker cannot start, or on SIGTERM, every note keeps its stored tags; `BodyTagParseResult` in `search/body-tag-parser.ts` documents the result kinds and their handling
 - **Other properties:** every unpromoted key lives in a JSON `properties` column — functional for any schema, but without dedicated columns. The property queries match a key as data through `json_each` over that column, never as a JSON path, so a property named `a.b` or `k[0]` is matched like any other. Array values are unpacked via `json_each`, so scalar and list properties both match.
-  Property queries count and match values by these rules:
+
+Property queries count and match values by these rules:
 
 - **Listing values:** `vault_list_property_values`, and the `sample_values` in `vault_list_property_keys`, count each value by the text the tool returns. The number `1` and the text `"1"` both return `"1"`, so they share one count; the text `"1.0"` keeps its own. Counting happens before `limit` and sample selection apply, and each item of a list property counts on its own.
 - **Matching a value:** `vault_search_by_property` matches text exactly. A value written as a whole, finite number in [YAML 1.2 core schema](https://yaml.org/spec/1.2.2/#1032-tag-resolution) form (`4`, `-0.5`, `1e3`, `0x1F`, `0o17`) also matches stored numbers equal to it as [JavaScript numbers](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number#number_encoding). So `"04"` matches the number `4` and the text `"04"`, but not the text `"4"`. Checkbox values match only `"1"` and `"0"`.
@@ -270,7 +271,8 @@ Every tag query reads both tag columns (see **Body tags column** below): `vault_
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
-  Three further rules follow from the resolved folder and format:
+
+Three further rules follow from the resolved folder and format:
 
 - **Month and weekday names:** a format with `MMMM` or `dddd` writes and matches them in English, whatever Obsidian's app language is
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
@@ -321,9 +323,9 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
-**Auto-initialization:** startup seeds the memory folder from `templates/memory/` when the folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, before the file watcher starts and the index is built, and `vault_update_memory` creates a missing file or section on write — a new file gets a placeholder scope callout, a new section heading gets "(newest first)" — so growth beyond the seeded structure needs no manual setup.
+**Auto-initialization:** startup seeds the memory folder from `templates/memory/` when the folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, and `vault_update_memory` creates a missing file or section on write — a new file gets a placeholder scope callout, a new section heading gets "(newest first)" — so growth beyond the seeded structure needs no manual setup.
 
-**Listing:** `vault_list_memory_files` lists only the files a memory tool can name. `memoryFilePath` refuses the names [Memory file name rejection](#path-traversal--boundary-enforcement) lists, among them hidden names and a file named `Opinions.md.md`, so the listing skips them too, whether or not a file has frontmatter or a scope callout.
+**Listing:** `vault_list_memory_files` lists only the files a memory tool can name, so it skips hidden files and a file whose name ends in `.md` twice (`Opinions.md.md`), whether or not a file has frontmatter or a scope callout; [Memory file name rejection](#path-traversal--boundary-enforcement) has the name rules.
 
 ### Link queries
 
@@ -363,7 +365,7 @@ Link queries use a `links` table populated during indexing:
 | `vault_delete_file` | `path, prune_empty_folders?`      | destructiveHint |
 | `vault_list_files`  | `folder?, extensions?, limit?`    | readOnlyHint    |
 
-`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. The kind comes from `obsidian-markdown/file-kinds.ts`, which maps the lowercased extension (so `Report.PDF` is a PDF) and which reads, writes, indexing, the note mover and the link tools all share. The representations are these:
+`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the note mover and the link tools all take the kind from it. The representations are these:
 
 1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes. Oversized images go through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor; sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
 2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Parsing is lenient — a leading byte-order mark is skipped, unknown properties are ignored and malformed entries are skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. The outline is indexed and the cards' links go to the link graph (table below).
@@ -394,7 +396,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Beneat
 - **The path and content checks run before any file access,** and the checks of what already sits at the path run inside the fail-fast write lock.
 - **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Under `WINDOWS_MODE` the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
-`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step; each wrapper checks its own side of the `.md` boundary on the canonical path before calling the core, because canonicalizing drops a trailing separator, so `owned.md\` would otherwise reach the file wrapper as a note.
+`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note.
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
@@ -559,9 +561,11 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher in a holding mode before `rebuildFromVault` runs, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read. Three rules hold that order together:
 
-- **Vault content reaches the index by one route** (a tool's vault write reaches it as a watcher event), so while the watcher holds, no vault change is indexed while the rebuild reads.
+- **The watcher holds the only other route.** A tool's vault write reaches the index as a watcher event, so nothing indexes a vault change during the rebuild's read.
 - **A live change beats the startup batch.** Once the rebuild returns, the watcher goes live and one batch re-reads the held paths from disk under the rebuild's own file-read bound (`INDEXING_FILE_READ_CONCURRENCY` in `search-index.ts`), ordered so that a live change which indexes a held path wins over the batch's older read; `applyHeldChanges` carries the ordering constraints. Each held PDF gets its file-name row and joins the PDF pass's queue.
 - **Listening is not held past a deadline.** The server accepts requests once the batch has written its non-PDF files, or at `DEFAULT_HELD_CHANGES_DEADLINE_MS` when a Sync backlog makes the batch longer; the batch then finishes in the background, so a live change that indexes a held path can finish just after the server starts.
+
+A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Before the reset, the rebuild drops vectors whose chunk or memory-entry row is gone, so they take no nearest-neighbour slots from live vectors. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector; a chunk whose text already has a vector elsewhere in the same note or file gets that vector copied, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
@@ -572,10 +576,10 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a tool call that outlasts the cap shares the thread with one model call. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a tool call that outlasts the cap is delayed by one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
 - The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
-**Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under `CHUNK_THRESHOLD_TOKENS` body tokens) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A long note splits by heading in `chunker.ts`, and a split that yields no fragment falls back to one chunk:
+**Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under `CHUNK_THRESHOLD_TOKENS` body tokens) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
 - **Two views per note:** each top-level heading spans its full subtree (the aggregate view, so child text embeds twice); deeper headings own only the lines above the next heading of any level (the disjoint leaf view)
 - **Chunk prefixes:** every fragment starts with the note title, followed by the note's aliases when it has any (`Avery Quinn (also known as Avery, Mom)`), so the embedder and the reranker see a note's other names; section fragments add a `Section:` line naming the heading's ancestor path, cut to the remaining token budget from the leading end so the deepest segments stay
@@ -586,7 +590,7 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 
 **Vector schema:** note chunks and file-content chunks, each with their sqlite-vec vectors, live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory).
 
-**New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`). The other chokidar gap stays open: a file created after the watcher starts and deleted within the 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
+**New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
 
 **Indexing pipeline (startup + incremental):**
 
@@ -653,13 +657,14 @@ The reference deployment: API Gateway terminates TLS and authenticates at the
 edge, fronting a Lightsail instance that runs the `:remote` container — all
 provisioned via SST (`sst.config.ts` is the full IaC). The subsections cover
 the reference deployment's edge (the Lambda authorizer, hardening,
-durability), the server's own auth and container startup, which run in every
-deployment, and the app-level [data integrity](#data-integrity) guarantees. The
+durability), the server's own auth, which runs in every deployment, the
+`:remote` image's container startup, and the app-level
+[data integrity](#data-integrity) guarantees. The
 [Component Diagram](#component-diagram) shows how the pieces connect.
 
 ### Auth: OAuth 2.1 + defense in depth
 
-Two authentication methods, each validated by Express in every deployment and again by the Lambda authorizer in the reference deployment:
+The server accepts two authentication methods, each validated by Express in every deployment and again by the Lambda authorizer in the reference deployment:
 
 | Method                                | Used by                                                  | Token format                | Lifetime                                   |
 | ------------------------------------- | -------------------------------------------------------- | --------------------------- | ------------------------------------------ |
@@ -866,7 +871,7 @@ proxy-trust config:
 - Whichever setting supplies the client IP, an IPv6 client is keyed by its
   /56, because one host often holds a /64 and could otherwise get a fresh
   bucket for every address in it. The setup page's own 5-per-minute limiter
-  ([Setup mode](#setup-mode)) keys the same way.
+  keys the same way.
 
 The custom `extractClientIp` key generator replaces express-rate-limit's
 default one, so the library's proxy-header checks, which live in that
@@ -975,8 +980,9 @@ graph LR
    Sync client would silently ignore, or when the volume's Sync setup is for
    a different vault than `VAULT_NAME` (`check-sync-vault`), so two vaults
    are never merged through Obsidian Sync. It stops the boot after
-   `ob sync-setup` when `SYNC_MODE` fails to apply, so the client never
-   syncs in a mode other than the one requested.
+   `ob sync-setup` when the setup the client would use is not
+   `VAULT_NAME`'s, or when `SYNC_MODE` fails to apply, so the client never
+   syncs another vault or in a mode other than the one requested.
 
 2. **`svc-obsidian-sync`** — bidirectional Obsidian Sync
    (`ob sync --continuous`). Stores sync state in the config volume at
@@ -1018,8 +1024,9 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
     would delete them everywhere, and while the memory bootstrap could
     still write templates over real files (two-way sync, memory enabled,
     memory folder absent); otherwise it warns and continues while
-    continuous sync retries, so under two-way sync the bootstrap check never
-    runs without the real memory folder on disk.
+    continuous sync retries. Under two-way sync, either the real `About Me/`
+    files are on disk when the bootstrap check runs, or the container
+    refuses to start.
 
 #### Setup mode
 
@@ -1226,7 +1233,7 @@ Docker hardening, and durability seatbelts above.
     `Plan 2.md`, …); after `TRASH_NAME_SUFFIX_LIMIT` numbered names the
     delete fails with an error the vault owner can act on, instead of
     trying names without end.
-  - The setting is read from `.obsidian/app.json` on every delete
+  - Without Sync, the setting is read from `.obsidian/app.json` on every delete
     (`trash-config.ts`). A missing file, or a missing or unknown `trashOption`, means
     `system`; a file that exists but cannot be read or parsed refuses the
     delete, because a `system` fallback could let the sweep remove a note
@@ -1290,12 +1297,13 @@ Docker hardening, and durability seatbelts above.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
   validation rejects absolute paths, traversal (`..`), and blank names
   before they reach any file operation.
-- **Memory file name rejection** (`memory-store.ts`):
-  `memoryFilePath()` rejects `/` and `\` in memory file names — a name
-  like `../../outside` cannot escape the memory directory — leading dots,
-  which would create hidden files (memory paths are built via `join`,
-  bypassing `resolveSafePath`'s hidden-path guard), and a name ending in
-  `.md`, which the tools add themselves.
+- **Memory file name rejection** (`memory-store.ts`): `memoryFilePath()`
+  builds paths via `join`, bypassing `resolveSafePath`'s hidden-path guard,
+  and rejects three kinds of name:
+  - one holding `/` or `\`, so `../../outside` cannot escape the memory
+    directory
+  - one starting with a dot, which would create a hidden file
+  - one ending in `.md`, which the tools add themselves
 - **Protected paths**: `PROTECTED_PATHS` (default: `MEMORY_DIR` plus the
   daily notes folder, resolved from `DAILY_NOTES_FOLDER`, then
   `.obsidian/daily-notes.json`, then `Daily Notes`; none for a vault-root

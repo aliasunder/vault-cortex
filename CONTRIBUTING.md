@@ -50,8 +50,7 @@ to get started.
    npm run build
    ```
 
-   The full suite CI runs is
-   `npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build`.
+   CI runs more checks than these; the [README's Development section](./README.md#development) gives the full command.
 
 `npm test` runs the full suite: unit tests for individual modules, and
 integration tests that boot a real server as a child process and call
@@ -570,14 +569,14 @@ settings until their owners redeploy.
 ## Adding a hosting platform
 
 Before adding a hosting platform, confirm it runs the image's entrypoint as
-PID 1, which s6-overlay v3 requires:
+PID 1, which s6-overlay v3 requires. Deploy the `:remote` image there with
+only `MCP_AUTH_TOKEN` set, then read the container log:
 
-1. Deploy the `:remote` image there with no variables set.
-2. Read the container log. A platform that injects its own init stops at
-   `s6-overlay-suexec: fatal: can only run as pid 1`.
-3. A platform that passes reaches the init scripts; with no Sync token,
-   `init-check-auth` puts the container in setup mode, and `/healthz`
-   answers `{"ok":true,"mode":"setup"}`.
+- A platform that injects its own init stops at
+  `s6-overlay-suexec: fatal: can only run as pid 1`.
+- A platform that passes reaches the init scripts, where `init-check-auth`
+  finds no Sync token and selects setup mode, and `/healthz` answers
+  `{"ok":true,"mode":"setup"}`.
 
 ## License
 

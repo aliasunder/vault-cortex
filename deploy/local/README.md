@@ -232,8 +232,7 @@ The server runs these startup tasks on every boot:
    or deleted while the server started.
 
 Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for both setup methods; an install with
-its own `INSTANCE_NAME` uses that name in place of `vault-cortex`:
+behavior). The command is the same for both setup methods:
 
 ```bash
 docker restart vault-cortex
@@ -319,8 +318,9 @@ For each install:
 - **Use its name in `docker` commands.** The commands in this guide that name
   the container or its volume (`docker logs vault-cortex`,
   `docker restart vault-cortex`, `docker stop vault-cortex`,
-  `vault-cortex_mcp_data`) take the install's `INSTANCE_NAME` instead, for
-  example `docker logs work` and `work_mcp_data`.
+  `docker volume rm vault-cortex_mcp_data`) take the install's
+  `INSTANCE_NAME` instead, for example `docker logs work` and
+  `docker volume rm work_mcp_data`.
 
 ## Windows (Docker Desktop)
 
@@ -397,7 +397,7 @@ links), for notes and for other files alike:
   your vault, the same fallback Obsidian itself uses when a system trash isn't
   available. The server removes what it moved there after 30 days
   (`TRASH_RETENTION_DAYS` in `.env` changes the window, and `none` keeps
-  them forever). Anything you or Obsidian put in `.trash`, and notes the
+  everything it moved there). Anything you or Obsidian put in `.trash`, and notes the
   server trashed with version 0.54.11 or earlier, stay until you empty the
   folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
   most Linux file managers shows it.
@@ -415,14 +415,17 @@ format set in Obsidian's Daily notes options. The server reads them from
 `.obsidian/daily-notes.json` in your vault folder, so there is nothing to set
 up; changes you make in Obsidian apply on the next call.
 
-The folder and format the server uses depend on that file:
+The folder the server looks in depends on that file:
 
-| In `daily-notes.json`                                                                                    | Folder and format the server uses                                          |
+| In `daily-notes.json`                                                                                    | Folder the server uses                                                     |
 | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| The file is missing or unreadable                                                                        | `Daily Notes`, with the `YYYY-MM-DD` filename format                       |
+| The file is missing or unreadable                                                                        | `Daily Notes`                                                              |
 | **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links) |
 | **New file location** is empty and **Default location for new notes** is **Same folder as current file** | The vault root, as in Obsidian                                             |
 | **New file location** names a folder                                                                     | That folder                                                                |
+
+The filename format is the one set in Obsidian, or `YYYY-MM-DD` when the
+file is missing or unreadable.
 
 When daily notes land in the vault root, or in the **Default location for
 new notes** folder because **New file location** is empty, the
@@ -474,7 +477,7 @@ Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optio
 | `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                              | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                               |
 | `MAX_PDF_RENDER_PAGES`      | `5`                                           | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                      |
 | `SERVICE_DOCUMENTATION_URL` | the GitHub repo URL                           | URL returned in OAuth discovery metadata                                                                                                                                                                                                                                                                                                                                                        |
-| `TRUST_PROXY_HOPS`          | `0`                                           | Set `1` when exactly one proxy you control sits in front of the server (Caddy, nginx, Cloudflare Tunnel) and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For`. With `0`, `X-Forwarded-For` is ignored                                                                                                                               |
+| `TRUST_PROXY_HOPS`          | `0`                                           | Set `1` when exactly one tunnel or reverse proxy you control (Caddy, nginx, Cloudflare Tunnel) fronts the server and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For` rather than the proxy's. With `0`, `X-Forwarded-For` is ignored                                                                                               |
 | `TRUST_FORWARDED_HOPS`      | `0`                                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                                            |
 | `LOG_LEVEL`                 | `info`                                        | Logging verbosity: `debug`, `info`, `warn`, `error`                                                                                                                                                                                                                                                                                                                                             |
 | `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                                                                                              |
@@ -485,9 +488,9 @@ Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optio
 
 **"This sign-in can't continue" in the browser instead of the consent page.**
 Your MCP client saved login details the server no longer has. Deleting the
-server's volumes, with the **Stop and delete all volumes** commands under
-[Stop](#stop) or by starting a fresh install under a new name, resets the
-server's record of connected clients, so the client's saved login
+server's volumes (the **Stop and delete all volumes** commands under
+[Stop](#stop)) or starting a fresh install under a new name leaves the
+server without its record of connected clients, so the client's saved login
 no longer matches. The same happens when a sign-in was started more than an
 hour ago and never approved. That page lists these steps too. Clear the
 client's stored authorization for this server and reconnect so it registers
