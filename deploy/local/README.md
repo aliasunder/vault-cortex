@@ -38,7 +38,14 @@ What happens on first start:
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
 
-**1. Get the files.** Download this directory, or clone the repo and `cd deploy/local`.
+**1. Get the files:**
+
+```bash
+curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/local/docker-compose.yml
+curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/local/.env.example
+```
+
+Or clone the repo and `cd deploy/local`.
 
 **2. Create your `.env` file:**
 
@@ -67,9 +74,10 @@ Add `-d` to run in the background.
 
 The server listens at `http://localhost:8000/mcp`.
 
-- "Remote" refers to the connection type (HTTP, as opposed to a stdio process
-  the client launches itself) — this server still runs entirely on your
-  machine, and only this machine can reach it.
+- Some clients call this a "remote MCP server". "Remote" there names the
+  connection type (HTTP, as opposed to a stdio process the client launches
+  itself); this server still runs entirely on your machine, and only this
+  machine can reach it.
 - Claude Mobile and claude.ai web can't reach localhost — use the
   [remote quickstart](../remote/) for access from other devices. To connect
   apps on other computers in your home network, see
@@ -138,6 +146,9 @@ Bearer token.
 ```bash
 curl -H "Authorization: Bearer <your-token>" http://localhost:8000/mcp
 ```
+
+A `405` answer means the token was accepted (MCP clients use `POST`); `401`
+means it was not.
 
 ### Other computers on your network
 
@@ -397,9 +408,8 @@ links), for notes and for other files alike:
   your vault, the same fallback Obsidian itself uses when a system trash isn't
   available. The server removes what it moved there after 30 days
   (`TRASH_RETENTION_DAYS` in `.env` changes the window, and `none` keeps
-  everything it moved there). Anything you or Obsidian put in `.trash`, and notes the
-  server trashed with version 0.54.11 or earlier, stay until you empty the
-  folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
+  everything it moved there). Anything you or Obsidian put in `.trash` stays until you
+  empty the folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
   most Linux file managers shows it.
 - **"Move to Obsidian trash (.trash folder)"** — a deleted note or file
   moves to the same `.trash` folder and stays there until you empty it,
@@ -524,12 +534,13 @@ up a second vault? Give it its own name instead — see
    [Other computers on your network](#other-computers-on-your-network),
    including step 4, which applies the edits.
 2. On the other computer, open `http://<this computer's address>:8000/healthz`
-   in a browser. `{"ok":true}` means it reaches the server, so go to step 4.
+   in a browser. `{"ok":true}` means it reaches the server, so go to item 4 below.
 3. No answer? A firewall on this computer may block incoming connections.
-   Allow Docker through it, then try step 2 again.
+   Allow Docker through it, then try item 2 again.
 4. The page answers but sign-in fails? `PUBLIC_URL` in `.env` must match the
    address the client uses exactly, port included. Fix it, apply it as in
-   step 4 of that section, and reconnect the client.
+   step 4 of [Other computers on your network](#other-computers-on-your-network),
+   and reconnect the client.
 
 ## Building from source
 

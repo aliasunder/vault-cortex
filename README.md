@@ -61,7 +61,7 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, generates the auth token and config files, starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)).
+That's it — the CLI asks for your vault path, generates the config files and the MCP token (`MCP_AUTH_TOKEN`, the token you enter on the consent page), starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)).
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
@@ -95,7 +95,7 @@ Your vault on a server, kept current by Obsidian Sync, reachable from any MCP cl
 
 Every remote setup asks for your vault name and, if your vault is encrypted, its password.
 
-- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the Railway or Render guide shows where to find it.
+- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the Railway or Render guide shows where to find the token.
 - **Your own server:** the CLI also asks for your public URL, captures your Obsidian Sync token for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up.
 
 | **Setup**      | Railway                                                                                                                                                                             | Render                                                                                                                                                  | Self-hosted                                                  |
@@ -106,7 +106,7 @@ Every remote setup asks for your vault name and, if your vault is encrypted, its
 | **Pick it if** | You want the easier start — the template lands you in a configured project                                                                                                          | You want a flat, predictable bill                                                                                                                       | You already run a server or want full control                |
 | **Guide**      | **[Railway guide →](./deploy/railway/)**                                                                                                                                            | **[Render guide →](./deploy/render/)**                                                                                                                  | **[Remote guide →](./deploy/remote/)**                       |
 
-All three need an [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD/mo). Whichever you pick, your vault stays in plain Markdown in Obsidian Sync and on your devices; the container only holds a copy.
+All three need an [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD/mo).
 
 **The setup page.** Deploy without an Obsidian Sync token, and opening the server's URL in a browser lands on a sign-in page. Enter your Obsidian account credentials once (two-factor supported), and the server keeps only the Sync token Obsidian returns.
 
@@ -123,7 +123,7 @@ The [Vault Cortex CLI](./cli/) sets up the same container on any Linux box you r
 npx vault-cortex@latest init --mode remote
 ```
 
-That's it — the CLI asks for your public URL and vault name, signs you in to Obsidian to capture the Sync token, then starts the server ([CLI reference →](./cli/)).
+That's it — once you answer its questions, the CLI starts the server, and from then on it handles updates and restarts too ([CLI reference →](./cli/)).
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
@@ -138,7 +138,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) first, because the sign-in form sends your Obsidian password to the server, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)).
+Left `OBSIDIAN_AUTH_TOKEN` empty? Set up [HTTPS](./deploy/remote/#https-access) first, then sign in at `<PUBLIC_URL>/setup` ([full walkthrough →](./deploy/remote/#sign-in-to-obsidian-sync)); the sign-in form sends your Obsidian password to the server.
 
 </details>
 
@@ -165,7 +165,7 @@ claude mcp add --scope user --transport http vault-cortex http://localhost:8000/
 <details>
 <summary><strong>Claude Desktop</strong> (http URLs require the mcp-remote bridge)</summary>
 
-Claude Desktop's "Add custom connector" dialog accepts `https` URLs only. A remote server with a public `https` URL is added there with no file editing; a local or any other `http` server is registered in `claude_desktop_config.json` through the [mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge, and the [local guide](./deploy/local/#claude-desktop) has the config to paste.
+Claude Desktop's "Add custom connector" dialog accepts `https` URLs only. A remote server with a public `https` URL is added there with no file editing; a local or any other `http` server is registered in `claude_desktop_config.json` through the [mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge. The [local guide](./deploy/local/#claude-desktop) has the config to paste, and an `http` address other than localhost also needs mcp-remote's `--allow-http` flag.
 
 </details>
 
@@ -229,7 +229,7 @@ A layer that only grows is only useful if agents can retrieve the right entries 
 - **Topic recall** — `vault_memory_recall` retrieves every relevant entry across all memory files at once, matched by keyword and by meaning, oldest first. Ask "what do I think about X?" and get the current take plus the dated history of how it developed — no need to read entire files or guess which file holds what
 - **Grows without degrading** — a capped result keeps the most relevant entries rather than the most recent. A memory layer with 500 entries serves a targeted query as well as one with 50
 
-`vault_delete_memory` removes an entry that was wrong when it was written. Files that describe what's current rather than what has been true (routines, active commitments) can declare `entry-policy: living` in frontmatter; agents then also delete those files' expired entries, keeping the current-state picture accurate.
+`vault_delete_memory` is for an entry that was wrong when it was written; a changed view arrives as a new entry. Files that describe what's current rather than what has been true (routines, active commitments) can declare `entry-policy: living` in frontmatter; agents then also delete those files' expired entries, keeping the current-state picture accurate.
 
 The whole layer is optional — set `MEMORY_ENABLED=false` to hide the memory tools and skip the folder auto-creation entirely.
 
@@ -244,7 +244,7 @@ Task metadata lives in plain markdown — scattered across files, encoded in emo
 The task layer handles this so agents don't have to:
 
 - **Find** — filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
-- **Create** — add a correctly-formatted task in one step — description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items — under a heading at a chosen position, or nested under a parent task as a sub-task. On a Kanban board a sub-task takes no block ID, because the Kanban plugin would copy it over the card's own
+- **Create** — add a correctly-formatted task in one step, with description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items, under a heading at a chosen position or nested under a parent task as a sub-task. On a Kanban board a sub-task takes no block ID, because the Kanban plugin would copy it over the card's own
 - **Update** — reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
 - **Complete** — marking a task done stamps the completion date when the Tasks plugin's "Set done date" setting is on, and on a Kanban board moves the card to the done lane; marking it not done removes the date. Completion also runs the plugin's own behaviors:
   - a recurring task spawns its next occurrence, dates advanced the way the plugin computes them
@@ -265,9 +265,9 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **Text and data files** — TXT, SVG, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
 - **HTML pages and scripts** — read as their source text; a saved page is searchable by the text a browser shows, and Python, shell and PowerShell scripts by keyword. Any other UTF-8 file (`.js`, `.toml`, no extension) reads as text too, but stays out of search
 - **Browse** — the files in any non-hidden folder, with sizes and per-extension counts
-- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions; it keeps an attachment's for two weeks
-- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes follows Obsidian's "Deleted files" setting, as for a deleted note:
-  - without Obsidian Sync, the default "Move to system trash" puts it in the vault's `.trash/` folder, because the container has no system trash. Moving it back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
+- **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions
+- **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. Where it goes matches a deleted note:
+  - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 
 Search reads the first 100 KiB of text in each file, so a phrase deep in a long PDF or log can go unmatched even though the agent can open the file and read it. A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file.
@@ -390,13 +390,13 @@ When your daily notes live in the vault root, or in the **Default location for n
 
 Vault Cortex writes to personal notes — the file safety layer is built to prevent corruption, not just errors.
 
-- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move and a file `vault_write_file` creates both land at their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
+- **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move, and a new file written by `vault_write_file`, reach their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
-- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value. When the block is one the server can't keep, the rewrite is refused, the note stays unchanged and the error says how to repair it.
+- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, but not YAML comments. When the block is one the server can't keep, the rewrite is refused, the note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
-- **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted directly, matching Obsidian, so plugin configs and their API keys stay out of reach.
-- **Deletes follow Obsidian's "Deleted files" setting** — without Obsidian Sync, its default keeps a deleted note or file restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
-- **Protected folders** — notes and files in `PROTECTED_PATHS` (by default the memory folder and the daily notes folder) can't be deleted, and no note moves out of or into them.
+- **Paths stay inside the vault** — every path is resolved, then checked to sit inside the vault. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
+- **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a deleted note or file restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
+- **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. Daily notes kept in the vault root or the new-note folder are left out, as [Daily notes](#daily-notes) explains.
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
 - **Hardened runtime** — parameterized, FTS5-sanitized search queries; vault content in prompts wrapped as data with closing-tag escaping; a non-root user, a PID 1 init, a digest-pinned base image and no package managers in the runtime image.
 
@@ -430,7 +430,7 @@ Whichever path you pick, the server is replaceable and your vault isn't. Shut do
 | **Local**                | Your vault on your machine — free, no cloud                                                                        | [`deploy/local/`](./deploy/local/)                                            |
 | **Remote · one-click**   | Render or Railway — one persistent volume, no server to manage                                                     | [`deploy/render/`](./deploy/render/) · [`deploy/railway/`](./deploy/railway/) |
 | **Remote · self-hosted** | VPS + Obsidian Sync — access from any device                                                                       | [`deploy/remote/`](./deploy/remote/)                                          |
-| **Remote · AWS (SST)**   | IaC reference deployment — automated infra, defense-in-depth auth, [~$17–29 USD/mo all-in](./ARCHITECTURE.md#cost) | [`DEPLOY.md`](./DEPLOY.md)                                                    |
+| **Remote · AWS (SST)**   | IaC reference deployment — automated infra, defense-in-depth auth, [~$17–30 USD/mo all-in](./ARCHITECTURE.md#cost) | [`DEPLOY.md`](./DEPLOY.md)                                                    |
 
 Every path runs the same image, `ghcr.io/aliasunder/vault-cortex`: `:latest` is the MCP server alone, and `:remote` adds Obsidian Sync in the same container.
 
@@ -451,21 +451,15 @@ Built a deployment for another platform? Open a PR to add it here.
 ## Development
 
 ```bash
-# Run locally with hot reload
-mkdir -p .data && PUBLIC_URL=http://localhost:8000 MCP_AUTH_TOKEN=local-dev-token VAULT_PATH=~/Vault INDEX_DB_PATH=.data/index.db npm run dev:mcp
-
-# Tests
 npm test
-
-# Full check suite
-npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
 ```
 
 `npm test` includes integration tests that boot a real server and call every
 tool and prompt over HTTP — verifying auth enforcement, config-gated tool
 surfaces, write mutation integrity (each write is read back), and boot
 rejection on misconfiguration. See [SECURITY.md](./SECURITY.md#testing-verification)
-for the security-relevant coverage.
+for the security-relevant coverage, and [CONTRIBUTING.md](./CONTRIBUTING.md#development-modes)
+for the dev server and the full check suite.
 
 ---
 
@@ -507,8 +501,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, code conventions
 
 [MIT](./LICENSE)
 
-Running the `:remote` image requires an active Obsidian Sync subscription, because it **bundles**
-[`obsidian-headless`](https://github.com/obsidianmd/obsidian-headless) (the `ob` CLI). That CLI is
+Running the `:remote` image requires an active Obsidian Sync subscription, because the
+[`obsidian-headless`](https://github.com/obsidianmd/obsidian-headless) CLI (`ob`) it **bundles** syncs
+through Obsidian Sync. That CLI is
 **proprietary** — its `package.json` declares `"license": "UNLICENSED"` (© Dynalist Inc. / Obsidian).
 It is installed from public npm at build time, and the MIT license here does **not** cover it. The
 `:latest` (local) image contains no proprietary components.

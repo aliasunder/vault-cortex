@@ -50,7 +50,11 @@ to get started.
    npm run build
    ```
 
-   CI runs more checks than these; the [README's Development section](./README.md#development) gives the full command.
+   CI runs the full suite:
+
+   ```bash
+   npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
+   ```
 
 `npm test` runs the full suite: unit tests for individual modules, and
 integration tests that boot a real server as a child process and call

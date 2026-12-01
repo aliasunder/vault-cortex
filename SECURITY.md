@@ -96,10 +96,10 @@ mechanism-level detail.
   read, write, move, and delete refuses hidden paths, matching Obsidian,
   which ignores them entirely. This also keeps any third-party API keys
   community plugins store in `.obsidian/plugins/*/data.json` out of a
-  compromised MCP token's reach unless a visible symlink leads there, the
-  case the last bullet in this list covers — relevant in the default remote
+  compromised MCP token's reach, which matters in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
-  the server whenever the desktop pushes them.
+  the server whenever the desktop pushes them. A visible symlink into
+  `.obsidian/` is the exception; the last bullet in this list covers it.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
@@ -113,8 +113,9 @@ mechanism-level detail.
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
-- Search indexes the first 100 KiB of each visible text file in the formats
-  README → Files lists (`.txt`, `.json`, `.yaml` among them), so
+- Search indexes the first 100 KiB of each visible text file (`.txt`,
+  `.json`, `.yaml`, `.yml`, `.csv`, `.xml`, `.log`, `.svg`, `.base`, and HTML
+  pages and scripts), so
   `vault_search` returns snippets of a credential kept in one.
   `FILE_TOOLS_ENABLED=false` removes the file tools and file-content search
   together.
@@ -374,13 +375,14 @@ token the Sync client accepts:
 
 ### OAuth consent requests
 
-`/authorize` needs no sign-in, so the server names the destination before
-approval, bounds the consent requests it holds in memory while the owner
-decides, and never redirects on an error:
+`/authorize` and its consent form need no sign-in, so the server names the
+destination before approval, bounds the consent requests it holds and the
+submissions it accepts while the owner decides, and never redirects on an
+error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
-  address Approve sends access to, or the whole address for one without a
-  host, with a fixed description of the grant, so the owner approves a named
+  client's redirect address, where Approve sends access, or the whole address
+  when it has no host, with a fixed description of the grant, so the owner approves a named
   destination, never a bare client ID
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
@@ -412,7 +414,7 @@ decides, and never redirects on an error:
   `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
   client by its /56) has 30 requests in a minute answered 401 or still
   unanswered, that IP gets 429 for the rest of that minute, valid tokens
-  included, and the server warns at boot. A generated token (every install guide makes one of 256 random
+  included. The server also warns at boot about a short token. A generated token (every install guide makes one of 256 random
   bits) cannot be guessed, so the limiter stays off and no one sharing the
   owner's IP or proxy can lock the owner's clients out
 - **Sessions expire** — an MCP session idle for 24 hours closes, and the

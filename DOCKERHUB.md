@@ -165,7 +165,7 @@ Whichever path you pick, the server is replaceable and your vault isn't. Shut do
 | **Local** | Your vault on your machine — free, no cloud | [`deploy/local/`](https://github.com/aliasunder/vault-cortex/tree/main/deploy/local/) |
 | **Remote · one-click** | Render or Railway — one persistent volume, no server to manage | [`deploy/render/`](https://github.com/aliasunder/vault-cortex/tree/main/deploy/render/) · [`deploy/railway/`](https://github.com/aliasunder/vault-cortex/tree/main/deploy/railway/) |
 | **Remote · self-hosted** | VPS + Obsidian Sync — access from any device | [`deploy/remote/`](https://github.com/aliasunder/vault-cortex/tree/main/deploy/remote/) |
-| **Remote · AWS (SST)** | IaC reference deployment — automated infra, defense-in-depth auth, [~$17–29 USD/mo all-in](https://github.com/aliasunder/vault-cortex/blob/main/ARCHITECTURE.md#cost) | [`DEPLOY.md`](https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md) |
+| **Remote · AWS (SST)** | IaC reference deployment — automated infra, defense-in-depth auth, [~$17–30 USD/mo all-in](https://github.com/aliasunder/vault-cortex/blob/main/ARCHITECTURE.md#cost) | [`DEPLOY.md`](https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md) |
 
 ## Versioning
 

@@ -9,22 +9,23 @@ Everything runs in **one container**: the `vault-cortex:remote` image bundles
 the Obsidian Sync process and the MCP server, supervised together so both
 restart automatically
 ([how the container is put together →](../../ARCHITECTURE.md#container-startup)).
-The CLI, the Compose file and the spelled-out `docker run` command below all
-produce the same container — restart policy, log rotation and health check
-included. Podman or any OCI-compatible container runtime works in place of
-Docker. A hosting platform that allows one volume runs the same image in the
+The CLI and the Compose file produce the same container, restart policy,
+log rotation and health check included, and the spelled-out `docker run`
+command below matches them except that it publishes port 8000 on every
+address. Podman or any OCI-compatible container runtime works in place of
+Docker. A hosting platform that allows only one volume runs the same image in the
 single-volume layout under [Setup](#setup).
 
 **Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
-- A VPS or cloud server with [Docker](https://docs.docker.com/engine/install/)
+- A VPS or cloud server from any provider ([AWS Lightsail](https://aws.amazon.com/lightsail/), DigitalOcean, Hetzner) with [Docker](https://docs.docker.com/engine/install/)
   installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`). 2 GiB of
   memory handles semantic search for a typical vault, 4 GiB adds headroom for
   larger vaults, and keyword-only search (`EMBEDDING_ENABLED=false`) fits in
   less
-- An [Obsidian Sync](https://obsidian.md/sync) subscription
+- An [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD/mo)
 - A domain name or public IP address for your server
 
 ## Setup
@@ -33,9 +34,11 @@ single-volume layout under [Setup](#setup).
 npx vault-cortex@latest init --mode remote
 ```
 
-The CLI walks through your public URL, Obsidian Sync token (it can sign in to
-your Obsidian account and [capture the token](../../cli/#get-sync-token) for
-you), and auth config, then
+Pick an [HTTPS access](#https-access) option before running the CLI,
+because the CLI asks for the public URL that option gives you. It also asks
+for your vault name and, for an encrypted vault, its password. It can sign in
+to your Obsidian account and [capture the Sync token](../../cli/#get-sync-token)
+for you, generates the MCP token (`MCP_AUTH_TOKEN`), then
 starts the server and prints the connection details for your MCP client
 ([CLI reference →](../../cli/)).
 
@@ -243,16 +246,16 @@ Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connectio
 on your server, create a tunnel in the Cloudflare dashboard
 ([Zero Trust](https://one.dash.cloudflare.com/) → Networks → Tunnels), and
 point it at `http://localhost:8000`. Set `PUBLIC_URL` to the tunnel URL
-(e.g. `https://vault.yourdomain.com`) and `TRUST_PROXY_HOPS=1` in `.env` —
-with a proxy in front, that's what lets OAuth rate limiting tell clients
-apart (otherwise they all share the tunnel's budget).
+(e.g. `https://vault.yourdomain.com`) in `.env`.
 
 Once the tunnel is working, stop publishing port 8000 to the internet, as
 [Close port 8000](#hardening-recommended) describes. The tunnel runs on the
 same machine and reaches `localhost:8000`, so nothing else needs the port.
-Set `TRUST_PROXY_HOPS=1` only after the port is closed: while it stays open,
-anyone reaching it directly can write their own `X-Forwarded-For` header
-and pick their own rate-limit budget.
+Then set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
+apart (otherwise they all share the tunnel's budget). Set it only once the
+port is closed, because while the port stays open, anyone reaching it
+directly can write their own `X-Forwarded-For` header and pick their own
+rate-limit budget.
 
 ### API Gateway (AWS — no domain needed)
 
@@ -282,11 +285,6 @@ client's burst of sign-ins can block another's for a minute. The project's
 tunnel and then sets `TRUST_FORWARDED_HOPS=1`; it also adds a Lambda
 authorizer for an extra auth layer.
 
-> **Need a VPS?** Any provider works — [AWS Lightsail](https://aws.amazon.com/lightsail/),
-> DigitalOcean, Hetzner, etc. Add $4 USD/mo for [Obsidian Sync](https://obsidian.md/sync). For a fully automated
-> AWS setup, Vault Cortex also includes an [SST IaC deployment](../../DEPLOY.md)
-> that provisions Lightsail, API Gateway, and a Lambda authorizer in one command.
-
 ### Reverse proxy (requires a domain)
 
 Use [Caddy](https://caddyserver.com/) or nginx with a domain and TLS
@@ -301,16 +299,16 @@ vault.yourdomain.com {
 }
 ```
 
-Set `PUBLIC_URL` to `https://vault.yourdomain.com` and `TRUST_PROXY_HOPS=1`
-in `.env` — with a proxy in front, that's what lets OAuth rate limiting tell
-clients apart (otherwise they all share the proxy's budget).
+Set `PUBLIC_URL` to `https://vault.yourdomain.com` in `.env`.
 
 The proxy runs on the same machine and reaches `localhost:8000`, so stop
 publishing port 8000 to the internet, as
-[Close port 8000](#hardening-recommended) describes. Set `TRUST_PROXY_HOPS=1`
-only after the port is closed: while it stays open, anyone reaching it
-directly can write their own `X-Forwarded-For` header and pick their own
-rate-limit budget.
+[Close port 8000](#hardening-recommended) describes. Then set
+`TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients apart
+(otherwise they all share the proxy's budget). Set it only once the port is
+closed, because while the port stays open, anyone reaching it directly can
+write their own `X-Forwarded-For` header and pick their own rate-limit
+budget.
 
 ### Direct access (testing only)
 
@@ -370,7 +368,9 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
 browser; enter your `MCP_AUTH_TOKEN` to approve. The client receives a JWT
-access token (6h) with automatic refresh (60-day sliding window).
+access token (6h) with automatic refresh (60-day sliding window). On
+claude.ai, add the server under Settings → Connectors → **Add custom
+connector**; the connector then works in the Claude mobile app too.
 
 Claude Code also accepts `http` URLs directly:
 
@@ -385,6 +385,9 @@ claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ```bash
 curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
 ```
+
+A `405` answer means the token was accepted (MCP clients use `POST`); `401`
+means it was not.
 
 ## Verify
 
@@ -468,8 +471,7 @@ On every boot, a catch-up sync runs before the server starts. The server then ru
    or deleted while the server started.
 
 Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for every setup method; an install with
-its own `INSTANCE_NAME` uses that name in place of `vault-cortex`:
+behavior). The command is the same for every setup method:
 
 ```bash
 # Sync and the MCP server both restart; the startup steps re-run cleanly:
@@ -760,10 +762,8 @@ number), `k`/`kk` (hour 1–24), `w` (week number), `Q` (quarter), `Z`/`ZZ`
 format uses any of them, `vault_get_daily_note` returns an error; change the format in Obsidian or set
 `DAILY_NOTES_FORMAT` to a supported alternative.
 
-`.env` edits take effect when the container is re-created: set up with the
-CLI, run `npx vault-cortex@latest restart`; with Compose, `docker compose up -d`;
-with `docker run`, re-create the container as described in the
-**Changed `.env`?** note under [Restart](#restart).
+Apply `.env` edits as the **Changed `.env`?** note under [Restart](#restart)
+says.
 
 ## Configuration
 

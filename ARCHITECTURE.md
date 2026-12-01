@@ -26,8 +26,10 @@ Vault Cortex packs the entire vault-to-agent chain into one always-on Docker con
 See the [README](./README.md) for the full value proposition.
 
 Most of this document is deployment-independent. The
-[Component Diagram](#component-diagram), [Infrastructure](#infrastructure), and
-[Cost](#cost) sections describe the **reference deployment** — the AWS setup
+[Component Diagram](#component-diagram), [Data Flow](#data-flow) and
+[Cost](#cost) sections, and the Lambda authorizer, hardening and durability
+parts of [Infrastructure](#infrastructure), describe the
+**reference deployment** — the AWS setup
 this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
 [`DEPLOY.md`](./DEPLOY.md)) — but Vault Cortex runs anywhere Docker does.
 
@@ -55,11 +57,11 @@ The constraints that shaped every decision below:
 Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
 
 - **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup rebuild derive SQLite from the files, so the index can be deleted and rebuilt at any time ([Indexing](#indexing)).
-- **Vault content reaches the index by one route.** Besides the startup rebuild, only the watcher indexes a note or file; a tool's own vault write reaches the index as a watcher event, so startup can hold that route while the rebuild reads. Bookkeeping the tools write directly, such as trash records, lives in the same database but is not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
-- **Gating never touches search, indexing or the file watcher.** `READONLY_MODE` and `DISABLED_TOOLS` decide which tools are served, and the index database sits outside the vault, so it is written in every mode ([MCP Tools](#mcp-tools)).
+- **Only the startup rebuild and the watcher index vault content.** A tool's own vault write reaches the index as a watcher event, so startup can hold the watcher while the rebuild reads. Bookkeeping the tools write directly, such as trash records, lives in the same database but is not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing: `FILE_TOOLS_ENABLED=false` stops file-content indexing and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a create links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, a create reserves the path empty and renames over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, that create reserves the path empty and renames over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** A settings file that exists but cannot be read refuses the delete or move it protects, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the process that parses PDFs.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input ([Files](#files)).
@@ -398,7 +400,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Beneat
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note.
 
-The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
+A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
@@ -576,7 +578,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a tool call that outlasts the cap is delayed by one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- Before each background model call (a chunk, or a batch of memory entries sized by `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most `BACKGROUND_EMBED_MAX_WAIT_MS`, so a long tool call is delayed by one model call for every `BACKGROUND_EMBED_MAX_WAIT_MS` it runs. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
 - The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
 **Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under `CHUNK_THRESHOLD_TOKENS` body tokens) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
@@ -981,8 +983,8 @@ graph LR
    a different vault than `VAULT_NAME` (`check-sync-vault`), so two vaults
    are never merged through Obsidian Sync. It stops the boot after
    `ob sync-setup` when the setup the client would use is not
-   `VAULT_NAME`'s, or when `SYNC_MODE` fails to apply, so the client never
-   syncs another vault or in a mode other than the one requested.
+   `VAULT_NAME`'s, or when `SYNC_MODE` fails to apply, so the client syncs
+   only `VAULT_NAME`'s vault, in the requested mode.
 
 2. **`svc-obsidian-sync`** — bidirectional Obsidian Sync
    (`ob sync --continuous`). Stores sync state in the config volume at
@@ -1019,11 +1021,11 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
     download that would only bring back the version an edit through Vault
     Cortex replaced, because a `pull-only` edit has no copy in Sync.
   - **Failure policy:** the first sync runs to completion before any
-    service starts. When it fails, the container stops while files are
-    still queued for download under two-way sync, because continuous sync
-    would delete them everywhere, and while the memory bootstrap could
-    still write templates over real files (two-way sync, memory enabled,
-    memory folder absent); otherwise it warns and continues while
+    service starts. When it fails, the container stops if files are still
+    queued for download under two-way sync, because continuous sync would
+    delete them everywhere, or if the memory bootstrap could still write
+    templates over real files (two-way sync, memory enabled, memory folder
+    absent); otherwise it warns and continues while
     continuous sync retries. Under two-way sync, either the real `About Me/`
     files are on disk when the bootstrap check runs, or the container
     refuses to start.
@@ -1137,10 +1139,10 @@ random, so the Sync device name cannot fall back to it.
 - the Railway template lives in Railway's Template Composer; its definition
   is recorded in `CONTRIBUTING.md` → Railway template
 
-A platform qualifies only if it starts the image's entrypoint as PID 1 —
-s6-overlay v3 refuses to run as a child of a platform-injected init
-(`s6-overlay-suexec: fatal: can only run as pid 1`). Both platforms above
-do.
+A platform qualifies only if it starts the image's entrypoint as PID 1,
+which s6-overlay v3 requires;
+[CONTRIBUTING.md → Adding a hosting platform](./CONTRIBUTING.md#adding-a-hosting-platform)
+gives the check. Both platforms above do.
 
 The local target (`:latest`) skips all of this — no s6, no sync; tini runs
 the MCP server as PID 1's only child.
@@ -1400,7 +1402,7 @@ Docker hardening, and durability seatbelts above.
 
 **Local-only** is free — Docker on your machine, vault bind-mounted. No VPS, no Sync subscription.
 
-**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo). The server runs on modest hardware — a 2 GiB instance handles full semantic search for a typical vault (~1,000 notes); 4 GiB adds headroom for larger vaults. Skip semantic search entirely (`EMBEDDING_ENABLED=false`) and even smaller instances work — the keyword-only footprint is under 200 MiB without a running PDF text child. PDF extraction adds a child process with [separate allocation limits](#files).
+**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF text child, and PDF extraction adds a child process with [separate allocation limits](#files).
 
 | Component          | Cost                                               |
 | ------------------ | -------------------------------------------------- |
@@ -1408,7 +1410,7 @@ Docker hardening, and durability seatbelts above.
 | Auto-snapshots     | ~$0.50–1.50/mo (used disk × $0.05/GB-month)        |
 | API Gateway        | <$1/mo                                             |
 | Obsidian Sync      | $4 USD/mo                                          |
-| **Total**          | **~$17–29/mo**                                     |
+| **Total**          | **~$17–30/mo**                                     |
 
 Any VPS with comparable specs works — the table above prices the Lightsail reference deployment.
 
@@ -1436,5 +1438,5 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes, `link()` no-clobber closes the TOCTOU race on moves, and a per-file mutex prevents conflicting operations — fail-fast for intent-based writes, serializing for read-inside-lock writes, all-or-nothing multi-file locking for moves. (→ [Data Integrity](#data-integrity))                                                                                                                                                                                                                                                                                                                        |
 | Hybrid search over LightRAG                 | FTS-only misses natural-language queries whose words differ from the vault's (the vocabulary-mismatch evaluation the rows below score; the README's Hybrid Search section gives the counts), while vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |
-| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, ~8ms added latency. Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                                                                                                                                          |
+| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, with ~8ms added latency for the query embedding. Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                                                                                                             |
 | Position-aware blending over full reranker  | RRF alone bridged vocabulary gaps but missed intent-heavy queries; a pure reranker sort fixed those but over-prioritized topical relevance, demoting structurally correct results — both scored 8/9. Blending the two scores with position-dependent weights (top retrieval hits protected, lower ranks reranker-led — weights in [Hybrid Search](#hybrid-search)) was the only approach that scored 9/9 with 0 regressions, at ~200ms added latency. Opt-out via `RERANK_MODE=none`.                                                                                                                                                                                                                                  |
