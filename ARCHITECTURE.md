@@ -1038,7 +1038,8 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
 With no Sync token in `OBSIDIAN_AUTH_TOKEN` or in the Sync client's token
 file on the config volume, the two places `init-check-auth` looks, the boot
 enters setup mode — the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer.
+running `get-sync-token` on their own computer. A token file whose login
+keeps failing enters setup mode too, as the end of this section describes.
 
 ```mermaid
 flowchart TD
