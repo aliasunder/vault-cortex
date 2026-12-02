@@ -456,7 +456,7 @@ Search indexes file content in the `file_content` + `file_content_fts` tables, c
   - `upsertFileNameOnly` removes the path's chunks and vectors, then writes the row through `upsertFileContent`, so it takes a new source version and an embed queued for earlier content writes nothing.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
   - The rebuild and the watcher write these rows for `NAME_ONLY_FILE_KINDS` and for pages or scripts whose text is not indexed; the watcher's unlink removes any kind's row. PDFs keep their own placeholder row while extraction is pending.
-  - A file whose read fails, and a canvas whose JSON does not parse, get no row.
+  - A file whose read fails, and a canvas whose JSON does not parse, get no name-only row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
@@ -699,7 +699,7 @@ flowchart TD
     VF[Vault Files] --> RB[rebuildFromVault]
     RB --> P1[Pass 1: Index Notes\nFTS5 + metadata]
     P1 --> P2[Pass 2: Extract Links\nresolve with full path list]
-    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF names → FTS5]
+    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF and other\nfile names → FTS5]
     FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
     P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
     FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
@@ -721,6 +721,8 @@ flowchart TD
     FW --> |non-.md add/change| UNA[upsertNonMdFile]
     UNA --> RN
     FW --> |canvas or non-PDF\ncontent-indexed file add/change| UFC[upsertFileContent]
+    FW --> |add/change of a file\nindexed by name only| UFN[upsertFileNameOnly\nclear chunks + vectors]
+    UFN --> FFTS
     FW --> |PDF add/change| PN[Publish Filename\nclear old text and vectors]
     PN --> PG
     PP --> FFTS
@@ -739,7 +741,7 @@ flowchart TD
 
     FW --> |non-.md delete| RMN[removeNonMdFile]
     RMN --> RR
-    FW --> |canvas or content-indexed\nfile delete| RMF[removeFileContent]
+    FW --> |canvas delete, or any\nnon-.md delete with\nfile tools on| RMF[removeFileContent]
     RMF --> FD1[Delete FTS + links]
     RMF --> FD2[Delete file chunks + vectors]
 
