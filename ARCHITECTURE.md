@@ -201,7 +201,7 @@ The edit tools differ in how they locate the lines they change — by heading, b
 
 The three anchor tools share one resolution rule: a short, case-sensitive substring locates a full line, ambiguity is an error, and `first_match` takes the first match instead.
 
-`vault_list_notes` matches its glob in a worker thread with a time limit: `utils/glob-filter.ts` starts one worker per call, with at most one per CPU core (and never more than four) running at a time. A call still waiting or matching after `GLOB_MATCH_TIMEOUT_MS` (2 seconds, in `vault-operations/vault-filesystem.ts`) returns a timeout error, and a worker still matching is stopped. Up to four calls per worker wait for a running worker to finish, and a call beyond them returns a timeout error at once, saying too many glob calls are waiting.
+`vault_list_notes` and `vault_list_files` match their glob in a worker thread with a time limit, through one helper (`filterVaultPathsByGlob`) that matches each path relative to the folder: `utils/glob-filter.ts` starts one worker per call, with at most one per CPU core (and never more than four) running at a time. A call still waiting or matching after `GLOB_MATCH_TIMEOUT_MS` (2 seconds, in `vault-operations/vault-filesystem.ts`) returns a timeout error, and a worker still matching is stopped. Up to four calls per worker wait for a running worker to finish, and a call beyond them returns a timeout error at once, saying too many glob calls are waiting.
 
 `vault_update_properties` merges properties — sets new keys, overwrites matching keys, deletes keys set to `null` — and keeps the body, adding only a missing final newline. With `replace: true` it replaces the whole properties block instead, without parsing the old one, so it can repair any block a merge refuses.
 
@@ -392,12 +392,12 @@ Link queries use a `links` table populated during indexing:
 
 ### Files
 
-| Tool                | Input                             | Annotation      |
-| ------------------- | --------------------------------- | --------------- |
-| `vault_read_file`   | `path, raw?, start_line?, limit?` | readOnlyHint    |
-| `vault_write_file`  | `path, content, overwrite?`       | destructiveHint |
-| `vault_delete_file` | `path, prune_empty_folders?`      | destructiveHint |
-| `vault_list_files`  | `folder?, extensions?, limit?`    | readOnlyHint    |
+| Tool                | Input                                 | Annotation      |
+| ------------------- | ------------------------------------- | --------------- |
+| `vault_read_file`   | `path, raw?, start_line?, limit?`     | readOnlyHint    |
+| `vault_write_file`  | `path, content, overwrite?`           | destructiveHint |
+| `vault_delete_file` | `path, prune_empty_folders?`          | destructiveHint |
+| `vault_list_files`  | `folder?, extensions?, glob?, limit?` | readOnlyHint    |
 
 `vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF. Reads, writes, indexing, the note mover and the link tools take every non-markdown file's kind from it:
 
@@ -437,7 +437,7 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
-`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
+`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob, per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
 Search indexes file content in the `file_content` + `file_content_fts` tables, cut to 100 KiB before FTS insertion. Each kind is indexed as follows:
 
