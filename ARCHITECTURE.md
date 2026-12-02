@@ -437,7 +437,7 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
-`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob, per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
+`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
 Search indexes file content in the `file_content` + `file_content_fts` tables, cut to 100 KiB before FTS insertion. Each kind is indexed as follows:
 
