@@ -1599,7 +1599,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
     "Behavior: Results can lag a file change by a few seconds. No matches returns an empty results array with total 0, not an error."
   // Stated only while file content is searched (FILE_TOOLS_ENABLED on)
   const NAME_MATCH_RULE =
-    "A file found by its name matches only when every unquoted term is in its name without the extension."
+    "A file found by its name only needs every query term in its name, without the extension."
   const FILE_CONTENT_LIMITS =
     "Files contribute their first 100 KiB of text; PDFs also stop after 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
