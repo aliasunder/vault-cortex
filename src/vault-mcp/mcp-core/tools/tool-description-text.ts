@@ -106,6 +106,11 @@ export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY =
 export const LISTING_FILESYSTEM_ERROR_ENTRY =
   '- "ENAMETOOLONG: …" or another filesystem error — the message names the folder it could not read, and what to do; until then, pass a folder outside it'
 
+/** The Errors entry of a listing tool that filters by glob: a glob still
+ *  matching at the deadline, or one waiting behind too many others, is refused. */
+export const GLOB_TIMEOUT_ERROR_ENTRY =
+  '- "glob matching timed out" — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry.'
+
 /** The Errors entry of a tool that reads stored index rows back through the
  *  parsers in search-helpers.ts: a SQLite engine failure or a row the server
  *  cannot read, both with the remedy appended at the boundary. The entry

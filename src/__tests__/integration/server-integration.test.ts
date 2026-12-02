@@ -1417,6 +1417,23 @@ describe("default config", () => {
       expect(text).toContain("Boards/test.canvas")
     })
 
+    it("vault_list_files keeps only the files a glob inside the folder matches", async () => {
+      const result = await callTool({
+        client,
+        name: "vault_list_files",
+        args: { folder: "Boards", glob: "*.canvas" },
+      })
+
+      expect(result.isError).not.toBe(true)
+      const listing: unknown = JSON.parse(textContent(result))
+      expect(listing).toEqual({
+        files: [{ path: "Boards/test.canvas", extension: ".canvas", bytes: 305 }],
+        extension_counts: { ".canvas": 1 },
+        total: 1,
+        truncated: false,
+      })
+    })
+
     it("vault_read_file — text", async () => {
       const result = await callTool({
         client,

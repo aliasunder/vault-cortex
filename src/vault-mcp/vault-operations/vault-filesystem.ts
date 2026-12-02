@@ -1053,13 +1053,24 @@ const filterPathsByGlob = createGlobFilter({
   maxWaitingCalls: MAX_WAITING_GLOB_CALLS,
 })
 
-/** The note paths whose path relative to `globBase` matches `glob`. */
-const filterNotePathsByGlob = async (
-  params: { glob: string; paths: readonly string[]; globBase: string },
+/** The vault-relative paths under `folder` (or the vault root) whose path
+ *  relative to that folder matches `glob`, matched in a worker under a
+ *  deadline so a pathological pattern cannot stall the server. */
+export const filterVaultPathsByGlob = async (
+  params: {
+    vaultPath: string
+    folder?: string | undefined
+    glob: string
+    paths: readonly string[]
+  },
   logger: Logger,
 ): Promise<string[]> => {
-  const { glob, paths, globBase } = params
-  const relativePaths = paths.map((notePath) => relative(globBase, notePath))
+  const { vaultPath, folder, glob, paths } = params
+
+  // The folder is re-derived from its resolved form so aliases ("Projects/",
+  // "./Projects") reduce to the same vault-relative prefix as the listed paths.
+  const globBase = folder ? relative(resolve(vaultPath), resolveSafePath(vaultPath, folder)) : ""
+  const relativePaths = paths.map((vaultRelativePath) => relative(globBase, vaultRelativePath))
   const matchedRelativePaths = await filterPathsByGlob(
     { glob, paths: relativePaths, timeoutMs: GLOB_MATCH_TIMEOUT_MS },
     logger,
@@ -1085,14 +1096,11 @@ const listNotes = async (
     },
     logger,
   )
-
-  // The folder is re-derived from its resolved form so aliases ("Projects/",
-  // "./Projects") reduce to the same vault-relative prefix as the listed paths.
-  const globBase = params.folder
-    ? relative(resolve(params.vaultPath), resolveSafePath(params.vaultPath, params.folder))
-    : ""
   const result = params.glob
-    ? await filterNotePathsByGlob({ glob: params.glob, paths, globBase }, logger)
+    ? await filterVaultPathsByGlob(
+        { vaultPath: params.vaultPath, folder: params.folder, glob: params.glob, paths },
+        logger,
+      )
     : paths
   logger.info("listed notes", { folder: params.folder, count: result.length })
   return result
