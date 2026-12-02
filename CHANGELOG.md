@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.2] — 2026-12-02
+
+### Bug Fixes
+
+- **links:** Read and rewrite markdown link destinations the way Obsidian does (#845)
+- **remote:** Retry the Obsidian login before giving up on it (#857)
+- **deps:** Bump cross-spawn to 7.1.2 and minimatch to 11.0.10 (#858)
+
+### Documentation
+
+- **deploy:** Name the package role the cleanup job needs (#856)
+
+### Maintenance
+
+- **deps:** Bump the production group across 1 directory with 3 updates (#863)
+- **deps:** Bump the github-actions group with 3 updates (#864)
+
 ## [1.2.1] — 2026-11-29
 
 ### Bug Fixes
