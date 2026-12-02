@@ -212,9 +212,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   // the watcher.
   let watcherState: WatcherState = { mode: "holding", heldPaths: new Map() }
 
-  /** Indexes an added or modified non-md file: its asset-table row, plus its
-   *  content when it is a canvas or, with file content indexing on, a PDF,
-   *  text file, HTML page or script. */
+  /** Indexes an added or modified non-md file: its asset-table row, plus a search row
+   *  for a canvas, and for every file while file content indexing is on.
+   *  - The row of a canvas, PDF, text file, HTML page or script holds its content.
+   *  - The row of any other file, or of a page or script whose text is not indexed,
+   *    holds its name only. */
   const indexChangedNonMdFile = async (params: {
     filePath: string
     relativePath: string
