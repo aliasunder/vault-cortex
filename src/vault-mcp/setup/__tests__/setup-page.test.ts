@@ -3,7 +3,7 @@ import { renderSetupPage } from "../setup-page.js"
 
 const SIGN_IN = {
   kind: "sign-in" as const,
-  savedLoginRejected: false,
+  savedLoginFailed: false,
   insecureTransport: false,
 }
 
@@ -30,18 +30,22 @@ describe("renderSetupPage — sign-in", () => {
     )
   })
 
-  it("explains a rejected saved login above the form", () => {
-    const html = renderSetupPage({ ...SIGN_IN, savedLoginRejected: true })
+  it("explains a failed saved login above the form", () => {
+    const html = renderSetupPage({ ...SIGN_IN, savedLoginFailed: true })
 
-    expect(html).toContain(
-      "Your saved Obsidian login stopped working. Sign in again to replace it.",
+    const noticeIndex = html.indexOf(
+      '<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>',
     )
+    expect(noticeIndex).toBeGreaterThan(-1)
+    expect(noticeIndex).toBeLessThan(html.indexOf('<form method="POST" action="/setup">'))
   })
 
   it("warns when the page was served over plain HTTP", () => {
     const html = renderSetupPage({ ...SIGN_IN, insecureTransport: true })
 
-    expect(html).toContain("This page is not using HTTPS")
+    expect(html).toContain(
+      '<div class="notice">This page is not using HTTPS, so your password would travel unencrypted. Set up HTTPS before signing in.</div>',
+    )
   })
 
   it("escapes the error text", () => {

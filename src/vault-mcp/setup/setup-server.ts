@@ -51,8 +51,8 @@ const startSetupServer = (): void => {
     .asUrlString()
   const vaultName = env.get("VAULT_NAME").default("").asString().trim()
   const vaultPassword = env.get("VAULT_PASSWORD").asString() || undefined
-  // init-obsidian-login sets this value when Obsidian rejects the saved login.
-  const savedLoginRejected = env.get("SETUP_REASON").default("").asString() === "login-failed"
+  // init-obsidian-login sets this value when the saved login keeps failing.
+  const savedLoginFailed = env.get("SETUP_REASON").default("").asString() === "login-failed"
   const hostingPlatform = detectHostingPlatform()
 
   const setupUrl = publicUrl ? new URL("/setup", publicUrl).href : "/setup"
@@ -84,7 +84,7 @@ const startSetupServer = (): void => {
       vaultPassword,
       tokenFilePath,
       obsidianApiBaseUrl,
-      savedLoginRejected,
+      savedLoginFailed,
       hostingPlatform,
       trustForwardedHops: config.trustForwardedHops,
       onSetupComplete: () => {

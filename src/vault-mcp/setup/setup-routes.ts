@@ -33,8 +33,8 @@ type SetupRoutesOptions = {
   /** The Sync client's credential file, `<config home>/obsidian-headless/auth_token`. */
   tokenFilePath: string
   obsidianApiBaseUrl: string
-  /** Set when the boot chain rejected a token already on the volume. */
-  savedLoginRejected: boolean
+  /** Set when a token already on the volume kept failing to log in at boot. */
+  savedLoginFailed: boolean
   /** Lets the page name the platform's settings tab; undefined keeps the
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
@@ -67,7 +67,7 @@ export const createSetupRoutes = ({
   vaultPassword,
   tokenFilePath,
   obsidianApiBaseUrl,
-  savedLoginRejected,
+  savedLoginFailed,
   hostingPlatform,
   trustForwardedHops,
   onSetupComplete,
@@ -164,7 +164,7 @@ export const createSetupRoutes = ({
         renderSetupPage({
           kind: "sign-in",
           error,
-          savedLoginRejected,
+          savedLoginFailed,
           insecureTransport: isInsecureTransport(req),
           hostingPlatform,
         }),

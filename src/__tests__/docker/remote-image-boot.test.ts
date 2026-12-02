@@ -79,6 +79,13 @@ const STOP_DEADLINE_MS = 20_000
 const FAILING_SYNC_TEST_TIMEOUT_MS = 120_000
 const FAILING_SYNC_STOP_DEADLINE_MS = 90_000
 
+/** A login that keeps failing takes five attempts with 75 s of waits between
+ *  them (init-obsidian-login's MAX_ATTEMPTS=5, waits doubling from 5 s), so
+ *  the boot that waits it out gets a longer deadline. Its hook gets a minute
+ *  more for seeding the token volume and starting the container. */
+const FAILING_LOGIN_BOOT_DEADLINE_MS = BOOT_DEADLINE_MS + 75_000
+const FAILING_LOGIN_HOOK_TIMEOUT_MS = FAILING_LOGIN_BOOT_DEADLINE_MS + 60_000
+
 /** init-first-sync's progress, retry, and outcome lines all name the step:
  *  "First sync (attempt …)", "First sync failed …", "First sync did not
  *  complete …". */
@@ -680,6 +687,49 @@ describe("remote image boot — first sync keeps failing (OB_STUB_SYNC_FAIL=1)",
       } finally {
         await client.close()
       }
+    })
+  })
+})
+
+describe("remote image boot — one Obsidian server error at login (OB_STUB_LOGIN_SERVER_ERRORS=1)", () => {
+  // A passing Obsidian outage at boot: the login retries within the same
+  // boot. The harness sets no restart policy, so a boot that gave up on the
+  // login would stop the container and never reach a healthy full server.
+  const name = uniqueName("login-server-error")
+  // Assigned once the container is up — the beforeAll boot is the one place
+  // these are written; every test only reads them.
+  let handle: ContainerHandle | undefined
+  let port = 0
+
+  beforeAll(async () => {
+    handle = await runContainer({
+      name,
+      image: IMAGE,
+      env: {
+        ...BASE_ENV,
+        OB_STUB_LOGIN_SERVER_ERRORS: "1",
+        PUBLIC_URL: "http://localhost:8000",
+      },
+      volumes: [],
+      publishPort: true,
+    })
+    port = await publishedPort(name)
+    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+  })
+
+  afterAll(async () => {
+    await handle?.cleanup()
+  })
+
+  it("logs in on the second attempt and boots the full server", async () => {
+    const callLog = await readContainerFile({
+      name,
+      path: "/home/obsidian/.config/ob-calls.log",
+    })
+    const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()
+    expect({ callLog, health }).toEqual({
+      callLog: callLogOf(["login", ...FIRST_BOOT_SEQUENCE]),
+      health: { ok: true },
     })
   })
 })
@@ -1625,14 +1675,14 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
       publishPort: true,
     })
     port = await publishedPort(name)
-    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
-  })
+    await waitForHealthz({ name, port, deadlineMs: FAILING_LOGIN_BOOT_DEADLINE_MS })
+  }, FAILING_LOGIN_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
     await handle?.cleanup()
   })
 
-  it("tries the login once, then boots into setup mode with the reason published", async () => {
+  it("tries the login five times, then boots into setup mode with the reason published", async () => {
     const callLog = await readContainerFile({
       name,
       path: "/persist/config/ob-calls.log",
@@ -1644,13 +1694,13 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()
     const logs = await containerLogs(name)
     expect({ callLog, setupReason, health }).toEqual({
-      callLog: "login\n",
+      callLog: callLogOf(["login", "login", "login", "login", "login"]),
       setupReason: "login-failed",
       health: { ok: true, mode: "setup" },
     })
     expect(logs).toContain("[obsidian-sync] Auth token found on the volume.")
     expect(logs).toContain(
-      "[obsidian-sync] WARNING: the saved Obsidian Sync login was rejected — starting in setup mode.",
+      "[obsidian-sync] WARNING: the saved Obsidian Sync login failed after 5 attempts — starting in setup mode.",
     )
   })
 
@@ -1658,7 +1708,9 @@ describe("remote image boot — token file on the volume rejected by the Sync cl
     const token = await readContainerFile({ name, path: SYNC_TOKEN_FILE })
     const html = await (await fetch(`http://127.0.0.1:${port}/setup`)).text()
     expect(token).toBe("fake-stale-sync-token")
-    expect(html).toContain("Your saved Obsidian login stopped working")
+    expect(html).toContain(
+      '<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>',
+    )
   })
 
   it("restarts the setup server, not the container, when it dies before a sign-in", async () => {

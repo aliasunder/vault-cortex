@@ -1164,7 +1164,7 @@ graph LR
    `init-check-auth` (looks for the Sync token in the env var, then in the
    Sync client's own credential file on the config volume; with neither,
    the boot switches to [setup mode](#setup-mode) instead of stopping) →
-   `init-obsidian-login` (`ob login`) → `init-setup-vault` (sets up the
+   `init-obsidian-login` (`ob login`, with retries) → `init-setup-vault` (sets up the
    vault's Sync in the steps listed after this chain) → `init-first-sync`
    (one-shot `ob sync` run to _completion_, with retries; its five steps,
    failure branches included, are listed below). Any
@@ -1270,7 +1270,8 @@ running `get-sync-token` on their own computer.
 ```mermaid
 flowchart TD
     A["init-check-auth"] -->|token found| B["normal boot:<br/>login → sync-setup →<br/>first sync → MCP server"]
-    A -->|no working token| C["setup mode"]
+    A -->|no token| C["setup mode"]
+    B -->|token file keeps failing at login| C
     C --> D["/setup sign-in page<br/>on :8000"]
     D -->|owner signs in| E["token written<br/>to volume"]
     E --> F["container exits 1"]
@@ -1311,11 +1312,17 @@ flowchart TD
    with the token on the volume. The exit code is 1 rather than 0 because
    Railway's default policy ("On Failure") treats 0 as finished.
 
-A file-sourced token that `ob login` later rejects is kept:
-`init-obsidian-login` publishes `SETUP_MODE=1` and
-`SETUP_REASON=login-failed`, and the sign-in page tells the owner their
-saved login stopped working. A fresh sign-in overwrites the file, and
-the next restart retries it.
+`init-obsidian-login` tries `ob login` five times, with waits doubling
+from 5 s, so a short Obsidian outage does not end the login. The Sync
+client exits the same way for an outage and for a rejected token, so a
+rejected token gets the same five tries. When the last one fails:
+
+- A token from `OBSIDIAN_AUTH_TOKEN` stops the container: a sign-in on
+  `/setup` writes only the file, which the env var overrides.
+- A file-sourced token is kept: the script publishes `SETUP_MODE=1` and
+  `SETUP_REASON=login-failed`, and the sign-in page tells the owner their
+  saved login stopped working. A fresh sign-in overwrites the file, and
+  the next restart retries it.
 
 Once a token exists, `/setup` on the full server answers a static "already
 set up" page. Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`,

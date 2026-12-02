@@ -17,7 +17,7 @@ notes below describe what the maintainer uses.
   front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
-  page until a working Sync token is on the volume (see
+  page until the container logs in to Obsidian at boot (see
   [Setup mode](#setup-mode-remote-image))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
@@ -333,10 +333,11 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Setup mode (remote image)
 
 When the `:remote` image starts without a working Obsidian Sync token —
-none set, or the Sync client rejected the saved one — it serves a `/setup`
-page where the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer. The sign-in form is served only until the server has a token the
-Sync client accepts:
+none set, or the one saved on the volume keeps failing to log in — it
+serves a `/setup` page where the owner signs in to Obsidian from the
+browser instead of running `get-sync-token` on their own computer. The
+sign-in form is served only until the container logs in to Obsidian at
+boot:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the
@@ -358,8 +359,9 @@ Sync client accepts:
 - **Only the Sync token is written**, where the Sync client keeps its own
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
-- **No re-entry once configured** — the full server answers `/setup` with a
-  static page; changing accounts goes through `OBSIDIAN_AUTH_TOKEN`
+- **No re-entry while the full server runs** — it answers `/setup` with a
+  static page, and only a later boot without a working token serves the
+  form again; changing accounts goes through `OBSIDIAN_AUTH_TOKEN`
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 

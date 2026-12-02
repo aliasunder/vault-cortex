@@ -29,6 +29,10 @@
 #                          settings, no notes
 #   OB_STUB_LOGIN_FAIL=1 — `login` exits 2, the real client's exit code when
 #                          the API rejects the stored token
+#   OB_STUB_LOGIN_SERVER_ERRORS=<n> — the first n `login` calls exit 2 with
+#                          the real client's message for an HTTP 520 from
+#                          Obsidian's API, and later calls succeed. The count
+#                          comes from the call log, so it spans restarts
 #   OB_STUB_UNDOWNLOADED_FILE=1 — `sync-setup` records a file on the server
 #                          that this device has never downloaded (a server
 #                          row with no local row), as a filter or excluded
@@ -141,6 +145,11 @@ case "${1:-}" in
   login)
     if [ "${OB_STUB_LOGIN_FAIL:-}" = "1" ]; then
       echo "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)" >&2
+      exit 2
+    fi
+    # The call log above already holds this call, so the count includes it.
+    if [ "$(grep -c '^login$' "$CALL_LOG")" -le "${OB_STUB_LOGIN_SERVER_ERRORS:-0}" ]; then
+      echo "Login failed: Error: HTTP Error 520" >&2
       exit 2
     fi
     exit 0
