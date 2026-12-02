@@ -1,7 +1,7 @@
 #!/command/with-contenv sh
 # shellcheck shell=sh # ShellCheck cannot read the with-contenv shebang
 # Init-chain step: log obsidian-headless in to the Obsidian account with the
-# token init-check-auth accepted — the OBSIDIAN_AUTH_TOKEN env var, or the
+# token init-check-auth found — the OBSIDIAN_AUTH_TOKEN env var, or the
 # token file on the config volume (the client reads them in that order).
 # Runs as the obsidian user so the stored credentials are owned by the
 # service account.
@@ -12,27 +12,51 @@ if [ "${SETUP_MODE:-}" = 1 ]; then
   exit 0
 fi
 
-echo "[obsidian-sync] Authenticating with Obsidian..."
-if s6-setuidgid obsidian ob login; then
-  echo "[obsidian-sync] Authenticated."
-  exit 0
-fi
+# `ob login` exits the same way for a rejected token and for an Obsidian
+# outage (an HTTP 5xx or an unreachable API), so every failure is retried.
+# The four waits between the five attempts double from 5 s to 40 s.
+# - Together they wait 75 s, long enough to ride out a short run of server
+#   errors.
+# - Obsidian answers a rejected token at once, so a rejected token still
+#   ends the login step at about 75 s, inside the 180 s start period of the
+#   Dockerfile's HEALTHCHECK.
+MAX_ATTEMPTS=5
+retry_delay=5
 
+echo "[obsidian-sync] Authenticating with Obsidian..."
+attempt=1
+while :; do
+  if s6-setuidgid obsidian ob login; then
+    echo "[obsidian-sync] Authenticated."
+    exit 0
+  fi
+  if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+    break
+  fi
+  echo "[obsidian-sync] Login failed (attempt ${attempt}/${MAX_ATTEMPTS}) — retrying in ${retry_delay}s..." >&2
+  sleep "$retry_delay"
+  attempt=$((attempt + 1))
+  retry_delay=$((retry_delay * 2))
+done
+
+# A /setup sign-in writes the token file, which the env var overrides, so
+# setup mode cannot replace this token and the boot stops instead.
 if [ -n "${OBSIDIAN_AUTH_TOKEN:-}" ]; then
-  echo "[obsidian-sync] ERROR: login was rejected — the auth token may be" >&2
-  echo "[obsidian-sync] stale. Generate a fresh one with get-sync-token." >&2
+  echo "[obsidian-sync] ERROR: could not log in to Obsidian after ${MAX_ATTEMPTS} attempts." >&2
+  echo "[obsidian-sync] An \"HTTP Error 5xx\" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries." >&2
+  echo "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token." >&2
   exit 1
 fi
 
-# The token came from the file the /setup page wrote. `ob login` exits the
-# same way for a revoked token and for an unreachable API, so the file is
-# kept: a fresh sign-in on /setup overwrites it, a restart retries it.
+# The token came from the token file. The failures above cannot tell a
+# revoked token from an unreachable API, so the file is kept: a fresh
+# sign-in on /setup overwrites it, a restart retries it.
 # Setup mode is published for the later stages (they re-read the
 # environment directory when they start) and the boot continues into the
 # sign-in page rather than stopping.
 CONTAINER_ENVIRONMENT_DIR="${CONTAINER_ENVIRONMENT_DIR:-/run/s6/container_environment}"
 printf '%s' 1 > "$CONTAINER_ENVIRONMENT_DIR/SETUP_MODE"
 printf '%s' login-failed > "$CONTAINER_ENVIRONMENT_DIR/SETUP_REASON"
-echo "[obsidian-sync] WARNING: the saved Obsidian Sync login was rejected — starting in setup mode." >&2
+echo "[obsidian-sync] WARNING: the saved Obsidian Sync login failed after ${MAX_ATTEMPTS} attempts — starting in setup mode." >&2
 echo "[obsidian-sync] Sign in again at ${PUBLIC_URL:-http://<your-server>:${PORT:-8000}}/setup, or restart the container to retry the saved login." >&2
 exit 0

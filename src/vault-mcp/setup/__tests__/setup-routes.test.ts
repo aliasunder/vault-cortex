@@ -77,10 +77,10 @@ const encryptedVault = (name: string) => ({
 })
 
 /** Obsidian's answer to `/vault/access`: accepts the fixture's hash only. */
-const vaultAccessCheck = (request: FakeApiRequest): FakeApiResponse =>
-  request.body.keyhash === VAULT_KEY_HASH
-    ? { body: {} }
-    : { body: { error: "Wrong vault key, please try again." } }
+const vaultAccessCheck = (request: FakeApiRequest): FakeApiResponse => {
+  if (request.body.keyhash === VAULT_KEY_HASH) return { body: {} }
+  return { body: { error: "Wrong vault key, please try again." } }
+}
 
 type Harness = {
   baseUrl: string
@@ -96,7 +96,7 @@ const startHarness = async ({
   api = {},
   vaultPasswordSet = false,
   vaultPasswordWrong = false,
-  savedLoginRejected = false,
+  savedLoginFailed = false,
   // Flags rather than optional values: an explicit `undefined` would take
   // the destructuring default and silently test the wrong thing.
   vaultNameUnset = false,
@@ -107,7 +107,7 @@ const startHarness = async ({
   api?: ApiScript
   vaultPasswordSet?: boolean
   vaultPasswordWrong?: boolean
-  savedLoginRejected?: boolean
+  savedLoginFailed?: boolean
   vaultNameUnset?: boolean
   publicUrlUnset?: boolean
   forwardedHeaderTrusted?: boolean
@@ -144,7 +144,7 @@ const startHarness = async ({
       vaultPassword,
       tokenFilePath,
       obsidianApiBaseUrl: fakeApi.baseUrl,
-      savedLoginRejected,
+      savedLoginFailed,
       hostingPlatform,
       trustForwardedHops: forwardedHeaderTrusted ? 1 : 0,
       onSetupComplete,
@@ -168,20 +168,22 @@ const startHarness = async ({
     apiRequests: fakeApi.requests,
     onSetupComplete,
     logs,
-    postForm: (fields, signal) =>
-      fetch(`${baseUrl}/setup`, {
+    postForm: (fields, signal) => {
+      return fetch(`${baseUrl}/setup`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(fields),
         signal: signal ?? null,
-      }),
-    openConnections: () =>
-      new Promise((resolve, reject) => {
+      })
+    },
+    openConnections: () => {
+      return new Promise((resolve, reject) => {
         server.getConnections((error, count) => {
           if (error) reject(error)
           else resolve(count)
         })
-      }),
+      })
+    },
   }
 }
 
@@ -206,12 +208,14 @@ describe("GET /setup", () => {
     expect(html).not.toContain("saved Obsidian login stopped working")
   })
 
-  it("mentions the rejected saved login when the boot chain reported one", async () => {
-    const harness = await startHarness({ savedLoginRejected: true })
+  it("mentions the failed saved login when the boot chain reported one", async () => {
+    const harness = await startHarness({ savedLoginFailed: true })
 
     const html = await (await fetch(`${harness.baseUrl}/setup`)).text()
 
-    expect(html).toContain("Your saved Obsidian login stopped working")
+    expect(html).toContain(
+      `<div class="notice">Your saved Obsidian login stopped working. Sign in again to replace it.</div>`,
+    )
   })
 
   it("names the platform's settings tab in the token hint when the platform is known", async () => {
@@ -227,8 +231,8 @@ describe("GET /setup", () => {
   it("warns about plain HTTP for a non-local host but not for any loopback form", async () => {
     const harness = await startHarness()
     // fetch() drops a caller-set Host header; node:http sends it as given.
-    const pageForHost = (host: string): Promise<string> =>
-      new Promise((resolve, reject) => {
+    const pageForHost = (host: string): Promise<string> => {
+      return new Promise((resolve, reject) => {
         const request = httpRequest(
           `${harness.baseUrl}/setup`,
           { headers: { host } },
@@ -241,13 +245,16 @@ describe("GET /setup", () => {
         request.on("error", reject)
         request.end()
       })
+    }
 
     const remote = await pageForHost("vault.example.com")
     const ipv4 = await pageForHost("127.0.0.1:8000")
     const ipv6 = await pageForHost("[::1]:8000")
     const named = await pageForHost("localhost:8000")
 
-    expect(remote).toContain("This page is not using HTTPS")
+    expect(remote).toContain(
+      '<div class="notice">This page is not using HTTPS, so your password would travel unencrypted. Set up HTTPS before signing in.</div>',
+    )
     expect(ipv4).not.toContain("This page is not using HTTPS")
     expect(ipv6).not.toContain("This page is not using HTTPS")
     expect(named).not.toContain("This page is not using HTTPS")
