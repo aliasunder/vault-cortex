@@ -561,8 +561,8 @@ const buildAssetListing = async (
     ? assetPaths.filter((assetPath) => extensionFilter.has(getListingExtension(assetPath)))
     : assetPaths
 
-  // The extension filter runs first because it is cheap, so fewer paths reach
-  // the glob worker, which holds each waiting call's whole path list
+  // The extension filter runs first because it is cheap and shrinks the path
+  // list a call holds in memory while it waits for a free glob worker
   const filteredPaths = params.glob
     ? await filterVaultPathsByGlob(
         {

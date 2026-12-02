@@ -1046,16 +1046,23 @@ const MAX_GLOB_WORKERS = Math.min(availableParallelism(), 4)
 
 /** Each waiting glob call holds its vault listing, so only a few wait per
  *  worker; a call beyond them fails at once instead of adding to the queue. */
-const MAX_WAITING_GLOB_CALLS = 4 * MAX_GLOB_WORKERS
+const WAITING_GLOB_CALLS_PER_WORKER = 4
+
+const MAX_WAITING_GLOB_CALLS = WAITING_GLOB_CALLS_PER_WORKER * MAX_GLOB_WORKERS
 
 const filterPathsByGlob = createGlobFilter({
   maxRunningWorkers: MAX_GLOB_WORKERS,
   maxWaitingCalls: MAX_WAITING_GLOB_CALLS,
 })
 
-/** The vault-relative paths under `folder` (or the vault root) whose path
- *  relative to that folder matches `glob`, matched in a worker under a
- *  deadline so a pathological pattern cannot stall the server. */
+/**
+ * The vault-relative paths under `folder` (or the vault root) whose path
+ * relative to that folder matches `glob`.
+ * - Matching runs in a worker under a deadline, so a pathological pattern
+ *   cannot stall the server.
+ * - Rejects with an error starting "glob matching timed out" when the deadline
+ *   passes or too many glob calls are already waiting.
+ */
 export const filterVaultPathsByGlob = async (
   params: {
     vaultPath: string
@@ -1066,16 +1073,22 @@ export const filterVaultPathsByGlob = async (
   logger: Logger,
 ): Promise<string[]> => {
   const { vaultPath, folder, glob, paths } = params
+  const vaultRoot = resolve(vaultPath)
 
-  // The folder is re-derived from its resolved form so aliases ("Projects/",
-  // "./Projects") reduce to the same vault-relative prefix as the listed paths.
-  const globBase = folder ? relative(resolve(vaultPath), resolveSafePath(vaultPath, folder)) : ""
-  const relativePaths = paths.map((vaultRelativePath) => relative(globBase, vaultRelativePath))
-  const matchedRelativePaths = await filterPathsByGlob(
-    { glob, paths: relativePaths, timeoutMs: GLOB_MATCH_TIMEOUT_MS },
+  // Resolved the way listVaultFilePaths resolves the folder it walks, so
+  // aliases ("Projects/", "./Projects") strip the prefix the listed paths carry
+  const folderRoot = folder ? resolveSafePath(vaultPath, folder) : vaultRoot
+
+  const folderRelativePaths = paths.map((vaultRelativePath) => {
+    return relative(folderRoot, join(vaultRoot, vaultRelativePath))
+  })
+  const matchedFolderRelativePaths = await filterPathsByGlob(
+    { glob, paths: folderRelativePaths, timeoutMs: GLOB_MATCH_TIMEOUT_MS },
     logger,
   )
-  return matchedRelativePaths.map((relativePath) => join(globBase, relativePath))
+  return matchedFolderRelativePaths.map((folderRelativePath) => {
+    return relative(vaultRoot, join(folderRoot, folderRelativePath))
+  })
 }
 
 /** Lists .md files under a folder (or vault root), optionally keeping only the
@@ -1107,8 +1120,8 @@ const listNotes = async (
 }
 
 /** Lists non-.md files (assets — images, canvases, PDFs, …) under a folder
- *  (or the vault root). Same walk and filters as listNotes; moveNote resolves
- *  asset links inside a moved note against the vault-wide result. */
+ *  (or the vault root). Same walk as listNotes, without its glob; moveNote
+ *  resolves asset links inside a moved note against the vault-wide result. */
 const listAssets = async (
   params: { vaultPath: string; folder?: string | undefined },
   logger: Logger,
