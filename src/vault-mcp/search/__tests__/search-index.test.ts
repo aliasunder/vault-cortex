@@ -13241,7 +13241,7 @@ describe("scripts", () => {
     expect(keywordPaths(database, "markedopal")).toEqual(["marked.py"])
   })
 
-  it("leaves a script holding a NUL byte out of search", async () => {
+  it("indexes a script holding a NUL byte by its name only, leaving its text out of search", async () => {
     const { database } = await rebuildVaultOf({
       files: [
         {
@@ -13252,8 +13252,223 @@ describe("scripts", () => {
       ],
     })
 
-    expect(database.prepare("SELECT path FROM file_content ORDER BY path").all()).toEqual([
-      { path: "plain.py" },
+    expect(
+      database.prepare("SELECT path, title, content FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "binary.py", title: "binary", content: "" },
+      { path: "plain.py", title: "plain", content: "plainscriptword = 1\n" },
+    ])
+    expect(keywordPaths(database, "nulscriptword")).toEqual([])
+    expect(keywordPaths(database, "binary")).toEqual(["binary.py"])
+  })
+})
+
+describe("files indexed by name only", () => {
+  const constantVector = new Float32Array(384).fill(0.1)
+  const createConstantEmbedder = () => {
+    return {
+      embedText: vi.fn().mockResolvedValue(constantVector),
+      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => constantVector)),
+    }
+  }
+
+  /** An index over a temporary vault, with a read-only handle on its database
+   *  and a rebuild function that waits for the embedding and PDF passes. */
+  const createVaultIndex = async (params: {
+    files: ReadonlyArray<{ path: string; content: string | Buffer }>
+    embedder?: Parameters<typeof createSearchIndex>[1]
+    fileToolsEnabled?: boolean
+  }) => {
+    const dir = await mkdtemp(join(tmpdir(), "name-only-index-"))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const vaultPath = join(dir, "vault")
+    const writeVaultFile = async (file: { path: string; content: string | Buffer }) => {
+      await mkdir(dirname(join(vaultPath, file.path)), { recursive: true })
+      await writeFile(join(vaultPath, file.path), file.content)
+    }
+    for (const file of params.files) {
+      await writeVaultFile(file)
+    }
+
+    const databasePath = join(dir, "index.db")
+    const fileIndex = createSearchIndex(databasePath, params.embedder, undefined, {
+      fileToolsEnabled: params.fileToolsEnabled ?? true,
+    })
+    const rebuild = async (): Promise<void> => {
+      const rebuilt = await fileIndex.rebuildFromVault(
+        {
+          vaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: createInProcessPdfExtractor(vaultPath),
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      )
+      await rebuilt.embedding
+      await rebuilt.pdfPass
+    }
+    await rebuild()
+
+    const database = new Database(databasePath, { readonly: true })
+    sqliteVec.load(database)
+    onTestFinished(() => {
+      database.close()
+    })
+    const searchPaths = async (query: string): Promise<string[]> => {
+      const { results } = await fileIndex.hybridSearch({ query }, logger)
+      return results.map((result) => result.path)
+    }
+    return { fileIndex, database, rebuild, writeVaultFile, searchPaths }
+  }
+
+  const NUL_PAGE = Buffer.concat([
+    Buffer.from("<p>nulgarnet"),
+    Buffer.from([0]),
+    Buffer.from("</p>"),
+  ])
+
+  it("writes a name-only row that removes the file's chunks and vectors", async () => {
+    const { fileIndex, database } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    const storedChunkCount = () => {
+      return database.prepare("SELECT COUNT(*) AS count FROM file_content_chunks").get()
+    }
+    const storedVectorCount = () => {
+      return database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
+    }
+    expect(storedChunkCount()).toEqual({ count: 1 })
+    expect(storedVectorCount()).toEqual({ count: 1 })
+
+    fileIndex.upsertFileNameOnly(
+      { filePath: "page.html", fileStat: { mtimeMs: 1_700_000_000_000, size: 42 } },
+      logger,
+    )
+
+    expect(
+      database.prepare("SELECT path, title, content, folder, mtime, bytes FROM file_content").all(),
+    ).toEqual([
+      {
+        path: "page.html",
+        title: "page",
+        content: "",
+        folder: "",
+        mtime: 1_700_000_000_000,
+        bytes: 42,
+      },
+    ])
+    expect(storedChunkCount()).toEqual({ count: 0 })
+    expect(storedVectorCount()).toEqual({ count: 0 })
+  })
+
+  it("gives every visible file a row after a rebuild, finding each by a word in its name", async () => {
+    const { database, searchPaths } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "Pasted image 20240101120000.png", content: "png" },
+        { path: "report.docx", content: "docx" },
+        { path: "build.ts", content: "export const builderword = 1\n" },
+        { path: "LICENSE", content: "licenseword\n" },
+        {
+          path: "tool.py",
+          content: Buffer.concat([Buffer.from("toolword = 1\n"), Buffer.from([0])]),
+        },
+        { path: "page.html", content: NUL_PAGE },
+        { path: "notes.txt", content: "plain text control\n" },
+        { path: ".obsidian/hiddenshot.png", content: "png" },
+      ],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "LICENSE", title: "LICENSE", content: "" },
+      {
+        path: "Pasted image 20240101120000.png",
+        title: "Pasted image 20240101120000",
+        content: "",
+      },
+      { path: "build.ts", title: "build", content: "" },
+      { path: "consent-page.png", title: "consent-page", content: "" },
+      { path: "notes.txt", title: "notes", content: "plain text control\n" },
+      { path: "page.html", title: "page", content: "" },
+      { path: "report.docx", title: "report", content: "" },
+      { path: "tool.py", title: "tool", content: "" },
+    ])
+    const queries = ["consent page", "pasted image", "report", "build", "license", "tool", "page"]
+    expect(await Promise.all(queries.map(searchPaths))).toEqual([
+      ["consent-page.png"],
+      ["Pasted image 20240101120000.png"],
+      ["report.docx"],
+      ["build.ts"],
+      ["LICENSE"],
+      ["tool.py"],
+      // consent-page.png's name holds the word "page" too
+      ["page.html", "consent-page.png"],
+    ])
+    // A name-only row holds no text, so its file's contents never match
+    const contentQueries = ["builderword", "licenseword", "toolword", "nulgarnet", "hiddenshot"]
+    expect(await Promise.all(contentQueries.map(searchPaths))).toEqual([[], [], [], [], []])
+  })
+
+  it("embeds a content-bearing file but no name-only file after a rebuild", async () => {
+    const embedder = createConstantEmbedder()
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "page.html", content: NUL_PAGE },
+        { path: "big.html", content: `<p>buriedcobalt</p>${"<p>f</p>".repeat(2_100_000)}` },
+        { path: "notes.txt", content: "plain text control\n" },
+      ],
+      embedder,
+    })
+
+    expect(database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()).toEqual([
+      { file_path: "notes.txt" },
+    ])
+    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
+  })
+
+  it("removes a page's chunks when a later rebuild finds it no longer UTF-8 text", async () => {
+    const { database, rebuild, writeVaultFile, searchPaths } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    const storedChunkPaths = () => {
+      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
+    }
+    expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
+
+    await writeVaultFile({ path: "page.html", content: NUL_PAGE })
+    await rebuild()
+
+    expect(storedChunkPaths()).toEqual([])
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "" },
+    ])
+    expect(await searchPaths("firstgarnet")).toEqual([])
+  })
+
+  it("writes no name rows with file tools off, while canvas links stay", async () => {
+    const canvas = JSON.stringify({
+      nodes: [{ id: "a", type: "file", file: "notes.md", x: 0, y: 0, width: 1, height: 1 }],
+      edges: [],
+    })
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "board.canvas", content: canvas },
+        { path: "notes.md", content: "# Notes\n" },
+      ],
+      fileToolsEnabled: false,
+    })
+
+    expect(
+      database.prepare("SELECT name FROM sqlite_master WHERE name = 'file_content'").all(),
+    ).toEqual([])
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([
+      { source: "board.canvas", target: "notes.md" },
     ])
   })
 })

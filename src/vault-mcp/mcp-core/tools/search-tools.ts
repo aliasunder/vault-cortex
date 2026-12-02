@@ -93,10 +93,10 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
   const indexedPrefixKiB = MAX_INDEXED_CONTENT_BYTES / 1024
   const searchedContentText = config.fileToolsEnabled
-    ? `vault notes and the content of ${SEARCHED_FILE_KINDS_TEXT}`
+    ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
   const fileContentLimitsSentence = config.fileToolsEnabled
-    ? ` Files contribute their first ${indexedPrefixKiB} KiB of text; PDFs also stop after ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB is found by its name only${scriptMatchClause}.`
+    ? ` Files contribute their first ${indexedPrefixKiB} KiB of text; PDFs also stop after ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}.`
     : ""
   const searchResultFieldsText = config.fileToolsEnabled
     ? `path, title, snippet, score, ${tagsFieldsText}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`

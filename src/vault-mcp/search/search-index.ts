@@ -77,6 +77,11 @@ export const CONTENT_INDEXED_FILE_KINDS: ReadonlySet<FileKind> = new Set([
   "script",
 ])
 
+/** File kinds that search indexes by name only, while file tools are on: an
+ *  image or an unmapped extension gets a search row holding its name and no
+ *  content, so search finds it by the words in its name. */
+export const NAME_ONLY_FILE_KINDS: ReadonlySet<FileKind> = new Set(["image", "other"])
+
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
  *  "# comment" lines as headings and turns snake_case names into one word. */
@@ -1686,6 +1691,24 @@ export const createSearchIndex = (
     })()
   }
 
+  /** Indexes a file by its name only: an empty-content row with the file's size and modified
+   *  time, and no chunks or vectors. The row takes a new source version, so an embed queued or
+   *  running for earlier content writes nothing.
+   *  - Not for a canvas, whose upsert parses its JSON for links.
+   *  - Not for a PDF, whose placeholder row keeps its chunks while extraction is pending. */
+  const upsertFileNameOnly = (
+    params: { filePath: string; fileStat: { mtimeMs: number; size: number } },
+    logger: Logger,
+  ): void => {
+    db.transaction(() => {
+      removeFileChunksAndVectors(params.filePath)
+      upsertFileContent(
+        { filePath: params.filePath, rawContent: "", fileStat: params.fileStat },
+        logger,
+      )
+    })()
+  }
+
   /** Removes a file's FTS content, graph links, chunks and vectors, invalidating pending embeds. */
   const removeFileContent = (params: { filePath: string }, logger: Logger): void => {
     db.transaction(() => {
@@ -2607,12 +2630,15 @@ export const createSearchIndex = (
     //   deleted files' before it embeds files.
 
     type RebuildFilePaths = { relativePath: string; absolutePath: string }
-    type RebuildFileContent = {
+    type RebuildFileName = {
       relativePath: string
-      content: string
       modifiedAtMs: number
       sizeBytes: number
     }
+    type RebuildFileContent = RebuildFileName & { content: string }
+    type HtmlOrScriptRead =
+      | { status: "content"; file: RebuildFileContent }
+      | { status: "name-only"; file: RebuildFileName }
 
     const normalizedVault = resolve(vaultPath)
     const allEntries = await readdir(vaultPath, {
@@ -2774,6 +2800,16 @@ export const createSearchIndex = (
             sizeBytes: file.bytes,
           }))
       : []
+    // An image or a file of an unmapped extension is never read; its row holds its name only.
+    const nameOnlyKindFiles: RebuildFileName[] = fileToolsEnabled
+      ? nonMarkdownFileStats
+          .filter((file) => NAME_ONLY_FILE_KINDS.has(getFileKind(file.relativePath)))
+          .map((file) => ({
+            relativePath: file.relativePath,
+            modifiedAtMs: file.modifiedAtMs,
+            sizeBytes: file.bytes,
+          }))
+      : []
     // The PDF pass never extracts a PDF over the byte cap, so it keeps only its name-only row.
     const pdfTooLargeToExtract = (pdf: { sizeBytes: number }): boolean => {
       return pdf.sizeBytes > maxFileBytes
@@ -2793,14 +2829,14 @@ export const createSearchIndex = (
     const textFileContents = textFileContentResults.filter((entry) => entry !== null)
 
     /** Reads an HTML page or script for indexing:
-     *  - a page or script over the size limit is never read and keeps empty
-     *    text, so its file_content row still lets search find it by name;
+     *  - a page or script over the size limit is never read and is indexed by its name only;
      *  - any other file keeps its text only when its bytes are UTF-8 with no NUL
      *    byte early on, the test vault_read_file applies, so search never holds
-     *    text that a read refuses. */
+     *    text that a read refuses; a file that fails it is indexed by its name only;
+     *  - a file whose read fails returns null and gets no row. */
     const readHtmlOrScriptFile = async (
       file: RebuildFilePaths,
-    ): Promise<RebuildFileContent | null> => {
+    ): Promise<HtmlOrScriptRead | null> => {
       // Decoding throws on text longer than V8's string limit, so it shares the
       // read's try, and one such file is skipped rather than failing the rebuild.
       const readDecodedFile = async () => {
@@ -2811,9 +2847,7 @@ export const createSearchIndex = (
             fileBytes: fileStat.size,
           })
 
-          if (tooLargeToRead) {
-            return { decodedText: { status: "text", text: "" } as const, fileStat }
-          }
+          if (tooLargeToRead) return { decodedText: { status: "too-large" } as const, fileStat }
           return { decodedText: decodeTextBuffer(await readFile(file.absolutePath)), fileStat }
         } catch (error) {
           logger.warn("skipped unreadable file during rebuild", {
@@ -2828,30 +2862,42 @@ export const createSearchIndex = (
       if (!decodedFile) return null
 
       const { decodedText, fileStat } = decodedFile
+      const nameOnlyFile = {
+        relativePath: file.relativePath,
+        modifiedAtMs: fileStat.mtimeMs,
+        sizeBytes: fileStat.size,
+      }
 
       switch (decodedText.status) {
         case "text":
-          return {
-            relativePath: file.relativePath,
-            content: decodedText.text,
-            modifiedAtMs: fileStat.mtimeMs,
-            sizeBytes: fileStat.size,
-          }
+          return { status: "content", file: { ...nameOnlyFile, content: decodedText.text } }
+        case "too-large":
+          return { status: "name-only", file: nameOnlyFile }
         case "binary":
         case "invalid-utf8":
-          logger.debug("left a file that is not UTF-8 text out of the index", {
+          logger.debug("indexed a file that is not UTF-8 text by its name only", {
             path: file.relativePath,
             decodeStatus: decodedText.status,
           })
-          return null
+          return { status: "name-only", file: nameOnlyFile }
       }
     }
-    const htmlAndScriptContentResults = await mapWithConcurrency({
-      items: htmlAndScriptFiles,
-      concurrency: INDEXING_FILE_READ_CONCURRENCY,
-      mapper: readHtmlOrScriptFile,
-    })
-    const htmlAndScriptContents = htmlAndScriptContentResults.filter((entry) => entry !== null)
+    const htmlAndScriptReads = (
+      await mapWithConcurrency({
+        items: htmlAndScriptFiles,
+        concurrency: INDEXING_FILE_READ_CONCURRENCY,
+        mapper: readHtmlOrScriptFile,
+      })
+    ).filter((entry) => entry !== null)
+    const htmlAndScriptContents = htmlAndScriptReads
+      .filter((entry) => entry.status === "content")
+      .map((entry) => entry.file)
+    const nameOnlyFiles = [
+      ...nameOnlyKindFiles,
+      ...htmlAndScriptReads
+        .filter((entry) => entry.status === "name-only")
+        .map((entry) => entry.file),
+    ]
 
     const noteContentResults = await mapWithConcurrency({
       items: markdownFiles,
@@ -3011,6 +3057,25 @@ export const createSearchIndex = (
           } catch (error) {
             logger.warn("skipped malformed file during rebuild", {
               path: fileEntry.relativePath,
+              error: describeError(error),
+            })
+          }
+        }
+
+        // A file indexed by its name only also loses any chunks an earlier rebuild
+        // embedded, such as a page that was UTF-8 text then, and is never embedded
+        for (const nameOnlyFile of nameOnlyFiles) {
+          try {
+            upsertFileNameOnly(
+              {
+                filePath: nameOnlyFile.relativePath,
+                fileStat: { mtimeMs: nameOnlyFile.modifiedAtMs, size: nameOnlyFile.sizeBytes },
+              },
+              logger,
+            )
+          } catch (error) {
+            logger.warn("skipped file that failed to index by name during rebuild", {
+              path: nameOnlyFile.relativePath,
               error: describeError(error),
             })
           }
@@ -3543,6 +3608,7 @@ export const createSearchIndex = (
     upsertNonMdFile,
     removeNonMdFile,
     upsertFileContent,
+    upsertFileNameOnly,
     removeFileContent,
     embedFileContent,
     recordTrashEntry,

@@ -2158,7 +2158,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath, expect.anything())
   })
 
-  it("leaves a page that is not UTF-8 out of search", async () => {
+  it("indexes a page that is not UTF-8 by its name only, leaving its text out of search", async () => {
     const { testVault, database, fire } = await createControlledWatcher()
     // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
     const latin1Page = Buffer.concat([
@@ -2172,13 +2172,90 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("add", "latin1.html")
     await fire("add", "plain.html")
 
-    expect(database.prepare("SELECT path FROM file_content").all()).toEqual([
-      { path: "plain.html" },
+    expect(
+      database.prepare("SELECT path, title, content FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "latin1.html", title: "latin1", content: "" },
+      { path: "plain.html", title: "plain", content: "plainword" },
     ])
     expect(database.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
       { path: "latin1.html" },
       { path: "plain.html" },
     ])
+  })
+
+  it("keeps an image's name row current through an add, a change, a rename and a delete", async () => {
+    const { testVault, database, search, fire } = await createControlledWatcher()
+    const storedRows = () => {
+      return database
+        .prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path")
+        .all()
+    }
+    const searchPaths = async (query: string): Promise<string[]> => {
+      const { results } = await search.hybridSearch({ query }, logger)
+      return results.map((result) => result.path)
+    }
+
+    await writeFile(join(testVault, "consent-page.png"), "png1")
+    await fire("add", "consent-page.png")
+
+    expect(storedRows()).toEqual([
+      { path: "consent-page.png", title: "consent-page", content: "", bytes: 4 },
+    ])
+    expect(await searchPaths("consent page")).toEqual(["consent-page.png"])
+
+    await writeFile(join(testVault, "consent-page.png"), "png-longer")
+    await fire("change", "consent-page.png")
+
+    expect(storedRows()).toEqual([
+      { path: "consent-page.png", title: "consent-page", content: "", bytes: 10 },
+    ])
+
+    await rename(join(testVault, "consent-page.png"), join(testVault, "signin-screen.png"))
+    await fire("unlink", "consent-page.png")
+    await fire("add", "signin-screen.png")
+
+    expect(storedRows()).toEqual([
+      { path: "signin-screen.png", title: "signin-screen", content: "", bytes: 10 },
+    ])
+    expect(await searchPaths("consent page")).toEqual([])
+    expect(await searchPaths("signin screen")).toEqual(["signin-screen.png"])
+
+    await unlink(join(testVault, "signin-screen.png"))
+    await fire("unlink", "signin-screen.png")
+
+    expect(storedRows()).toEqual([])
+  })
+
+  it("indexes a page over 16 MiB added through the watcher by its name only, with no vectors", async () => {
+    const vector = new Float32Array(384).fill(0.1)
+    const embedder = {
+      embedText: vi.fn().mockResolvedValue(vector),
+      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
+    }
+    const { testVault, database, search, fire } = await createControlledWatcher(embedder)
+    const settledEmbeds: string[] = []
+    const realFileEmbed = search.embedFileContent
+    vi.spyOn(search, "embedFileContent").mockImplementation(async (params, requestLogger) => {
+      await realFileEmbed(params, requestLogger)
+      settledEmbeds.push(params.filePath)
+    })
+    const filler = "<p>filler</p>".repeat(Math.ceil((16 * 1024 * 1024) / 13) + 1)
+    await writeFile(join(testVault, "giganticpage.html"), `<p>buriedcobalt</p>${filler}`, "utf8")
+    await writeFile(join(testVault, "control.txt"), "plain text control\n", "utf8")
+
+    await fire("add", "giganticpage.html")
+    await fire("add", "control.txt")
+    await vi.waitFor(() => expect(settledEmbeds).toEqual(["control.txt"]))
+
+    expect(database.prepare("SELECT path, content FROM file_content ORDER BY path").all()).toEqual([
+      { path: "control.txt", content: "plain text control\n" },
+      { path: "giganticpage.html", content: "" },
+    ])
+    expect(database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()).toEqual([
+      { file_path: "control.txt" },
+    ])
+    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("control\n\nplain text control")
   })
 
   it("finds a script by keyword through an add, a change and a delete, never embedding it", async () => {
@@ -2235,7 +2312,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("control\n\nplain text control")
   })
 
-  it("drops a page from search while it holds a NUL byte, and a held embedding cannot restore it", async () => {
+  it("drops a page's text from search while it holds a NUL byte, keeping its name, and a held embedding cannot restore the text", async () => {
     const firstEntered = Promise.withResolvers<undefined>()
     const releaseFirst = Promise.withResolvers<Float32Array>()
     const vector = new Float32Array(384).fill(0.1)
@@ -2250,9 +2327,23 @@ describe("file watcher — obsolete events and embedding queues", () => {
       embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
     const { testVault, database, search, fire } = await createControlledWatcher(embedder)
+    // Records each finished file embed, so the test waits for the held one to settle
+    const settledEmbeds: string[] = []
+    const realFileEmbed = search.embedFileContent
+    vi.spyOn(search, "embedFileContent").mockImplementation(async (params, requestLogger) => {
+      await realFileEmbed(params, requestLogger)
+      settledEmbeds.push(params.filePath)
+    })
     const pagePath = join(testVault, "page.html")
     const storedContent = () => database.prepare("SELECT path, content FROM file_content").all()
     const storedChunks = () => database.prepare("SELECT file_path FROM file_content_chunks").all()
+    const storedVectorCount = () => {
+      return database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
+    }
+    const searchPaths = async (query: string): Promise<string[]> => {
+      const { results } = await search.hybridSearch({ query }, logger)
+      return results.map((result) => result.path)
+    }
 
     await writeFile(pagePath, "<p>firstgarnet</p>", "utf8")
     const firstChange = fire("change", "page.html")
@@ -2266,13 +2357,16 @@ describe("file watcher — obsolete events and embedding queues", () => {
     ])
     await writeFile(pagePath, withNulByte)
     await fire("change", "page.html")
-    expect(storedContent()).toEqual([])
+    expect(storedContent()).toEqual([{ path: "page.html", content: "" }])
 
     releaseFirst.resolve(vector)
     await firstChange
-    await vi.waitFor(() => expect(embedder.embedText).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(settledEmbeds).toEqual(["page.html"]))
+    expect(storedContent()).toEqual([{ path: "page.html", content: "" }])
     expect(storedChunks()).toEqual([])
-    expect(search.fullTextSearch({ query: "firstgarnet" }, logger)).toEqual([])
+    expect(storedVectorCount()).toEqual({ count: 0 })
+    expect(await searchPaths("firstgarnet")).toEqual([])
+    expect(await searchPaths("page")).toEqual(["page.html"])
 
     await writeFile(pagePath, "<p>secondgarnet</p>", "utf8")
     await fire("change", "page.html")
@@ -2625,6 +2719,19 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
     expect(infoSpy).toHaveBeenCalledWith("applied the changes held during startup indexing", {
       heldPaths: 1,
     })
+  })
+
+  it("indexes an image held during the rebuild by its name once the rebuild returns", async () => {
+    const { testVault, database, fire, startup, finishRebuild } = await createControlledStartup()
+    const storedRows = () => database.prepare("SELECT path, content FROM file_content").all()
+    await writeFile(join(testVault, "held-shot.png"), "png")
+
+    await fire("add", "held-shot.png")
+
+    expect(storedRows()).toEqual([])
+    finishRebuild()
+    await startup
+    expect(storedRows()).toEqual([{ path: "held-shot.png", content: "" }])
   })
 
   it("removes a held deletion's rows even when a change for the path arrives after it", async () => {

@@ -10,6 +10,7 @@ import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
 import {
   CONTENT_INDEXED_FILE_KINDS,
+  NAME_ONLY_FILE_KINDS,
   INDEXING_FILE_READ_CONCURRENCY,
   isHtmlOrScriptTooLargeToRead,
   MAX_INDEXED_CONTENT_BYTES,
@@ -258,6 +259,24 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     }
 
     const fileKind = getFileKind(filePath)
+    const isNameOnlyKind = search.fileContentIndexingEnabled && NAME_ONLY_FILE_KINDS.has(fileKind)
+
+    // An image or a file of an unmapped extension is never read: its row holds its name only.
+    // Nothing is awaited since the token check above, so this write cannot be superseded either.
+    if (isNameOnlyKind) {
+      try {
+        search.upsertFileNameOnly(
+          { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
+          logger,
+        )
+      } catch (error) {
+        logger.warn("file name indexing failed", {
+          path: relativePath,
+          error: describeError(error),
+        })
+      }
+      return { status: "file-indexed" }
+    }
 
     /** Writes the file's text to the content index and queues its embedding. Returns the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
@@ -337,12 +356,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    /** The text to index for a non-PDF file:
-     *  - empty for an HTML page or script over its size limit, so its
-     *    file_content row still lets search find it by name;
-     *  - null for an HTML page or script that is not UTF-8 or holds a NUL byte
-     *    early on, which vault_read_file refuses too;
-     *  - the file's text otherwise. */
+    /** The text to index for a non-PDF file, or null for a file indexed by its name only:
+     *  - an HTML page or script over its size limit, which is never read;
+     *  - an HTML page or script that is not UTF-8 or holds a NUL byte early on,
+     *    which vault_read_file refuses too.
+     *  Every other file's text is returned. */
     const readContentToIndex = async (): Promise<string | null> => {
       switch (fileKind) {
         case "html":
@@ -352,7 +370,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
             fileBytes: fileStat.size,
           })
 
-          if (tooLargeToRead) return ""
+          if (tooLargeToRead) return null
           const decodedSource = decodeTextBuffer(await readFile(filePath))
 
           if (decodedSource.status !== "text") return null
@@ -384,10 +402,14 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
-      // Rejected text loses its indexed content but keeps the file row.
+      // A page or script whose text is not indexed keeps a row holding its name only, and
+      // loses the content, chunks and vectors of any earlier version.
       if (contentToIndex === null) {
-        search.removeFileContent({ filePath: relativePath }, logger)
-        logger.debug("indexed non-md file without its content", { path: relativePath })
+        search.upsertFileNameOnly(
+          { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
+          logger,
+        )
+        logger.debug("indexed non-md file by its name only", { path: relativePath })
         return { status: "file-indexed" }
       }
 
@@ -641,12 +663,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const assetRowRemoved = removeAssetRow()
 
       // The content rows live in their own tables, so they are removed even
-      // when the asset-table removal above failed.
-      const isDeletedCanvas = isCanvasPath(filePath)
-      const isDeletedIndexable =
-        search.fileContentIndexingEnabled && CONTENT_INDEXED_FILE_KINDS.has(getFileKind(filePath))
+      // when the asset-table removal above failed. With file content indexing on,
+      // every file kind has a row, a name-only one at least; a canvas keeps graph
+      // links whatever that setting is.
+      const hasContentRows = isCanvasPath(filePath) || search.fileContentIndexingEnabled
 
-      if (isDeletedCanvas || isDeletedIndexable) {
+      if (hasContentRows) {
         try {
           search.removeFileContent({ filePath: relativePath }, logger)
         } catch (error) {
