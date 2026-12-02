@@ -13282,6 +13282,7 @@ describe("files indexed by name only", () => {
     const dir = await mkdtemp(join(tmpdir(), "name-only-index-"))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
     const vaultPath = join(dir, "vault")
+    await mkdir(vaultPath)
     const writeVaultFile = async (file: { path: string; content: string | Buffer }) => {
       await mkdir(dirname(join(vaultPath, file.path)), { recursive: true })
       await writeFile(join(vaultPath, file.path), file.content)
@@ -13318,7 +13319,23 @@ describe("files indexed by name only", () => {
       const { results } = await fileIndex.hybridSearch({ query }, logger)
       return results.map((result) => result.path)
     }
-    return { fileIndex, database, rebuild, writeVaultFile, searchPaths }
+    return { fileIndex, database, databasePath, rebuild, writeVaultFile, searchPaths }
+  }
+
+  /** Makes every write of the given path to file_content fail. SQLite allows no
+   *  bound parameters in a trigger, so the path is written into its SQL. */
+  const rejectFileContentWrites = (params: { databasePath: string; filePath: string }): void => {
+    const writableDatabase = new Database(params.databasePath)
+    onTestFinished(() => {
+      writableDatabase.close()
+    })
+    writableDatabase.exec(`
+      CREATE TRIGGER reject_file_content BEFORE INSERT ON file_content
+      WHEN NEW.path = '${params.filePath}'
+      BEGIN
+        SELECT RAISE(ABORT, 'controlled name-only failure');
+      END;
+    `)
   }
 
   const NUL_PAGE = Buffer.concat([
@@ -13360,6 +13377,32 @@ describe("files indexed by name only", () => {
     ])
     expect(storedChunkCount()).toEqual({ count: 0 })
     expect(storedVectorCount()).toEqual({ count: 0 })
+  })
+
+  it("keeps a file's content, chunks and vectors when its name-only write fails", async () => {
+    const { fileIndex, database, databasePath } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    rejectFileContentWrites({ databasePath, filePath: "page.html" })
+
+    expect(() => {
+      fileIndex.upsertFileNameOnly(
+        { filePath: "page.html", fileStat: { mtimeMs: 1_700_000_000_000, size: 42 } },
+        logger,
+      )
+    }).toThrow(
+      new Database.SqliteError("controlled name-only failure", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "firstgarnet" },
+    ])
+    expect(database.prepare("SELECT file_path FROM file_content_chunks").all()).toEqual([
+      { file_path: "page.html" },
+    ])
+    expect(database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()).toEqual({
+      count: 1,
+    })
   })
 
   it("gives every visible file a row after a rebuild, finding each by a word in its name", async () => {
@@ -13408,8 +13451,10 @@ describe("files indexed by name only", () => {
       ["page.html", "consent-page.png"],
     ])
     // A name-only row holds no text, so its file's contents never match
-    const contentQueries = ["builderword", "licenseword", "toolword", "nulgarnet", "hiddenshot"]
-    expect(await Promise.all(contentQueries.map(searchPaths))).toEqual([[], [], [], [], []])
+    const contentQueries = ["builderword", "licenseword", "toolword", "nulgarnet"]
+    expect(await Promise.all(contentQueries.map(searchPaths))).toEqual([[], [], [], []])
+    // A file inside a hidden folder gets no row, so its name never matches either
+    expect(await searchPaths("hiddenshot")).toEqual([])
   })
 
   it("embeds a content-bearing file but no name-only file after a rebuild", async () => {
@@ -13448,6 +13493,55 @@ describe("files indexed by name only", () => {
       { path: "page.html", content: "" },
     ])
     expect(await searchPaths("firstgarnet")).toEqual([])
+  })
+
+  it("logs a file whose name-only write fails during a rebuild and indexes the others", async () => {
+    const { database, databasePath, rebuild, writeVaultFile } = await createVaultIndex({
+      files: [],
+    })
+    rejectFileContentWrites({ databasePath, filePath: "broken-shot.png" })
+    await writeVaultFile({ path: "broken-shot.png", content: "png" })
+    await writeVaultFile({ path: "kept-shot.png", content: "png" })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    await rebuild()
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      "skipped file that failed to index by name during rebuild",
+      { path: "broken-shot.png", error: "[SqliteError]: controlled name-only failure" },
+    )
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "kept-shot.png", content: "" },
+    ])
+  })
+
+  it.each([
+    {
+      label: "schedules a PDF for text extraction with file tools on",
+      fileToolsEnabled: true,
+      scheduledFiles: 1,
+    },
+    {
+      label: "schedules no PDF for text extraction with file tools off",
+      fileToolsEnabled: false,
+      scheduledFiles: 0,
+    },
+  ])("$label", async ({ fileToolsEnabled, scheduledFiles }) => {
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    // The bytes are not a PDF, so a scheduled extraction fails and nothing is published
+    await createVaultIndex({
+      files: [{ path: "report.pdf", content: "not a pdf" }],
+      fileToolsEnabled,
+    })
+
+    expect(infoSpy).toHaveBeenCalledWith("PDF content pass complete", {
+      scheduledFiles,
+      publishedFiles: 0,
+      durationMs: expect.any(Number),
+    })
   })
 
   it("writes no name rows with file tools off, while canvas links stay", async () => {

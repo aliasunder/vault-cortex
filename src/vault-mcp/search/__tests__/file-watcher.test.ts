@@ -2227,6 +2227,37 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedRows()).toEqual([])
   })
 
+  it("logs an image whose name row fails to write, keeps its file row, and recovers on the next change", async () => {
+    const { testVault, database, search, fire } = await createControlledWatcher()
+    const nameOnlySpy = vi.spyOn(search, "upsertFileNameOnly").mockImplementationOnce(() => {
+      throw new Error("controlled name write failure")
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      nameOnlySpy.mockRestore()
+      warnSpy.mockRestore()
+    })
+    await writeFile(join(testVault, "shot.png"), "png")
+
+    await expect(fire("add", "shot.png")).resolves.toBeUndefined()
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file name indexing failed", {
+      path: "shot.png",
+      error: "[Error]: controlled name write failure",
+    })
+    expect(database.prepare("SELECT path, bytes FROM non_md_files").all()).toEqual([
+      { path: "shot.png", bytes: 3 },
+    ])
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([])
+
+    await fire("change", "shot.png")
+
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "shot.png", content: "" },
+    ])
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+  })
+
   it("indexes a page over 16 MiB added through the watcher by its name only, with no vectors", async () => {
     const vector = new Float32Array(384).fill(0.1)
     const embedder = {
