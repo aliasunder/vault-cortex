@@ -1038,14 +1038,15 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
 With no Sync token in `OBSIDIAN_AUTH_TOKEN` or in the Sync client's token
 file on the config volume, the two places `init-check-auth` looks, the boot
 enters setup mode — the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer. A token file whose login
-keeps failing enters setup mode too, as the end of this section describes.
+running `get-sync-token` on their own computer. The boot also enters setup
+mode when `init-obsidian-login` keeps failing to log in with the token from
+that file, as the **When login keeps failing** paragraph below describes.
 
 ```mermaid
 flowchart TD
     A["init-check-auth"] -->|token found| B["normal boot:<br/>login → setup-vault →<br/>first sync → MCP server"]
     A -->|no token| C["setup mode"]
-    B -->|token file keeps failing at login| C
+    B -->|login with the file's token<br/>keeps failing| C
     C --> D["/setup sign-in page<br/>on :8000"]
     D -->|owner signs in| E["token written<br/>to volume"]
     E --> F["container exits 1"]
@@ -1081,21 +1082,23 @@ piece of the boot has one job in it:
   1 rather than 0, because Railway's default policy treats 0 as finished
   and leaves the container down.
 
-`init-obsidian-login` tries `ob login` five times, with waits doubling
-from 5 s, so a short Obsidian outage does not end the login. The Sync
-client exits the same way for an outage and for a rejected token, so a
-rejected token gets the same five tries. When the last one fails:
+**When login keeps failing.** `init-obsidian-login` tries `ob login` five
+times over about 75 seconds, so a short Obsidian outage does not fail the
+boot. The Sync client exits the same way for an outage and for a rejected
+token, so the script retries both. After the fifth failure:
 
-- A token from `OBSIDIAN_AUTH_TOKEN` stops the container: a sign-in on
-  `/setup` writes only the file, which the env var overrides.
-- A file-sourced token is kept: the script publishes `SETUP_MODE=1` and
-  `SETUP_REASON=login-failed`, and the sign-in page tells the owner their
-  saved login stopped working. A fresh sign-in overwrites the file, and
-  the next restart retries it.
+- **Token from `OBSIDIAN_AUTH_TOKEN`** — the script stops the container,
+  because a sign-in on `/setup` writes only the token file, which the env
+  var overrides.
+- **Token from the file** — the script keeps the file and publishes
+  `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
+  tells the owner their saved login stopped working. The owner signs in
+  again, which overwrites the file, or restarts the container to retry
+  the kept token.
 
-Once a token exists, `/setup` on the full server answers a static "already
-set up" page. Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`,
-which always wins over the file.
+The full server answers `/setup` with a static "already set up" page.
+Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
+wins over the file.
 
 #### Single-volume layout
 

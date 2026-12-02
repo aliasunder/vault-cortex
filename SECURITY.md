@@ -17,7 +17,8 @@ notes below describe what the maintainer uses.
   front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
-  page until the container logs in to Obsidian at boot (see
+  page on a boot that has no Sync token or keeps failing to log in with
+  the saved one (see
   [Setup mode](#setup-mode-remote-image))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
@@ -340,13 +341,13 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 ### Setup mode (remote image)
 
-When the `:remote` image starts without a working Obsidian Sync token —
-none set, or the one saved on the volume keeps failing to log in — it
-serves a `/setup` page where the owner signs in to Obsidian from the
-browser instead of running `get-sync-token` on their own computer. Besides
-`/setup` and `/healthz`, every path redirects a browser to `/setup` and
-answers any other client with 503. The sign-in form is served only until
-the container logs in to Obsidian at boot:
+The `:remote` image serves a `/setup` page when it starts with no Obsidian
+Sync token, or when it keeps failing to log in with the token saved on the
+volume. There the owner signs in to Obsidian from the browser instead of
+running `get-sync-token` on their own computer. Besides `/setup` and
+`/healthz`, every path redirects a browser to `/setup` and answers any
+other client with 503. A boot that logs in to Obsidian never serves the
+sign-in form. The page has these protections:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the
@@ -368,9 +369,12 @@ the container logs in to Obsidian at boot:
 - **Only the Sync token is written**, where the Sync client keeps its own
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
-- **No re-entry while the full server runs** — it answers `/setup` with a
-  static page, and only a later boot without a working token serves the
-  form again; changing accounts goes through `OBSIDIAN_AUTH_TOKEN`
+- **No re-entry while the full server runs** — the full server answers
+  `/setup` with a static page. The form returns only on a later boot that
+  finds no token or keeps failing to log in with the saved one, whether
+  Obsidian rejected that token or could not be reached. With
+  `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
+  form is served; changing accounts goes through the same setting
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 
