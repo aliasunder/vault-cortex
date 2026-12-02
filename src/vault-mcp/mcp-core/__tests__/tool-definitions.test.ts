@@ -1542,7 +1542,7 @@ describe("vault_search description reflects FILE_TOOLS_ENABLED", () => {
       "Filters — all conditions AND-combine with each other and the text query; any filter but folder returns notes only:",
     resultFields: `results array (path, title, snippet, score, ${TAG_FIELDS_WORDING}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`,
     kindSentence:
-      'kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf").',
+      'kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.',
   }
   const NOTE_ONLY_WORDING = {
     searchedScope: "search across vault notes",
@@ -1598,6 +1598,8 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
   const BEHAVIOR_LEAD =
     "Behavior: Results can lag a file change by a few seconds. No matches returns an empty results array with total 0, not an error."
   // Stated only while file content is searched (FILE_TOOLS_ENABLED on)
+  const NAME_MATCH_RULE =
+    "A file found by its name matches only when every unquoted term is in its name without the extension."
   const FILE_CONTENT_LIMITS =
     "Files contribute their first 100 KiB of text; PDFs also stop after 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
@@ -1605,7 +1607,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
     {
       label: "bounds both modes for notes and files and states the file limits by default",
       env: {},
-      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${FILE_CONTENT_LIMITS}; scripts match by keyword only.`,
+      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${FILE_CONTENT_LIMITS}; scripts match by keyword only. ${NAME_MATCH_RULE}`,
     },
     {
       label: "bounds both modes for notes only when file tools are off",
@@ -1616,7 +1618,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
       label:
         "states only the keyword bound for notes and files, and the file limits, when embeddings are off",
       env: { EMBEDDING_ENABLED: "false" },
-      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${FILE_CONTENT_LIMITS}.`,
+      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${FILE_CONTENT_LIMITS}. ${NAME_MATCH_RULE}`,
     },
     {
       label: "states only the keyword bound for notes when embeddings and file tools are off",
