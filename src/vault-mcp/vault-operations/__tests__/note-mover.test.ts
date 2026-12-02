@@ -1326,6 +1326,16 @@ describe("moveNote — selectivity (must-not-rewrite cases)", () => {
     expect(await readNote("Hub.md")).toBe("Progress: ![n](<New Plan.md#100%>)\n")
   })
 
+  it("keeps a title after the angle brackets a fallback rewrite writes", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Old.md", "content\n")
+    await writeFixture("Hub.md", 'Progress: ![n](Old.md#100% "tip")\n')
+
+    await moveNote({ oldPath: "Old.md", newPath: "New Plan.md", backlinkSources: ["Hub.md"] })
+
+    expect(await readNote("Hub.md")).toBe('Progress: ![n](<New Plan.md#100%> "tip")\n')
+  })
+
   it("writes angle brackets when the old path's ( kept a heading's ) inside the link", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("A(B.md", "content\n")
