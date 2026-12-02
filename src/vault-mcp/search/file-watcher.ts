@@ -10,7 +10,7 @@ import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
 import {
   CONTENT_INDEXED_FILE_KINDS,
-  NAME_ONLY_FILE_KINDS,
+  NEVER_READ_FILE_KINDS,
   INDEXING_FILE_READ_CONCURRENCY,
   isHtmlOrScriptTooLargeToRead,
   MAX_INDEXED_CONTENT_BYTES,
@@ -259,11 +259,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     }
 
     const fileKind = getFileKind(filePath)
-    const isNameOnlyKind = search.fileContentIndexingEnabled && NAME_ONLY_FILE_KINDS.has(fileKind)
+    const getsNameOnlyRow = search.fileContentIndexingEnabled && NEVER_READ_FILE_KINDS.has(fileKind)
 
     // An image or a file of an unmapped extension is never read: its row holds its name only.
     // Nothing is awaited since the token check above, so this write cannot be superseded either.
-    if (isNameOnlyKind) {
+    if (getsNameOnlyRow) {
       try {
         search.upsertFileNameOnly(
           { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
@@ -388,8 +388,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         // it decodes leniently like a text file.
         case "canvas":
           return await readFile(filePath, "utf8")
-        // PDFs have their own path above, and images and other files never reach this switch,
-        // because the guard below reads only the kinds search indexes.
+        // PDFs have their own path above. Images and other files never reach this switch: with
+        // file content indexing on, the name-only branch above returns first, and with it off,
+        // the guard below skips them.
         case "pdf":
         case "image":
         case "other":
