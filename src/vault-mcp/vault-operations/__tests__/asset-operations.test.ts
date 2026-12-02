@@ -1064,15 +1064,40 @@ describe("buildAssetListing", () => {
       ])
     })
 
-    it("matches case-sensitively, so a lowercase glob finds nothing", async () => {
+    it("keeps a single-star glob within one folder level", async () => {
       const vaultPath = await makeGlobVault()
 
       const listing = await assetOperations.buildAssetListing(
-        { vaultPath, folder: "attachments", glob: "pasted image *", limit: 10 },
+        { vaultPath, folder: "attachments", glob: "*.png", limit: 10 },
         logger,
       )
 
-      expect(listing).toEqual({ assets: [], extensionCounts: {}, total: 0, truncated: false })
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/diagram.png",
+      ])
+    })
+
+    it("matches case-sensitively, so a lowercase glob finds nothing", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listPaths = async (glob: string): Promise<string[]> => {
+        const listing = await assetOperations.buildAssetListing(
+          { vaultPath, folder: "attachments", glob, limit: 10 },
+          logger,
+        )
+        return listing.assets.map((asset) => asset.path)
+      }
+
+      expect(await listPaths("pasted image *")).toEqual([])
+      // The same glob in the files' own case matches, so the empty result
+      // above comes from the case difference alone
+      expect(await listPaths("Pasted image *")).toEqual([
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/Pasted image 3.jpg",
+      ])
     })
   })
 })

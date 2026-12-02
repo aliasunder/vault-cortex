@@ -1418,6 +1418,12 @@ describe("default config", () => {
     })
 
     it("vault_list_files keeps only the files a glob inside the folder matches", async () => {
+      // The fixture's Boards folder holds only the canvas the glob keeps, so
+      // this file gives the glob something to drop
+      const decoyPath = join(vaultPath, "Boards", "sketch.png")
+      await writeFile(decoyPath, "not an image")
+      onTestFinished(() => rm(decoyPath, { force: true }))
+
       const result = await callTool({
         client,
         name: "vault_list_files",
