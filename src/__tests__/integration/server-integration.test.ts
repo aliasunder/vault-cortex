@@ -1412,9 +1412,16 @@ describe("default config", () => {
     it("vault_list_files", async () => {
       const result = await callTool({ client, name: "vault_list_files" })
       expect(result.isError).not.toBe(true)
-      const text = textContent(result)
-      expect(text).toContain("test-data.txt")
-      expect(text).toContain("Boards/test.canvas")
+      const listing: unknown = JSON.parse(textContent(result))
+      expect(listing).toEqual({
+        files: [
+          { path: "Boards/test.canvas", extension: ".canvas", bytes: 305 },
+          { path: "test-data.txt", extension: ".txt", bytes: 105 },
+        ],
+        extension_counts: { ".canvas": 1, ".txt": 1 },
+        total: 2,
+        truncated: false,
+      })
     })
 
     it("vault_list_files keeps only the files a glob inside the folder matches", async () => {
