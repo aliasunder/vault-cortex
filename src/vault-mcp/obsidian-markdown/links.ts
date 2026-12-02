@@ -147,7 +147,7 @@ type WikilinkParts = {
 /** The parts of a markdown link `[text](<path.ext#heading> "title")`.
  *  prefix + writtenTarget + heading + suffix is the link's text:
  *  - prefix: everything before the target (`[text](`, spaces, `<`);
- *  - writtenTarget: the target as written;
+ *  - writtenTarget: the target as written, with any spaces before its heading;
  *  - storedTarget: the target as Obsidian stores it, decoded;
  *  - heading: the raw `#heading`, "" without one;
  *  - suffix: everything after (spaces, `>`, the title, `)`);
@@ -912,9 +912,10 @@ const toMarkdownLinkSpan = (params: {
 
   if (!storedTarget) return null
 
-  // Spaces around the target stay outside it, so a rewrite keeps them.
-  // Encoded spaces (`%20a.md`) stay inside it, though the stored target
-  // trims them.
+  // Spaces before the target, and after it when no heading follows, stay
+  // outside it, so a rewrite keeps them. Spaces before a heading stay inside
+  // it, since the heading starts at its `#`. Encoded spaces (`%20a.md`) stay
+  // inside it, though the stored target trims them.
   const targetStart = contentStart + (content.length - content.trimStart().length)
   const { rawHeadingOffset } = storedTarget
   const hasHeading = rawHeadingOffset !== null

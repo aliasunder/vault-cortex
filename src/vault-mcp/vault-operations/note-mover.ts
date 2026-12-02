@@ -406,13 +406,14 @@ const readsBackAs = (
 }
 
 /** Rewrites one matched markdown link's destination, keeping the link text,
- *  the heading, the title, the spacing and the original extension state.
- *  Returns the edit with offsets in the link, or null when the target needs
- *  no change or no candidate reads back as the new target:
+ *  the heading, the title and the original extension state. Returns the edit
+ *  with offsets in the link, or null when the target needs no change or no
+ *  candidate reads back as the new target:
  *  - a bare destination that does not read back is tried in angle brackets,
  *    which keep a heading's `)` and an embed's undecoded text;
  *  - the edit covers only the target and heading, so the link text and the
- *    title stay byte for byte. */
+ *    title stay byte for byte. Spaces between the target and the heading go
+ *    with the old target, and every other space stays. */
 const rewriteMarkdownDestination = (params: {
   linkText: string
   rewriteLink: RewriteLink
