@@ -2,7 +2,7 @@
  *  and connects an MCP SDK Client over HTTP. */
 
 import { spawn } from "node:child_process"
-import { mkdtemp, cp, rm } from "node:fs/promises"
+import { mkdtemp, cp, mkdir, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { createServer } from "node:net"
@@ -34,6 +34,15 @@ type ServerHandle = {
  *  environment (spawn skips undefined values), so a test can boot the server
  *  with a setting unset. */
 type ServerEnvOverrides = Record<string, string | undefined>
+
+type ServerBootOptions = {
+  /** The folder copied into the server's temp vault. Defaults to the
+   *  integration fixture vault. */
+  fixtureVault?: string
+  /** A folder shared across servers for the downloaded search models, so each
+   *  model downloads once per folder instead of once per boot. */
+  modelCacheDir?: string
+}
 
 type SpawnedServer = {
   child: ChildProcess
@@ -107,11 +116,22 @@ const buildServerEnv = (
 const spawnServerProcess = async (
   port: number,
   envOverrides: ServerEnvOverrides,
+  { fixtureVault = FIXTURE_VAULT, modelCacheDir }: ServerBootOptions = {},
 ): Promise<SpawnedServer> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "vc-integ-vault-"))
-  await cp(FIXTURE_VAULT, vaultPath, { recursive: true })
+  await cp(fixtureVault, vaultPath, { recursive: true })
 
   const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-data-"))
+
+  if (modelCacheDir) {
+    // The server keeps its models in <dataDir>/models, beside oauth.db, so
+    // only the models folder is shared and each server keeps its own data
+    // folder. The target folder is created first because transformers'
+    // recursive mkdir fails with ENOTDIR through a link to a missing folder.
+    await mkdir(modelCacheDir, { recursive: true })
+    await symlink(modelCacheDir, join(dataDir, "models"), "dir")
+  }
+
   const env = buildServerEnv(port, vaultPath, dataDir, envOverrides)
 
   // One process, so kill() reaches the server itself. Through `npx tsx`, the
@@ -224,10 +244,12 @@ const pollHealthz = async (port: number, timeoutMs: number): Promise<void> => {
 export const startServer = async (
   port: number,
   envOverrides: ServerEnvOverrides = {},
+  bootOptions: ServerBootOptions = {},
 ): Promise<ServerHandle> => {
   const { child, vaultPath, dataDir, stdout, stderr, started } = await spawnServerProcess(
     port,
     envOverrides,
+    bootOptions,
   )
 
   // Each boot step gets this long: the "server started" line, then /healthz.
