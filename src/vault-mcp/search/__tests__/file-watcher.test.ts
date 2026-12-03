@@ -2203,20 +2203,23 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedRows()).toEqual([
       { path: "consent-page.png", title: "consent-page", content: "", bytes: 4 },
     ])
-    // A name-only result carries its title and an empty snippet; score and
-    // modified time vary from run to run, so the stable fields are compared
+    // A name-only result carries its title and an empty snippet. Its score is
+    // the ranking tests' concern, so this test checks only that it is a number
     const { results: addedResults } = await search.hybridSearch({ query: "consent page" }, logger)
-    expect(
-      addedResults.map(({ path, title, snippet, kind, extension }) => {
-        return { path, title, snippet, kind, extension }
-      }),
-    ).toEqual([
+    const addedMtimeMs = (await stat(join(testVault, "consent-page.png"))).mtimeMs
+    expect(addedResults).toEqual([
       {
         path: "consent-page.png",
         title: "consent-page",
         snippet: "",
+        score: expect.any(Number),
+        tags: [],
+        folder: "",
+        type: null,
         kind: "file",
         extension: ".png",
+        modified: DateTime.fromMillis(Math.round(addedMtimeMs)).toISO(),
+        bytes: 4,
       },
     ])
 
