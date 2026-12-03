@@ -7,7 +7,7 @@
       "id": "board-named-project",
       "class": "recall",
       "query": "which lanes are on the willow ferry board",
-      "expected_any": ["Projects/willow-ferry/TASKS.md"],
+      "expected_any": ["Projects/willow-ferry/Board.md"],
       "max_rank": 1
     },
     {
