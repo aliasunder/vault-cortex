@@ -128,8 +128,10 @@ const spawnServerProcess = async (
     // only the models folder is shared and each server keeps its own data
     // folder. The target folder is created first because transformers'
     // recursive mkdir fails with ENOTDIR through a link to a missing folder.
+    // The link stores an absolute target, because a relative one resolves
+    // against the data folder rather than the working directory.
     await mkdir(modelCacheDir, { recursive: true })
-    await symlink(modelCacheDir, join(dataDir, "models"), "dir")
+    await symlink(resolve(modelCacheDir), join(dataDir, "models"), "dir")
   }
 
   const env = buildServerEnv(port, vaultPath, dataDir, envOverrides)
