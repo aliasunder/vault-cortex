@@ -67,21 +67,6 @@ import { hybridSearch } from "./hybrid-search.js"
  *  at once. */
 export const INDEXING_FILE_READ_CONCURRENCY = 16
 
-/** File kinds that are read and indexed into file_content_fts only when file
- *  tools are on. A canvas is not listed because it is read whatever that
- *  setting is, since its cards hold graph links. */
-export const CONTENT_INDEXED_FILE_KINDS: ReadonlySet<FileKind> = new Set([
-  "pdf",
-  "text",
-  "html",
-  "script",
-])
-
-/** File kinds that indexing never reads. While file tools are on, an image or
- *  an unmapped extension gets a search row holding its name and no content, so
- *  search finds it by the words in its name. */
-export const NEVER_READ_FILE_KINDS: ReadonlySet<FileKind> = new Set(["image", "other"])
-
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
  *  "# comment" lines as headings and turns snake_case names into one word. */

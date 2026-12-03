@@ -9,8 +9,6 @@ import { readFile, readdir, stat } from "node:fs/promises"
 import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
 import {
-  CONTENT_INDEXED_FILE_KINDS,
-  NEVER_READ_FILE_KINDS,
   INDEXING_FILE_READ_CONCURRENCY,
   isHtmlOrScriptTooLargeToRead,
   MAX_INDEXED_CONTENT_BYTES,
@@ -261,24 +259,6 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     }
 
     const fileKind = getFileKind(filePath)
-    const getsNameOnlyRow = search.fileContentIndexingEnabled && NEVER_READ_FILE_KINDS.has(fileKind)
-
-    // An image or a file of an unmapped extension is never read: its row holds its name only.
-    // Nothing is awaited since the token check above, so this write cannot be superseded either.
-    if (getsNameOnlyRow) {
-      try {
-        search.upsertFileNameOnly(
-          { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
-          logger,
-        )
-      } catch (error) {
-        logger.warn("file name indexing failed", {
-          path: relativePath,
-          error: describeError(error),
-        })
-      }
-      return { status: "file-indexed" }
-    }
 
     /** Writes the file's text to the content index and queues its embedding. Returns the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
@@ -359,6 +339,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     }
 
     /** The text to index for a non-PDF file, or null for a file indexed by its name only:
+     *  - an image or a file of an unmapped extension, which is never read;
      *  - an HTML page or script over its size limit, which is never read;
      *  - an HTML page or script that is not UTF-8 or holds a NUL byte early on,
      *    which vault_read_file refuses too.
@@ -390,13 +371,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         // it decodes leniently like a text file.
         case "canvas":
           return await readFile(filePath, "utf8")
-        // PDFs have their own path above. Images and other files never reach this switch: with
-        // file content indexing on, the name-only branch above returns first, and with it off,
-        // the guard below skips them.
-        case "pdf":
         case "image":
         case "other":
-          throw new Error(`${fileKind} files are not read as text`)
+          return null
+        // A PDF has its own path above, which reads its text through the extractor.
+        case "pdf":
+          throw new Error("pdf files are not read as text")
       }
     }
 
@@ -405,8 +385,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
-      // A page or script whose text is not indexed keeps a row holding its name only, and
-      // loses the content, chunks and vectors of any earlier version.
+      // A file whose text is not indexed keeps a row holding its name only, and loses the
+      // content, chunks and vectors of any earlier version.
       if (contentToIndex === null) {
         search.upsertFileNameOnly(
           { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
@@ -421,13 +401,12 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    // Canvas files are always read — link extraction is unconditional.
-    // PDF, text, HTML and script files are only read when file content FTS is enabled.
+    // A canvas is always read, because its links are extracted whatever the setting. Every
+    // other file gets a search row only while file content indexing is on, the same rule
+    // removeFromIndex applies to deletes.
     const isCanvas = fileKind === "canvas"
-    const isIndexableNonCanvas =
-      search.fileContentIndexingEnabled && CONTENT_INDEXED_FILE_KINDS.has(fileKind)
 
-    if (isCanvas || isIndexableNonCanvas) {
+    if (isCanvas || search.fileContentIndexingEnabled) {
       try {
         const indexed = fileKind === "pdf" ? await indexChangedPdf() : await indexChangedTextFile()
 

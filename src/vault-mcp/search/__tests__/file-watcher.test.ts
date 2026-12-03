@@ -2241,7 +2241,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
 
     await expect(fire("add", "shot.png")).resolves.toBeUndefined()
 
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file name indexing failed", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file content indexing failed", {
       path: "shot.png",
       error: "[Error]: controlled name write failure",
     })

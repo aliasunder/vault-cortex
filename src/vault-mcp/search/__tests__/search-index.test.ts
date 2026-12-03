@@ -10,11 +10,7 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
-import {
-  createSearchIndex,
-  CONTENT_INDEXED_FILE_KINDS,
-  isHtmlOrScriptTooLargeToRead,
-} from "../search-index.js"
+import { createSearchIndex, isHtmlOrScriptTooLargeToRead } from "../search-index.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
@@ -10858,14 +10854,6 @@ Shared datefilter content for mtime boundary tests.
       logger,
     )
     expect(tagExcludedResults).toEqual([])
-  })
-})
-
-// ── File content indexing constants ──────────────────────────
-
-describe("CONTENT_INDEXED_FILE_KINDS", () => {
-  it("indexes the content of PDF, text and HTML files and scripts", () => {
-    expect([...CONTENT_INDEXED_FILE_KINDS].toSorted()).toEqual(["html", "pdf", "script", "text"])
   })
 })
 
