@@ -2878,22 +2878,19 @@ export const createSearchIndex = (
           return { status: "name-only", file: fileMetadata }
       }
     }
-    const htmlAndScriptReads = (
-      await mapWithConcurrency({
-        items: htmlAndScriptFiles,
-        concurrency: INDEXING_FILE_READ_CONCURRENCY,
-        mapper: readHtmlOrScriptFile,
-      })
-    ).filter((entry) => entry !== null)
+    const htmlAndScriptReadResults = await mapWithConcurrency({
+      items: htmlAndScriptFiles,
+      concurrency: INDEXING_FILE_READ_CONCURRENCY,
+      mapper: readHtmlOrScriptFile,
+    })
+    const htmlAndScriptReads = htmlAndScriptReadResults.filter((fileRead) => fileRead !== null)
     const htmlAndScriptContents = htmlAndScriptReads
-      .filter((entry) => entry.status === "content")
-      .map((entry) => entry.file)
-    const nameOnlyFiles = [
-      ...nameOnlyKindFiles,
-      ...htmlAndScriptReads
-        .filter((entry) => entry.status === "name-only")
-        .map((entry) => entry.file),
-    ]
+      .filter((fileRead) => fileRead.status === "content")
+      .map((fileRead) => fileRead.file)
+    const htmlAndScriptFilesWithoutText = htmlAndScriptReads
+      .filter((fileRead) => fileRead.status === "name-only")
+      .map((fileRead) => fileRead.file)
+    const nameOnlyFiles = [...nameOnlyKindFiles, ...htmlAndScriptFilesWithoutText]
 
     const noteContentResults = await mapWithConcurrency({
       items: markdownFiles,
