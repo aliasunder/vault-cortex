@@ -1,0 +1,376 @@
+/** The embedding tier: boots the real server with the embedding model and the
+ *  reranker over a synthetic vault, then checks that each search ranks its
+ *  expected note within the query's ceiling. Run it with
+ *  `npm run test:embedding`; `npm test` excludes it. */
+
+import { readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { z } from "zod"
+
+import {
+  assertHealthyEvalResult,
+  countUnexpectedFilesInWindow,
+  judgmentFileSchema,
+  passingRankFor,
+  rankMeetsCeiling,
+  rankOfFirstExpected,
+} from "../../../scripts/search-eval-plan.js"
+import type { EvalSearchProblem, JudgmentQuery } from "../../../scripts/search-eval-plan.js"
+import {
+  callTool,
+  createTestClient,
+  freePort,
+  startServer,
+  textContent,
+} from "../integration/test-harness.js"
+
+const FIXTURE_VAULT = resolve(import.meta.dirname, "fixtures/vault")
+const JUDGMENT_FILE = resolve(import.meta.dirname, "fixtures/judgment.json")
+
+// Shared by every run on one machine, so the models download once. CI points
+// it at the folder its cache step restores.
+const MODEL_CACHE_DIR =
+  process.env.EMBEDDING_TEST_MODEL_CACHE ?? join(tmpdir(), "vault-cortex-embedding-test-models")
+
+// Per-server budgets for the beforeAll hook. Boot takes at most 2 × 15 s in
+// the harness, so boot, wait and warm-up sum to 390 s, inside the config's
+// 420 s hook timeout, and each step fails with its own message.
+const EMBEDDING_PASS_TIMEOUT_MS = 240_000
+// The warm-up query loads the reranker, a first-time download of about 23 MB.
+const WARM_UP_TIMEOUT_MS = 120_000
+const EMBEDDING_PASS_POLL_MS = 250
+
+// The limits the eval reads by default. Each one shapes the candidate and
+// rerank windows, so a query must pass at all three.
+const LIMITS = [20, 5, 3] as const
+// The eval's precision class counts unexpected files in the top 5, or in the
+// whole result when the limit is smaller.
+const POLLUTION_WINDOW = 5
+
+const WARM_UP_QUERY = "embedding tier warm-up probe"
+
+// Two fixture notes are the only ones holding every word of this query. One
+// ranks first by keywords and second by vectors, the other the reverse, so
+// their fusion scores tie exactly and the path order puts the jam log first.
+// The reranker breaks the tie for the procedure.
+const RERANK_QUERY = "reset the badge printer after a paper jam"
+const JAM_LOG_NOTE = "Guides/Badge printer jam log.md"
+const RESET_PROCEDURE_NOTE = "Guides/Resetting the badge printer.md"
+
+// The out-of-folder decoys under Workshop/Kiln/ hold all three words; each
+// in-folder target lacks "kiln", so only its folder's vectors can reach it.
+const FOLDER_QUERY = "kiln relining schedule"
+
+const folderCases = [
+  {
+    label: "the folder as written",
+    folder: "Archive/Field Notes",
+    expectedPath: "Archive/Field Notes/Furnace upkeep.md",
+  },
+  {
+    label: "the folder in another letter case",
+    folder: "archive/field notes",
+    expectedPath: "Archive/Field Notes/Furnace upkeep.md",
+  },
+  {
+    label: "a folder that holds only files",
+    folder: "Archive/Scans",
+    expectedPath: "Archive/Scans/furnace-upkeep.txt",
+  },
+]
+
+// No memory entry holds "I", so the all-terms keyword match finds nothing and
+// only the entry vectors reach the deep-work entry. Without those vectors,
+// recall falls back to any-term keyword matching and reports "fts".
+const MEMORY_QUERY = "when do I do deep work"
+const EXPECTED_MEMORY_ENTRIES = [
+  {
+    file: "Preferences",
+    section: "Work habits (newest first)",
+    date: "2026-02-10",
+    text: "- **2026-02-10**: Schedules deep work before noon, when concentration is highest",
+  },
+]
+
+const memoryRecallSchema = z.object({
+  entries: z.array(
+    z.object({ file: z.string(), section: z.string(), date: z.string(), text: z.string() }),
+  ),
+  search_mode: z.enum(["hybrid", "fts"]),
+})
+
+type ServerHandle = Awaited<ReturnType<typeof startServer>>
+
+const logLineSchema = z.looseObject({
+  level: z.string(),
+  message: z.string(),
+  embeddingEnabled: z.boolean().optional(),
+  embedErrors: z.number().optional(),
+})
+
+type LogLine = z.infer<typeof logLineSchema>
+
+/** The server's complete log lines so far. A line still being written has no
+ *  newline yet, so it waits for the next read. */
+const completeLogLines = (stdout: string): LogLine[] => {
+  const completeText = stdout.slice(0, stdout.lastIndexOf("\n") + 1)
+  const lines = completeText.split("\n").filter((line) => line.trim().length > 0)
+  return lines.map((line) => logLineSchema.parse(JSON.parse(line)))
+}
+
+const isProblemLine = (line: LogLine): boolean => line.level === "warn" || line.level === "error"
+
+const toEvalProblem = (line: LogLine): EvalSearchProblem => ({
+  level: line.level === "error" ? "error" : "warn",
+  message: line.message,
+})
+
+// The eval's embedding check uses the same wording rule, so a renamed log
+// message without either word would slip past both.
+const EMBED_PROBLEM_PATTERN = /embed|rerank/i
+
+/** Throws when the logged lines show the embedding pass cannot finish cleanly,
+ *  and returns whether it has finished. */
+const embeddingPassFinished = (lines: ReadonlyArray<LogLine>): boolean => {
+  const embeddingsOff = lines.some((line) => {
+    return line.message === "config loaded" && line.embeddingEnabled === false
+  })
+
+  if (embeddingsOff) {
+    throw new Error("the server booted with embeddings off, so no embedding pass will run")
+  }
+
+  const embedProblem = lines.find((line) => {
+    return isProblemLine(line) && EMBED_PROBLEM_PATTERN.test(line.message)
+  })
+
+  if (embedProblem) {
+    throw new Error(`the server logged a ${embedProblem.level}: ${embedProblem.message}`)
+  }
+
+  const completion = lines.find((line) => line.message === "embedding pass complete")
+
+  if (completion?.embedErrors) {
+    throw new Error(`the embedding pass failed on ${completion.embedErrors} note(s)`)
+  }
+  return Boolean(completion)
+}
+
+/** Waits for the server's "embedding pass complete" line. Scoring a partly
+ *  embedded index would measure indexing order, not ranking. */
+const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
+  const deadline = Date.now() + EMBEDDING_PASS_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    if (embeddingPassFinished(completeLogLines(server.stdout()))) return
+    await delay(EMBEDDING_PASS_POLL_MS)
+  }
+  const stdoutTail = server.stdout().slice(-2_000)
+  throw new Error(
+    `no "embedding pass complete" line within ${EMBEDDING_PASS_TIMEOUT_MS / 1000} s; stdout tail:\n${stdoutTail}`,
+  )
+}
+
+const searchResponseSchema = z.object({
+  results: z.array(
+    z.object({ path: z.string(), kind: z.enum(["note", "file"]), score: z.number() }),
+  ),
+  search_mode: z.enum(["hybrid", "fts"]),
+  reranked: z.boolean(),
+})
+
+type SearchResponse = z.infer<typeof searchResponseSchema>
+
+type SearchArgs = {
+  query: string
+  limit: number
+  filters?: JudgmentQuery["filters"]
+}
+
+/** One vault_search call, with the warn and error lines the server logged
+ *  while it ran. */
+const searchVault = async ({
+  client,
+  server,
+  args,
+  timeoutMs,
+}: {
+  client: Client
+  server: ServerHandle
+  args: SearchArgs
+  timeoutMs?: number
+}): Promise<{ response: SearchResponse; problems: EvalSearchProblem[] }> => {
+  const linesBefore = completeLogLines(server.stdout()).length
+  const toolResult = await callTool({
+    client,
+    name: "vault_search",
+    args,
+    ...(timeoutMs ? { timeoutMs } : {}),
+  })
+  const response = searchResponseSchema.parse(JSON.parse(textContent(toolResult)))
+  const linesDuringCall = completeLogLines(server.stdout()).slice(linesBefore)
+  return { response, problems: linesDuringCall.filter(isProblemLine).map(toEvalProblem) }
+}
+
+/** Boots a server with embeddings on over a copy of the fixture vault, using
+ *  the shared model folder. The caller waits for the embedding pass. */
+const bootEmbeddingServer = async (rerankMode: "blended" | "none"): Promise<ServerHandle> => {
+  return startServer(
+    await freePort(),
+    { EMBEDDING_ENABLED: "true", RERANK_MODE: rerankMode },
+    { fixtureVault: FIXTURE_VAULT, modelCacheDir: MODEL_CACHE_DIR },
+  )
+}
+
+const topPaths = (response: SearchResponse): string[] => {
+  return response.results.slice(0, POLLUTION_WINDOW).map((result) => result.path)
+}
+
+const judgment = judgmentFileSchema.parse(JSON.parse(readFileSync(JUDGMENT_FILE, "utf8")))
+
+const rankingCases = judgment.queries.flatMap((judgmentQuery) => {
+  return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
+})
+
+describe("hybrid search with the embedding model and the reranker", () => {
+  // let: beforeAll assigns both, and a server boot is too slow to repeat per test.
+  let server: ServerHandle | undefined
+  let client: Client | undefined
+
+  beforeAll(async () => {
+    server = await bootEmbeddingServer("blended")
+    await waitForEmbeddingPass(server)
+    client = await createTestClient(server.port)
+
+    const warmUp = await searchVault({
+      client,
+      server,
+      args: { query: WARM_UP_QUERY, limit: 20 },
+      timeoutMs: WARM_UP_TIMEOUT_MS,
+    })
+    assertHealthyEvalResult({
+      queryId: "warm-up",
+      searchResult: warmUp.response,
+      problems: warmUp.problems,
+    })
+  })
+
+  afterAll(async () => {
+    await client?.close()
+    await server?.cleanup()
+  })
+
+  const connected = (): { client: Client; server: ServerHandle } => {
+    if (!client || !server) throw new Error("the server did not boot")
+    return { client, server }
+  }
+
+  it.each(rankingCases)(
+    "ranks the expected result for $id at limit $limit",
+    async ({ limit, judgmentQuery }) => {
+      const { response, problems } = await searchVault({
+        ...connected(),
+        args: {
+          query: judgmentQuery.query,
+          limit,
+          ...(judgmentQuery.filters ? { filters: judgmentQuery.filters } : {}),
+        },
+      })
+      assertHealthyEvalResult({ queryId: judgmentQuery.id, searchResult: response, problems })
+
+      const rank = rankOfFirstExpected(response.results, judgmentQuery)
+      const passingRank = passingRankFor(judgmentQuery)
+      const diagnosis = `rank ${String(rank)}, ceiling ${passingRank}, top results: ${topPaths(response).join(", ")}`
+      expect(rankMeetsCeiling({ rank, passingRank }), diagnosis).toBe(true)
+
+      if (judgmentQuery.class === "precision") {
+        const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
+        const unexpectedFiles = countUnexpectedFilesInWindow(
+          response.results,
+          judgmentQuery,
+          pollutionWindow,
+        )
+        expect(unexpectedFiles, diagnosis).toBe(0)
+      }
+    },
+  )
+
+  it.each(folderCases)(
+    "finds the in-folder result only its vectors reach, in $label, at limit 1",
+    async ({ folder, expectedPath }) => {
+      const { response, problems } = await searchVault({
+        ...connected(),
+        args: { query: FOLDER_QUERY, limit: 1, filters: { folder } },
+      })
+      assertHealthyEvalResult({ queryId: folder, searchResult: response, problems })
+
+      expect(response.results.map((result) => result.path)).toEqual([expectedPath])
+    },
+  )
+
+  it("puts the reranker's pick first when two notes tie on fusion score", async () => {
+    const { response, problems } = await searchVault({
+      ...connected(),
+      args: { query: RERANK_QUERY, limit: 20 },
+    })
+    assertHealthyEvalResult({ queryId: "rerank", searchResult: response, problems })
+
+    expect(response.results[0]?.path).toBe(RESET_PROCEDURE_NOTE)
+  })
+
+  it("recalls the matching memory entry through its vectors", async () => {
+    const toolResult = await callTool({
+      ...connected(),
+      name: "vault_memory_recall",
+      args: { query: MEMORY_QUERY },
+    })
+    const recall = memoryRecallSchema.parse(JSON.parse(textContent(toolResult)))
+
+    expect(recall).toEqual({ entries: EXPECTED_MEMORY_ENTRIES, search_mode: "hybrid" })
+  })
+})
+
+describe("hybrid search without the reranker", () => {
+  // let: beforeAll assigns both, and a server boot is too slow to repeat per test.
+  let server: ServerHandle | undefined
+  let client: Client | undefined
+
+  beforeAll(async () => {
+    server = await bootEmbeddingServer("none")
+    await waitForEmbeddingPass(server)
+    client = await createTestClient(server.port)
+  })
+
+  afterAll(async () => {
+    await client?.close()
+    await server?.cleanup()
+  })
+
+  it("orders two notes that tie on fusion score by path", async () => {
+    if (!client || !server) throw new Error("the server did not boot")
+
+    const { response, problems } = await searchVault({
+      client,
+      server,
+      args: { query: RERANK_QUERY, limit: 20 },
+    })
+    const [first, second] = response.results
+
+    expect({
+      problems,
+      searchMode: response.search_mode,
+      reranked: response.reranked,
+      topTwoPaths: [first?.path, second?.path],
+      tied: first?.score === second?.score,
+    }).toEqual({
+      problems: [],
+      searchMode: "hybrid",
+      reranked: false,
+      topTwoPaths: [JAM_LOG_NOTE, RESET_PROCEDURE_NOTE],
+      tied: true,
+    })
+  })
+})

@@ -5,7 +5,12 @@ export default defineConfig({
     globals: false,
     environment: "node",
     include: ["src/**/*.test.ts", "cli/src/**/*.test.ts", "scripts/**/*.test.ts"],
-    exclude: ["node_modules/**", "cli/src/__tests__/integration/**", "src/__tests__/docker/**"],
+    exclude: [
+      "node_modules/**",
+      "cli/src/__tests__/integration/**",
+      "src/__tests__/docker/**",
+      "src/__tests__/embedding/**",
+    ],
     // A worker thread a test starts, such as body-tag-parser.ts's parser
     // worker, loads the TypeScript sources outside vitest's transform, so it
     // needs this loader
