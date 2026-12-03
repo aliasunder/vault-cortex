@@ -47,14 +47,8 @@ import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-le
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import { toPosixPath } from "../../utils/to-posix-path.js"
 import type { Logger } from "../../logger.js"
-
-/** Normalizes a note path's spelling by converting Windows backslashes to
- *  forward slashes and collapsing "./" and "../" segments. Purely lexical —
- *  absolute and vault-escaping paths pass through unchanged, so safety checks
- *  belong to resolveSafePath and prefix guards to resolveVaultRelativePath. */
-export const toVaultRelativePath = (input: string): string =>
-  posix.normalize(input.replace(/\\/g, "/"))
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
  *  Obsidian's only form, so an absolute one is refused even when it lands
@@ -133,18 +127,18 @@ export const resolveVaultRelativePath = (params: {
   vaultPath: string
   notePath: string
 }): string => {
-  // The checks run on the input as sent, before toVaultRelativePath: besides
-  // its cost, normalizing drops a segment that ".." cancels, so a NUL in
+  // The checks run on the input as sent, before toPosixPath: besides its
+  // cost, normalizing drops a segment that ".." cancels, so a NUL in
   // "a<NUL>/../b.md" would never reach resolveSafePath, which repeats the
   // checks for its own direct callers.
   assertPathCanBeResolved(params.notePath)
 
-  const normalizedInput = toVaultRelativePath(params.notePath)
+  const normalizedInput = toPosixPath(params.notePath)
   // resolveSafePath is called for its safety guards; its absolute result is
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
   const relativePath = relative(resolve(params.vaultPath), resolvedPath)
-  return toVaultRelativePath(relativePath)
+  return toPosixPath(relativePath)
 }
 
 /** Refuses a markdown note where a non-markdown file is expected, the one

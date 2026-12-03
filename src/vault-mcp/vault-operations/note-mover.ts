@@ -43,7 +43,6 @@ import {
   atomicWriteFile,
   atomicWriteFileExclusive,
   pruneEmptyParents,
-  toVaultRelativePath,
 } from "./vault-filesystem.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
@@ -57,6 +56,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
+import { toPosixPath } from "../../utils/to-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 // ── Types ───────────────────────────────────────────────────────
@@ -1027,7 +1027,7 @@ const moveNote = async (
 
   while (true) {
     const resolvedBacklinkSources = backlinkSourcePaths.map((sourcePath) => {
-      const source = toVaultRelativePath(sourcePath)
+      const source = toPosixPath(sourcePath)
       try {
         return { source, fullPath: resolveSafePath(vaultPath, source) }
       } catch (error) {
