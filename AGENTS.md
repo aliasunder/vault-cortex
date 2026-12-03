@@ -91,6 +91,7 @@ src/
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
+  __tests__/embedding/ # Embedding tests (npm run test:embedding): the server with the real embedding model and reranker over fixtures/vault, scored against fixtures/judgment.json by the helpers npm run eval:search uses (scripts/search-eval-plan.ts)
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, batched-text
@@ -1220,6 +1221,49 @@ own `it()`, and the failing-sync block boots once per sub-`describe`
 - Server tool behaviour — the integration test suite covers it.
 - Anything needing real Obsidian Sync — that stays a manual test
   deploy.
+
+### Embedding tests — when to add
+
+Embedding tests (`src/__tests__/embedding/`) boot the server with the real
+embedding model and reranker over a synthetic vault and check that each
+search ranks its expected result near the top. Unit tests use mock
+embedders with hand-set vectors, so only these tests show whether the real
+models rank the right result above its competitors. Run via
+`npm run test:embedding`, which uses a separate vitest config excluded
+from `npm test`.
+
+Every release runs them before it tags. Pull-request CI runs them only
+when a PR changes `src/__tests__/embedding/`, `vitest.embedding.config.ts`
+or `embedding_tests.yml`, so run them before merging a change to
+`src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
+`src/__tests__/integration/test-harness.ts`, or a bump of
+`@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+
+Ranking queries live in `fixtures/judgment.json`, in the schema the search
+eval (`npm run eval:search`) reads. A query's first expected result must
+rank in the top 3, or within the query's `max_rank` when it sets one, at
+limits 20, 5 and 3. Never quote a judgment query in a fixture note: a note
+holding the query's exact words ranks high on keywords whatever the
+vectors do.
+
+**Always add:**
+
+- A ranking regression found by the eval or a user → a judgment-file
+  query, with fixture notes that reproduce it.
+- New search leg, candidate window or fusion weight → a scenario that
+  fails when that leg, window or weight is broken on purpose.
+
+For every new scenario, break the code it guards on your branch, confirm
+that scenario's test fails, revert the break, and name the failed test in
+the PR description.
+
+**Never add:**
+
+- Keyword-only behaviour — `src/vault-mcp/search/__tests__/hybrid-search.test.ts`
+  and `search-index.test.ts` cover it on real SQLite with a mock embedder
+  or none.
+- Chunk shapes — `chunker.test.ts` pins them, including effects too
+  small to change ranks at fixture scale.
 
 ## SST conventions
 

@@ -81,6 +81,29 @@ for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_I
 docker image rm "vault-cortex:remote-boot-$RUN_ID"
 ```
 
+`npm run test:embedding` boots the server with the real embedding model
+and reranker over a synthetic vault and checks that searches rank their
+expected results near the top. The first run downloads about 59 MB of
+models into `vault-cortex-embedding-test-models` in your temp directory;
+set `EMBEDDING_TEST_MODEL_CACHE` to use another folder.
+
+`npm test` skips these tests, and pull-request CI runs them only for a PR
+that changes the tests themselves. Every release runs them before it tags,
+so run them before merging a change to `src/vault-mcp/search/`,
+`scripts/search-eval-plan.ts` or the integration test harness, or a bump of
+`@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+
+A failing query prints its rank, its ceiling and the top results. For its
+rank at every limit, run the search eval over the same fixtures:
+
+```bash
+npm run eval:search -- --judgment src/__tests__/embedding/fixtures/judgment.json --work-dir <dir> --json-out <file>
+```
+
+`--work-dir` holds the eval's vault copy, index and its own model
+download; without it, the eval replaces the snapshot of any eval you ran
+in its default folder.
+
 ## Development Modes
 
 Vault Cortex can run in three modes during development:
@@ -293,8 +316,11 @@ the allowance states why.
 ## Release Process
 
 Releases are cut by the maintainer: Actions tab → "Manual Release" → choose
-`patch`/`minor`/`major`. The workflow bumps the version, deploys, and creates
-the GitHub Release.
+`patch`/`minor`/`major`. The workflow runs the embedding tests, bumps the
+version, deploys, and creates the GitHub Release. A failing embedding test
+stops the release before the version bump;
+[DEPLOY.md](./DEPLOY.md#cutting-a-release) lists the causes and what to do
+for each.
 
 Direct commits to `main` are blocked by a branch ruleset — all changes land
 via PR. Only the release workflows push to `main` directly, for their
