@@ -37,7 +37,14 @@ permissions:
   contents: read
 
 jobs:
+  # Search ranks over the synthetic vault gate the release. It runs before the
+  # version commit and tag, so a failed gate leaves nothing to undo, and
+  # re-running the workflow is safe.
+  embedding-tests:
+    uses: ./.github/workflows/embedding_tests.yml
+
   bump-and-tag:
+    needs: embedding-tests
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.next.outputs.version }}
