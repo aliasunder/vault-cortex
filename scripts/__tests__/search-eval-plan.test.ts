@@ -641,17 +641,17 @@ describe("assertHealthyEvalResult", () => {
   )
 
   it("rejects a nonempty FTS fallback even for a singleton", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: { results: [firstResult], search_mode: "fts", reranked: false },
         problems: [],
-      }),
-    ).toThrow(new Error("query q1 ran search_mode=fts — expected hybrid for nonempty results"))
+      })
+    }).toThrow(new Error("query q1 ran search_mode=fts — expected hybrid for nonempty results"))
   })
 
   it("rejects multiple results that bypassed reranking without logging a problem", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: {
@@ -660,22 +660,22 @@ describe("assertHealthyEvalResult", () => {
           reranked: false,
         },
         problems: [],
-      }),
-    ).toThrow(new Error("query q1 ran reranked=false — expected reranking for multiple results"))
+      })
+    }).toThrow(new Error("query q1 ran reranked=false — expected reranking for multiple results"))
   })
 
   it("rejects a warning even when an empty result needs no reranking", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: { results: [], search_mode: "fts", reranked: false },
         problems: [{ level: "warn", message: "reranker returned no scores" }],
-      }),
-    ).toThrow(new Error("query q1 logged problem(s): [warn] reranker returned no scores"))
+      })
+    }).toThrow(new Error("query q1 logged problem(s): [warn] reranker returned no scores"))
   })
 
   it("rejects a logged failure even when results report a healthy pipeline", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: {
@@ -684,8 +684,8 @@ describe("assertHealthyEvalResult", () => {
           reranked: true,
         },
         problems: [{ level: "error", message: "reranker inference failed" }],
-      }),
-    ).toThrow(new Error("query q1 logged problem(s): [error] reranker inference failed"))
+      })
+    }).toThrow(new Error("query q1 logged problem(s): [error] reranker inference failed"))
   })
 })
 
