@@ -13488,6 +13488,27 @@ describe("files indexed by name only", () => {
     expect(await searchPaths("firstgarnet")).toEqual([])
   })
 
+  it("removes a page's chunks when a later rebuild finds it over 16 MiB", async () => {
+    const { database, rebuild, writeVaultFile, searchPaths } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstjade</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    const storedChunkPaths = () => {
+      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
+    }
+    expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
+
+    const oversizedPage = "<p>firstjade</p>".repeat(Math.ceil((16 * 1024 * 1024) / 16) + 1)
+    await writeVaultFile({ path: "page.html", content: oversizedPage })
+    await rebuild()
+
+    expect(storedChunkPaths()).toEqual([])
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "" },
+    ])
+    expect(await searchPaths("firstjade")).toEqual([])
+  })
+
   it("logs a file whose name-only write fails during a rebuild and indexes the others", async () => {
     const { database, databasePath, rebuild, writeVaultFile } = await createVaultIndex({
       files: [],
