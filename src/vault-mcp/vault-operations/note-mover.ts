@@ -966,7 +966,7 @@ const moveNote = async (
   })
   // The destination doesn't exist yet, so the file listing holds no other
   // spelling of it. This canonical form is final, unlike oldPath, which is
-  // rebound below to the listing's spelling.
+  // rebound below to the spelling allNotePaths lists for it.
   const newPath = resolveVaultRelativePath({
     vaultPath,
     notePath: params.newPath,
@@ -997,7 +997,8 @@ const moveNote = async (
       pathB: newPath,
     }))
 
-  // Guards use canonical spelling; file operations use the listing's spelling.
+  // Guards use the canonical spelling; file operations use the spelling
+  // allNotePaths lists.
   // A listed path skips the await, so an ordinary move takes its file locks
   // before moveNote returns its promise. A write the caller starts right after
   // then finds the files locked instead of racing the move.

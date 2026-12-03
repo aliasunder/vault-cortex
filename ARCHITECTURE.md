@@ -291,7 +291,7 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
-- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. Beyond Obsidian's normalization, `.` and `..` segments collapse to the folder the notes land in (`./Journal` is `Journal`, and `./` is the vault root too), the spelling the delete and move guard compares. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
+- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. The server also collapses the file's `.` and `..` segments, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -1579,9 +1579,9 @@ Docker hardening, and durability seatbelts above.
   configured folders. The check (`isProtectedPath()`, shared by delete and move)
   runs on the canonical vault-relative path with a case-folded
   comparison, so a case-aliased spelling on a case-insensitive
-  filesystem is refused too. The folders are canonical as well: the env
-  values through `vaultFolderName` and the `daily-notes.json` folder through
-  `normalizeFolderSetting`, so `./About Me` protects `About Me`.
+  filesystem is refused too. The folder settings it compares against are
+  canonical as well (`vaultFolderName`, `normalizeFolderSetting`), so
+  `./About Me` protects `About Me`.
 
 #### SQL + search safety
 

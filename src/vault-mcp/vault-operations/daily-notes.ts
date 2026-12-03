@@ -83,17 +83,21 @@ const SLASH_RUN_RE = /[\\/]+/g
  *  (U+202F), which Obsidian turns into plain spaces in a path. */
 const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
 
-/** Normalizes a folder setting to the one spelling the delete and move guard
- *  compares against, naming the folder Obsidian writes daily notes into:
+/** Matches a slash at the start or the end of a folder setting whose slash
+ *  runs are already one slash each. */
+const EDGE_SLASH_RE = /^\/|\/$/g
+
+/** Normalizes a folder setting to the spelling the delete and move guard
+ *  compares against. The first and last steps match Obsidian's normalizePath:
  *  - Slash runs (either direction) become one "/", and leading and trailing
  *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".
  *  - `.` and `..` segments collapse, so `./Journal` and `Journal/.` name
- *    `Journal`; a setting that collapses to `.` is the vault root too.
+ *    `Journal`; a setting that collapses to `.` is the vault root too. A `..`
+ *    with no folder before it to cancel stays (`../Journal`).
  *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
 const normalizeFolderSetting = (folderSetting: string): string => {
-  const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(/^\/|\/$/g, "")
-  // toNormalizedPosixPath reads "" as ".", so the vault root skips it.
-  const dotSegmentsCollapsed = slashesNormalized ? toNormalizedPosixPath(slashesNormalized) : ""
+  const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
+  const dotSegmentsCollapsed = toNormalizedPosixPath(slashesNormalized)
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return folder.replace(NO_BREAK_SPACE_RE, " ").normalize("NFC")
@@ -189,7 +193,7 @@ const resolveDedicatedFolder = (folderSetting: DailyNotesFolderSetting): string 
   if (folderSetting.kind === "no-file") return DEFAULT_DAILY_NOTES_FOLDER
   if (folderSetting.kind === "blank") return null
 
-  // A vault-root setting ("/") normalizes to "".
+  // normalizeFolderSetting spells every vault-root setting ("/", "./") "".
   const isVaultRoot = folderSetting.folder === ""
 
   if (isVaultRoot) return null

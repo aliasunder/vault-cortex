@@ -47,7 +47,7 @@ import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-le
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
-import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
+import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -62,8 +62,9 @@ export const assertRelativePath = (notePath: string): void => {
 }
 
 /** Refuses a path holding a NUL character. Node's file calls would reject one
- *  with a TypeError that no tool's Errors list names, so the refusal takes a
- *  filesystem error's form, which the "another filesystem error" entry covers. */
+ *  with a TypeError that no tool description's `Errors:` section names, so the
+ *  refusal takes a filesystem error's form, which the path tools' "another
+ *  filesystem error" entry covers. */
 const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
@@ -119,18 +120,23 @@ export const resolveSafePath = (vaultPath: string, notePath: string): string => 
   return resolvedPath
 }
 
-/** Canonical vault-relative form of a note path — prefix guards must run on
- *  this form so path aliases (separator variants, traversal segments) can't
- *  evade them. Throws resolveSafePath's absolute/length/NUL/traversal/hidden
- *  errors for unsafe input. */
+/** The canonical vault-relative form of a note path, the form prefix guards
+ *  run on.
+ *  - Separator variants and traversal segments collapse as
+ *    toNormalizedPosixPath collapses them, so they can't evade a guard. Letter
+ *    case and Unicode form stay as sent; isProtectedPath case-folds both.
+ *  - Throws resolveSafePath's absolute, length, NUL, traversal and hidden
+ *    errors for unsafe input. */
 export const resolveVaultRelativePath = (params: {
   vaultPath: string
   notePath: string
 }): string => {
-  // The checks run on the input as sent, before toNormalizedPosixPath: besides its
-  // cost, normalizing drops a segment that ".." cancels, so a NUL in
-  // "a<NUL>/../b.md" would never reach resolveSafePath, which repeats the
-  // checks for its own direct callers.
+  // The checks run on the input as sent, before toNormalizedPosixPath, for two
+  // reasons:
+  // - normalizing is a cost assertPathCanBeResolved exists to bound;
+  // - normalizing drops a segment that ".." cancels, so a NUL in
+  //   "a<NUL>/../b.md" would never reach resolveSafePath.
+  // resolveSafePath repeats the checks for its own direct callers.
   assertPathCanBeResolved(params.notePath)
 
   const normalizedInput = toNormalizedPosixPath(params.notePath)
@@ -138,7 +144,7 @@ export const resolveVaultRelativePath = (params: {
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
   const relativePath = relative(resolve(params.vaultPath), resolvedPath)
-  return toNormalizedPosixPath(relativePath)
+  return toForwardSlashes(relativePath)
 }
 
 /** Refuses a markdown note where a non-markdown file is expected, the one
@@ -153,19 +159,19 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
 }
 
 /** True when the path sits under one of the protected folders (memory, daily
- *  notes). The comparison is case-folded so a case-aliased spelling can't slip
- *  past the guard on a case-insensitive filesystem (macOS/Windows bind
- *  mounts). Both sides must already be canonical: the path from
- *  resolveVaultRelativePath, the folders from the readers in config.ts and
- *  daily-notes.ts. */
+ *  notes).
+ *  - The comparison is case-folded, so a case-aliased spelling can't slip past
+ *    the guard on a case-insensitive filesystem (macOS/Windows bind mounts).
+ *  - Both sides must already be in toNormalizedPosixPath's spelling, with no
+ *    trailing slash: the path from resolveVaultRelativePath, the folders from
+ *    vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
+ *    A vault-root entry ("" or ".") then protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
   const foldedPath = caseFoldPath(params.path)
-  return params.protectedPaths
-    .map((folder) => (folder.endsWith("/") ? folder : `${folder}/`))
-    .some((prefix) => foldedPath.startsWith(caseFoldPath(prefix)))
+  return params.protectedPaths.some((folder) => foldedPath.startsWith(caseFoldPath(`${folder}/`)))
 }
 
 /**

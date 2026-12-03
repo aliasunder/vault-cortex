@@ -12,17 +12,18 @@ import type { ToolName } from "./mcp-core/tool-registry.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
-/** Validates a vault folder name (non-empty, no traversal, no absolute path)
- *  and returns it in the one spelling every path comparison uses: trimmed,
- *  `\` read as `/` as Obsidian reads it, and `./`, `//` and `/./` collapsed.
- *  The protected-folder check compares canonical note paths against these
- *  names, so a name kept as `./About Me` would protect nothing. */
+/** Validates a trimmed vault folder name and returns it in the spelling the
+ *  protected-folder check compares note paths against, so `./About Me`
+ *  protects `About Me`:
+ *  - An empty, blank or absolute name, or one containing `..`, is refused.
+ *  - `\` reads as `/`, as Obsidian reads it.
+ *  - Trailing slashes drop, and `./`, `//` and `/./` collapse. */
 const vaultFolderName = z
   .string()
   .min(1, "folder name cannot be empty")
   // The backslash turns into a separator before the refusals run, so "\etc"
   // is refused as absolute rather than kept as a folder named "\etc".
-  .transform((value) => stripTrailingSlashes(toForwardSlashes(value.trim())))
+  .transform((value) => stripTrailingSlashes(toForwardSlashes(value)))
   .pipe(
     z
       .string()
@@ -30,6 +31,8 @@ const vaultFolderName = z
       .refine((value) => !value.includes(".."), "path traversal (..) not allowed")
       .refine((value) => !value.startsWith("/"), "absolute paths not allowed"),
   )
+  // Collapsing runs after the refusals, so "a/../b" is refused for its ".."
+  // instead of collapsing to "b" first.
   .transform(toNormalizedPosixPath)
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
@@ -137,8 +140,9 @@ export type VaultConfig = Readonly<{
    *  Per-field precedence: env setting → daily-notes.json → fallback
    *  ("YYYY-MM-DD"). Set via DAILY_NOTES_FORMAT. */
   dailyNotesFormat?: string | undefined
-  /** PROTECTED_PATHS as the user set it; null when unset, in which case the
-   *  protected set (memory dir + daily notes folder) is resolved per call. */
+  /** The folders PROTECTED_PATHS lists, in vaultFolderName's spelling; null
+   *  when unset, in which case the protected set (memory dir + daily notes
+   *  folder) is resolved per call. */
   protectedPathsOverride: readonly string[] | null
   /** Null uses per-call defaults; an empty list excludes no folders. */
   orphanExcludeFoldersOverride: readonly string[] | null
