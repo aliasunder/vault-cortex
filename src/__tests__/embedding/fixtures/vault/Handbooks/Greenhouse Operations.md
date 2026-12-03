@@ -8,20 +8,30 @@ The year starts in late winter, when the heated benches come on and the first tr
 
 ## Propagation house
 
-The propagation house raises every seedling before it moves to the main beds. A fine mist keeps cuttings and young plants from drying out, so the misting line has to work every day of the year.
+The propagation house raises every seedling before it moves to the main beds. Its mist line runs on a fixed maintenance schedule, and the tables below say how often each job is due.
 
-### Misting faults
+### Nozzle care
 
-Most faults come from hard water. Limescale builds up inside the nozzles until they spit or drip instead of spraying a fine fog, and a clogged nozzle leaves a dry patch on the bench below it. When several nozzles block at once the pressure in the line drops and the timer cannot reach the far end of the house. A partly blocked sediment filter shows the same symptom. Soaking a nozzle in a weak acid solution dissolves the scale, and rinsing it in clean water afterwards stops the acid reaching the plants.
-
-### Service intervals
+Hard water leaves limescale in the misting nozzles until they spit and drip, and a clogged nozzle leaves a dry patch on the bench below it.
 
 | Task | Interval |
 | --- | --- |
-| Descale every misting nozzle | Every 3 weeks |
-| Replace the inline sediment filter cartridge | Every 6 weeks |
-| Flush the header tank | Monthly |
+| Descale each nozzle in weak acid | Every 3 weeks |
+| Replace cracked nozzle bodies | As needed |
+
+### Water filter
+
+| Task | Interval |
+| --- | --- |
+| Swap the sediment filter cartridge | Every 6 weeks |
+| Rinse the filter housing | Every 6 weeks |
+
+### Valves and tank
+
+| Task | Interval |
+| --- | --- |
 | Check the solenoid valves | Every 2 weeks |
+| Flush the header tank | Monthly |
 
 ## Heating and ventilation
 
