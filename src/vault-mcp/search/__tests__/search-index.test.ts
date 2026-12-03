@@ -13441,6 +13441,11 @@ describe("files indexed by name only", () => {
     // A name-only row holds no text, so its file's contents never match
     const contentQueries = ["builderword", "licenseword", "toolword", "nulgarnet"]
     expect(await Promise.all(contentQueries.map(searchPaths))).toEqual([[], [], [], []])
+    // Every query term must be in the name: one more term, or a content word
+    // beside a name word, finds nothing
+    expect(
+      await Promise.all(["consent page screenshot", "build builderword"].map(searchPaths)),
+    ).toEqual([[], []])
     // A file inside a hidden folder gets no row, so its name never matches either
     expect(await searchPaths("hiddenshot")).toEqual([])
   })
