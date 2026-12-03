@@ -2332,6 +2332,29 @@ describe("file watcher — obsolete events and embedding queues", () => {
     ])
   })
 
+  it("with file content indexing off, drops a deleted canvas's card links", async () => {
+    const { testVault, database, fire } = await createControlledWatcher(undefined, {
+      fileToolsEnabled: false,
+    })
+    await writeFile(
+      join(testVault, "board.canvas"),
+      JSON.stringify({
+        nodes: [{ id: "f1", type: "file", x: 0, y: 0, width: 200, height: 100, file: "Plan.md" }],
+        edges: [],
+      }),
+    )
+    await fire("add", "board.canvas")
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([
+      { source: "board.canvas", target: "Plan.md" },
+    ])
+
+    await unlink(join(testVault, "board.canvas"))
+    await fire("unlink", "board.canvas")
+
+    expect(database.prepare("SELECT path FROM non_md_files").all()).toEqual([])
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([])
+  })
+
   it("indexes a page over 16 MiB added through the watcher by its name only, with no vectors", async () => {
     const vector = new Float32Array(384).fill(0.1)
     const embedder = {

@@ -416,7 +416,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
-        // A changed PDF keeps its current filename row on either a resource
+        // A changed PDF keeps its current file-name row on either a resource
         // failure or a transient failure; its obsolete content was removed above.
         // Other file kinds retain their prior content on transient failures.
         // describeErrorForLog keeps the cause, which carries the child's own reason.
@@ -1031,7 +1031,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     // indexChangedNonMdFile extracts a PDF's text only when file content
     // indexing is on; otherwise a PDF is only statted and keeps the general bound.
     const needsPdfExtraction = ({ filePath }: ReservedPath): boolean => {
-      return search.fileContentIndexingEnabled && getFileKind(filePath) === "pdf"
+      return getFileKind(filePath) === "pdf" && hasSearchRows(filePath)
     }
     const pdfReads = reservedPaths.filter(needsPdfExtraction)
     const otherReads = reservedPaths.filter((reservedPath) => !needsPdfExtraction(reservedPath))

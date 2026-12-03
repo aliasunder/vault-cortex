@@ -1682,8 +1682,8 @@ export const createSearchIndex = (
    *  time, and no chunks or vectors. upsertFileContent gives the row a new source version, so an
    *  embed queued or running for earlier content writes nothing.
    *  - Not for a canvas, whose upsert parses its JSON for links.
-   *  - Not for a PDF in the rebuild, whose empty-text row keeps its chunks until the PDF pass
-   *    publishes its text. */
+   *  - Not for a PDF in the rebuild, whose empty-text row keeps its chunks while the PDF pass
+   *    extracts its text. */
   const upsertFileNameOnly = (
     params: { filePath: string; fileStat: { mtimeMs: number; size: number } },
     logger: Logger,
@@ -2785,7 +2785,7 @@ export const createSearchIndex = (
     })
     const canvasContents = canvasContentResults.filter((entry) => entry !== null)
 
-    // Each PDF gets a name-only row now, which is a file_content row with empty text.
+    // Each PDF gets a file-name row now, which is a file_content row with empty text.
     // - Search finds the PDF by name from this write on, and keyword search finds its text again
     //   once the PDF pass publishes it.
     // - Its chunks and vectors are kept, so semantic search answers from them meanwhile, and the
@@ -2803,14 +2803,14 @@ export const createSearchIndex = (
         sizeBytes: file.bytes,
       }),
     )
-    // The PDF pass never extracts a PDF over the byte cap, so it keeps only its name-only row.
+    // The PDF pass never extracts a PDF over the byte cap, so it keeps only its file-name row.
     const pdfTooLargeToExtract = (pdf: { sizeBytes: number }): boolean => {
       return pdf.sizeBytes > maxFileBytes
     }
-    // The source version of each PDF's name-only row: the symbol upsertFileContent returned for
+    // The source version of each PDF's file-name row: the symbol upsertFileContent returned for
     // it, which a later write or removal of the path replaces in sourceVersions. The PDF pass
     // checks it before it writes, so a watcher change to the PDF wins over the pass.
-    const pdfNameOnlyRowVersions = new Map<string, symbol>()
+    const pdfFileNameRowVersions = new Map<string, symbol>()
 
     // Text formats decode leniently, so a text file with a stray invalid byte
     // or NUL padding still indexes; HTML pages and scripts get the strict check below.
@@ -3048,7 +3048,7 @@ export const createSearchIndex = (
 
             // Embedding a PDF's empty text would replace its kept chunks, so the PDF
             // pass embeds a PDF once it publishes the text.
-            if (isPdf) pdfNameOnlyRowVersions.set(fileEntry.relativePath, sourceVersion)
+            if (isPdf) pdfFileNameRowVersions.set(fileEntry.relativePath, sourceVersion)
             else fileVersionsForEmbedding.set(fileEntry.relativePath, sourceVersion)
           } catch (error) {
             logger.warn("skipped malformed file during rebuild", {
@@ -3201,7 +3201,7 @@ export const createSearchIndex = (
                 .map((chunkPath) => chunkPath.file_path)
 
               // A file counts as gone when it has no file_content row, so a PDF keeps
-              // its chunks through its name-only row until the PDF pass embeds it.
+              // its chunks through its file-name row until the PDF pass embeds it.
               const deletedFilePaths = indexedFileChunkPaths.filter(
                 (path) => !currentFilePaths.has(path),
               )
@@ -3407,25 +3407,25 @@ export const createSearchIndex = (
       // this loop would also hold back the next PDF's keyword text.
       const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
       for (const file of pdfsAwaitingText) {
-        const nameOnlyRowVersion = pdfNameOnlyRowVersions.get(file.relativePath)
-        // A name-only row whose write failed has no version. The live watcher writing or
+        const fileNameRowVersion = pdfFileNameRowVersions.get(file.relativePath)
+        // A file-name row whose write failed has no version. The live watcher writing or
         // removing the same path replaces its version, and that change wins over this pass; the
         // check runs again after each await.
-        const nameOnlyRowIsCurrent = (): boolean => {
-          if (!nameOnlyRowVersion) return false
-          return sourceVersions.get(file.relativePath) === nameOnlyRowVersion
+        const fileNameRowIsCurrent = (): boolean => {
+          if (!fileNameRowVersion) return false
+          return sourceVersions.get(file.relativePath) === fileNameRowVersion
         }
 
         if (pdfTooLargeToExtract(file)) {
           logger.debug("PDF over MAX_FILE_BYTES kept name-only", { path: file.relativePath })
           continue
         }
-        if (!nameOnlyRowIsCurrent()) continue
+        if (!fileNameRowIsCurrent()) continue
         const extraction = await extractPdfTextForIndex(file)
 
         // No await separates this check from the removals below, so a newer watcher write
         // keeps its own chunks and vectors.
-        if (!nameOnlyRowIsCurrent()) continue
+        if (!fileNameRowIsCurrent()) continue
         switch (extraction.status) {
           // Only shutdown's cancellation gets past the check above, because the watcher replaces
           // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
