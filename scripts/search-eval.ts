@@ -39,8 +39,9 @@
  *  scripts/search-eval-plan.ts): vault_path, exclude_paths,
  *  exclude_prefixes, and queries — each query carries id, class
  *  (recall/precision/sentinel/filtered), query, expected_any or
- *  expected_prefix, and optional SearchFilters. The filtered class requires
- *  at least one filter that narrows results.
+ *  expected_prefix, optional SearchFilters, and an optional max_rank its
+ *  first expected result must reach (3 when absent). The filtered class
+ *  requires at least one filter that narrows results.
  *
  *  Usage:
  *    npx tsx scripts/search-eval.ts --judgment <path> [--label baseline]
@@ -57,6 +58,8 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
+  passingRankFor,
+  rankMeetsCeiling,
   rankOfFirstExpected,
   resolveEvalRunPlan,
 } from "./search-eval-plan.js"
@@ -125,8 +128,6 @@ const createCountingLogger = (): {
 
 /** How many top results the file pollution metric counts. */
 const POLLUTION_WINDOW_TARGET = 5
-/** A query passes when its first expected result ranks at or above this. */
-const PASSING_RANK = 3
 const TOP_PATHS_RECORDED = 5
 
 type QueryScore = {
@@ -135,6 +136,7 @@ type QueryScore = {
   query: string
   limit: number
   expectedRank: number | null
+  passingRank: number
   // Results are truncated to the query's limit before the pollution count,
   // so the window records how deep the count actually saw.
   pollutionWindow: number
@@ -150,7 +152,6 @@ const formatMissedIds = (misses: readonly QueryScore[]): string => {
 
 // ── Main ───────────────────────────────────────────────────────
 
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 const main = async (): Promise<void> => {
   const { values: cliArgs } = parseArgs({
     options: {
@@ -323,6 +324,7 @@ const main = async (): Promise<void> => {
         query: judgmentQuery.query,
         limit,
         expectedRank: rankOfFirstExpected(searchResult.results, judgmentQuery),
+        passingRank: passingRankFor(judgmentQuery),
         pollutionWindow,
         filesInWindow: countUnexpectedFilesInWindow(
           searchResult.results,
@@ -348,11 +350,13 @@ const main = async (): Promise<void> => {
   console.log(`per-query results at limit ${primaryLimit}:`)
   for (const score of scores.filter((entry) => entry.limit === primaryLimit)) {
     const rankText = score.expectedRank === null ? "MISS" : `#${score.expectedRank}`
-    const gate = score.expectedRank !== null && score.expectedRank <= PASSING_RANK ? "pass" : "FAIL"
+    const gate = rankMeetsCeiling({ rank: score.expectedRank, passingRank: score.passingRank })
+      ? "pass"
+      : "FAIL"
     const pollutionText =
       score.class === "precision" ? ` files@${score.pollutionWindow}=${score.filesInWindow}` : ""
     console.log(
-      `  [${score.class}] ${score.id}: expected ${rankText} (top-${PASSING_RANK} ${gate})${pollutionText} ${score.latencyMs}ms`,
+      `  [${score.class}] ${score.id}: expected ${rankText} (top-${score.passingRank} ${gate})${pollutionText} ${score.latencyMs}ms`,
     )
   }
 

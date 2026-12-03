@@ -6,6 +6,8 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
+  passingRankFor,
+  rankMeetsCeiling,
   rankOfFirstExpected,
   resolveEvalRunPlan,
 } from "../search-eval-plan.js"
@@ -222,6 +224,27 @@ describe("judgmentFileSchema", () => {
       ],
     }
     expect(judgmentFileSchema.parse(judgment)).toEqual(judgment)
+  })
+
+  it("preserves a query's max_rank and adds none to a query without one", () => {
+    const judgment = {
+      ...baseJudgment,
+      queries: [
+        { id: "board", class: "recall", query: "board", expected_any: ["a.md"], max_rank: 1 },
+        { id: "plain", class: "recall", query: "plain", expected_any: ["b.md"] },
+      ],
+    }
+    expect(judgmentFileSchema.parse(judgment)).toEqual(judgment)
+  })
+
+  it("rejects a max_rank below 1", () => {
+    const parsed = judgmentFileSchema.safeParse({
+      ...baseJudgment,
+      queries: [{ id: "q1", class: "recall", query: "text", expected_any: ["a.md"], max_rank: 0 }],
+    })
+
+    if (parsed.success) throw new Error("expected judgment validation to fail")
+    expect(parsed.error.issues.map((issue) => issue.path)).toEqual([["queries", 0, "max_rank"]])
   })
 
   const filteredQuery = {
@@ -705,6 +728,46 @@ describe("rankOfFirstExpected", () => {
     }
     const results = [searchResultAt("Docs/guide.txt", "file")]
     expect(rankOfFirstExpected(results, expectedExactly)).toBe(1)
+  })
+})
+
+describe("passingRankFor", () => {
+  it("returns 3 for a query that sets no max_rank", () => {
+    const query: JudgmentQuery = { id: "q1", class: "recall", query: "x", expected_any: ["a.md"] }
+    expect(passingRankFor(query)).toBe(3)
+  })
+
+  it("returns the query's own max_rank", () => {
+    const query: JudgmentQuery = {
+      id: "q1",
+      class: "recall",
+      query: "x",
+      expected_any: ["a.md"],
+      max_rank: 1,
+    }
+    expect(passingRankFor(query)).toBe(1)
+  })
+})
+
+describe("rankMeetsCeiling", () => {
+  const queryWithCeiling = (maxRank: number | undefined): JudgmentQuery => ({
+    id: "q1",
+    class: "recall",
+    query: "x",
+    expected_any: ["a.md"],
+    ...(maxRank ? { max_rank: maxRank } : {}),
+  })
+
+  it.each([
+    { label: "rank 2 against ceiling 1", rank: 2, maxRank: 1, passes: false },
+    { label: "rank 1 against ceiling 1", rank: 1, maxRank: 1, passes: true },
+    { label: "rank 3 against ceiling 2", rank: 3, maxRank: 2, passes: false },
+    { label: "rank 3 against the default ceiling", rank: 3, maxRank: undefined, passes: true },
+    { label: "rank 4 against the default ceiling", rank: 4, maxRank: undefined, passes: false },
+    { label: "a miss against the default ceiling", rank: null, maxRank: undefined, passes: false },
+  ])("decides $label", ({ rank, maxRank, passes }) => {
+    const passingRank = passingRankFor(queryWithCeiling(maxRank))
+    expect(rankMeetsCeiling({ rank, passingRank })).toBe(passes)
   })
 })
 

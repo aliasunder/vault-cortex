@@ -58,6 +58,9 @@ const judgmentQuerySchema = z
     expected_any: z.array(z.string().min(1)).min(1).optional(),
     expected_prefix: z.string().min(1).optional(),
     filters: judgmentFiltersSchema.optional(),
+    // max_rank has no zod default, because a default would add it to every
+    // parsed query and a parsed judgment file would no longer equal its file.
+    max_rank: z.number().int().min(1).optional(),
   })
   .refine((query) => Boolean(query.expected_any || query.expected_prefix), {
     message: "each query needs expected_any or expected_prefix",
@@ -77,12 +80,20 @@ export type JudgmentQuery = z.infer<typeof judgmentQuerySchema>
 
 export type EvalSearchProblem = { level: "warn" | "error"; message: string }
 
+/** The fields scoring reads from a search result, so results parsed from the
+ *  vault_search tool's JSON score the same way as the index's own. */
+type ScoredResult = Pick<SearchResult, "path" | "kind">
+
+type ScoredSearch = Pick<HybridSearchResult, "search_mode" | "reranked"> & {
+  results: ReadonlyArray<ScoredResult>
+}
+
 /** Fails a scored query that logged a warning or error, returned results without the vector
  *  leg, or returned several results without reranking. Empty results may skip both stages,
  *  and a single result may skip reranking. */
 export const assertHealthyEvalResult = (params: {
   queryId: string
-  searchResult: HybridSearchResult
+  searchResult: ScoredSearch
   problems: ReadonlyArray<EvalSearchProblem>
 }): void => {
   const { queryId, searchResult, problems } = params
@@ -110,6 +121,25 @@ export const assertHealthyEvalResult = (params: {
 
 // ── Scoring ────────────────────────────────────────────────────
 
+/** The rank a query's first expected result must reach when the query sets no
+ *  max_rank of its own. */
+const PASSING_RANK = 3
+
+export const passingRankFor = (judgmentQuery: JudgmentQuery): number => {
+  return judgmentQuery.max_rank ?? PASSING_RANK
+}
+
+/** A miss (no expected result in the window) never passes. */
+export const rankMeetsCeiling = ({
+  rank,
+  passingRank,
+}: {
+  rank: number | null
+  passingRank: number
+}): boolean => {
+  return rank !== null && rank <= passingRank
+}
+
 /** True when the path is one of the judgment entry's expected answers —
  *  an exact `expected_any` match, or `expected_prefix` at a path-segment
  *  boundary ("docs" never swallows "docs2/noise.txt"). Both sides are
@@ -133,7 +163,7 @@ const matchesExpectedPath = (judgmentQuery: JudgmentQuery, path: string): boolea
 }
 
 export const rankOfFirstExpected = (
-  results: readonly SearchResult[],
+  results: ReadonlyArray<ScoredResult>,
   judgmentQuery: JudgmentQuery,
 ): number | null => {
   const index = results.findIndex((result) => {
@@ -145,7 +175,7 @@ export const rankOfFirstExpected = (
 /** File results in the window that are not themselves expected — for the
  *  precision class no file is a correct answer, so every one is pollution. */
 export const countUnexpectedFilesInWindow = (
-  results: readonly SearchResult[],
+  results: ReadonlyArray<ScoredResult>,
   judgmentQuery: JudgmentQuery,
   windowSize: number,
 ): number => {
