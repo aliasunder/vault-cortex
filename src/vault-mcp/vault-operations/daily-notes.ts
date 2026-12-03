@@ -7,7 +7,7 @@ import { momentToLuxonFormat, findUnsupportedTokens } from "../obsidian-markdown
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
-import { toPosixPath } from "../../utils/to-posix-path.js"
+import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 
 // ── Config reading ──────────────────────────────────────────────
 //
@@ -92,8 +92,8 @@ const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
  *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
 const normalizeFolderSetting = (folderSetting: string): string => {
   const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(/^\/|\/$/g, "")
-  // toPosixPath reads "" as ".", so the vault root skips it.
-  const dotSegmentsCollapsed = slashesNormalized ? toPosixPath(slashesNormalized) : ""
+  // toNormalizedPosixPath reads "" as ".", so the vault root skips it.
+  const dotSegmentsCollapsed = slashesNormalized ? toNormalizedPosixPath(slashesNormalized) : ""
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return folder.replace(NO_BREAK_SPACE_RE, " ").normalize("NFC")

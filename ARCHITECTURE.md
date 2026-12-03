@@ -1565,7 +1565,7 @@ Docker hardening, and durability seatbelts above.
   validation rejects absolute paths, traversal (`..`), and blank names
   before they reach any file operation, then stores the folder in one
   spelling (`\` read as `/`; `./`, `//` and `/./` collapsed by
-  `toPosixPath`), the spelling the protected-path check compares against.
+  `toNormalizedPosixPath`), the spelling the protected-path check compares against.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading

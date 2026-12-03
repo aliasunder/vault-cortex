@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { toForwardSlashes, toPosixPath } from "../to-posix-path.js"
+import { toForwardSlashes, toNormalizedPosixPath } from "../to-normalized-posix-path.js"
 
 describe("toForwardSlashes", () => {
   it("turns every backslash into a forward slash and leaves the rest as written", () => {
@@ -7,7 +7,7 @@ describe("toForwardSlashes", () => {
   })
 })
 
-describe("toPosixPath", () => {
+describe("toNormalizedPosixPath", () => {
   it.each([
     { label: "a backslash separator", input: "Area\\Journal", expected: "Area/Journal" },
     { label: "a leading ./", input: "./About Me", expected: "About Me" },
@@ -19,6 +19,6 @@ describe("toPosixPath", () => {
     { label: "an absolute path", input: "/etc/x", expected: "/etc/x" },
     { label: "an empty path", input: "", expected: "." },
   ])("spells $label one way", ({ input, expected }) => {
-    expect(toPosixPath(input)).toBe(expected)
+    expect(toNormalizedPosixPath(input)).toBe(expected)
   })
 })

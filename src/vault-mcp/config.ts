@@ -6,7 +6,7 @@ import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
 import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
-import { toForwardSlashes, toPosixPath } from "../utils/to-posix-path.js"
+import { toForwardSlashes, toNormalizedPosixPath } from "../utils/to-normalized-posix-path.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 
@@ -30,7 +30,7 @@ const vaultFolderName = z
       .refine((value) => !value.includes(".."), "path traversal (..) not allowed")
       .refine((value) => !value.startsWith("/"), "absolute paths not allowed"),
   )
-  .transform(toPosixPath)
+  .transform(toNormalizedPosixPath)
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */

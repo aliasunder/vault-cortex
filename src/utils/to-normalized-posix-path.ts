@@ -13,6 +13,6 @@ export const toForwardSlashes = (path: string): string => {
  *  Lexical only, so an absolute or escaping path passes through and each
  *  caller keeps its own safety checks. An empty path becomes `"."`, as
  *  `posix.normalize` makes it. */
-export const toPosixPath = (path: string): string => {
+export const toNormalizedPosixPath = (path: string): string => {
   return posix.normalize(toForwardSlashes(path))
 }
