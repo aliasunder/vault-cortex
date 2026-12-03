@@ -2203,8 +2203,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedRows()).toEqual([
       { path: "consent-page.png", title: "consent-page", content: "", bytes: 4 },
     ])
-    // A name-only result carries its title and an empty snippet. Its score is
-    // the ranking tests' concern, so this test checks only that it is a number
+
     const { results: addedResults } = await search.hybridSearch({ query: "consent page" }, logger)
     const addedMtimeMs = (await stat(join(testVault, "consent-page.png"))).mtimeMs
     expect(addedResults).toEqual([
@@ -2212,7 +2211,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
         path: "consent-page.png",
         title: "consent-page",
         snippet: "",
-        score: expect.any(Number),
+        score: 0.0332,
         tags: [],
         folder: "",
         type: null,
