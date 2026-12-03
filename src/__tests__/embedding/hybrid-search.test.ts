@@ -129,9 +129,10 @@ const toEvalProblem = (line: LogLine): EvalSearchProblem => ({
   message: line.message,
 })
 
-// The eval's embedding check uses the same wording rule, so a renamed log
-// message without either word would slip past both.
-const EMBED_PROBLEM_PATTERN = /embed|rerank/i
+// Matches the server's warn and error lines for a model that failed to load
+// or a chunk that failed to embed. A renamed message without these words
+// would slip past this check, as it would past the eval's.
+const EMBED_PROBLEM_PATTERN = /embed|rerank|search model/i
 
 /** Throws when the logged lines show the embedding pass cannot finish cleanly,
  *  and returns whether it has finished. */
