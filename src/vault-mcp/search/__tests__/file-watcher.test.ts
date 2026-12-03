@@ -524,7 +524,7 @@ describe("file-watcher — file content indexing", () => {
     await startWatcherWithoutRebuild({ vaultPath: vault, search: fileIndex }, REAL_WATCHER_OPTIONS)
 
     await writeFile(join(vault, "doc.pdf"), buildMinimalPdf())
-    await vi.waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(2), { timeout: 8000 })
+    await vi.waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(1), { timeout: 8000 })
 
     const { results } = await fileIndex.hybridSearch({ query: "Hello PDF" }, logger)
     expect(results.map(({ path, kind, extension }) => ({ path, kind, extension }))).toEqual([
@@ -593,7 +593,7 @@ describe("file-watcher — file content indexing", () => {
         REAL_WATCHER_OPTIONS,
       )
       await writeFile(join(vault, "Report.PDF"), buildMinimalPdf())
-      await vi.waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(2), { timeout: 8000 })
+      await vi.waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(1), { timeout: 8000 })
 
       const indexed = await fileIndex.hybridSearch({ query: "Hello PDF" }, logger)
       expect(
@@ -601,7 +601,7 @@ describe("file-watcher — file content indexing", () => {
       ).toEqual([{ path: "Report.PDF", extension: ".pdf" }])
 
       await unlink(join(vault, "Report.PDF"))
-      await vi.waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(2), { timeout: 8000 })
+      await vi.waitFor(() => expect(removeSpy).toHaveBeenCalledTimes(1), { timeout: 8000 })
 
       const removed = await fileIndex.hybridSearch({ query: "Hello PDF" }, logger)
       expect(removed.results).toEqual([])
@@ -1127,7 +1127,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
           }),
         )
         .mockResolvedValueOnce({ text: "recoveredopal", totalPages: 1 })
-      const contentSpy = vi.spyOn(search, "upsertFileContent")
+      const nameOnlySpy = vi.spyOn(search, "upsertFileNameOnly")
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => {
         extractSpy.mockRestore()
@@ -1141,10 +1141,9 @@ describe("file watcher — obsolete events and embedding queues", () => {
         error: "[Error]: PDF reader could not start",
         cause: "[Error]: controlled PDF engine failure",
       })
-      expect(contentSpy).toHaveBeenCalledExactlyOnceWith(
+      expect(nameOnlySpy).toHaveBeenCalledExactlyOnceWith(
         {
           filePath: "doc.pdf",
-          rawContent: "",
           fileStat: { mtimeMs: (await stat(join(testVault, "doc.pdf"))).mtimeMs, size: 20 },
         },
         logger,

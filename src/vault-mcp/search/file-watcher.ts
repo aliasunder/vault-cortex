@@ -9,11 +9,12 @@ import { readFile, readdir, stat } from "node:fs/promises"
 import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
 import {
+  getSearchIndexing,
   INDEXING_FILE_READ_CONCURRENCY,
-  isHtmlOrScriptTooLargeToRead,
   MAX_INDEXED_CONTENT_BYTES,
+  readHtmlOrScriptText,
 } from "./search-index.js"
-import type { RebuildResult, SearchIndex } from "./search-index.js"
+import type { RebuildResult, SearchIndex, SearchIndexing } from "./search-index.js"
 import {
   bodyTagsFromParseResult,
   type BodyTagParser,
@@ -21,9 +22,8 @@ import {
 } from "./body-tag-parser.js"
 import { splitPropertiesBlock } from "../obsidian-markdown/frontmatter.js"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
-import { getFileKind, isCanvasPath } from "../obsidian-markdown/file-kinds.js"
+import { getFileKind } from "../obsidian-markdown/file-kinds.js"
 import type { Logger } from "../../logger.js"
-import { decodeTextBuffer } from "../../utils/decode-text-buffer.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import {
@@ -206,11 +206,13 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     pendingBodyTagParses.delete(relativePath)
   }
 
-  /** Whether a non-md file has search rows: a canvas always, for its graph links, and every
-   *  other file while file content indexing is on, a name-only row at least. Indexing a
-   *  change and removing a deleted file both decide by it. */
-  const hasSearchRows = (filePath: string): boolean => {
-    return isCanvasPath(filePath) || search.fileContentIndexingEnabled
+  /** How search indexes a non-md file, or null when it has no search row. Indexing a change
+   *  and removing a deleted file both decide by it. */
+  const searchIndexingFor = (filePath: string): SearchIndexing | null => {
+    return getSearchIndexing({
+      fileKind: getFileKind(filePath),
+      fileContentIndexingEnabled: search.fileContentIndexingEnabled,
+    })
   }
 
   // Reassigned, so `let`: going live ends holding, and a failed startup closes
@@ -265,8 +267,6 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "failed" }
     }
 
-    const fileKind = getFileKind(filePath)
-
     /** Writes the file's text to the content index and queues its embedding. Returns the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
      *  its own queue entry. */
@@ -315,15 +315,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
      *  which is after the server listens. Its completion includes the embedding, so a held PDF
      *  counts as done only with its vectors. */
     const indexChangedPdf = async (): Promise<ChangeIndexResult> => {
-      // Removing the prior content also invalidates its queued vectors, so nothing stale
-      // answers while the new text is pending.
-      search.removeFileContent({ filePath: relativePath }, logger)
-      search.upsertFileContent(
-        {
-          filePath: relativePath,
-          rawContent: "",
-          fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size },
-        },
+      // The name-only row drops the prior text, chunks and vectors, and its new source version
+      // drops any embed still queued for them, so nothing stale answers while the text is pending.
+      search.upsertFileNameOnly(
+        { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
         logger,
       )
 
@@ -345,26 +340,20 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    /** The text to index for a non-PDF file, or null for a file indexed by its name only:
-     *  - an image or a file of an unmapped extension, which is never read;
-     *  - an HTML page or script over its size limit, which is never read;
-     *  - an HTML page or script that is not UTF-8 or holds a NUL byte early on,
-     *    which vault_read_file refuses too.
-     *  Every other file's text is returned. */
-    const readContentToIndex = async (): Promise<string | null> => {
-      switch (fileKind) {
-        case "html":
-        case "script": {
-          const tooLargeToRead = isHtmlOrScriptTooLargeToRead({
-            filePath: relativePath,
+    /** The text to index for a non-PDF file, or null for a file indexed by its name only: an
+     *  image or a file of an unmapped extension, and an HTML page or script whose text
+     *  readHtmlOrScriptText does not keep. Every other file's text is returned. */
+    const readContentToIndex = async (
+      searchIndexing: Exclude<SearchIndexing, "pdf">,
+    ): Promise<string | null> => {
+      switch (searchIndexing) {
+        case "htmlOrScript": {
+          const htmlOrScriptText = await readHtmlOrScriptText({
+            absolutePath: filePath,
+            relativePath,
             fileBytes: fileStat.size,
           })
-
-          if (tooLargeToRead) return null
-          const decodedSource = decodeTextBuffer(await readFile(filePath))
-
-          if (decodedSource.status !== "text") return null
-          return decodedSource.text
+          return htmlOrScriptText.status === "text" ? htmlOrScriptText.text : null
         }
         // Search keeps a text file's first MAX_INDEXED_CONTENT_BYTES only, so
         // no more is read. The read decodes leniently, so a stray invalid byte
@@ -378,18 +367,15 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         // it decodes leniently like a text file.
         case "canvas":
           return await readFile(filePath, "utf8")
-        case "image":
-        case "other":
+        case "nameOnly":
           return null
-        // indexChangedPdf reads a PDF's text through the extractor, so a PDF never reaches
-        // this switch.
-        case "pdf":
-          throw new Error("pdf files are not read as text")
       }
     }
 
-    const indexChangedNonPdfFile = async (): Promise<ChangeIndexResult> => {
-      const contentToIndex = await readContentToIndex()
+    const indexChangedNonPdfFile = async (
+      searchIndexing: Exclude<SearchIndexing, "pdf">,
+    ): Promise<ChangeIndexResult> => {
+      const contentToIndex = await readContentToIndex(searchIndexing)
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
@@ -409,15 +395,19 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    if (hasSearchRows(filePath)) {
+    const searchIndexing = searchIndexingFor(filePath)
+
+    if (searchIndexing) {
       try {
         const indexed =
-          fileKind === "pdf" ? await indexChangedPdf() : await indexChangedNonPdfFile()
+          searchIndexing === "pdf"
+            ? await indexChangedPdf()
+            : await indexChangedNonPdfFile(searchIndexing)
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
         // A changed PDF keeps its current file-name row on either a resource
-        // failure or a transient failure; its obsolete content was removed above.
+        // failure or a transient failure; its obsolete content was replaced above.
         // Other file kinds retain their prior content on transient failures.
         // describeErrorForLog keeps the cause, which carries the child's own reason.
         logger.warn("file content indexing failed", {
@@ -650,7 +640,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       // The content rows live in their own tables, so they are removed even
       // when the asset-table removal above failed.
-      if (hasSearchRows(filePath)) {
+      if (searchIndexingFor(filePath)) {
         try {
           search.removeFileContent({ filePath: relativePath }, logger)
         } catch (error) {
@@ -1031,7 +1021,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     // indexChangedNonMdFile extracts a PDF's text only when file content
     // indexing is on; otherwise a PDF is only statted and keeps the general bound.
     const needsPdfExtraction = ({ filePath }: ReservedPath): boolean => {
-      return getFileKind(filePath) === "pdf" && hasSearchRows(filePath)
+      return searchIndexingFor(filePath) === "pdf"
     }
     const pdfReads = reservedPaths.filter(needsPdfExtraction)
     const otherReads = reservedPaths.filter((reservedPath) => !needsPdfExtraction(reservedPath))

@@ -2,7 +2,7 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 import { readFile, readdir, stat } from "node:fs/promises"
-import type { Dirent, Stats } from "node:fs"
+import type { Dirent } from "node:fs"
 import { join, basename, posix, relative, resolve } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import type { Logger } from "../../logger.js"
@@ -94,6 +94,63 @@ export const isHtmlOrScriptTooLargeToRead = (params: {
   const isHtmlOrScript = fileKind === "html" || fileKind === "script"
 
   return isHtmlOrScript && params.fileBytes > MAX_INDEXED_HTML_OR_SCRIPT_BYTES
+}
+
+/** How search indexes a non-markdown file: by its content read as a canvas, a text file, an HTML
+ *  page or script, or a PDF, or by its name only. */
+export type SearchIndexing = "canvas" | "text" | "htmlOrScript" | "pdf" | "nameOnly"
+
+/** How search indexes a file of this kind, or null when the file gets no search row. The startup
+ *  rebuild and the file watcher both route each file by it, and the switch names every kind, so a
+ *  new kind does not compile until this decides how it is indexed.
+ *  - A canvas is read for its links whether or not file content indexing is on.
+ *  - Every other kind gets a row only while file content indexing is on.
+ *  - An image or a file of an unmapped extension is never read; its row holds its name only. */
+export const getSearchIndexing = (params: {
+  fileKind: FileKind
+  fileContentIndexingEnabled: boolean
+}): SearchIndexing | null => {
+  const { fileKind } = params
+
+  if (fileKind === "canvas") return "canvas"
+  if (!params.fileContentIndexingEnabled) return null
+  switch (fileKind) {
+    case "text":
+      return "text"
+    case "html":
+    case "script":
+      return "htmlOrScript"
+    case "pdf":
+      return "pdf"
+    case "image":
+    case "other":
+      return "nameOnly"
+  }
+}
+
+/** Reads an HTML page's or script's text for indexing, or says why search keeps only its name:
+ *  - a page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES is never read;
+ *  - its text is kept only when its bytes are UTF-8 with no NUL byte early on, the test
+ *    vault_read_file applies, so search never holds text that a read refuses.
+ *  A failed read throws, and so does decoding text longer than V8's string limit. */
+export const readHtmlOrScriptText = async (params: {
+  absolutePath: string
+  relativePath: string
+  fileBytes: number
+}): Promise<
+  | { status: "text"; text: string }
+  | { status: "name-only"; reason: "too-large" | "binary" | "invalid-utf8" }
+> => {
+  const tooLargeToRead = isHtmlOrScriptTooLargeToRead({
+    filePath: params.relativePath,
+    fileBytes: params.fileBytes,
+  })
+
+  if (tooLargeToRead) return { status: "name-only", reason: "too-large" }
+  const decodedSource = decodeTextBuffer(await readFile(params.absolutePath))
+
+  if (decodedSource.status !== "text") return { status: "name-only", reason: decodedSource.status }
+  return { status: "text", text: decodedSource.text }
 }
 
 /** The text file_content_fts holds for a file, built from the text its reader
@@ -1511,12 +1568,12 @@ export const createSearchIndex = (
    *  - It runs inside rebuildFromVault's transaction, whose catch clears both
    *    path lists when the transaction rolls back. */
   const indexNonMarkdownFiles = (
-    files: ReadonlyArray<{ relativePath: string; bytes: number }>,
+    files: ReadonlyArray<{ relativePath: string; sizeBytes: number }>,
   ): number => {
     for (const file of files) {
       const basePath = links.stripExtension(file.relativePath)
       const baseFilename = links.stripExtension(basename(file.relativePath))
-      upsertNonMdFileStmt.run(file.relativePath, basePath, baseFilename, file.bytes)
+      upsertNonMdFileStmt.run(file.relativePath, basePath, baseFilename, file.sizeBytes)
     }
     cachedNonMarkdownPaths = undefined
     return files.length
@@ -1682,8 +1739,8 @@ export const createSearchIndex = (
    *  time, and no chunks or vectors. upsertFileContent gives the row a new source version, so an
    *  embed queued or running for earlier content writes nothing.
    *  - Not for a canvas, whose upsert parses its JSON for links.
-   *  - Not for a PDF in the rebuild, whose empty-text row keeps its chunks while the PDF pass
-   *    extracts its text. */
+   *  - Not for a PDF the rebuild's PDF pass extracts, whose empty-text row keeps its chunks
+   *    until the pass publishes its text. */
   const upsertFileNameOnly = (
     params: { filePath: string; fileStat: { mtimeMs: number; size: number } },
     logger: Logger,
@@ -2628,7 +2685,6 @@ export const createSearchIndex = (
     type HtmlOrScriptRead =
       | { status: "content"; file: RebuildFileContent }
       | { status: "name-only"; file: RebuildFileName }
-    type HtmlOrScriptDecoding = ReturnType<typeof decodeTextBuffer> | { status: "too-large" }
 
     const normalizedVault = resolve(vaultPath)
     const allEntries = await readdir(vaultPath, {
@@ -2677,17 +2733,15 @@ export const createSearchIndex = (
     // Stat non-md files before the write transaction (fs stays out of it).
     // A file vanishing between listing and stat (sync race) is dropped here
     // and re-indexed by its own watcher event.
-    const readFileStat = async (
-      file: RebuildFilePaths,
-    ): Promise<{ relativePath: string; bytes: number; modifiedAtMs: number } | null> => {
+    const readFileStat = async (file: RebuildFilePaths): Promise<RebuildFileName | null> => {
       try {
         const fileStat = await statOrNull(file.absolutePath)
 
         if (!fileStat) return null
         return {
           relativePath: file.relativePath,
-          bytes: fileStat.size,
           modifiedAtMs: fileStat.mtimeMs,
+          sizeBytes: fileStat.size,
         }
       } catch (error) {
         logger.warn("skipped unstattable file during rebuild", {
@@ -2703,41 +2757,19 @@ export const createSearchIndex = (
       mapper: readFileStat,
     })
     const nonMarkdownFileStats = nonMarkdownFileStatResults.filter((entry) => entry !== null)
-    // How the rebuild indexes each file kind, or null for a kind it does not index. The switch
-    // names every kind, so a new kind does not compile until this decides how it is indexed.
-    // - A canvas is read for its links whether or not file tools are on.
-    // - Text, HTML and script content is read only when the file content tables exist.
-    // - PDFs join their separate deferred pass below.
-    // - An image or a file of an unmapped extension is never read; its row holds its name only.
-    const rebuildIndexingFor = (
-      fileKind: FileKind,
-    ): "canvas" | "text" | "htmlOrScript" | "pdf" | "nameOnly" | null => {
-      switch (fileKind) {
-        case "canvas":
-          return "canvas"
-        case "text":
-          return fileToolsEnabled ? "text" : null
-        case "html":
-        case "script":
-          return fileToolsEnabled ? "htmlOrScript" : null
-        case "pdf":
-          return fileToolsEnabled ? "pdf" : null
-        case "image":
-        case "other":
-          return fileToolsEnabled ? "nameOnly" : null
-      }
+    const searchIndexingFor = (file: { relativePath: string }): SearchIndexing | null => {
+      return getSearchIndexing({
+        fileKind: getFileKind(file.relativePath),
+        fileContentIndexingEnabled: fileToolsEnabled,
+      })
     }
-    const nonMdFilesByIndexing = Map.groupBy(allNonMdFiles, (file) => {
-      return rebuildIndexingFor(getFileKind(file.relativePath))
-    })
+    const nonMdFilesByIndexing = Map.groupBy(allNonMdFiles, searchIndexingFor)
     const canvasFiles = nonMdFilesByIndexing.get("canvas") ?? []
     const textFiles = nonMdFilesByIndexing.get("text") ?? []
     const htmlAndScriptFiles = nonMdFilesByIndexing.get("htmlOrScript") ?? []
     // PDFs and name-only files take their size and modified time from the stat pass above;
     // the files read below stat themselves as they are read.
-    const statsByIndexing = Map.groupBy(nonMarkdownFileStats, (file) => {
-      return rebuildIndexingFor(getFileKind(file.relativePath))
-    })
+    const statsByIndexing = Map.groupBy(nonMarkdownFileStats, searchIndexingFor)
 
     const readRebuildFileContent = async (params: {
       file: RebuildFilePaths
@@ -2785,28 +2817,21 @@ export const createSearchIndex = (
     })
     const canvasContents = canvasContentResults.filter((entry) => entry !== null)
 
-    // Each PDF gets a file-name row now, which is a file_content row with empty text.
+    const imageAndOtherFiles = statsByIndexing.get("nameOnly") ?? []
+    const pdfStats = statsByIndexing.get("pdf") ?? []
+    // The PDF pass never extracts a PDF over the byte cap, so such a PDF is indexed by its name only.
+    const pdfTooLargeToExtract = (pdf: RebuildFileName): boolean => {
+      return pdf.sizeBytes > maxFileBytes
+    }
+    const pdfsTooLargeToExtract = pdfStats.filter(pdfTooLargeToExtract)
+    // Each other PDF gets a file-name row now, which is a file_content row with empty text.
     // - Search finds the PDF by name from this write on, and keyword search finds its text again
     //   once the PDF pass publishes it.
     // - Its chunks and vectors are kept, so semantic search answers from them meanwhile, and the
     //   pass re-embeds only chunks whose text changed.
-    const pdfsAwaitingText = (statsByIndexing.get("pdf") ?? []).map((file) => ({
-      relativePath: file.relativePath,
-      content: "",
-      modifiedAtMs: file.modifiedAtMs,
-      sizeBytes: file.bytes,
-    }))
-    const nameOnlyKindFiles: RebuildFileName[] = (statsByIndexing.get("nameOnly") ?? []).map(
-      (file) => ({
-        relativePath: file.relativePath,
-        modifiedAtMs: file.modifiedAtMs,
-        sizeBytes: file.bytes,
-      }),
-    )
-    // The PDF pass never extracts a PDF over the byte cap, so it keeps only its file-name row.
-    const pdfTooLargeToExtract = (pdf: { sizeBytes: number }): boolean => {
-      return pdf.sizeBytes > maxFileBytes
-    }
+    const pdfsAwaitingText = pdfStats
+      .filter((pdf) => !pdfTooLargeToExtract(pdf))
+      .map((pdf) => ({ ...pdf, content: "" }))
     // The source version of each PDF's file-name row: the symbol upsertFileContent returned for
     // it, which a later write or removal of the path replaces in sourceVersions. The PDF pass
     // checks it before it writes, so a watcher change to the PDF wins over the pass.
@@ -2821,61 +2846,40 @@ export const createSearchIndex = (
     })
     const textFileContents = textFileContentResults.filter((entry) => entry !== null)
 
-    /** Reads an HTML page or script for indexing:
-     *  - a page or script over the size limit is never read and is indexed by its name only;
-     *  - any other file keeps its text only when its bytes are UTF-8 with no NUL
-     *    byte early on, the test vault_read_file applies, so search never holds
-     *    text that a read refuses; a file that fails it is indexed by its name only;
-     *  - a file whose read fails returns null and gets no row. */
+    /** Reads an HTML page or script for indexing with readHtmlOrScriptText. A file whose stat or
+     *  read fails returns null and gets no row. */
     const readHtmlOrScriptFile = async (
       file: RebuildFilePaths,
     ): Promise<HtmlOrScriptRead | null> => {
       // Decoding throws on text longer than V8's string limit, so it shares the
       // read's try, and one such file is skipped rather than failing the rebuild.
-      const readDecodedFile = async (): Promise<{
-        decodedText: HtmlOrScriptDecoding
-        fileStat: Stats
-      } | null> => {
-        try {
-          const fileStat = await stat(file.absolutePath)
-          const tooLargeToRead = isHtmlOrScriptTooLargeToRead({
-            filePath: file.relativePath,
-            fileBytes: fileStat.size,
-          })
-
-          if (tooLargeToRead) return { decodedText: { status: "too-large" }, fileStat }
-          return { decodedText: decodeTextBuffer(await readFile(file.absolutePath)), fileStat }
-        } catch (error) {
-          logger.warn("skipped unreadable file during rebuild", {
-            path: file.relativePath,
-            error: describeError(error),
-          })
-          return null
+      try {
+        const fileStat = await stat(file.absolutePath)
+        const htmlOrScriptText = await readHtmlOrScriptText({
+          absolutePath: file.absolutePath,
+          relativePath: file.relativePath,
+          fileBytes: fileStat.size,
+        })
+        const fileName = {
+          relativePath: file.relativePath,
+          modifiedAtMs: fileStat.mtimeMs,
+          sizeBytes: fileStat.size,
         }
-      }
-      const decodedFile = await readDecodedFile()
 
-      if (!decodedFile) return null
-
-      const { decodedText, fileStat } = decodedFile
-      const fileMetadata = {
-        relativePath: file.relativePath,
-        modifiedAtMs: fileStat.mtimeMs,
-        sizeBytes: fileStat.size,
-      }
-
-      switch (decodedText.status) {
-        case "text":
-          return { status: "content", file: { ...fileMetadata, content: decodedText.text } }
-        case "too-large":
-          return { status: "name-only", file: fileMetadata }
-        case "binary":
-        case "invalid-utf8":
-          logger.debug("indexed a file that is not UTF-8 text by its name only", {
-            path: file.relativePath,
-            decodeStatus: decodedText.status,
-          })
-          return { status: "name-only", file: fileMetadata }
+        if (htmlOrScriptText.status === "text") {
+          return { status: "content", file: { ...fileName, content: htmlOrScriptText.text } }
+        }
+        logger.debug("indexed an HTML page or script by its name only", {
+          path: file.relativePath,
+          reason: htmlOrScriptText.reason,
+        })
+        return { status: "name-only", file: fileName }
+      } catch (error) {
+        logger.warn("skipped unreadable file during rebuild", {
+          path: file.relativePath,
+          error: describeError(error),
+        })
+        return null
       }
     }
     const htmlAndScriptReadResults = await mapWithConcurrency({
@@ -2890,7 +2894,11 @@ export const createSearchIndex = (
     const htmlAndScriptFilesWithoutText = htmlAndScriptReads
       .filter((fileRead) => fileRead.status === "name-only")
       .map((fileRead) => fileRead.file)
-    const nameOnlyFiles = [...nameOnlyKindFiles, ...htmlAndScriptFilesWithoutText]
+    const nameOnlyFiles = [
+      ...imageAndOtherFiles,
+      ...pdfsTooLargeToExtract,
+      ...htmlAndScriptFilesWithoutText,
+    ]
 
     const noteContentResults = await mapWithConcurrency({
       items: markdownFiles,
@@ -3025,12 +3033,6 @@ export const createSearchIndex = (
         for (const fileEntry of allFileContents) {
           try {
             const isPdf = getFileKind(fileEntry.relativePath) === "pdf"
-
-            // A PDF the PDF pass will not extract would otherwise keep chunks and
-            // vectors that answer for text search no longer has.
-            if (isPdf && pdfTooLargeToExtract(fileEntry)) {
-              removeFileChunksAndVectors(fileEntry.relativePath)
-            }
             const sourceVersion = upsertFileContent(
               {
                 filePath: fileEntry.relativePath,
@@ -3413,10 +3415,6 @@ export const createSearchIndex = (
           return sourceVersions.get(file.relativePath) === fileNameRowVersion
         }
 
-        if (pdfTooLargeToExtract(file)) {
-          logger.debug("PDF over MAX_FILE_BYTES kept name-only", { path: file.relativePath })
-          continue
-        }
         if (!fileNameRowIsCurrent()) continue
         const extraction = await extractPdfTextForIndex(file)
 
