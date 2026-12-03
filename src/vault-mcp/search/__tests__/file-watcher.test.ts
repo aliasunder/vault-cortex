@@ -2347,6 +2347,9 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(database.prepare("SELECT source, target FROM links").all()).toEqual([
       { source: "board.canvas", target: "Plan.md" },
     ])
+    expect(database.prepare("SELECT path FROM non_md_files").all()).toEqual([
+      { path: "board.canvas" },
+    ])
 
     await unlink(join(testVault, "board.canvas"))
     await fire("unlink", "board.canvas")
