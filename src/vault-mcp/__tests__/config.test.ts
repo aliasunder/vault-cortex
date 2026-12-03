@@ -104,6 +104,26 @@ describe("loadConfig", () => {
       const config = loadConfig({ MEMORY_DIR: "My Vault/Memory" })
       expect(config.memoryDir).toBe("My Vault/Memory")
     })
+
+    it.each([
+      { label: "a leading ./", input: "./About Me", expected: "About Me" },
+      { label: "repeated slashes", input: "Area//Memory", expected: "Area/Memory" },
+      { label: "a backslash separator", input: "Area\\Memory", expected: "Area/Memory" },
+      { label: "a /./ segment", input: "Area/./Memory", expected: "Area/Memory" },
+      { label: "a trailing /.", input: "Memory/.", expected: "Memory" },
+    ])("reads $label in the canonical spelling", ({ input, expected }) => {
+      const config = loadConfig({ MEMORY_DIR: input })
+      expect(config.memoryDir).toBe(expected)
+    })
+
+    it("refuses a backslash-led value as an absolute path", () => {
+      expect(() => loadConfig({ MEMORY_DIR: "\\etc" })).toThrow("absolute paths not allowed")
+    })
+
+    it("keeps a lone ./ as the dot folder, which matches no note", () => {
+      const config = loadConfig({ MEMORY_DIR: "./" })
+      expect(config.memoryDir).toBe(".")
+    })
   })
 
   describe("DAILY_NOTES_FOLDER", () => {
@@ -146,6 +166,16 @@ describe("loadConfig", () => {
     it("trims whitespace and strips trailing slashes", () => {
       const config = loadConfig({ DAILY_NOTES_FOLDER: "  Journal/  " })
       expect(config.dailyNotesFolder).toBe("Journal")
+    })
+
+    it.each([
+      { label: "a leading ./", input: "./Journal", expected: "Journal" },
+      { label: "repeated slashes", input: "Area//Journal", expected: "Area/Journal" },
+      { label: "a backslash separator", input: "Area\\Journal", expected: "Area/Journal" },
+      { label: "a /./ segment", input: "Area/./Journal", expected: "Area/Journal" },
+    ])("reads $label in the canonical spelling", ({ input, expected }) => {
+      const config = loadConfig({ DAILY_NOTES_FOLDER: input })
+      expect(config.dailyNotesFolder).toBe(expected)
     })
 
     it("rejects path traversal", () => {
@@ -296,6 +326,18 @@ describe("loadConfig", () => {
 
     it("validates each entry", () => {
       expect(() => loadConfig({ PROTECTED_PATHS: "Secrets,../escape" })).toThrow("path traversal")
+    })
+
+    it("reads every entry in the canonical spelling", () => {
+      const config = loadConfig({
+        PROTECTED_PATHS: "./Secrets,Area//Journal,Area\\Archive,Area/./Inbox",
+      })
+      expect(config.protectedPathsOverride).toEqual([
+        "Secrets",
+        "Area/Journal",
+        "Area/Archive",
+        "Area/Inbox",
+      ])
     })
   })
 

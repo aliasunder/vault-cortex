@@ -6,18 +6,23 @@ import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
 import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
+import { toForwardSlashes, toPosixPath } from "../utils/to-posix-path.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
-/** Validates a vault folder name: non-empty, no traversal, no absolute paths.
- *  Trims whitespace and strips trailing slashes for consistency. */
+/** Validates a vault folder name (non-empty, no traversal, no absolute path)
+ *  and returns it in the one spelling every path comparison uses: trimmed,
+ *  `\` read as `/` as Obsidian reads it, and `./`, `//` and `/./` collapsed.
+ *  The protected-folder check compares canonical note paths against these
+ *  names, so a name kept as `./About Me` would protect nothing. */
 const vaultFolderName = z
   .string()
   .min(1, "folder name cannot be empty")
-  // Strip leading/trailing whitespace and any trailing path separators
-  .transform((value) => stripTrailingSlashes(value.trim()))
+  // The backslash turns into a separator before the refusals run, so "\etc"
+  // is refused as absolute rather than kept as a folder named "\etc".
+  .transform((value) => stripTrailingSlashes(toForwardSlashes(value.trim())))
   .pipe(
     z
       .string()
@@ -25,6 +30,7 @@ const vaultFolderName = z
       .refine((value) => !value.includes(".."), "path traversal (..) not allowed")
       .refine((value) => !value.startsWith("/"), "absolute paths not allowed"),
   )
+  .transform(toPosixPath)
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */

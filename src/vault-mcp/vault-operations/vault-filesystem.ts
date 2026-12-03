@@ -155,7 +155,9 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes). The comparison is case-folded so a case-aliased spelling can't slip
  *  past the guard on a case-insensitive filesystem (macOS/Windows bind
- *  mounts); the path must already be canonical (resolveVaultRelativePath). */
+ *  mounts). Both sides must already be canonical: the path from
+ *  resolveVaultRelativePath, the folders from the readers in config.ts and
+ *  daily-notes.ts. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]

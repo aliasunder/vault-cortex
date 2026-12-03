@@ -77,7 +77,10 @@ mechanism-level detail.
   `X/../Protected/file.md`, or a case variant on a case-insensitive
   filesystem) cannot evade the guard
 - `vaultFolderName` Zod schema rejects `..`, absolute paths, and blank
-  names at config parse time
+  names at config parse time, and stores each folder in the canonical
+  spelling the protected-path check compares against, as the reader of
+  `.obsidian/daily-notes.json` does, so a protected folder configured as
+  `./About Me` or `Area\Journal` protects that folder
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
   escapes from the memory directory — and leading dots, which would
   create hidden files

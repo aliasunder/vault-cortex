@@ -97,9 +97,13 @@ describe("readDailyNotesConfig", () => {
     expect(rootWarnSpy).not.toHaveBeenCalled()
   })
 
-  it("reads Obsidian's vault-root setting, a lone slash, as the vault root", async () => {
+  it.each([
+    { label: "Obsidian's vault-root setting, a lone slash", setting: "/" },
+    { label: "a lone ./", setting: "./" },
+    { label: "a lone dot", setting: "." },
+  ])("reads $label as the vault root", async ({ setting }) => {
     const vaultDir = await createVault()
-    await writeDailyNotesConfig(vaultDir, { folder: "/", format: "YYYY-MM-DD" })
+    await writeDailyNotesConfig(vaultDir, { folder: setting, format: "YYYY-MM-DD" })
 
     const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
 
@@ -113,6 +117,9 @@ describe("readDailyNotesConfig", () => {
     { label: "no-break spaces", setting: "Daily\u00A0Notes\u202FLog", expected: "Daily Notes Log" },
     // "e" plus a combining acute accent, composed into "é"
     { label: "decomposed accents", setting: "Journe\u0301es", expected: "Journ\u00E9es" },
+    { label: "a leading ./", setting: "./Journal", expected: "Journal" },
+    { label: "a trailing /.", setting: "Journal/.", expected: "Journal" },
+    { label: "a .. segment", setting: "Area/../Journal", expected: "Journal" },
   ])("normalizes $label in the folder the way Obsidian does", async ({ setting, expected }) => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: setting, format: "YYYY-MM-DD" })

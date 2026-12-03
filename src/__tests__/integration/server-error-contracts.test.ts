@@ -126,6 +126,36 @@ describe("protected path refusals", () => {
       isError: true,
     })
   })
+
+  it("vault_delete_note refuses a note under a daily notes folder configured as ./Daily Notes", async () => {
+    const server = await startServer(await freePort(), { DAILY_NOTES_FOLDER: "./Daily Notes" })
+    onTestFinished(server.cleanup)
+    const ownClient = await createTestClient(server.port)
+    onTestFinished(() => ownClient.close())
+
+    const result = await callTool({
+      client: ownClient,
+      name: "vault_delete_note",
+      args: { path: "Daily Notes/2026-01-15.md" },
+    })
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: '[Error]: cannot delete protected path "Daily Notes/2026-01-15.md"',
+        },
+      ],
+      isError: true,
+    })
+    const fixtureNote = await readFile(
+      join(import.meta.dirname, "fixtures/vault/Daily Notes/2026-01-15.md"),
+      "utf8",
+    )
+    expect(await readFile(join(server.vaultPath, "Daily Notes/2026-01-15.md"), "utf8")).toBe(
+      fixtureNote,
+    )
+  })
 })
 
 // ── Markdown notes refused by the file tools ─────────────────

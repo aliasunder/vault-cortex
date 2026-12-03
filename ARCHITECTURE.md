@@ -291,7 +291,7 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
-- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
+- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; `.` and `..` segments collapse (`./Journal` is `Journal`, and `./` is the vault root too); no-break spaces become plain spaces and the name is NFC-normalized. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -1563,7 +1563,9 @@ Docker hardening, and durability seatbelts above.
   memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
   validation rejects absolute paths, traversal (`..`), and blank names
-  before they reach any file operation.
+  before they reach any file operation, then stores the folder in one
+  spelling (`\` read as `/`; `./`, `//` and `/./` collapsed by
+  `toPosixPath`), the spelling the protected-path check compares against.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading
@@ -1577,7 +1579,9 @@ Docker hardening, and durability seatbelts above.
   configured folders. The check (`isProtectedPath()`, shared by delete and move)
   runs on the canonical vault-relative path with a case-folded
   comparison, so a case-aliased spelling on a case-insensitive
-  filesystem is refused too.
+  filesystem is refused too. The folders are canonical as well: the env
+  values through `vaultFolderName` and the `daily-notes.json` folder through
+  `normalizeFolderSetting`, so `./About Me` protects `About Me`.
 
 #### SQL + search safety
 

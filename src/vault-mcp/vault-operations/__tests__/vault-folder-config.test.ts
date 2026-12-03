@@ -103,6 +103,55 @@ describe("resolveEffectiveProtectedPaths", () => {
     expect(await readFile(join(vaultPath, " Journal /daily.md"), "utf8")).toBe("daily body\n")
   })
 
+  it.each([
+    {
+      label: "MEMORY_DIR spelled with a leading ./",
+      env: { MEMORY_DIR: "./Profile" },
+      settings: undefined,
+      notePath: "Profile/keep.md",
+    },
+    {
+      label: "PROTECTED_PATHS spelled with repeated slashes",
+      env: { PROTECTED_PATHS: "Area//Journal" },
+      settings: undefined,
+      notePath: "Area/Journal/keep.md",
+    },
+    {
+      label: "DAILY_NOTES_FOLDER spelled with a backslash",
+      env: { DAILY_NOTES_FOLDER: "Area\\Journal" },
+      settings: undefined,
+      notePath: "Area/Journal/keep.md",
+    },
+    {
+      label: "daily-notes.json's folder spelled with a leading ./",
+      env: {},
+      settings: '{"folder":"./Journal"}',
+      notePath: "Journal/keep.md",
+    },
+  ])("refuses deletion under $label", async ({ env, settings, notePath }) => {
+    const vaultPath = await createVault(settings)
+    await mkdir(join(vaultPath, notePath, ".."), { recursive: true })
+    await writeFile(join(vaultPath, notePath), "keep body\n")
+    const protectedPaths = await resolveEffectiveProtectedPaths(
+      { config: loadConfig(env), vaultPath },
+      logger,
+    )
+
+    await expect(
+      vaultFs.deleteNote(
+        {
+          vaultPath,
+          path: notePath,
+          protectedPaths,
+          pruneEmptyFolders: false,
+          trashOption: "none",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${notePath}"`))
+    expect(await readFile(join(vaultPath, notePath), "utf8")).toBe("keep body\n")
+  })
+
   it("uses DAILY_NOTES_FOLDER without reading the file when the format is unset", async () => {
     const vaultPath = await createVault("broken")
     const requestLogger = { ...logger, warn: vi.fn() }

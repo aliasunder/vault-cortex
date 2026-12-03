@@ -7,6 +7,7 @@ import { momentToLuxonFormat, findUnsupportedTokens } from "../obsidian-markdown
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
+import { toPosixPath } from "../../utils/to-posix-path.js"
 
 // ── Config reading ──────────────────────────────────────────────
 //
@@ -82,17 +83,20 @@ const SLASH_RUN_RE = /[\\/]+/g
  *  (U+202F), which Obsidian turns into plain spaces in a path. */
 const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
 
-/** Normalizes a folder setting the way Obsidian's normalizePath does before
- *  using it:
+/** Normalizes a folder setting to the one spelling the delete and move guard
+ *  compares against, naming the folder Obsidian writes daily notes into:
  *  - Slash runs (either direction) become one "/", and leading and trailing
  *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".
+ *  - `.` and `..` segments collapse, so `./Journal` and `Journal/.` name
+ *    `Journal`; a setting that collapses to `.` is the vault root too.
  *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
 const normalizeFolderSetting = (folderSetting: string): string => {
-  return folderSetting
-    .replace(SLASH_RUN_RE, "/")
-    .replace(/^\/|\/$/g, "")
-    .replace(NO_BREAK_SPACE_RE, " ")
-    .normalize("NFC")
+  const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(/^\/|\/$/g, "")
+  // toPosixPath reads "" as ".", so the vault root skips it.
+  const dotSegmentsCollapsed = slashesNormalized ? toPosixPath(slashesNormalized) : ""
+  const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
+
+  return folder.replace(NO_BREAK_SPACE_RE, " ").normalize("NFC")
 }
 
 /** Reads and parses .obsidian/daily-notes.json. A missing file gives the
