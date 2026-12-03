@@ -687,12 +687,13 @@ describe("file-watcher — file content indexing", () => {
 describe("file watcher — obsolete events and embedding queues", () => {
   const createControlledWatcher = async (
     embedder?: Parameters<typeof createSearchIndex>[1],
-    options?: { maxFileBytes?: number; pdfExtractor?: PdfExtractor },
+    options?: { maxFileBytes?: number; pdfExtractor?: PdfExtractor; fileToolsEnabled?: boolean },
   ) => {
+    const { fileToolsEnabled = true, ...watchOptions } = options ?? {}
     const testVault = await mkdtemp(join(tmpdir(), "watcher-events-"))
     onTestFinished(() => rm(testVault, { recursive: true }))
     const databasePath = join(testVault, "index.db")
-    const search = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled: true })
+    const search = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled })
     const database = new Database(databasePath, { readonly: true })
     sqliteVec.load(database)
     onTestFinished(() => {
@@ -704,7 +705,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
       watchMock.mockRestore()
       await watcher.close()
     })
-    const starting = startWatcherWithoutRebuild({ vaultPath: testVault, search, ...options })
+    const starting = startWatcherWithoutRebuild({ vaultPath: testVault, search, ...watchOptions })
     watcher.emit("ready")
     await starting
 
@@ -2256,6 +2257,79 @@ describe("file watcher — obsolete events and embedding queues", () => {
       { path: "shot.png", content: "" },
     ])
     expect(warnSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("indexes a file of an unmapped extension by its name only, without reading it", async () => {
+    const { testVault, database, fire } = await createControlledWatcher()
+    const documentPath = join(testVault, "quarterly-report.docx")
+    await writeFile(documentPath, "docxbodyword")
+
+    await fire("add", "quarterly-report.docx")
+
+    expect(database.prepare("SELECT path, title, content, bytes FROM file_content").all()).toEqual([
+      { path: "quarterly-report.docx", title: "quarterly-report", content: "", bytes: 12 },
+    ])
+    // These two cover a read as a buffer and a read given an encoding or options
+    expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(documentPath)
+    expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(documentPath, expect.anything())
+  })
+
+  it("with file content indexing off, links a canvas's cards and writes no search row for any other kind", async () => {
+    const { testVault, database, search, fire } = await createControlledWatcher(undefined, {
+      fileToolsEnabled: false,
+    })
+    const contentSpy = vi.spyOn(search, "upsertFileContent")
+    const nameOnlySpy = vi.spyOn(search, "upsertFileNameOnly")
+    onTestFinished(() => {
+      contentSpy.mockRestore()
+      nameOnlySpy.mockRestore()
+    })
+    const canvasSource = JSON.stringify({
+      nodes: [{ id: "f1", type: "file", x: 0, y: 0, width: 200, height: 100, file: "Plan.md" }],
+      edges: [],
+    })
+    // One file of every other kind: text, HTML, script, PDF, image and an unmapped extension
+    const otherFiles = {
+      "notes.txt": "textword",
+      "page.html": "<p>pageword</p>",
+      "tool.py": "scriptword = 1\n",
+      "doc.pdf": "controlled PDF bytes",
+      "shot.png": "png",
+      "report.docx": "docx",
+    }
+    for (const [fileName, content] of Object.entries(otherFiles)) {
+      await writeFile(join(testVault, fileName), content)
+    }
+    await writeFile(join(testVault, "board.canvas"), canvasSource)
+
+    for (const fileName of [...Object.keys(otherFiles), "board.canvas"]) {
+      await fire("add", fileName)
+    }
+
+    expect(database.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
+      { path: "board.canvas" },
+      { path: "doc.pdf" },
+      { path: "notes.txt" },
+      { path: "page.html" },
+      { path: "report.docx" },
+      { path: "shot.png" },
+      { path: "tool.py" },
+    ])
+    expect(contentSpy).toHaveBeenCalledExactlyOnceWith(
+      {
+        filePath: "board.canvas",
+        rawContent: canvasSource,
+        fileStat: {
+          mtimeMs: (await stat(join(testVault, "board.canvas"))).mtimeMs,
+          size: Buffer.byteLength(canvasSource),
+        },
+      },
+      logger,
+    )
+    expect(nameOnlySpy).not.toHaveBeenCalled()
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([
+      { source: "board.canvas", target: "Plan.md" },
+    ])
   })
 
   it("indexes a page over 16 MiB added through the watcher by its name only, with no vectors", async () => {

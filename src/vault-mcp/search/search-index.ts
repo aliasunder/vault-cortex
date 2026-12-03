@@ -1682,7 +1682,7 @@ export const createSearchIndex = (
    *  time, and no chunks or vectors. upsertFileContent gives the row a new source version, so an
    *  embed queued or running for earlier content writes nothing.
    *  - Not for a canvas, whose upsert parses its JSON for links.
-   *  - Not for a PDF in the rebuild, whose name-only row keeps its chunks until the PDF pass
+   *  - Not for a PDF in the rebuild, whose empty-text row keeps its chunks until the PDF pass
    *    publishes its text. */
   const upsertFileNameOnly = (
     params: { filePath: string; fileStat: { mtimeMs: number; size: number } },

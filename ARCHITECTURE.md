@@ -455,8 +455,8 @@ Search indexes file content in the `file_content` + `file_content_fts` tables, c
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - `upsertFileNameOnly` removes the path's chunks and vectors, then writes the row through `upsertFileContent`, so it takes a new source version and an embed queued for earlier content writes nothing.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
-  - The watcher's unlink removes any kind's row. A PDF holds a name-only row of its own while its text is pending.
-  - A file whose read fails, and a canvas whose JSON does not parse, get no name-only row.
+  - The watcher's unlink removes any kind's row.
+  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no name-only row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
@@ -626,7 +626,7 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 **Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
-2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content. A PDF gets its file-name row now and its text in the PDF pass
+2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content, and give every other visible file a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row

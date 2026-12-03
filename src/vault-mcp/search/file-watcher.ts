@@ -206,6 +206,13 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     pendingBodyTagParses.delete(relativePath)
   }
 
+  /** Whether a non-md file has search rows: a canvas always, for its graph links, and every
+   *  other file while file content indexing is on, a name-only row at least. Indexing a
+   *  change and removing a deleted file both decide by it. */
+  const hasSearchRows = (filePath: string): boolean => {
+    return isCanvasPath(filePath) || search.fileContentIndexingEnabled
+  }
+
   // Reassigned, so `let`: going live ends holding, and a failed startup closes
   // the watcher.
   let watcherState: WatcherState = { mode: "holding", heldPaths: new Map() }
@@ -213,8 +220,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   /** Indexes an added or modified non-md file: its asset-table row, plus a search row
    *  for a canvas, and for every file while file content indexing is on.
    *  - The row of a canvas, PDF, text file, HTML page or script holds its content.
-   *  - The row of any other file, or of a page or script whose text is not indexed,
-   *    holds its name only. */
+   *  - The row of any other file, or of a PDF, page or script whose text is not
+   *    indexed, holds its name only. */
   const indexChangedNonMdFile = async (params: {
     filePath: string
     relativePath: string
@@ -374,13 +381,14 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         case "image":
         case "other":
           return null
-        // A PDF has its own path above, which reads its text through the extractor.
+        // indexChangedPdf reads a PDF's text through the extractor, so a PDF never reaches
+        // this switch.
         case "pdf":
           throw new Error("pdf files are not read as text")
       }
     }
 
-    const indexChangedTextFile = async (): Promise<ChangeIndexResult> => {
+    const indexChangedNonPdfFile = async (): Promise<ChangeIndexResult> => {
       const contentToIndex = await readContentToIndex()
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
@@ -401,14 +409,10 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    // A canvas is always read, because its links are extracted whatever the setting. Every
-    // other file gets a search row only while file content indexing is on, the same rule
-    // removeFromIndex applies to deletes.
-    const isCanvas = fileKind === "canvas"
-
-    if (isCanvas || search.fileContentIndexingEnabled) {
+    if (hasSearchRows(filePath)) {
       try {
-        const indexed = fileKind === "pdf" ? await indexChangedPdf() : await indexChangedTextFile()
+        const indexed =
+          fileKind === "pdf" ? await indexChangedPdf() : await indexChangedNonPdfFile()
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
@@ -645,12 +649,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       const assetRowRemoved = removeAssetRow()
 
       // The content rows live in their own tables, so they are removed even
-      // when the asset-table removal above failed. With file content indexing on,
-      // every file kind has a row, a name-only one at least; a canvas keeps graph
-      // links whatever that setting is.
-      const hasContentRows = isCanvasPath(filePath) || search.fileContentIndexingEnabled
-
-      if (hasContentRows) {
+      // when the asset-table removal above failed.
+      if (hasSearchRows(filePath)) {
         try {
           search.removeFileContent({ filePath: relativePath }, logger)
         } catch (error) {
