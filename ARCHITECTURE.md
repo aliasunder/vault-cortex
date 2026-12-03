@@ -291,7 +291,8 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
-- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. The server also collapses the file's `.` and `..` segments, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
+- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. The server also collapses the file's `.` and `..` segments, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root
+- **Folder from `DAILY_NOTES_FOLDER`:** `/` is the vault root; any other value is validated as a vault folder name, so `./` loads as `.`
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -1571,17 +1572,18 @@ Docker hardening, and durability seatbelts above.
   like `../../outside` cannot escape the memory directory — and leading
   dots, which would create hidden files (memory paths are built via
   `join`, bypassing `resolveSafePath`'s hidden-path guard).
-- **Protected paths**: `PROTECTED_PATHS` (default: `MEMORY_DIR` plus the
-  daily notes folder, from `DAILY_NOTES_FOLDER`, then
-  `.obsidian/daily-notes.json`, then `Daily Notes`; none for a vault-root or
-  blank folder setting) blocks deleting
-  notes and files in, moving notes out of, and moving notes into
-  configured folders. The check (`isProtectedPath()`, shared by delete and move)
-  runs on the canonical vault-relative path with a case-folded
-  comparison, so a case-aliased spelling on a case-insensitive
-  filesystem is refused too. The folder settings it compares against are
-  canonical as well (`vaultFolderName`, `normalizeFolderSetting`), so
-  `./About Me` protects `About Me`.
+- **Protected paths** (`isProtectedPath()`, shared by delete and move)
+  block deleting notes and files in, moving notes out of, and moving notes
+  into the configured folders:
+  - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
+    daily notes folder (`DAILY_NOTES_FOLDER`, then
+    `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
+    daily folder setting adds none.
+  - The canonical vault-relative path is compared, case-folded, against
+    folder settings that are canonical as well (`vaultFolderName`,
+    `normalizeFolderSetting`), so a folder configured as `./About Me`
+    protects `About Me`, and a case-variant path on a case-insensitive
+    filesystem is refused too.
 
 #### SQL + search safety
 

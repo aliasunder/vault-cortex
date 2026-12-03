@@ -15,7 +15,7 @@ import type { ToolName } from "./mcp-core/tool-registry.js"
 /** Validates a trimmed vault folder name and returns it in the spelling the
  *  protected-folder check compares note paths against, so `./About Me`
  *  protects `About Me`:
- *  - An empty, blank or absolute name, or one containing `..`, is refused.
+ *  - An empty, blank or absolute name, or one with a `..` segment, is refused.
  *  - `\` reads as `/`, as Obsidian reads it.
  *  - Trailing slashes drop, and `./`, `//` and `/./` collapse. */
 const vaultFolderName = z
@@ -28,7 +28,7 @@ const vaultFolderName = z
     z
       .string()
       .refine((value) => value.length > 0, "folder name cannot be blank")
-      .refine((value) => !value.includes(".."), "path traversal (..) not allowed")
+      .refine((value) => !value.split("/").includes(".."), "path traversal (..) not allowed")
       .refine((value) => !value.startsWith("/"), "absolute paths not allowed"),
   )
   // Collapsing runs after the refusals, so "a/../b" is refused for its ".."

@@ -116,6 +116,17 @@ describe("loadConfig", () => {
       expect(config.memoryDir).toBe(expected)
     })
 
+    it("accepts a folder name with two dots inside a segment", () => {
+      const config = loadConfig({ MEMORY_DIR: "Notes..old" })
+      expect(config.memoryDir).toBe("Notes..old")
+    })
+
+    it("refuses a .. segment spelled with backslashes", () => {
+      expect(() => loadConfig({ MEMORY_DIR: "Area\\..\\Memory" })).toThrow(
+        "path traversal (..) not allowed",
+      )
+    })
+
     it("refuses a backslash-led value as an absolute path", () => {
       expect(() => loadConfig({ MEMORY_DIR: "\\etc" })).toThrow("absolute paths not allowed")
     })
