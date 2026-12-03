@@ -2203,7 +2203,22 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedRows()).toEqual([
       { path: "consent-page.png", title: "consent-page", content: "", bytes: 4 },
     ])
-    expect(await searchPaths("consent page")).toEqual(["consent-page.png"])
+    // A name-only result carries its title and an empty snippet; score and
+    // modified time vary from run to run, so the stable fields are compared
+    const { results: addedResults } = await search.hybridSearch({ query: "consent page" }, logger)
+    expect(
+      addedResults.map(({ path, title, snippet, kind, extension }) => {
+        return { path, title, snippet, kind, extension }
+      }),
+    ).toEqual([
+      {
+        path: "consent-page.png",
+        title: "consent-page",
+        snippet: "",
+        kind: "file",
+        extension: ".png",
+      },
+    ])
 
     await writeFile(join(testVault, "consent-page.png"), "png-longer")
     await fire("change", "consent-page.png")
