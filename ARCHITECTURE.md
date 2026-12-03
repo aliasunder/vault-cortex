@@ -453,10 +453,9 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content in the `file_conte
 - **HTML extraction** runs htmlparser2's tokenizer, which keeps no element stack, so unclosed tags cost no more than closed ones. Hidden elements (script, style, noscript, template, the fallback content of iframe, noembed and noframes, and an inline SVG's title and desc tooltips) end only at a closing tag with their own name, so a stray closing tag never shows hidden text. Block elements become line breaks, other whitespace collapses, and reading stops at the 100 KiB cap. Extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
 - **HTML pages and scripts are read as bytes**, and their text is indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text from a page or script that a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one whose size is over 16 MiB, which limits the memory one read takes. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
-  - `upsertFileNameOnly` removes the path's chunks and vectors, then writes the row through `upsertFileContent`, so it takes a new source version and an embed queued for earlier content writes nothing.
+  - `search-index.ts`'s `getSearchIndexing` decides each kind's row, for the rebuild and the watcher alike, and `readHtmlOrScriptText` decides whether a page or script keeps its text.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
-  - The watcher's unlink removes any kind's row.
-  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no name-only row.
+  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
@@ -646,8 +645,8 @@ A file that is created after step 1 and deleted within chokidar's 2 s write-stab
 
 Vector tables persist across restarts and rebuilds (only FTS, notes, links, tasks, non-md, and file content tables are cleared). Pass 3 cleans up vectors for deleted notes and files, then embeds only new or modified chunks via content-hash gating. An embedding failure deletes no vectors, so chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it removes a PDF's chunks and vectors before it writes the file-name row.
-- **PDFs left with only their file-name row:** a PDF over `MAX_FILE_BYTES` loses its chunks and vectors when the rebuild writes its file-name row, and one whose extraction or publication fails loses them in the PDF pass.
+- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it writes a changed PDF's row with `upsertFileNameOnly`, which removes its chunks and vectors.
+- **PDFs left with only their file-name row:** the rebuild indexes a PDF over `MAX_FILE_BYTES` by its name only, which removes its chunks and vectors, and one whose extraction or publication fails loses them in the PDF pass.
 
 **Incremental updates:** the file watcher calls `embedNote` after `upsertNote` and `embedFileContent` after `upsertFileContent`; deletion cleans up both vectors and chunks.
 
@@ -721,10 +720,9 @@ flowchart TD
     FW --> |non-.md add/change| UNA[upsertNonMdFile]
     UNA --> RN
     FW --> |canvas or non-PDF\ncontent-indexed file add/change| UFC[upsertFileContent]
-    FW --> |add/change of a file\nindexed by name only| UFN[upsertFileNameOnly\nclear chunks + vectors]
+    FW --> |add/change of a PDF, or of a file\nindexed by name only| UFN[upsertFileNameOnly\nclear chunks + vectors]
     UFN --> FFTS
-    FW --> |PDF add/change| PN[Publish Filename\nclear old text and vectors]
-    PN --> PG
+    UFN --> |PDF| PG
     PP --> FFTS
     PP --> EFC
     UFC --> FFTS[Update file_content_fts]
