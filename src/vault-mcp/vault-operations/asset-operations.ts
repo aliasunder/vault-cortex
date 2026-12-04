@@ -476,8 +476,8 @@ const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
 /** Refuses a write judged by the names the path's entries are stored under,
  *  as writeAssetContent judges the path's spelling before the lock: a note, an
  *  image or a PDF, or content that would break the stored file's format. Also
- *  refuses a new file whose name a FAT or exFAT drive would store as a note,
- *  even on a filesystem that would keep such a name as given. */
+ *  refuses a new file whose name SAVED_AS_NOTE_NAME_RE matches, even on a
+ *  filesystem that would keep such a name as given. */
 const assertStoredPathWritable = (params: {
   storedPath: StoredPath
   path: string

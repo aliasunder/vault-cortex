@@ -122,8 +122,8 @@ mechanism-level detail.
   name's kind: it refuses an image or a PDF, checks `.canvas`, `.json` and
   `.base` content against that name's format, and checks an existing file
   for binary data before replacing it when either the name sent or that
-  name calls for the check. It also refuses a new file name that FAT and
-  exFAT drives would store as a note.
+  name calls for the check. It also refuses a new file name ending in `.md`
+  followed by dots or spaces, which FAT and exFAT drives store as a note.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,

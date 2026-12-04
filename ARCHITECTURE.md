@@ -1592,8 +1592,9 @@ Docker hardening, and durability seatbelts above.
     `writeAssetContent` also judges the stored name's kind: it refuses an
     image or a PDF, checks content against the name's format, and checks an
     existing file for binary data before replacing it when either the name
-    sent or the stored name calls for the check. It refuses a new name that
-    FAT and exFAT drives would store as a note.
+    sent or the stored name calls for the check. It refuses a new name
+    ending in `.md` followed by dots or spaces, which FAT and exFAT drives
+    store as a note.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
