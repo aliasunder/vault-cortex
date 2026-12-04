@@ -94,7 +94,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, plain-spaces, batched-text
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (the names a path's entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
+    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
@@ -856,12 +856,13 @@ the description and each parameter's Zod `.describe()` text.
    description and input schema to the rules in "MCP tool definitions"
    above.
 3. **Path guards** — if the tool opens a path the caller sends, its
-   data-layer function runs `readVisibleStoredPath` (`stored-path.ts`)
-   before its first read or write, inside the write lock for a write, plus
-   the check its kind needs: `assertNotMarkdownNote` on the stored names for
-   a file tool, `isInsideProtectedFolderEntry` for a delete or move. Add a
-   test that stubs an alias's identity (`helpers/stub-entry-identity.ts`)
-   and asserts the refusal and that the operation never ran.
+   data-layer function runs `readVisibleStoredPath` (`stored-path.ts`) on
+   the `resolveSafePath` result before its first read or write, inside the
+   write lock for a write. A file tool also runs `assertNotMarkdownNote` on
+   the stored names, and a delete or move runs `isInsideProtectedFolderEntry`.
+   Add a test that gives a second spelling the entry's identity
+   (`vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
+   the refusal and that the operation never ran.
 4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
    `server-integration.test.ts` (see "Integration tests — when to add").
    Cover the handler's behavior, not just the schema.

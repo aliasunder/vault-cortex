@@ -1566,11 +1566,11 @@ Docker hardening, and durability seatbelts above.
     traversal error.
   - A caller cannot name such a file, because its `\` reads as a
     separator; the file stays listed and searchable.
-- **Stored-entry checks** (`readVisibleStoredPath()` in `stored-path.ts`):
-  the checks above read a path's spelling, and some filesystems open one
-  entry under several spellings, so every data-layer function that opens a
-  caller's path also judges the entry the path opens, before its first
-  read or write (inside the write lock for writes).
+- **Stored-entry checks** (`readStoredPath()` and `readVisibleStoredPath()`
+  in `stored-path.ts`): the checks above read a path's spelling, and some
+  filesystems open one entry under several spellings, so every data-layer
+  function that opens a caller's path also judges the entry the path opens,
+  before its first read or write (inside the write lock for writes).
   - The walk reads each existing segment's device and inode with `lstat`,
     so a symlink is judged as the link. A name the parent folder lists
     exactly is the stored name; otherwise the listed names are compared by
@@ -1580,7 +1580,8 @@ Docker hardening, and durability seatbelts above.
     (`atomicWriteFileExclusive`).
   - A segment that does not exist yet, sits under a file or is longer than
     the filesystem allows keeps its requested spelling, and so does every
-    segment after it; the operation then creates or refuses it as before.
+    segment after it; the operation then creates it or refuses it with its
+    own error.
   - An existing spelling that no listed name carries is refused with an
     `ENOENT`-form message: the entry moved during the walk, or the mount
     reports inode 0, which matches nothing. A failed listing propagates.
@@ -1588,9 +1589,10 @@ Docker hardening, and durability seatbelts above.
     runs only for a spelling the folder does not list.
   - It runs in the note reads and writes, `readNoteForPatch` (the patch
     tools), `readNoteContent` (the task tools), folder listings,
-    `readAssetContent` (before the PDF branch, so PDF indexing is never
-    walked), `writeAssetContent`, deletes, both sides of a move, and
-    `readMemoryFileOrNull` (every memory read and write by name).
+    `readAssetContent` (ahead of its PDF branch; PDF indexing calls
+    `readAsset` directly and is not walked), `writeAssetContent`, deletes,
+    both sides of a move, and `readMemoryFileOrNull` (every memory read and
+    write by name).
   - The file tools also refuse a stored name that is a note, and
     `writeAssetContent` refuses a new name that FAT and exFAT drives would
     store as a note.

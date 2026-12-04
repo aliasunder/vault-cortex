@@ -145,7 +145,8 @@ const applySectionOperation = (params: {
 
 /** Reads a note for a body edit: the text before its body (the properties
  *  block, with LF line breaks), which the edit writes back without parsing,
- *  and its body lines. */
+ *  and its body lines. A path that opens a hidden entry is refused before the
+ *  read. Callers hold the note's write lock. */
 const readNoteForPatch = async (
   vaultPath: string,
   path: string,

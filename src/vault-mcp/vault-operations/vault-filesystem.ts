@@ -261,9 +261,10 @@ export const isInsideProtectedFolderEntry = async (params: {
   protectedPaths: readonly string[]
 }): Promise<boolean> => {
   const { names, identities } = params.storedPath
-  const folderIdentities = identities.slice(0, names.length - 1)
+  const folderCount = names.length - 1
+  const existingFolderIdentities = identities.slice(0, folderCount)
 
-  if (folderIdentities.length === 0) return false
+  if (existingFolderIdentities.length === 0) return false
 
   const vaultRoot = resolve(params.vaultPath)
   const protectedFolders = params.protectedPaths.filter((folder) => !namesRootOrAbove(folder))
@@ -276,7 +277,7 @@ export const isInsideProtectedFolderEntry = async (params: {
       return isSameEntry(protectedIdentity, folderIdentity)
     })
   }
-  return folderIdentities.some(isProtectedFolderIdentity)
+  return existingFolderIdentities.some(isProtectedFolderIdentity)
 }
 
 /**
@@ -652,6 +653,7 @@ const writeNote = async (
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
+    // The walk runs before mkdir, so a refused path creates no folders
     await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     await mkdir(dirname(fullPath), { recursive: true })
 
@@ -1119,10 +1121,8 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
 
   // A mount can open a note under a spelling that does not end in ".md", so
   // the name the entry is stored under is checked too.
-  const storedPath = await readStoredPath({
-    vaultPath: params.vaultPath,
-    fullPath: resolveSafePath(params.vaultPath, canonicalPath),
-  })
+  const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
+  const storedPath = await readStoredPath({ vaultPath: params.vaultPath, fullPath })
   assertNotMarkdownNote({
     resolvedPath: storedPath.names.join("/").toLowerCase(),
     path: params.path,
@@ -1148,6 +1148,9 @@ const listVaultFilePaths = async (
     ? resolveSafePath(params.vaultPath, params.folder)
     : resolve(params.vaultPath)
 
+  // The listing below returns the names stored under the folder, and the
+  // filter at the end drops hidden ones, so only the folder the caller named
+  // is walked.
   if (params.folder) {
     await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
   }

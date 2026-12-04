@@ -339,7 +339,7 @@ const resolveNotePath = ({ vaultPath, path }: { vaultPath: string; path: string 
 
 /** Reads the note's raw content; a missing note surfaces as "note not found"
  *  with the vault-relative path the caller passed. A path that opens a hidden
- *  entry is refused before the read. */
+ *  entry is refused before the read. Callers hold the note's write lock. */
 const readNoteContent = async ({
   vaultPath,
   fullPath,

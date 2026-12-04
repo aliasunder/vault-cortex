@@ -434,6 +434,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     }
   }
 
+  const hiddenMemoryFileMessage = (file: string): string => {
+    return `memory file must not start with a dot: "${file}" would be a hidden file`
+  }
+
   // A memory file is a bare name, never a path, and every memory path built
   // from a caller's name goes through this one check:
   // - a separator would let a name like "../../outside" escape the memory
@@ -449,7 +453,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       throw new Error(`memory file must be a bare name without path separators: "${file}"`)
     }
     if (file.startsWith(".")) {
-      throw new Error(`memory file must not start with a dot: "${file}" would be a hidden file`)
+      throw new Error(hiddenMemoryFileMessage(file))
     }
     if (file.toLowerCase().endsWith(".md")) {
       throw new Error(`memory file must be named without .md: "${file}"`)
@@ -613,6 +617,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** Reads one memory file by bare name.
    *  - Returns null when no file is there. That covers nothing at the path, a
    *    memory folder that is itself a file, and a folder named like the file.
+   *  - A file stored under a dot-prefixed name gets memoryFilePath's
+   *    hidden-file refusal, which quotes the name as sent.
    *  - Any other failure throws with the file's vault-relative path. The raw
    *    error names the server's absolute path, so it goes to the log instead.
    *    The thrown error carries no Node error code, so the tool layer's
@@ -623,33 +629,34 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   ): Promise<string | null> => {
     const filePath = memoryFilePath(params.vaultPath, params.file)
     const filename = `${params.file}.md`
-    const cannotReadMemoryFile = (error: unknown): Error => {
-      logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
+    const memoryReadError = (error: unknown): Error => {
       return new Error(`cannot read memory file "${memoryDir}/${filename}"`, { cause: error })
+    }
+    const readStoredFileName = async (): Promise<string | undefined> => {
+      try {
+        const { names } = await readStoredPath({ vaultPath: params.vaultPath, fullPath: filePath })
+        return names.at(-1)
+      } catch (error) {
+        logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
+        throw memoryReadError(error)
+      }
     }
 
     // memoryFilePath refuses a dot-prefixed name as sent; a mount can also
     // open a hidden file under a name without the dot, so the name the file
-    // is stored under is checked too. Only the file's own name is the
-    // caller's; MEMORY_DIR is the server's setting.
-    const storedPath = await (async () => {
-      try {
-        return await readStoredPath({ vaultPath: params.vaultPath, fullPath: filePath })
-      } catch (error) {
-        throw cannotReadMemoryFile(error)
-      }
-    })()
+    // is stored under is checked too. Only that last name is checked, because
+    // the caller sends it; MEMORY_DIR, the server's setting, names the folders.
+    const storedFileName = await readStoredFileName()
 
-    if (storedPath.names.at(-1)?.startsWith(".")) {
-      throw new Error(
-        `memory file must not start with a dot: "${params.file}" would be a hidden file`,
-      )
+    if (storedFileName?.startsWith(".")) {
+      throw new Error(hiddenMemoryFileMessage(params.file))
     }
 
     try {
       return await readFileOrNull(filePath)
     } catch (error) {
-      throw cannotReadMemoryFile(error)
+      logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
+      throw memoryReadError(error)
     }
   }
 

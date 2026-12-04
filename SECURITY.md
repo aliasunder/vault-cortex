@@ -111,10 +111,10 @@ mechanism-level detail.
   compromised MCP token's reach — relevant in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
   the server whenever the desktop pushes them.
-- Every operation that opens a path also judges the entry the path opens,
-  before its first read or write. For each existing name on the path, it
-  finds the name the folder lists for that entry, matched by device and
-  inode, and refuses the path when a listed name is hidden. Some
+- Every operation that opens a path a client sends also judges the entry
+  the path opens, before its first read or write. For each existing name on
+  the path, it finds the name the folder lists for that entry, matched by
+  device and inode, and refuses the path when that name is hidden. Some
   filesystems open one entry under several spellings, and only the folder
   listing holds the stored one. Memory file names get the same check.
 - The file tools judge the note boundary the same way: they refuse a path

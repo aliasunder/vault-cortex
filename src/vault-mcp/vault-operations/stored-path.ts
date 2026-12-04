@@ -1,8 +1,11 @@
-/** Reads the names a path's entries are stored under, so the hidden, protected
- *  and note checks judge the entry a path opens rather than its spelling. Some
- *  mounts open one entry under several spellings, and only the folder listing
- *  holds the stored one. Identities come from lstat, so a symlink is judged as
- *  the link itself and never by what it points at. */
+/** Reads the names a path's entries are stored under, so the path checks
+ *  judge the entry a path opens rather than its spelling.
+ *  - The checks are readVisibleStoredPath's hidden check,
+ *    isInsideProtectedFolderEntry and the file tools' note checks.
+ *  - Some mounts open one entry under several spellings, and only the folder
+ *    listing holds the stored one.
+ *  - Identities come from lstat, so a symlink is judged as the link itself
+ *    and never by what it points at. */
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
@@ -25,8 +28,8 @@ export type StoredPath = Readonly<{
 
 /** The errors that mean no entry can be at a path: nothing is there (ENOENT),
  *  a folder in the path is a file (ENOTDIR), or a name is longer than the
- *  filesystem stores (ENAMETOOLONG). The operation the walk guards then fails
- *  on the same path with its own error. */
+ *  filesystem stores (ENAMETOOLONG). The operation readStoredPath guards then
+ *  fails on the same path with its own error. */
 const NO_ENTRY_ERROR_CODES = ["ENOENT", "ENOTDIR", "ENAMETOOLONG"] as const
 
 /** The entry's identity, or null when no entry can be at the path. Any other
@@ -36,9 +39,9 @@ export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | 
     const stats = await lstat(path, { bigint: true })
     return { dev: stats.dev, ino: stats.ino }
   } catch (error) {
-    const namesNoEntry = NO_ENTRY_ERROR_CODES.some((code) => isErrnoException(error, code))
+    const isNoEntryError = NO_ENTRY_ERROR_CODES.some((code) => isErrnoException(error, code))
 
-    if (namesNoEntry) return null
+    if (isNoEntryError) return null
     throw error
   }
 }
@@ -46,27 +49,29 @@ export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | 
 /** True when both identities name one entry. Some mounts report inode 0 for
  *  every entry, so an inode of 0 matches nothing. */
 export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolean => {
-  const hasInode = first.ino !== 0n
-  return hasInode && first.ino === second.ino && first.dev === second.dev
+  const sharesNonzeroInode = first.ino === second.ino && first.ino !== 0n
+  return sharesNonzeroInode && first.dev === second.dev
 }
 
 /** The name the folder lists for the entry the requested name opens.
  *  - An exactly listed name is the stored name.
  *  - Otherwise each listed name is compared by identity, case-fold-equal names
  *    first, until a visible (not dot-prefixed) name matches. A hard link gives
- *    one entry several names, and the server's own exclusive writes link a
- *    dot-prefixed temp name to their target, so a hidden match counts only
- *    when no visible name carries the identity.
+ *    one entry several names, and atomicWriteFileExclusive links a
+ *    dot-prefixed temp name to its target, so a hidden match counts only when
+ *    no visible name carries the identity.
  *  - A listed name that disappears before its lstat is skipped.
- *  - Throws an ENOENT-form refusal when no listed name carries the identity:
- *    the entry moved during the walk, or the mount reports inode 0. */
+ *  - Throws when no listed name carries the identity: the entry moved during
+ *    the walk, or the mount reports inode 0. The message takes a filesystem
+ *    error's form, which the path tools' "another filesystem error" entry
+ *    covers. */
 const findStoredName = async (params: {
   folderPath: string
   requestedName: string
   identity: EntryIdentity
   quotedPath: string
 }): Promise<string> => {
-  const { folderPath, requestedName, identity } = params
+  const { folderPath, requestedName, identity, quotedPath } = params
   const listedNames = await readdir(folderPath)
 
   if (listedNames.includes(requestedName)) return requestedName
@@ -77,7 +82,9 @@ const findStoredName = async (params: {
     ...listedNames.filter(isCaseVariant),
     ...listedNames.filter((listedName) => !isCaseVariant(listedName)),
   ]
-  const hiddenMatches: string[] = []
+
+  // The scan keeps going after setting this, because a later visible match wins
+  let firstHiddenMatch: string | undefined
 
   // Sequential, so the scan stops at the first visible match. The scan runs
   // only for a spelling the folder does not list.
@@ -86,27 +93,31 @@ const findStoredName = async (params: {
 
     if (!candidateIdentity || !isSameEntry(identity, candidateIdentity)) continue
     if (!candidateName.startsWith(".")) return candidateName
-    hiddenMatches.push(candidateName)
+    firstHiddenMatch ??= candidateName
   }
 
-  const [hiddenMatch] = hiddenMatches
-
-  if (hiddenMatch) return hiddenMatch
+  if (firstHiddenMatch) return firstHiddenMatch
   throw new Error(
-    `ENOENT: "${params.quotedPath}" matches no name its folder lists; use the spelling a listing returns`,
+    `ENOENT: "${quotedPath}" matches no name its folder lists; use the spelling a listing returns`,
   )
+}
+
+/** The path the walk's errors quote, relative to the vault root and in the
+ *  spelling the caller sent. */
+const toQuotedPath = (params: { vaultPath: string; fullPath: string }): string => {
+  return relative(resolve(params.vaultPath), params.fullPath)
 }
 
 /** Walks a path from the vault root, one segment at a time, and returns each
  *  existing segment's stored name and identity. `fullPath` is a path
- *  resolveSafePath or resolveStoredPath returned; errors quote it relative to
- *  the vault root. A folder listing that fails propagates its error. */
+ *  resolveSafePath or resolveStoredPath returned, so it lies below the vault
+ *  root, never at it. A folder listing that fails propagates its error. */
 export const readStoredPath = async (params: {
   vaultPath: string
   fullPath: string
 }): Promise<StoredPath> => {
   const vaultRoot = resolve(params.vaultPath)
-  const quotedPath = relative(vaultRoot, params.fullPath)
+  const quotedPath = toQuotedPath(params)
   const requestedNames = quotedPath.split("/")
   const storedNames: string[] = []
   const identities: EntryIdentity[] = []
@@ -126,8 +137,8 @@ export const readStoredPath = async (params: {
   return { names: storedNames, identities }
 }
 
-/** readStoredPath, refusing a path whose stored names hold a hidden segment
- *  with the hidden-path error resolveStoredPath gives a hidden spelling. */
+/** Runs readStoredPath and refuses the path when a stored name is hidden. The
+ *  refusal is the error resolveStoredPath gives a hidden spelling. */
 export const readVisibleStoredPath = async (params: {
   vaultPath: string
   fullPath: string
@@ -135,7 +146,7 @@ export const readVisibleStoredPath = async (params: {
   const storedPath = await readStoredPath(params)
 
   if (hasHiddenPathSegment(storedPath.names.join("/"))) {
-    const quotedPath = relative(resolve(params.vaultPath), params.fullPath)
+    const quotedPath = toQuotedPath(params)
     throw new Error(`hidden path blocked: "${quotedPath}" targets a hidden file or folder`)
   }
   return storedPath

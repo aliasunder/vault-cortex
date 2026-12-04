@@ -733,13 +733,14 @@ const namesSameFileOnDisk = async (params: {
 /** Refuses a move whose source or destination opens a hidden entry or one
  *  inside a protected folder, judged by the entries the paths open. moveNote's
  *  checks on the canonical spellings run first; a mount can open a guarded
- *  entry under a spelling they pass. The errors quote the canonical paths. */
+ *  entry under a spelling they pass. The protected-folder errors quote the
+ *  canonical paths. */
 const assertMoveOpensNoGuardedEntry = async (params: {
   vaultPath: string
   oldFullPath: string
   canonicalOldPath: string
   newFullPath: string
-  newPath: string
+  canonicalNewPath: string
   protectedPaths: readonly string[]
 }): Promise<void> => {
   const { vaultPath, protectedPaths } = params
@@ -762,7 +763,7 @@ const assertMoveOpensNoGuardedEntry = async (params: {
   })
 
   if (destinationIsProtected) {
-    throw new Error(`cannot move into protected path "${params.newPath}"`)
+    throw new Error(`cannot move into protected path "${params.canonicalNewPath}"`)
   }
 }
 
@@ -1035,7 +1036,8 @@ const moveNote = async (
       pathB: newPath,
     }))
 
-  // Guards use the canonical spelling; file operations use the spelling
+  // The name checks above use the canonical spelling. File operations, and
+  // the entry check inside the lock, open the source by the spelling
   // allNotePaths lists.
   // A listed path skips the await, so an ordinary move takes its file locks
   // before moveNote returns its promise. A write the caller starts right after
@@ -1111,7 +1113,7 @@ const moveNote = async (
           oldFullPath,
           canonicalOldPath,
           newFullPath,
-          newPath,
+          canonicalNewPath: newPath,
           protectedPaths,
         })
 

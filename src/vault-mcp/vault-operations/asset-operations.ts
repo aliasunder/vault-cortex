@@ -457,23 +457,29 @@ const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
 
 /** Refuses a write whose path opens a hidden entry or a note, judged by the
  *  names the entries are stored under, and a new file whose name a FAT or
- *  exFAT drive would store as a note. A byte-exact filesystem would keep such
- *  a name as given, so a file literally named that way is refused there too. */
+ *  exFAT drive would store as a note. The new-name refusal also applies on a
+ *  filesystem that would keep such a name as given. */
 const assertStoredPathWritable = async (params: {
   vaultPath: string
   fullPath: string
   path: string
 }): Promise<void> => {
-  const { path } = params
-  const { names, identities } = await readVisibleStoredPath(params)
+  const { vaultPath, fullPath, path } = params
+  const { names, identities } = await readVisibleStoredPath({ vaultPath, fullPath })
   const storedNames = names.join("/")
 
   // Lowercased, as writeAssetContent's spelling check is
   assertNotMarkdownNote({ resolvedPath: storedNames.toLowerCase(), path })
 
+  // An existing file keeps the name its folder lists, which the note check
+  // above has judged, so the FAT and exFAT check applies only to a name the
+  // save creates.
   const finalNameExists = identities.length === names.length
 
   if (finalNameExists || !SAVED_AS_NOTE_NAME_RE.test(storedNames)) return
+
+  // The message takes a filesystem error's form, which the path tools'
+  // "another filesystem error" entry covers
   throw new Error(
     `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
   )
