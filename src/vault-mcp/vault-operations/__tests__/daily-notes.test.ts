@@ -117,10 +117,20 @@ describe("readDailyNotesConfig", () => {
     { label: "no-break spaces", setting: "Daily\u00A0Notes\u202FLog", expected: "Daily Notes Log" },
     // "e" plus a combining acute accent, composed into "é"
     { label: "decomposed accents", setting: "Journe\u0301es", expected: "Journ\u00E9es" },
+  ])("normalizes $label in the folder the way Obsidian does", async ({ setting, expected }) => {
+    const vaultDir = await createVault()
+    await writeDailyNotesConfig(vaultDir, { folder: setting, format: "YYYY-MM-DD" })
+
+    const config = await readDailyNotesConfig({ vaultPath: vaultDir }, logger)
+
+    expect(config).toEqual({ folder: expected, format: "YYYY-MM-DD", dedicatedFolder: expected })
+  })
+
+  it.each([
     { label: "a leading ./", setting: "./Journal", expected: "Journal" },
     { label: "a trailing /.", setting: "Journal/.", expected: "Journal" },
     { label: "a .. segment", setting: "Area/../Journal", expected: "Journal" },
-  ])("normalizes $label in the folder the way Obsidian does", async ({ setting, expected }) => {
+  ])("collapses $label in the folder to the folder it names", async ({ setting, expected }) => {
     const vaultDir = await createVault()
     await writeDailyNotesConfig(vaultDir, { folder: setting, format: "YYYY-MM-DD" })
 

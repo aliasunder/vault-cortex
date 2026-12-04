@@ -131,7 +131,7 @@ describe("loadConfig", () => {
       expect(() => loadConfig({ MEMORY_DIR: "\\etc" })).toThrow("absolute paths not allowed")
     })
 
-    it("keeps a lone ./ as the dot folder, which matches no note", () => {
+    it("keeps a lone ./ as the dot folder", () => {
       const config = loadConfig({ MEMORY_DIR: "./" })
       expect(config.memoryDir).toBe(".")
     })
@@ -385,6 +385,18 @@ describe("loadConfig", () => {
 
     it("validates each entry", () => {
       expect(() => loadConfig({ ORPHAN_EXCLUDE_FOLDERS: "/absolute" })).toThrow("absolute paths")
+    })
+
+    it("reads every entry in the canonical spelling", () => {
+      const config = loadConfig({
+        ORPHAN_EXCLUDE_FOLDERS: "./Archive,Area//Scratch,Area\\Old,Area/./Inbox",
+      })
+      expect(config.orphanExcludeFoldersOverride).toEqual([
+        "Archive",
+        "Area/Scratch",
+        "Area/Old",
+        "Area/Inbox",
+      ])
     })
   })
 

@@ -1102,6 +1102,22 @@ describe("deleteNote", () => {
     await expect(readFile(join(vault, "ok.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  it("allows deletion in a folder whose name starts with a protected folder's name", async () => {
+    await mkdir(join(vault, "Secrets Archive"))
+    await writeFile(join(vault, "Secrets Archive/old.md"), "old", "utf8")
+    await deleteNote(
+      {
+        vaultPath: vault,
+        path: "Secrets Archive/old.md",
+        protectedPaths: ["Secrets"],
+        pruneEmptyFolders: false,
+        trashOption: "system",
+      },
+      logger,
+    )
+    await expect(readFile(join(vault, "Secrets Archive/old.md"))).rejects.toThrow(/ENOENT/)
+  })
+
   it("rejects a non-existent note with a vault-relative note-not-found error", async () => {
     await expect(
       deleteNote(
