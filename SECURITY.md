@@ -76,14 +76,13 @@ mechanism-level detail.
   comparison — an aliased spelling (`\` separators,
   `X/../Protected/file.md`, or a case variant on a case-insensitive
   filesystem) cannot evade the guard
+- Protected folders are compared in one canonical spelling, whether an
+  environment variable or `.obsidian/daily-notes.json` sets them, so a
+  folder configured as `./About Me` or `Area\Journal` protects `About Me`
+  or `Area/Journal`. Separators, `.` segments, repeated slashes, no-break
+  spaces and whitespace at either end of a name all fold to that spelling
 - `vaultFolderName` Zod schema rejects `..`, absolute paths, and blank
   names at config parse time
-- Protected folders are compared in canonical spelling, whether an
-  environment variable or `.obsidian/daily-notes.json` sets them: `\` is a
-  separator, `./`, `//` and `/./` collapse, a no-break space reads as a
-  plain space, and whitespace at either end of a name is ignored, so a
-  folder configured as
-  `./About Me` or `Area\Journal` protects `About Me` or `Area/Journal`
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
   escapes from the memory directory — and leading dots, which would
   create hidden files
