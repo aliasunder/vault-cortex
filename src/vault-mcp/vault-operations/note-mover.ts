@@ -24,6 +24,7 @@
  *       attempt runs under a multi-file lock; the lock releases and
  *       reacquires when verification widens the source set. */
 
+import type { Stats } from "node:fs"
 import { readFile, mkdir, rename, unlink } from "node:fs/promises"
 import { dirname, posix } from "node:path"
 import {
@@ -45,7 +46,7 @@ import {
   atomicWriteFileExclusive,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
-import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
@@ -55,7 +56,7 @@ import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
-import { fileExists } from "../../utils/fs.js"
+import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
@@ -675,14 +676,27 @@ const buildMoveAbortError = (params: { subject: string; error: unknown }): Error
 
 // ── Orchestration ───────────────────────────────────────────────
 
+/** True when two stats describe one file. ino is the file's identity on disk,
+ *  independent of its name; dev is the filesystem it lives on.
+ *  - Both must match: inode numbers repeat across filesystems, so ino alone
+ *    can name two different files.
+ *  - Some mounts report inode 0 for every file, so an inode of 0 matches
+ *    nothing, as in stored-path.ts's isSameEntry. That rule compares the
+ *    entries a path opens; this one compares the files they lead to, following
+ *    symlinks, because a move asks whether two spellings open one note. */
+const isSameFile = (statsA: Stats, statsB: Stats): boolean => {
+  const sharesNonzeroInode = statsA.ino === statsB.ino && statsA.ino !== 0
+  return sharesNonzeroInode && statsA.dev === statsB.dev
+}
+
 /** The filesystem listing's spelling for a path it does not contain verbatim.
  *
  *  - Why: rewrite planning and the vault-wide scan key on
  *    the listing's on-disk spelling, so a case-aliased input (one file, two
  *    spellings on a case-insensitive filesystem) would silently miss every
  *    backlink.
- *  - Guard: the input and the listed spelling must name the same entry
- *    (isSameEntry), so on a case-sensitive filesystem a distinct
+ *  - Guard: the input and the listed spelling must name the same file
+ *    (inode comparison), so on a case-sensitive filesystem a distinct
  *    case-variant sibling is never substituted for the requested note.
  *  - No match: the input passes through unchanged and the move fails
  *    cleanly at its not-found check. */
@@ -691,9 +705,9 @@ const listedSpellingForAliasedPath = async (params: {
   path: string
   allNotePaths: readonly string[]
 }): Promise<string> => {
-  const inputIdentity = await readIdentityOrNull(resolveSafePath(params.vaultPath, params.path))
+  const inputStats = await statOrNull(resolveSafePath(params.vaultPath, params.path))
 
-  if (!inputIdentity) return params.path
+  if (!inputStats) return params.path
 
   const foldedPath = caseFoldPath(params.path)
   const listedSpelling = params.allNotePaths.find(
@@ -702,27 +716,23 @@ const listedSpellingForAliasedPath = async (params: {
 
   if (!listedSpelling) return params.path
 
-  const listedIdentity = await readIdentityOrNull(
-    resolveStoredPath(params.vaultPath, listedSpelling),
-  )
-  const namesSameFile = listedIdentity !== null && isSameEntry(listedIdentity, inputIdentity)
+  const listedStats = await statOrNull(resolveStoredPath(params.vaultPath, listedSpelling))
+  const namesSameFile = listedStats !== null && isSameFile(listedStats, inputStats)
   return namesSameFile ? listedSpelling : params.path
 }
 
-/** True when both spellings open one existing entry (isSameEntry) — a
- *  case-variant pair on a case-insensitive filesystem. A mount that reports
- *  inode 0 matches nothing, so its case-only rename is refused as a move onto
- *  an existing note instead of renaming over a different one. */
+/** True when both spellings resolve to one existing file (inode equality) —
+ *  a case-variant pair on a case-insensitive filesystem. */
 const namesSameFileOnDisk = async (params: {
   vaultPath: string
   pathA: string
   pathB: string
 }): Promise<boolean> => {
-  const [identityA, identityB] = await Promise.all([
-    readIdentityOrNull(resolveSafePath(params.vaultPath, params.pathA)),
-    readIdentityOrNull(resolveSafePath(params.vaultPath, params.pathB)),
+  const [statsA, statsB] = await Promise.all([
+    statOrNull(resolveSafePath(params.vaultPath, params.pathA)),
+    statOrNull(resolveSafePath(params.vaultPath, params.pathB)),
   ])
-  return identityA !== null && identityB !== null && isSameEntry(identityA, identityB)
+  return statsA !== null && statsB !== null && isSameFile(statsA, statsB)
 }
 
 /** Refuses a move whose source or destination opens a hidden entry or one
