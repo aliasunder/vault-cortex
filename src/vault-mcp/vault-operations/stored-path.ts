@@ -102,22 +102,23 @@ const findStoredName = async (params: {
   )
 }
 
-/** The path the walk's errors quote, relative to the vault root and in the
+/** The path the walk's errors quote, relative to `vaultPath` and in the
  *  spelling the caller sent. */
 const toQuotedPath = (params: { vaultPath: string; fullPath: string }): string => {
   return relative(resolve(params.vaultPath), params.fullPath)
 }
 
-/** Walks a path from the vault root, one segment at a time, and returns each
- *  existing segment's stored name and identity. `fullPath` lies below the
- *  vault root, never at it, as every path resolveSafePath, resolveStoredPath
- *  and memoryFilePath return does. A folder listing that fails propagates its
+/** Walks a path from `vaultPath`, one segment at a time, and returns each
+ *  existing segment's stored name and identity. `fullPath` lies below
+ *  `vaultPath`, never at it: every path resolveSafePath and resolveStoredPath
+ *  return lies below the vault root, and every path memoryFilePath returns
+ *  lies below the memory folder. A folder listing that fails propagates its
  *  error. */
 export const readStoredPath = async (params: {
   vaultPath: string
   fullPath: string
 }): Promise<StoredPath> => {
-  const vaultRoot = resolve(params.vaultPath)
+  const walkRoot = resolve(params.vaultPath)
   const quotedPath = toQuotedPath(params)
   const requestedNames = quotedPath.split("/")
   const storedNames: string[] = []
@@ -126,7 +127,7 @@ export const readStoredPath = async (params: {
   // Each stored name sets the folder the next segment is listed in, so the
   // segments are read in order.
   for (const [index, requestedName] of requestedNames.entries()) {
-    const folderPath = join(vaultRoot, ...storedNames)
+    const folderPath = join(walkRoot, ...storedNames)
     const identity = await readIdentityOrNull(join(folderPath, requestedName))
 
     if (!identity) {

@@ -639,7 +639,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     const filename = `${params.file}.md`
     const readStoredFileName = async (): Promise<string | undefined> => {
       try {
-        const { names } = await readStoredPath({ vaultPath: params.vaultPath, fullPath: filePath })
+        const { names } = await readStoredPath({
+          vaultPath: join(params.vaultPath, memoryDir),
+          fullPath: filePath,
+        })
         return names.at(-1)
       } catch (error) {
         logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
@@ -648,9 +651,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     }
 
     // memoryFilePath refuses a hidden name as sent; a mount can also
-    // open a hidden file under a name without the dot, so the name the file
-    // is stored under is checked too. Only that last name is checked, because
-    // the caller sends it; MEMORY_DIR, the server's setting, names the folders.
+    // open a hidden file under a visible name, so the name the file is stored
+    // under is checked too. Only the file's name is checked, because the
+    // caller sends it; MEMORY_DIR, the server's setting, names the folders, so
+    // the walk starts at the memory folder and lists no folder above it.
     const storedFileName = await readStoredFileName()
 
     if (storedFileName && isHiddenName(storedFileName)) {

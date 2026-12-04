@@ -4636,7 +4636,7 @@ describe("memory names judged by the file they open", () => {
     expect(warnSpy).toHaveBeenCalledWith("cannot read memory file", {
       file: "alias-of-elsewhere.md",
       error:
-        '[Error]: ENOENT: "About Me/alias-of-elsewhere.md" matches no name its folder lists; use the spelling a listing returns',
+        '[Error]: ENOENT: "alias-of-elsewhere.md" matches no name its folder lists; use the spelling a listing returns',
     })
   })
 })
