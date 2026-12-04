@@ -10,13 +10,14 @@ import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { formatDeleteResult, formatTextWindow } from "./tool-helpers.js"
+import { formatDeleteResult, formatTextWindow, MAX_GLOB_LENGTH } from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   describeDailyNotesConfigErrorEntry,
   describeProtectedPaths,
   FILESYSTEM_ERROR_ENTRY,
   formatExtensionsOfKind,
+  GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
   SEARCHED_FILE_KINDS_TEXT,
@@ -424,13 +425,18 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
 Example: vault_list_files({})
 Example: vault_list_files({ folder: "attachments" })
 Example: vault_list_files({ extensions: [".png", ".jpg"], limit: 20 })
+Example: vault_list_files({ folder: "attachments", glob: "Pasted image *.png" })
 
 When to use: discovering what files exist${whenToolEnabledText("vault_read_file", " before reading them with vault_read_file")}.${listFilesContrastSentence}${whenToolEnabledText("vault_get_outgoing_links", " For the files one specific note links to, prefer vault_get_outgoing_links.")}
+
+Parameters:
+- glob matches each file's path inside folder (its vault-relative path when folder is omitted), case-sensitively. * stays within one folder level and ** spans any depth.
 
 Behavior: A visible folder containing no files — or one that doesn't exist, or a path that names a file — returns an empty listing, not an error. Use the folder's exact letter case; a different case can find nothing. Hidden (dot-prefixed) files and folders, .obsidian/ among them, never appear.
 
 Errors:
 - "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — the folder is absolute, escapes the vault, names the vault root itself (e.g. "."), or is hidden like ".obsidian"; use a vault-relative folder outside hidden folders, and omit folder to list the whole vault.
+${GLOB_TIMEOUT_ERROR_ENTRY}
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON with files (array of { path, extension, bytes }, sorted by path; extension is "(none)" for a file without one), extension_counts (counts keyed by extension, e.g. { ".png": 3 }, over the full filtered set), total (full filtered count), and truncated (true when total exceeds limit).${whenToolEnabledText(
@@ -452,6 +458,12 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .describe(
             'Only include these extensions, case-insensitive, leading dot optional (e.g. [".png", "jpg"]).',
           ),
+        glob: z
+          .string()
+          .min(1)
+          .max(MAX_GLOB_LENGTH)
+          .optional()
+          .describe('Glob pattern for file paths (e.g. "**/*diagram*").'),
         limit: z
           .number()
           .int()
@@ -461,17 +473,17 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .describe("Max entries returned (default 50)."),
       },
     },
-    async ({ folder, extensions, limit }, extra) => {
+    async ({ folder, extensions, glob, limit }, extra) => {
       const reqLogger = sessionLogger.child({
         requestId: extra.requestId,
         tool: TOOL_NAMES.VAULT_LIST_FILES,
       })
-      reqLogger.info("tool_call", { folder, extensions, limit })
+      reqLogger.info("tool_call", { folder, extensions, glob, limit })
       return safeHandler(
         reqLogger,
         async () => {
           const listing = await assetOperations.buildAssetListing(
-            { vaultPath, folder, extensions, limit },
+            { vaultPath, folder, extensions, glob, limit },
             reqLogger,
           )
           return {

@@ -1167,6 +1167,7 @@ describe("optional selector params reject an empty string", () => {
   it.each([
     { tool: TOOL_NAMES.VAULT_LIST_NOTES, field: "folder", validValue: "Projects" },
     { tool: TOOL_NAMES.VAULT_LIST_NOTES, field: "glob", validValue: "*.md" },
+    { tool: TOOL_NAMES.VAULT_LIST_FILES, field: "glob", validValue: "*.png" },
     { tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE, field: "date", validValue: "2026-05-13" },
   ])("$tool $field rejects an empty string and accepts a value", ({ tool, field, validValue }) => {
     const [, config] = requireCall(tool)
@@ -1175,6 +1176,22 @@ describe("optional selector params reject an empty string", () => {
     expect(fieldSchema?.safeParse(validValue).success).toBe(true)
     expect(fieldSchema?.safeParse(undefined).success).toBe(true)
   })
+})
+
+describe("glob params cap the pattern length", () => {
+  // picomatch throws its own SyntaxError on a very long pattern, so the schema
+  // refuses one before the matcher runs
+  const maxGlobLength = 1024
+
+  it.each([{ tool: TOOL_NAMES.VAULT_LIST_NOTES }, { tool: TOOL_NAMES.VAULT_LIST_FILES }])(
+    "$tool glob accepts 1024 characters and rejects 1025",
+    ({ tool }) => {
+      const [, config] = requireCall(tool)
+      const globSchema = config.inputSchema?.shape.glob
+      expect(globSchema?.safeParse("*".repeat(maxGlobLength)).success).toBe(true)
+      expect(globSchema?.safeParse("*".repeat(maxGlobLength + 1)).success).toBe(false)
+    },
+  )
 })
 
 describe("optional filter lists reject an empty array", () => {

@@ -111,6 +111,11 @@ export const formatNoteMetadata = (meta: {
   }
 }
 
+// picomatch throws its own SyntaxError on a pattern over 65,536 characters, so
+// the glob schema stops a long pattern before the matcher runs. Real patterns
+// are a few dozen characters.
+export const MAX_GLOB_LENGTH = 1024
+
 /** Shared Zod schema for one date filter ({ before, on, after }) — used by
  *  vault_list_tasks' task date filters and vault_search's created/modified. */
 export const dateFilterSchema = createStrictInputObject({
