@@ -21,13 +21,13 @@ notes below describe what the maintainer uses.
   [Setup mode](#setup-mode-remote-image))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
-- **File system access** — vault reads and writes. Path traversal is blocked by
-  `resolveSafePath()` and `resolveStoredPath()` (resolve + prefix check), and
-  hidden paths (any dot-prefixed segment, e.g. `.obsidian/`) are rejected for
-  every read and write. Notes and files in protected folders
-  (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved, no note
-  can be moved into one, and `READONLY_MODE=true` removes every vault-writing
-  tool from the server entirely
+- **File system access** — vault reads and writes. Path traversal is blocked
+  by a resolve + prefix check on every path, and hidden paths (any
+  dot-prefixed segment, e.g. `.obsidian/`) are rejected for every read and
+  write. Notes and files in protected folders (`PROTECTED_PATHS`) can't be
+  deleted, notes there can't be moved, no note can be moved into one, and
+  `READONLY_MODE=true` removes every vault-writing tool from the server
+  entirely
 - **Docker image** — two targets from one Dockerfile: `local` (`:latest`,
   tini + MCP server) and `remote` (`:remote`, s6-overlay supervising
   obsidian-sync + MCP server in a single container, sharing a `/vault`
@@ -64,9 +64,10 @@ mechanism-level detail.
 - `resolveSafePath()` rejects absolute paths — every path input is
   vault-relative, so a spelling anchored at the filesystem root
   (`/vault/Note.md`) throws before any filesystem access
-- `resolveSafePath()` and `resolveStoredPath()` resolve then prefix-check
-  every user-supplied path — `../../etc/passwd` throws before any filesystem
-  access
+- `resolveSafePath()` resolves then prefix-checks every path a client
+  sends, and `resolveStoredPath()` every name read from the vault (a
+  listing, the search index, a link scan) — `../../etc/passwd` throws before
+  any filesystem access
 - A path longer than any Linux filesystem accepts (more than 4,095 bytes)
   is refused before path resolution or a write lock sees it — a note, file
   or folder path, and the memory file name of a memory write

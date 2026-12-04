@@ -961,14 +961,16 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   description.
 - **A `\` in an input that opens a file is a folder separator,** as
   Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
-  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool. A new tool
-  that opens a caller's path resolves it with `resolveSafePath`; one that
-  shares a reader with stored names, as `vault_read_file` shares `readAsset`
-  with PDF indexing, applies `toForwardSlashes` first. Names read from the
-  vault (a listing, the search index, a link scan) go through
-  `resolveStoredPath`, which keeps `\` as a character of the name. Index
-  lookups that open nothing (backlinks, outgoing links, `vault_list_tasks`'s
-  `path`, search folder filters) match the path as sent.
+  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
+  - A new tool that opens a caller's path resolves it with
+    `resolveSafePath`. A tool that shares a reader with stored names, as
+    `vault_read_file` shares `readAsset` with PDF indexing, applies
+    `toForwardSlashes` (`obsidian-markdown/vault-paths.ts`) first.
+  - Names read from the vault (a listing, the search index, a link scan) go
+    through `resolveStoredPath`, which keeps `\` as a character of the name.
+  - Index lookups that open nothing (backlinks, outgoing links,
+    `vault_list_tasks`'s `path`, search folder filters) match the path as
+    sent.
 
 ### Test conventions
 
