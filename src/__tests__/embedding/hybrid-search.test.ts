@@ -194,9 +194,12 @@ const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
     if (embeddingPassFinished(serverLogLines(server))) return
     await delay(EMBEDDING_PASS_POLL_MS)
   }
+  // The logger writes error lines to stderr, and a crashing server prints its
+  // stack trace there, so the cause of a stalled pass is in either tail.
   const stdoutTail = server.stdout().slice(-2_000)
+  const stderrTail = server.stderr().slice(-2_000)
   throw new Error(
-    `no "embedding pass complete" line within ${EMBEDDING_PASS_TIMEOUT_MS / 1000} s; stdout tail:\n${stdoutTail}`,
+    `no "embedding pass complete" line within ${EMBEDDING_PASS_TIMEOUT_MS / 1000} s; stdout tail:\n${stdoutTail}\nstderr tail:\n${stderrTail}`,
   )
 }
 
