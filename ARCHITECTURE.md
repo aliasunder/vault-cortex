@@ -1551,9 +1551,8 @@ Docker hardening, and durability seatbelts above.
     path so `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
   - The hidden-path predicate (`hasHiddenPathSegment` in
     `obsidian-markdown/vault-paths.ts`) is shared with the listing filter,
-    file watcher, and index rebuild — one
-    definition of "hidden", every layer ("one rule, every layer", like
-    `assertPathHasExtension`).
+    file watcher, and index rebuild — one definition of "hidden", every
+    layer ("one rule, every layer", like `assertPathHasExtension`).
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
     `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
     guard via direct `readFile`.
@@ -1590,12 +1589,8 @@ Docker hardening, and durability seatbelts above.
   - It costs one folder listing per existing segment; the identity scan
     runs only for a spelling the folder does not list.
   - The file tools also refuse a stored name that is a note.
-    `writeAssetContent` also judges the stored name's kind: it refuses an
-    image or a PDF, checks content against the name's format, and checks an
-    existing file for binary data before replacing it when either the name
-    sent or the stored name calls for the check. It refuses a new name
-    ending in `.md` followed by dots or spaces, which FAT and exFAT drives
-    store as a note.
+    `vault_write_file`'s checks of the stored name's kind are step 3 of its
+    list under [Files](#files).
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault

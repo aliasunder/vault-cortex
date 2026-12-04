@@ -105,23 +105,14 @@ mechanism-level detail.
   visible character is a dot (`.obsidian/`, `.trash/`, dotfiles) before
   filesystem access — every read, write, move, and delete refuses hidden
   paths; Obsidian ignores dot-prefixed names entirely. The refusal also
-  keeps any third-party API keys community plugins store in `.obsidian/plugins/*/data.json` out of a
-  compromised MCP token's reach — relevant in the default remote
-  configuration, where `SYNC_CONFIGS` syncs community plugin settings to
-  the server whenever the desktop pushes them.
-- Every operation that opens a path a client sends also judges the entry
-  the path opens, before its first read or write. For each existing name on
-  the path, it finds the name the folder lists for that entry, matched by
-  device and inode, and refuses the path when that name is hidden. Some
-  filesystems open one entry under several spellings, and only the folder
-  listing holds the stored one. Memory file names get the same check.
-- The file tools judge the note boundary the same way: they refuse a path
-  whose stored name is a note. `vault_write_file` also judges the stored
-  name's kind: it refuses an image or a PDF, checks `.canvas`, `.json` and
-  `.base` content against that name's format, and checks an existing file
-  for binary data before replacing it when either the name sent or that
-  name calls for the check. It also refuses a new file name ending in `.md`
-  followed by dots or spaces, which FAT and exFAT drives store as a note.
+  keeps any third-party API keys community plugins store in
+  `.obsidian/plugins/*/data.json` out of a compromised MCP token's reach —
+  relevant in the default remote configuration, where `SYNC_CONFIGS` syncs
+  community plugin settings to the server whenever the desktop pushes them.
+- The hidden-path check also judges the names a path's entries are stored
+  under, before the first read or write, so a spelling that a filesystem
+  opens as a hidden entry is refused even when the spelling itself looks
+  visible. Memory file names get the same check.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
@@ -149,9 +140,8 @@ mechanism-level detail.
   vault's "Deleted files" setting; under Obsidian Sync the delete is
   permanent. Files in the protected folders are refused, as notes are.
   `DISABLED_TOOLS=vault_delete_file` removes the tool.
-- The path checks judge names and never what a symlink points to: the
-  entry checks compare `lstat` identities, so a symlink is judged as the
-  link itself. Reads follow a visible symlink, and writes and deletes
+- The path checks judge a symlink as the link itself, never by what it
+  points to. Reads follow a visible symlink, and writes and deletes
   follow a visible folder symlink, even into `.obsidian/` or outside the
   vault. Creating a symlink requires direct filesystem access — no tool can
   create one, and anyone with that access can already read and write those
