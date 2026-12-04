@@ -11,7 +11,8 @@ Vault Cortex is a standalone, remote-capable MCP server that gives any AI
 agent hybrid search, task management, structured memory, and read/write
 access to your Obsidian vault, from your laptop or your phone. That access
 covers the vault's images and PDFs for reading, and its canvases, HTML pages,
-scripts, and data files for reading and writing; see the
+scripts, and data files for reading and writing, and search finds any file
+by the words in its name; see the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
 
 The server runs as a Docker container; this CLI scaffolds the config and

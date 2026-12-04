@@ -273,8 +273,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 - `POST /mcp` parses JSON up to 5 MB only after bearer validation, so a request
   without a valid token is refused before its body is read
-- A `vault_list_notes` glob in a `/mcp` request body is matched in a worker
-  thread stopped after 2 seconds, so no glob can hold the server's main thread
+- A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
+  matched in a worker thread stopped after 2 seconds, so no glob can hold the
+  server's main thread
 - At most one glob worker per CPU core runs at a time, and never more than
   four; up to four calls per worker wait for a free worker within the same
   2 seconds, and further glob calls fail at once

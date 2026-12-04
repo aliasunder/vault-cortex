@@ -93,16 +93,16 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
   const indexedPrefixKiB = MAX_INDEXED_CONTENT_BYTES / 1024
   const searchedContentText = config.fileToolsEnabled
-    ? `vault notes and the content of ${SEARCHED_FILE_KINDS_TEXT}`
+    ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
   const fileContentLimitsSentence = config.fileToolsEnabled
-    ? ` Files contribute their first ${indexedPrefixKiB} KiB of text; PDFs also stop after ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB is found by its name only${scriptMatchClause}.`
+    ? ` Files contribute their first ${indexedPrefixKiB} KiB of text; PDFs also stop after ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
     : ""
   const searchResultFieldsText = config.fileToolsEnabled
     ? `path, title, snippet, score, ${tagsFieldsText}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`
     : `path, title, snippet, score, ${tagsFieldsText}, folder (top-level folder), type, kind, created, modified, bytes`
   const searchResultKindText = config.fileToolsEnabled
-    ? `kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf").`
+    ? `kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.`
     : `kind is always "note".`
   const searchResultDetailsText = `${searchResultKindText} created is omitted, not null, when a result has none; type is null when the result has no type property; bytes is the on-disk size. With include_leading_callout, each result also carries leading_callout (the opening callout, { type, title, body }) when present.`
 
@@ -758,7 +758,7 @@ When to use: Navigating the graph forward, auditing broken links in one note or 
 
 Behavior: ${INDEX_LAG_LEAD}. A path that does not exist, or one in a dot-prefixed folder, returns an empty result (count 0), not an error, just as a note with no outbound links does; if you expected links, ${linkEmptyResultRemedy}.
 
-Returns: JSON with path, outgoing_links (array of { path, title, exists, kind, bytes, daily_note_forward_ref } sorted by target path), and count. A target's path is the vault-relative path the link resolved to; a broken link's path is its target text without any #heading or |alias, with a markdown link's %-escapes decoded. When exists is true, kind "note" is a markdown note${whenToolEnabledText("vault_read_note", " readable via vault_read_note")} and kind "file" a non-markdown file (.canvas, image, PDF)${fileReadableClause}; when exists is false the link is broken and kind is "note" even for a path like "diagram.png". title is null for files and broken links. daily_note_forward_ref is true on a broken link to a daily note not yet created: one into a dedicated daily notes folder, or a bare date written in the daily note format; false otherwise. bytes is the on-disk size (null for broken links)${fileBytesClause}.
+Returns: JSON with path, outgoing_links (array of { path, title, exists, kind, bytes, daily_note_forward_ref } sorted by target path), and count. A target's path is the vault-relative path the link resolved to; a broken link's path is its target text without any #heading or |alias, with a markdown link's escape backslashes dropped, its character references decoded and its %-escapes decoded as decodeURI does. When exists is true, kind "note" is a markdown note${whenToolEnabledText("vault_read_note", " readable via vault_read_note")} and kind "file" a non-markdown file (.canvas, image, PDF)${fileReadableClause}; when exists is false the link is broken and kind is "note" even for a path like "diagram.png". title is null for files and broken links. daily_note_forward_ref is true on a broken link to a daily note not yet created: one into a dedicated daily notes folder, or a bare date written in the daily note format; false otherwise. bytes is the on-disk size (null for broken links)${fileBytesClause}.
 
 Errors:
 ${LINK_GRAPH_EXTENSION_ERROR_ENTRY}

@@ -203,7 +203,7 @@ Two more rules hold around the predicate chain:
 
 The edit tools locate the lines they change in three ways: `vault_patch_note` by heading (`append`, `prepend`, `replace`, `insert_before`, plus a file-level mode without a heading), `vault_replace_in_note` by exact text, and the three anchor tools (`vault_delete_span`, `vault_replace_span`, `vault_insert_at_anchor`) by a short, case-sensitive substring that locates a full line — ambiguity is an error, and `first_match` takes the first match instead. Empty lines at a replaced span's edges join the note's own run on that side, and each joined run keeps the wider side's count (`collapseEmptyLineRunsAtEdits` in `lines.ts`), so a replacement never doubles a blank line; content made only of line breaks touches both sides and joins them into one run.
 
-`vault_list_notes` matches its glob in a worker thread (`utils/glob-filter.ts`) under a time limit, because picomatch can match slowly on a crafted glob and the server has one main thread. The worker pool is bounded in running workers and in waiting calls, and a call beyond both bounds fails at once rather than joining a queue; `GLOB_MATCH_TIMEOUT_MS`, `MAX_GLOB_WORKERS` and `MAX_WAITING_GLOB_CALLS` in `vault-operations/vault-filesystem.ts` carry the values and their reasons.
+`vault_list_notes` and `vault_list_files` match their glob in a worker thread (`utils/glob-filter.ts`) under a time limit, because picomatch can match slowly on a crafted glob and the server has one main thread. Both go through one helper, `filterVaultPathsByGlob`, which matches each path relative to the folder. The worker pool is bounded in running workers and in waiting calls, and a call beyond both bounds fails at once rather than joining a queue; `GLOB_MATCH_TIMEOUT_MS`, `MAX_GLOB_WORKERS` and `MAX_WAITING_GLOB_CALLS` in `vault-operations/vault-filesystem.ts` carry the values and their reasons.
 
 Every tool handles a note's properties block by the same rules, so a write never silently drops its properties:
 
@@ -222,6 +222,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved note gets the note's new path. Obsidian opens a file card by its exact path, so a card that names the note any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes
+- **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
 ### Search
 
@@ -342,7 +343,11 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 Link queries use a `links` table populated during indexing:
 
-- **Sources:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (fence-aware parsing skips code blocks), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). A Canvas contributes two kinds of link: each file card within the [link-target limit](#note-content-parsers), stored as the exact vault path it names, and the links typed in its text cards, read with the note-body grammar and resolved like a note's links. Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized; external URLs are excluded by URI-scheme detection.
+- **Sources:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (links inside code blocks, inline code and Templater `<% %>` expressions are skipped), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). A Canvas contributes two kinds of link: each file card within the [link-target limit](#note-content-parsers), stored as the exact vault path it names, and the links typed in its text cards, read with the note-body grammar and resolved like a note's links. Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized:
+  - **Forms:** a destination in angle brackets (`[x](<My Note.md>)`) or bare (`[x](My%20Note.md)`), where a bare one may hold balanced or backslash-escaped parentheses (`[x](New%20(Draft).md)`), each with an optional title (`[x](Note.md "tip")`).
+  - **Inline code:** a code span hides any link whose `[` or `](` falls inside it, but a destination and its title keep their backticks, as Obsidian reads them: ``[x](<`draft`.md>)`` names `` `draft`.md ``. A wikilink's target keeps them too.
+  - **Wikilinks inside:** Obsidian reads a wikilink in a markdown link's destination or title as part of that link, so it is not stored as a link of its own, even when the markdown link names a URL or a heading in the same note.
+  - **Stored target:** each target is read the way Obsidian stores the link. Escape backslashes are dropped, character references decoded (`&amp;`), and percent escapes decoded like `decodeURI`, so reserved escapes such as `%26` stay encoded: `[x](Q%26A.md)` does not reach `Q&A.md`. A link with a malformed escape is skipped, while an embed (`![alt](100%.png)`) keeps its text undecoded. A link holding a `:` is skipped unless it starts with `./` or `../`, because Obsidian reads it as a URL.
 - **Resolution:** Each target other than a Canvas file card is resolved against all known note paths covering Obsidian's three "New link format" modes:
   1. Exact vault-relative path (path from vault folder)
   2. Path relative to the linking note (path from current file, including upward `../`)
@@ -353,22 +358,22 @@ Link queries use a `links` table populated during indexing:
   - File links fold ASCII letters only, so `![[éclair.png]]` stays broken beside `Éclair.png`. Their path-suffix tiers fold ASCII letter case in the first walk too: `![[photo.png]]` reaches the shorter `A/Photo.PNG` rather than `B/sub/photo.png`.
   - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, each keep the links written in their own spelling; a third spelling goes to the shortest path, then byte order. This is the server's own rule, not a statement of Obsidian's behaviour.
 - **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver `vault_move_note` uses too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
-- **Stored rows:** Each row keeps the link's text as written and its kind: a link typed in a note or a Canvas text card, or a Canvas file card. One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
+- **Stored rows:** Each row keeps the link's target as Sources stores it and its kind: a link typed in a note or a Canvas text card, or a Canvas file card. One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
 - **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a rebuild would put them, whichever of the rename's two events arrives first:
   - Adding a file new to the index re-resolves, by the rules above, the links whose last path segment names it: a note by its name without `.md` in any letter case, a non-markdown file by its full name or its name without the extension in ASCII letter case. A link that already reached another file moves to the new one when the new file now ranks first.
   - Removing a file re-resolves the links that pointed at it against the remaining files; a link that matches none becomes broken.
   - Editing an existing file re-resolves nothing, and a Canvas file card always keeps the exact path it names.
-- **Outgoing links:** `vault_get_outgoing_links` returns a `kind` discriminator (`"note"` or `"file"`) plus each target's byte size (`bytes`), so clients can route notes to `vault_read_note` and files to `vault_read_file` with size awareness. A broken link keeps the target text the index stored: its original letter case, and for a markdown link, its `%`-escapes decoded.
+- **Outgoing links:** `vault_get_outgoing_links` returns a `kind` discriminator (`"note"` or `"file"`) plus each target's byte size (`bytes`), so clients can route notes to `vault_read_note` and files to `vault_read_file` with size awareness. A broken link keeps the target text the index stored: its original letter case, and for a markdown link, the stored target described under Sources.
 - **Orphans:** `vault_find_orphans` and `vault-orientation` resolve the default exclusions on each invocation — the daily notes folder (resolved as [Daily notes](#property-discovery--daily-notes) describes), `Templates`, and the memory dir; `ORPHAN_EXCLUDE_FOLDERS` replaces that list, and a call's `exclude_folders` replaces it for that call. Each excluded folder is one `NOT LIKE` clause, so SQLite's expression-depth limit caps the list at 994 folders.
 
 ### Files
 
-| Tool                | Input                             | Annotation      |
-| ------------------- | --------------------------------- | --------------- |
-| `vault_read_file`   | `path, raw?, start_line?, limit?` | readOnlyHint    |
-| `vault_write_file`  | `path, content, overwrite?`       | destructiveHint |
-| `vault_delete_file` | `path, prune_empty_folders?`      | destructiveHint |
-| `vault_list_files`  | `folder?, extensions?, limit?`    | readOnlyHint    |
+| Tool                | Input                                 | Annotation      |
+| ------------------- | ------------------------------------- | --------------- |
+| `vault_read_file`   | `path, raw?, start_line?, limit?`     | readOnlyHint    |
+| `vault_write_file`  | `path, content, overwrite?`           | destructiveHint |
+| `vault_delete_file` | `path, prune_empty_folders?`          | destructiveHint |
+| `vault_list_files`  | `folder?, extensions?, glob?, limit?` | readOnlyHint    |
 
 `vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the note mover and the link tools all take the kind from it. The representations are these:
 
@@ -405,20 +410,25 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Beneat
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
-`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
+`vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
-Search indexes file content, cut to 100 KiB before FTS insertion. Each kind is indexed as follows:
+While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row. Each kind is indexed as follows:
 
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above)                                                                                                                          | Yes      |
 | PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
 | Text formats (item 3)        | The file's first 100 KiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                         | Yes      |
-| HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB is found by file name only                                                                                                                | Yes      |
-| Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB is found by file name only                                                                                                                                                       | No       |
+| HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
+| Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
+| Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Reading stops at the 100 KiB cap, extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
-- **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB (found by name only), which bounds one read's memory; a watched file that stops passing loses its stored content and keeps its file row.
+- **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
+- **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
+  - The search index's `getSearchRowReader` decides each kind's row, and `readSearchRowText` reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
+  - A query matches the row only when every term is in the title, and the reranker scores it on that title.
+  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
@@ -506,7 +516,7 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-2. **File content FTS5** over the kinds the [Files](#files) table lists (skipped when note-specific filters are active)
+2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active)
 3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
@@ -559,7 +569,7 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 **Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
-2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content. A PDF gets its file-name row now and its text in the PDF pass
+2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content, and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
@@ -574,8 +584,8 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Before the reset, the rebuild drops vectors whose chunk or memory-entry row is gone, so they take no nearest-neighbour slots from live vectors. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector; a chunk whose text already has a vector elsewhere in the same note or file gets that vector copied, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it removes a PDF's chunks and vectors before it writes the file-name row.
-- **PDFs left with only their file-name row:** a PDF over `MAX_FILE_BYTES` loses its chunks and vectors when the rebuild writes its file-name row, and one whose extraction or publication fails loses them in the PDF pass.
+- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it writes a changed PDF's row with `upsertFileNameOnly`, which removes its chunks and vectors.
+- **PDFs left with only their file-name row:** the rebuild indexes a PDF over `MAX_FILE_BYTES` by its name only, which removes its chunks and vectors, and one whose extraction or publication fails loses them in the PDF pass.
 
 **Embedding freshness:** every successful write of a source (a note, a file, a memory file) gets a new version, and a background job checks it before model work and after each model await, so a job that outlived its source, deleted or replaced, writes nothing, even when the content or modification time repeats. The watcher likewise discards a file read that an unlink or a newer event overtook before indexing it. The file watcher embeds a note or file right after indexing it, queued behind that path's previous embedding, so each reaches the keyword index before its embedding starts; a deletion removes its chunks and vectors.
 
@@ -604,7 +614,7 @@ flowchart TD
     VF[Vault Files] --> RB[rebuildFromVault]
     RB --> P1[Pass 1: Index Notes\nFTS5 + metadata]
     P1 --> P2[Pass 2: Extract Links\nresolve with full path list]
-    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF names → FTS5]
+    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF and other\nfile names → FTS5]
     FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
     P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
     FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
@@ -626,8 +636,9 @@ flowchart TD
     FW --> |non-.md add/change| UNA[upsertNonMdFile]
     UNA --> RN
     FW --> |canvas or non-PDF\ncontent-indexed file add/change| UFC[upsertFileContent]
-    FW --> |PDF add/change| PN[Publish Filename\nclear old text and vectors]
-    PN --> PG
+    FW --> |add/change of a PDF, or of a file\nindexed by name only| UFN[upsertFileNameOnly\nclear chunks + vectors]
+    UFN --> FFTS
+    UFN --> |PDF| PG
     PP --> FFTS
     PP --> EFC
     UFC --> FFTS[Update file_content_fts]
@@ -644,7 +655,7 @@ flowchart TD
 
     FW --> |non-.md delete| RMN[removeNonMdFile]
     RMN --> RR
-    FW --> |canvas or content-indexed\nfile delete| RMF[removeFileContent]
+    FW --> |canvas delete, or any\nnon-.md delete with\nfile tools on| RMF[removeFileContent]
     RMF --> FD1[Delete FTS + links]
     RMF --> FD2[Delete file chunks + vectors]
 

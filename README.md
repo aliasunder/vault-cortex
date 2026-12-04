@@ -263,14 +263,14 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 - **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable; the links and files on its cards join the link graph like a note's links
 - **PDFs** — text with headings, code blocks and hyperlinks kept, full-text searchable, or pages rendered as images when layout matters or the PDF is a scan
 - **Text and data files** — TXT, SVG, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
-- **HTML pages and scripts** — read as their source text; a saved page is searchable by the text a browser shows, and Python, shell and PowerShell scripts by keyword. Any other UTF-8 file (`.js`, `.toml`, no extension) reads as text too, but stays out of search
+- **HTML pages and scripts** — read as their source text; a saved page is searchable by the text a browser shows, and Python, shell and PowerShell scripts by keyword. Any other UTF-8 file (`.js`, `.toml`, no extension) reads as text too, and is found by its name alone
 - **Browse** — the files in any non-hidden folder, with sizes and per-extension counts
 - **Write** — create or replace a canvas, a Base or any other text file from any client, so a board can change from your phone. A canvas or `.json` file is checked for valid JSON and a Base for valid YAML before it is saved. An overwrite keeps no copy on the server; with Obsidian Sync, [version history](https://obsidian.md/help/sync/version-history) keeps earlier versions (two weeks for an attachment)
 - **Delete** — remove a canvas, an image, a PDF, or any other file from any client. Links and embeds to it in your notes break, as they do when you delete a file in Obsidian, and files in the protected folders (`PROTECTED_PATHS`) are refused. A deleted file goes where a deleted note goes:
   - without Obsidian Sync, Obsidian's default "Deleted files" setting, "Move to system trash", puts the file in the vault's `.trash/` folder, because the container has no system trash. Moving the file back restores it until the server clears it after `TRASH_RETENTION_DAYS`, and the [local guide](./deploy/local/README.md#deleting-notes-and-files) covers the other two settings
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 
-Search reads the first 100 KiB of text in each file, so a phrase deep in a long PDF or log can go unmatched even though the agent can open the file and read it. A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file.
+Search reads the first 100 KiB of text in each file, so a phrase deep in a long PDF or log can go unmatched even though the agent can open the file and read it. A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools and leave file content out of search, or `DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but turn off writing and deleting them.
 
@@ -317,7 +317,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | **Files**       | `vault_read_file`            | Read a non-markdown file — images delivered as images, canvases as readable outlines                                         |
 |                 | `vault_write_file`           | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first                                   |
 |                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
-|                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts                                                    |
+|                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob             |
 | **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note                                                                                           |
 
 ---

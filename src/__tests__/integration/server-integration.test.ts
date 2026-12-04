@@ -1417,6 +1417,25 @@ describe("default config", () => {
       expect(text).toContain("Boards/test.canvas")
     })
 
+    it("vault_list_files keeps only the files a glob inside the folder matches", async () => {
+      // The fixture's Boards folder holds only the canvas the glob keeps, so
+      // this file gives the glob something to drop
+      const decoyPath = join(vaultPath, "Boards", "sketch.png")
+      await writeFile(decoyPath, "not an image")
+      onTestFinished(() => rm(decoyPath, { force: true }))
+
+      const result = await callTool({
+        client,
+        name: "vault_list_files",
+        args: { folder: "Boards", glob: "*.canvas" },
+      })
+
+      expect(result.isError).not.toBe(true)
+      const text = textContent(result)
+      expect(text).toContain("Boards/test.canvas")
+      expect(text).not.toContain("sketch.png")
+    })
+
     it("vault_read_file — text", async () => {
       const result = await callTool({
         client,
