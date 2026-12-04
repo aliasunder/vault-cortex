@@ -729,8 +729,9 @@ read `.obsidian/`, and the server itself opens only three of its files:
 new-note location when the daily notes folder is blank. Every other synced
 setting sits unread in the vault's `.obsidian/` folder.
 
-Changes you make to these settings in Obsidian apply on the next call once
-they sync to the server, so no restart is needed. That includes turning on
+Changes you make in Obsidian to the Daily notes options, the new-note
+location and the Tasks plugin's format apply on the next call once they
+sync to the server, so no restart is needed. That includes turning on
 **Core plugin settings** syncing after the server is already running.
 
 If **New file location** in Obsidian's Daily notes options is empty, Obsidian puts
