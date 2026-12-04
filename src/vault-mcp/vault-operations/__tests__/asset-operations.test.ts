@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
 import {
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -28,7 +29,7 @@ vi.mock("../../../utils/fs.js", { spy: true })
 // Pass-through spies too, so a test can stub the identity reads the path walk
 // makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
-import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
+import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 const {
   mockDestroy,
@@ -1697,6 +1698,36 @@ describe("guards on the entry a path opens", () => {
     )
     expect(await readdir(vaultPath)).toEqual(["report.pdf"])
     expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")
+  })
+
+  it("writeAssetContent judges an existing file's binary data by its stored name and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // A hard link the listing leaves out stands in for a spelling no folder
+    // lists that opens the same file, with an extension of the text kind.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data.txt"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.txt",
+          content: "text",
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data.txt": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data.txt"))).toEqual(binaryContent)
   })
 
   it("writeAssetContent checks an alias of a canvas against the canvas format and leaves the canvas", async () => {
