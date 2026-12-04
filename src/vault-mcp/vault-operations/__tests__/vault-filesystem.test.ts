@@ -34,6 +34,7 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  isProtectedPath,
   pruneEmptyParents,
   readTrashFileState,
   resolveSafePath,
@@ -42,6 +43,7 @@ import {
   trashDomainLockKey,
 } from "../vault-filesystem.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
+import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,
   parseNote,
@@ -1445,6 +1447,55 @@ describe("deleteNote", () => {
         error: `[Error]: ENOTDIR: not a directory, scandir '${join(vault, "NotADir")}'`,
       })
     })
+  })
+})
+
+describe("isProtectedPath", () => {
+  // The check folds more than letter case. Each extra fold may only widen what
+  // it protects, so every path a case-folded prefix match protects must stay
+  // protected; a fold that narrows the check fails here.
+  it("protects every path that a case-folded prefix match protects", () => {
+    const folders = [
+      "About Me",
+      "Journal",
+      "Area/Journal",
+      " Journal ",
+      "Journal/ ",
+      " /Journal",
+      "Space End ",
+      "Journal Log",
+      " ",
+      ".",
+    ]
+    const paths = [
+      "About Me/x.md",
+      "about me/x.md",
+      "About Me/ ",
+      "About Me/\u00A0",
+      "About Me/ /x.md",
+      "Journal/x.md",
+      "Journal/ ",
+      " /Journal/x.md",
+      "Area/Journal/x.md",
+      " Journal /x.md",
+      "Space End /x.md",
+      "Journal Log/ ",
+      " /x.md",
+      "Other/x.md",
+    ]
+    const isPrefixMatch = (folder: string, path: string): boolean => {
+      return caseFoldPath(path).startsWith(caseFoldPath(`${folder}/`))
+    }
+
+    const narrowed = folders.flatMap((folder) => {
+      const missedPaths = paths.filter(
+        (path) =>
+          isPrefixMatch(folder, path) && !isProtectedPath({ path, protectedPaths: [folder] }),
+      )
+      return missedPaths.map((path) => `${folder} -> ${path}`)
+    })
+
+    expect(narrowed).toEqual([])
   })
 })
 

@@ -160,7 +160,18 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
 
 const foldNamesForProtectedCheck = (path: string): string[] => {
   const names = toPlainSpaces(caseFoldPath(path)).split("/")
-  return names.map((name) => name.trim()).filter(Boolean)
+  return names.map((name) => name.trim())
+}
+
+/** True when the path's names start with the folder's and go deeper. */
+const isInsideFolderNames = (params: {
+  pathNames: readonly string[]
+  folderNames: readonly string[]
+}): boolean => {
+  const { pathNames, folderNames } = params
+  const isDeeperThanFolder = pathNames.length > folderNames.length
+  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+  return folderNames.length > 0 && isDeeperThanFolder && startsWithFolder
 }
 
 /** True when the path sits under one of the protected folders (memory, daily
@@ -172,9 +183,11 @@ const foldNamesForProtectedCheck = (path: string): string[] => {
  *    reader returns plain spaces, as Obsidian names folders, so a folder whose
  *    stored name holds either still matches its setting. A sibling whose name
  *    differs from a protected folder's only in that whitespace is protected too.
- *  - A name left empty (only whitespace) is dropped, so a daily-notes.json
- *    folder written as `Journal/ ` protects `Journal`, and a setting made only
- *    of whitespace protects nothing, as a blank setting does.
+ *  - A setting can carry a whitespace-only name its folder on disk lacks: a
+ *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
+ *    folder's names are tried as written and again with the empty names
+ *    dropped. The path's names are never dropped, so a file whose last name
+ *    is only whitespace still counts as inside its folder.
  *  Both sides must already be in toNormalizedPosixPath's spelling: the path
  *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
  *  and normalizeFolderSetting (daily-notes.ts). A vault-root entry ("" or ".")
@@ -186,9 +199,11 @@ export const isProtectedPath = (params: {
   const pathNames = foldNamesForProtectedCheck(params.path)
   const isUnderFolder = (folder: string): boolean => {
     const folderNames = foldNamesForProtectedCheck(folder)
-    const isDeeperThanFolder = pathNames.length > folderNames.length
-    const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
-    return folderNames.length > 0 && isDeeperThanFolder && startsWithFolder
+    const nonEmptyFolderNames = folderNames.filter(Boolean)
+    return (
+      isInsideFolderNames({ pathNames, folderNames }) ||
+      isInsideFolderNames({ pathNames, folderNames: nonEmptyFolderNames })
+    )
   }
   return params.protectedPaths.some(isUnderFolder)
 }
