@@ -1538,9 +1538,9 @@ Docker hardening, and durability seatbelts above.
 - **`resolveSafePath()`** (`vault-filesystem.ts`): `resolve()` +
   prefix check. Every vault-relative path a caller sends passes through it
   before any filesystem access.
-  - It first reads each `\` as `/`, as Obsidian does, so every tool names
-    the same file for one path, and the checks see `a\.obsidian\x` as
-    hidden and `\etc\x` as absolute.
+  - It first reads each `\` as `/`, as Obsidian does, so every tool that
+    opens a file names the same file for one path, and the checks see
+    `a\.obsidian\x` as hidden and `\etc\x` as absolute.
   - It throws on absolute paths (`/vault/Note.md` — vault paths are always
     vault-relative, and an absolute spelling would tie behavior to the
     deployment's mount point), on traversal (`../../etc/passwd`), on a NUL

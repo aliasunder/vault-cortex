@@ -961,7 +961,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   description.
 - **A `\` in an input that opens a file is a folder separator,** as
   Obsidian reads it: `resolveSafePath` turns it into `/` before any check,
-  so `Projects\Plan.md` names `Projects/Plan.md` for every tool. A new tool
+  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool. A new tool
   that opens a caller's path resolves it with `resolveSafePath`. Names read
   from the vault (a listing, the search index, a link scan) go through
   `resolveListedPath`, which keeps `\` as a character of the name. Index
