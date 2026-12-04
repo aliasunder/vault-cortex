@@ -32,6 +32,7 @@ import {
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { hybridSearchPaths } from "./helpers/hybrid-search-paths.js"
 import type { BodyTagParser } from "../body-tag-parser.js"
 
 // Auto-spy chokidar: spy: true keeps the real implementation, so the
@@ -2074,10 +2075,6 @@ describe("file watcher — obsolete events and embedding queues", () => {
     "indexes the visible text of $fileName and replaces it when the page changes",
     async ({ fileName }) => {
       const { testVault, search, fire } = await createControlledWatcher()
-      const searchPaths = async (query: string) => {
-        const { results } = await search.hybridSearch({ query }, logger)
-        return results.map((result) => result.path)
-      }
 
       await writeFile(
         join(testVault, fileName),
@@ -2086,14 +2083,14 @@ describe("file watcher — obsolete events and embedding queues", () => {
       )
       await fire("add", fileName)
 
-      expect(await searchPaths("oldquartz")).toEqual([fileName])
-      expect(await searchPaths("scriptonlyword")).toEqual([])
+      expect(await hybridSearchPaths(search, "oldquartz")).toEqual([fileName])
+      expect(await hybridSearchPaths(search, "scriptonlyword")).toEqual([])
 
       await writeFile(join(testVault, fileName), "<p>newopal</p>", "utf8")
       await fire("change", fileName)
 
-      expect(await searchPaths("newopal")).toEqual([fileName])
-      expect(await searchPaths("oldquartz")).toEqual([])
+      expect(await hybridSearchPaths(search, "newopal")).toEqual([fileName])
+      expect(await hybridSearchPaths(search, "oldquartz")).toEqual([])
     },
   )
 
@@ -2102,15 +2099,11 @@ describe("file watcher — obsolete events and embedding queues", () => {
     const filler = "<p>filler</p>".repeat(Math.ceil((16 * 1024 * 1024) / 13) + 1)
     const pagePath = join(testVault, "giganticpage.html")
     await writeFile(pagePath, `<p>buriedcobalt</p>${filler}`, "utf8")
-    const searchPaths = async (query: string) => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
     await fire("add", "giganticpage.html")
 
-    expect(await searchPaths("giganticpage")).toEqual(["giganticpage.html"])
-    expect(await searchPaths("buriedcobalt")).toEqual([])
+    expect(await hybridSearchPaths(search, "giganticpage")).toEqual(["giganticpage.html"])
+    expect(await hybridSearchPaths(search, "buriedcobalt")).toEqual([])
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(pagePath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(pagePath, expect.anything())
@@ -2121,15 +2114,11 @@ describe("file watcher — obsolete events and embedding queues", () => {
     const filler = "# filler\n".repeat(Math.ceil((16 * 1024 * 1024) / 9) + 1)
     const scriptPath = join(testVault, "giganticscript.py")
     await writeFile(scriptPath, `buriedjasper = 1\n${filler}`, "utf8")
-    const searchPaths = async (query: string) => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
     await fire("add", "giganticscript.py")
 
-    expect(await searchPaths("giganticscript")).toEqual(["giganticscript.py"])
-    expect(await searchPaths("buriedjasper")).toEqual([])
+    expect(await hybridSearchPaths(search, "giganticscript")).toEqual(["giganticscript.py"])
+    expect(await hybridSearchPaths(search, "buriedjasper")).toEqual([])
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath, expect.anything())
@@ -2140,15 +2129,11 @@ describe("file watcher — obsolete events and embedding queues", () => {
     const logPath = join(testVault, "prefixread.log")
     // The opening word sits inside the first 100 KiB and the closing word past it
     await writeFile(logPath, `openingtopaz\n${"x ".repeat(60_000)}\nclosingtopaz\n`, "utf8")
-    const searchPaths = async (query: string) => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
     await fire("add", "prefixread.log")
 
-    expect(await searchPaths("openingtopaz")).toEqual(["prefixread.log"])
-    expect(await searchPaths("closingtopaz")).toEqual([])
+    expect(await hybridSearchPaths(search, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(search, "closingtopaz")).toEqual([])
     expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledWith({
       path: logPath,
       maxBytes: 102_400,
@@ -2191,10 +2176,6 @@ describe("file watcher — obsolete events and embedding queues", () => {
         .prepare("SELECT path, title, content, bytes FROM file_content ORDER BY path")
         .all()
     }
-    const searchPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
     await writeFile(join(testVault, "consent-page.png"), "png1")
     await fire("add", "consent-page.png")
@@ -2235,8 +2216,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedRows()).toEqual([
       { path: "signin-screen.png", title: "signin-screen", content: "", bytes: 10 },
     ])
-    expect(await searchPaths("consent page")).toEqual([])
-    expect(await searchPaths("signin screen")).toEqual(["signin-screen.png"])
+    expect(await hybridSearchPaths(search, "consent page")).toEqual([])
+    expect(await hybridSearchPaths(search, "signin screen")).toEqual(["signin-screen.png"])
 
     await unlink(join(testVault, "signin-screen.png"))
     await fire("unlink", "signin-screen.png")
@@ -2487,10 +2468,6 @@ describe("file watcher — obsolete events and embedding queues", () => {
     const storedVectorCount = () => {
       return database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
     }
-    const searchPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
     await writeFile(pagePath, "<p>firstgarnet</p>", "utf8")
     const firstChange = fire("change", "page.html")
@@ -2512,8 +2489,8 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(storedContent()).toEqual([{ path: "page.html", content: "" }])
     expect(storedChunks()).toEqual([])
     expect(storedVectorCount()).toEqual({ count: 0 })
-    expect(await searchPaths("firstgarnet")).toEqual([])
-    expect(await searchPaths("page")).toEqual(["page.html"])
+    expect(await hybridSearchPaths(search, "firstgarnet")).toEqual([])
+    expect(await hybridSearchPaths(search, "page")).toEqual(["page.html"])
 
     await writeFile(pagePath, "<p>secondgarnet</p>", "utf8")
     await fire("change", "page.html")

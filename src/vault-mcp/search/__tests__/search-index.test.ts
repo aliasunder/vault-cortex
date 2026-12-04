@@ -27,6 +27,7 @@ import {
   createInProcessPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { hybridSearchPaths } from "./helpers/hybrid-search-paths.js"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
@@ -5686,13 +5687,9 @@ describe("rebuildFromVault filesystem failures", () => {
       path: "huge.html",
       error: "[Error]: controlled decode failure",
     })
-    const searchPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-    expect(await searchPaths("plainopal")).toEqual(["plain.html"])
-    expect(await searchPaths("brokenquartz")).toEqual([])
-    expect(await searchPaths("healthyamber")).toEqual(["healthy.md"])
+    expect(await hybridSearchPaths(search, "plainopal")).toEqual(["plain.html"])
+    expect(await hybridSearchPaths(search, "brokenquartz")).toEqual([])
+    expect(await hybridSearchPaths(search, "healthyamber")).toEqual(["healthy.md"])
   })
 
   it("contains a rebuild PDF extraction failure and indexes its next valid extraction", async () => {
@@ -12684,11 +12681,6 @@ describe("canvas file content and links", () => {
           logger,
         )
       }
-      const searchPaths = async (query: string): Promise<string[]> => {
-        const { results } = await fileIndex.hybridSearch({ query }, logger)
-        return results.map((result) => result.path)
-      }
-
       // The third version catches an FTS row left behind by the second, which
       // a single update cannot show.
       upsertText("logs/a.log", "amberwick lantern")
@@ -12696,10 +12688,10 @@ describe("canvas file content and links", () => {
       upsertText("logs/a.log", "slatebrook harbor")
       upsertText("logs/a.log", "thistledown quarry")
 
-      expect(await searchPaths("amberwick")).toEqual([])
-      expect(await searchPaths("slatebrook")).toEqual([])
-      expect(await searchPaths("thistledown")).toEqual(["logs/a.log"])
-      expect(await searchPaths("copperfen")).toEqual(["logs/b.log"])
+      expect(await hybridSearchPaths(fileIndex, "amberwick")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "slatebrook")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "thistledown")).toEqual(["logs/a.log"])
+      expect(await hybridSearchPaths(fileIndex, "copperfen")).toEqual(["logs/b.log"])
     })
 
     it("removeFileContent leaves other files' text searchable", async () => {
@@ -12739,11 +12731,6 @@ describe("canvas file content and links", () => {
           logger,
         )
       }
-      const searchPaths = async (query: string): Promise<string[]> => {
-        const { results } = await fileIndex.hybridSearch({ query }, logger)
-        return results.map((result) => result.path)
-      }
-
       // b.log holds a later row id, so the re-added a.log takes a new one
       // instead of reusing the removed row's id
       upsertText("logs/a.log", "amberwick lantern")
@@ -12751,9 +12738,9 @@ describe("canvas file content and links", () => {
       fileIndex.removeFileContent({ filePath: "logs/a.log" }, logger)
       upsertText("logs/a.log", "slatebrook harbor")
 
-      expect(await searchPaths("amberwick")).toEqual([])
-      expect(await searchPaths("slatebrook")).toEqual(["logs/a.log"])
-      expect(await searchPaths("copperfen")).toEqual(["logs/b.log"])
+      expect(await hybridSearchPaths(fileIndex, "amberwick")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "slatebrook")).toEqual(["logs/a.log"])
+      expect(await hybridSearchPaths(fileIndex, "copperfen")).toEqual(["logs/b.log"])
     })
   })
 
@@ -12997,11 +12984,7 @@ describe("HTML pages", () => {
     search: SearchIndex,
     queries: readonly string[],
   ): Promise<string[][]> => {
-    const findPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-    return Promise.all(queries.map(findPaths))
+    return Promise.all(queries.map((query) => hybridSearchPaths(search, query)))
   }
 
   it("finds an .html or .htm page by its visible text, never by its script", async () => {
@@ -13140,17 +13123,11 @@ describe("scripts", () => {
   it("finds .py, .sh and .ps1 scripts by keyword after a rebuild with embedding off", async () => {
     const { fileIndex } = await rebuildVaultOf({ files: SCRIPT_FILES })
     const queries = ["get_user_name", "restart_service_now", "copy_backup_files"]
+    const queryPaths = await Promise.all(
+      queries.map((query) => hybridSearchPaths(fileIndex, query)),
+    )
 
-    const searchFor = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-
-    expect(await Promise.all(queries.map(searchFor))).toEqual([
-      ["report.py"],
-      ["deploy.sh"],
-      ["Backup.ps1"],
-    ])
+    expect(queryPaths).toEqual([["report.py"], ["deploy.sh"], ["Backup.ps1"]])
   })
 
   it("embeds a text file but no script after a rebuild with embedding on, while both stay found by keyword", async () => {
@@ -13202,13 +13179,9 @@ describe("scripts", () => {
       files: [{ path: "giganticscript.py", content: `buriedjasper = 1\n${filler}` }],
     })
     const scriptPath = join(vaultPath, "giganticscript.py")
-    const searchPaths = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
-    expect(await searchPaths("giganticscript")).toEqual(["giganticscript.py"])
-    expect(await searchPaths("buriedjasper")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "giganticscript")).toEqual(["giganticscript.py"])
+    expect(await hybridSearchPaths(fileIndex, "buriedjasper")).toEqual([])
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath, expect.anything())
@@ -13309,10 +13282,8 @@ describe("files indexed by name only", () => {
     onTestFinished(() => {
       database.close()
     })
-    const searchPaths = async (query: string): Promise<string[]> => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
+    const searchPaths = (query: string) => hybridSearchPaths(fileIndex, query)
+
     return { fileIndex, database, databasePath, rebuild, writeVaultFile, searchPaths }
   }
 
@@ -13606,13 +13577,9 @@ describe("text formats in a rebuild", () => {
       },
       logger,
     )
-    const searchPaths = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
-    expect(await searchPaths("openingtopaz")).toEqual(["prefixread.log"])
-    expect(await searchPaths("closingtopaz")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "closingtopaz")).toEqual([])
     expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledWith({
       path: logPath,
       maxBytes: 102_400,
