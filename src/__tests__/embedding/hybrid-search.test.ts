@@ -1,6 +1,6 @@
 /** The embedding tier: boots the real server with the embedding model and the
  *  reranker over a synthetic vault, then checks that each search ranks its
- *  expected note within the query's max rank. Run it with
+ *  expected result within the query's max rank. Run it with
  *  `npm run test:embedding`; `npm test` excludes it. */
 
 import { readFileSync } from "node:fs"
@@ -46,7 +46,7 @@ const WARM_UP_TIMEOUT_MS = 120_000
 const EMBEDDING_PASS_POLL_MS = 250
 
 // The limits the eval reads by default. Each one shapes the candidate and
-// rerank windows, so a query must pass at all three.
+// rerank windows, so a judgment query must pass at all three.
 const LIMITS = [20, 5, 3] as const
 
 const WARM_UP_QUERY = "embedding tier warm-up probe"
@@ -80,6 +80,30 @@ const folderCases = [
     expectedPath: "Archive/Scans/furnace-upkeep.txt",
   },
 ]
+
+// Search keeps only this image's name, with no text and no vector. Every
+// query word is in the name, so the file keyword leg finds it at half the
+// weight the note legs get in fusion, and the reranker's score of its title
+// decides its rank.
+const NAME_ONLY_IMAGE_QUERY: JudgmentQuery = {
+  id: "name-only-image",
+  class: "recall",
+  query: "mist line layout",
+  expected_any: ["Garden/mist-line-layout.png"],
+}
+
+// The reranker sees only the top `limit` fused results. At limit 3, notes
+// found by their vectors take all three places, so the image is cut before
+// the reranker can lift it.
+const NAME_ONLY_IMAGE_LIMITS = [20, 5] as const
+
+// The page's bytes are not UTF-8, so search keeps only its name, with no
+// vector. The meaning query lacks "guide", so only a vector for the name
+// could reach the page.
+const NAME_ONLY_PAGE = "Manuals/greenhouse-misting-guide.html"
+const NAME_ONLY_PAGE_FOLDER = "Manuals"
+const NAME_ONLY_PAGE_NAME_QUERY = "greenhouse misting guide"
+const NAME_ONLY_PAGE_MEANING_QUERY = "how to run the greenhouse misting system"
 
 // No memory entry holds "I", so the all-terms keyword match finds nothing and
 // only the entry vectors reach the deep-work entry. Without those vectors,
@@ -251,9 +275,17 @@ if (!judgmentScoresFixtureVault) {
   )
 }
 
-const rankingCases = judgment.queries.flatMap((judgmentQuery) => {
+const judgmentRankingCases = judgment.queries.flatMap((judgmentQuery) => {
   return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
 })
+
+const nameOnlyImageCases = NAME_ONLY_IMAGE_LIMITS.map((limit) => ({
+  id: NAME_ONLY_IMAGE_QUERY.id,
+  limit,
+  judgmentQuery: NAME_ONLY_IMAGE_QUERY,
+}))
+
+const rankingCases = [...judgmentRankingCases, ...nameOnlyImageCases]
 
 // A precision query also fails when its top results hold files it does not
 // expect, the count the eval reports for its precision class.
@@ -358,6 +390,39 @@ describe("hybrid search with the embedding model and the reranker", () => {
     assertHealthyEvalResult({ queryId: "rerank", searchResult: response, problems })
 
     expect(response.results[0]?.path).toBe(RESET_PROCEDURE_NOTE)
+  })
+
+  it("finds a name-only page by every word of its name, never by its name's meaning", async () => {
+    const byName = await searchVault({
+      ...connected(),
+      args: {
+        query: NAME_ONLY_PAGE_NAME_QUERY,
+        limit: 5,
+        filters: { folder: NAME_ONLY_PAGE_FOLDER },
+      },
+    })
+    const byMeaning = await searchVault({
+      ...connected(),
+      args: {
+        query: NAME_ONLY_PAGE_MEANING_QUERY,
+        limit: 5,
+        filters: { folder: NAME_ONLY_PAGE_FOLDER },
+      },
+    })
+
+    // A search reports "fts" when no vector contributed. The folder holds only
+    // the page, so a vector for its name would make both searches "hybrid".
+    expect({
+      problems: [...byName.problems, ...byMeaning.problems],
+      searchModes: [byName.response.search_mode, byMeaning.response.search_mode],
+      byNamePaths: byName.response.results.map((result) => result.path),
+      byMeaningPaths: byMeaning.response.results.map((result) => result.path),
+    }).toEqual({
+      problems: [],
+      searchModes: ["fts", "fts"],
+      byNamePaths: [NAME_ONLY_PAGE],
+      byMeaningPaths: [],
+    })
   })
 
   it("recalls the matching memory entry through its vectors", async () => {
