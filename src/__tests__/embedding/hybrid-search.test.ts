@@ -1,4 +1,4 @@
-/** The embedding tier: boots the real server with the embedding model and the
+/** The embedding tier boots the real server with the embedding model and the
  *  reranker over a synthetic vault, then checks that each search ranks its
  *  expected result within the query's max rank. Run it with
  *  `npm run test:embedding`; `npm test` excludes it. */
@@ -37,12 +37,13 @@ const JUDGMENT_FILE = resolve(import.meta.dirname, "fixtures/judgment.json")
 const MODEL_CACHE_DIR =
   process.env.EMBEDDING_TEST_MODEL_CACHE ?? join(tmpdir(), "vault-cortex-embedding-test-models")
 
-// Per-server budgets for the beforeAll hook. Boot takes at most 2 × 15 s in
-// the harness, so boot, wait and warm-up sum to 390 s, inside the config's
-// 420 s hook timeout, and each step fails with its own message.
+// Each server's beforeAll hook gives its slow steps their own budgets.
 const EMBEDDING_PASS_TIMEOUT_MS = 240_000
 // The warm-up query loads the reranker, a first-time download of about 23 MB.
 const WARM_UP_TIMEOUT_MS = 120_000
+// The hook's own limit covers the harness's two 15 s boot steps, the wait, the
+// warm-up and 30 s to spare, so a stalled step fails with its own message.
+const BEFORE_ALL_TIMEOUT_MS = 2 * 15_000 + EMBEDDING_PASS_TIMEOUT_MS + WARM_UP_TIMEOUT_MS + 30_000
 const EMBEDDING_PASS_POLL_MS = 250
 
 // The limits the eval reads by default. Each one shapes the candidate and
@@ -323,7 +324,7 @@ describe("hybrid search with the embedding model and the reranker", () => {
       searchResult: warmUp.response,
       problems: warmUp.problems,
     })
-  })
+  }, BEFORE_ALL_TIMEOUT_MS)
 
   afterAll(async () => {
     try {
@@ -457,7 +458,7 @@ describe("hybrid search without the reranker", () => {
     server = await bootEmbeddingServer("none")
     await waitForEmbeddingPass(server)
     client = await createTestClient(server.port)
-  })
+  }, BEFORE_ALL_TIMEOUT_MS)
 
   afterAll(async () => {
     try {
