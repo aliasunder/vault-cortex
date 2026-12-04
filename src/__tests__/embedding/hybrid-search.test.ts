@@ -107,12 +107,21 @@ const logLineSchema = z.looseObject({
 
 type LogLine = z.infer<typeof logLineSchema>
 
-/** The server's complete log lines so far. A line still being written has no
+// The logger writes each line as compact JSON that opens with its timestamp,
+// so other text on a stream, such as a Node warning on stderr, is skipped.
+const LOG_LINE_START = '{"timestamp":'
+
+/** One stream's complete log lines so far. A line still being written has no
  *  newline yet, so it waits for the next read. */
-const completeLogLines = (stdout: string): LogLine[] => {
-  const completeText = stdout.slice(0, stdout.lastIndexOf("\n") + 1)
-  const lines = completeText.split("\n").filter((line) => line.trim().length > 0)
+const completeLogLines = (streamText: string): LogLine[] => {
+  const completeText = streamText.slice(0, streamText.lastIndexOf("\n") + 1)
+  const lines = completeText.split("\n").filter((line) => line.startsWith(LOG_LINE_START))
   return lines.map((line) => logLineSchema.parse(JSON.parse(line)))
+}
+
+/** The logger writes error lines to stderr and every other level to stdout. */
+const serverLogLines = (server: ServerHandle): LogLine[] => {
+  return [...completeLogLines(server.stdout()), ...completeLogLines(server.stderr())]
 }
 
 const isProblemLine = (line: LogLine): boolean => line.level === "warn" || line.level === "error"
@@ -159,7 +168,7 @@ const embeddingPassFinished = (lines: ReadonlyArray<LogLine>): boolean => {
 const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
   const deadline = Date.now() + EMBEDDING_PASS_TIMEOUT_MS
   while (Date.now() < deadline) {
-    if (embeddingPassFinished(completeLogLines(server.stdout()))) return
+    if (embeddingPassFinished(serverLogLines(server))) return
     await delay(EMBEDDING_PASS_POLL_MS)
   }
   const stdoutTail = server.stdout().slice(-2_000)
@@ -197,7 +206,8 @@ const searchVault = async ({
   args: SearchArgs
   timeoutMs?: number
 }): Promise<{ response: SearchResponse; problems: EvalSearchProblem[] }> => {
-  const linesBefore = completeLogLines(server.stdout()).length
+  const stdoutLinesBefore = completeLogLines(server.stdout()).length
+  const stderrLinesBefore = completeLogLines(server.stderr()).length
   const toolResult = await callTool({
     client,
     name: "vault_search",
@@ -205,7 +215,10 @@ const searchVault = async ({
     ...(timeoutMs ? { timeoutMs } : {}),
   })
   const response = searchResponseSchema.parse(JSON.parse(textContent(toolResult)))
-  const linesDuringCall = completeLogLines(server.stdout()).slice(linesBefore)
+  const linesDuringCall = [
+    ...completeLogLines(server.stdout()).slice(stdoutLinesBefore),
+    ...completeLogLines(server.stderr()).slice(stderrLinesBefore),
+  ]
   return { response, problems: linesDuringCall.filter(isProblemLine).map(toEvalProblem) }
 }
 
@@ -229,8 +242,8 @@ const rankingCases = judgment.queries.flatMap((judgmentQuery) => {
   return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
 })
 
-// The eval's precision class also fails a query whose top results hold files
-// it does not expect.
+// A precision query also fails when its top results hold files it does not
+// expect, the count the eval reports for its precision class.
 const precisionCases = rankingCases.filter((rankingCase) => {
   return rankingCase.judgmentQuery.class === "precision"
 })
