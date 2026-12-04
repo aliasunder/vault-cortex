@@ -4643,6 +4643,15 @@ describe("hidden paths", () => {
     expect(await readdir(vault)).toEqual([])
   })
 
+  it("writeNote rejects a folder whose first visible character is a dot and creates nothing on disk", async () => {
+    const path = `${String.fromCodePoint(0xfeff)}.probe/new.md`
+
+    await expect(writeNote({ vaultPath: vault, path, body: "# New\n" }, logger)).rejects.toThrow(
+      new Error(`hidden path blocked: "${path}" targets a hidden file or folder`),
+    )
+    expect(await readdir(vault)).toEqual([])
+  })
+
   it("updateProperties rejects a note inside a hidden folder", async () => {
     await createHiddenFixtures()
     await expect(

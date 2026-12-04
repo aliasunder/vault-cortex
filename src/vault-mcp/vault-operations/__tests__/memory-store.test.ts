@@ -396,6 +396,29 @@ describe("updateMemory", () => {
     ])
   })
 
+  it("rejects a file name whose first visible character is a dot instead of creating a file", async () => {
+    const file = `${String.fromCodePoint(0xfeff)}.Secret`
+
+    await expect(
+      updateMemory(
+        {
+          vaultPath: vault,
+          file,
+          section: "Notes (newest first)",
+          entry: "hidden entry",
+          date: "2026-05-08",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(`memory file must not start with a dot: "${file}" would be a hidden file`),
+    )
+    expect((await readdir(join(vault, "About Me"))).toSorted()).toEqual([
+      "Opinions.md",
+      "Principles.md",
+    ])
+  })
+
   it.each([
     { label: "lowercase", file: "Opinions.md" },
     { label: "uppercase", file: "Opinions.MD" },

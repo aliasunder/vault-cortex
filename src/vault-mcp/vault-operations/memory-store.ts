@@ -22,6 +22,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { withFileLock } from "../../utils/file-write-lock.js"
+import { isHiddenName } from "../../utils/has-hidden-path-segment.js"
 import {
   isDoubledMarkdownFileName,
   memoryEntryLineDate,
@@ -333,11 +334,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** True for the .md entries the memory layer serves. It leaves out two
    *  kinds of file that memoryFilePath refuses to name, so the no-file read
    *  and the list surfaces never offer them:
-   *  - a dot-prefixed (hidden) name;
+   *  - a hidden name;
    *  - a name ending in .md twice. */
   const isVisibleMemoryFile = (filename: string): boolean => {
     return (
-      filename.endsWith(".md") && !filename.startsWith(".") && !isDoubledMarkdownFileName(filename)
+      filename.endsWith(".md") && !isHiddenName(filename) && !isDoubledMarkdownFileName(filename)
     )
   }
 
@@ -448,7 +449,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   // from a caller's name goes through this one check:
   // - a separator would let a name like "../../outside" escape the memory
   //   directory (and the vault);
-  // - a dot-prefixed name would create a hidden file, invisible in Obsidian
+  // - a hidden name would create a hidden file, invisible in Obsidian
   //   and left out of listings and the index (memory paths are joined
   //   directly, so resolveSafePath's hidden-path guard never sees them);
   // - a name ending in .md, in any letter case, already carries the
@@ -458,7 +459,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     if (file.includes("/") || file.includes("\\")) {
       throw new Error(`memory file must be a bare name without path separators: "${file}"`)
     }
-    if (file.startsWith(".")) {
+    if (isHiddenName(file)) {
       throw new Error(hiddenMemoryFileMessage(file))
     }
     if (file.toLowerCase().endsWith(".md")) {
@@ -624,7 +625,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** Reads one memory file by bare name.
    *  - Returns null when no file is there. That covers nothing at the path, a
    *    memory folder that is itself a file, and a folder named like the file.
-   *  - A file stored under a dot-prefixed name gets memoryFilePath's
+   *  - A file stored under a hidden name gets memoryFilePath's
    *    hidden-file refusal, which quotes the name as sent.
    *  - Any other failure throws with the file's vault-relative path. The raw
    *    error names the server's absolute path, so it goes to the log instead.
@@ -646,13 +647,13 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       }
     }
 
-    // memoryFilePath refuses a dot-prefixed name as sent; a mount can also
+    // memoryFilePath refuses a hidden name as sent; a mount can also
     // open a hidden file under a name without the dot, so the name the file
     // is stored under is checked too. Only that last name is checked, because
     // the caller sends it; MEMORY_DIR, the server's setting, names the folders.
     const storedFileName = await readStoredFileName()
 
-    if (storedFileName?.startsWith(".")) {
+    if (storedFileName && isHiddenName(storedFileName)) {
       throw new Error(hiddenMemoryFileMessage(params.file))
     }
 

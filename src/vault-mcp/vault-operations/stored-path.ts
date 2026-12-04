@@ -9,7 +9,7 @@
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
-import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import { hasHiddenPathSegment, isHiddenName } from "../../utils/has-hidden-path-segment.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 
 /** One entry's device and inode, read as bigints so no two compare equal by
@@ -92,7 +92,7 @@ const findStoredName = async (params: {
     const candidateIdentity = await readIdentityOrNull(join(folderPath, candidateName))
 
     if (!candidateIdentity || !isSameEntry(identity, candidateIdentity)) continue
-    if (!candidateName.startsWith(".")) return candidateName
+    if (!isHiddenName(candidateName)) return candidateName
     firstHiddenMatch ??= candidateName
   }
 

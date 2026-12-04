@@ -23,9 +23,9 @@ notes below describe what the maintainer uses.
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked by
   `resolveSafePath()` and `resolveStoredPath()` (resolve + prefix check), and
-  hidden paths (any dot-prefixed segment, e.g. `.obsidian/`, in the path or in
-  the names its entries are stored under) are rejected for every read and
-  write. Notes and files in protected folders
+  hidden paths (any segment whose first visible character is a dot, e.g.
+  `.obsidian/`, in the path or in the names its entries are stored under) are
+  rejected for every read and write. Notes and files in protected folders
   (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved, no note
   can be moved into one, and `READONLY_MODE=true` removes every vault-writing
   tool from the server entirely
@@ -103,9 +103,10 @@ mechanism-level detail.
 
 ### Hidden paths
 
-- `resolveSafePath()` also rejects any path with a dot-prefixed segment
-  (`.obsidian/`, `.trash/`, dotfiles) before filesystem access — every
-  read, write, move, and delete refuses hidden paths, matching Obsidian,
+- `resolveSafePath()` also rejects any path with a segment whose first
+  visible character is a dot (`.obsidian/`, `.trash/`, dotfiles) before
+  filesystem access — every read, write, move, and delete refuses hidden
+  paths, matching Obsidian,
   which ignores them entirely. This also keeps any third-party API keys
   community plugins store in `.obsidian/plugins/*/data.json` out of a
   compromised MCP token's reach — relevant in the default remote
