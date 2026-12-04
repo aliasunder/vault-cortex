@@ -78,10 +78,11 @@ mechanism-level detail.
   comparison — an aliased spelling (`\` separators,
   `X/../Protected/file.md`, or a case variant on a case-insensitive
   filesystem) cannot evade the guard
-- Delete and move also judge the entry a path opens: each existing folder on
-  the path is compared by device and inode with the protected folders, so a
-  spelling the filesystem matches to a protected folder is refused even where
-  the case-folded comparison keeps the names apart
+- Delete and move also judge the entries a path opens: the names its folders
+  are stored under go through the same comparison, and each existing folder
+  is compared by device and inode with the protected folders, so a spelling
+  the filesystem matches to a protected folder is refused even where the
+  case-folded comparison keeps the names apart
 - `vaultFolderName` Zod schema rejects `..`, absolute paths, and blank
   names at config parse time
 - Protected folders are compared in canonical spelling, whether an

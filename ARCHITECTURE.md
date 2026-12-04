@@ -1632,10 +1632,11 @@ Docker hardening, and durability seatbelts above.
     - no-break spaces, which read as plain spaces;
     - whitespace at either end of each name, which is ignored.
   - Inside their locks, delete and move also run
-    `isInsideProtectedFolderEntry()`, which compares each existing folder
-    on the stored path with each existing protected folder by `lstat`
-    identity, so a spelling the fold keeps apart is refused too. Settings
-    at the vault root or above are skipped, as in the name check.
+    `isInsideProtectedFolderEntry()`, so a spelling the fold keeps apart is
+    refused too. It runs the name check on the stored path's names, and
+    compares each existing folder on the stored path with each existing
+    protected folder by `lstat` identity. Settings at the vault root or
+    above are skipped, as in the name check.
 
 #### SQL + search safety
 
