@@ -1309,10 +1309,15 @@ rules follow from each doc's readers:
 - **Every passage answers a question its doc's readers ask.** A passage
   written for another doc's reader moves to that doc: how a mechanism
   works (RRF's rank constant, blend weights, chunk prefixes, temp-file
-  naming) goes to ARCHITECTURE.md. A passage no doc's reader asks for
-  is cut. But a doc that names a protection against data loss or attack
-  (atomic writes, the per-file mutex) still says in a clause how that
-  protection works ("stages to a temp file, then renames").
+  naming) goes to ARCHITECTURE.md. So does a failure state a claim
+  leaves out (a file the server cannot open, a canvas whose JSON does
+  not parse): the README names the kinds of file or action a feature
+  covers, and a finding that asks it to list a failure state
+  ARCHITECTURE.md records is answered by pointing there. A passage no
+  doc's reader asks for is cut. But a doc that names a protection
+  against data loss or attack (atomic writes, the per-file mutex) still
+  says in a clause how that protection works ("stages to a temp file,
+  then renames").
 - **In the README, the `deploy/` guides and cli/README.md, features
   are stated as what the Obsidian user can do**, in their vocabulary
   ("complete a task," "move between lanes," "filter by due date"), never
