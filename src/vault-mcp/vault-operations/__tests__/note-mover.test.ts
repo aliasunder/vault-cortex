@@ -218,7 +218,9 @@ describe("moveNote — a backslash in a backlink source's stored name", () => {
     expect(await readNote("a\\b.md")).toBe("See [[Moved]].\n")
     expect(await readNote("a/b.md")).toBe("Unrelated.\n")
   })
+})
 
+describe("moveNote — a backslash in a caller's path", () => {
   it("moves a note named with the separator spelling of its folder path", async () => {
     const { writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Inbox/Draft.md", "Body.\n")
@@ -233,6 +235,26 @@ describe("moveNote — a backslash in a backlink source's stored name", () => {
     })
     expect(await noteExists("Inbox/Draft.md")).toBe(false)
     expect(await readNote("Done/Draft.md")).toBe("Body.\n")
+  })
+
+  it("prunes the source folder the separator spelling names", async () => {
+    const { writeFixture, moveNote, readNote, folderExists } = setupVault()
+    await writeFixture("Inbox/Draft.md", "Body.\n")
+
+    const result = await moveNote({
+      oldPath: "Inbox\\Draft.md",
+      newPath: "Draft.md",
+      pruneEmptyFolders: true,
+    })
+
+    expect(result).toEqual({
+      moved_to: "Draft.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 1,
+    })
+    expect(await folderExists("Inbox")).toBe(false)
+    expect(await readNote("Draft.md")).toBe("Body.\n")
   })
 })
 
