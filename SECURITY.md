@@ -80,8 +80,9 @@ mechanism-level detail.
   names at config parse time
 - Protected folders are compared in canonical spelling, whether an
   environment variable or `.obsidian/daily-notes.json` sets them: `\` is a
-  separator, `./`, `//` and `/./` collapse, and a no-break space reads as a
-  plain space, so a folder configured as
+  separator, `./`, `//` and `/./` collapse, a no-break space reads as a
+  plain space, and whitespace at either end of a name is ignored, so a
+  folder configured as
   `./About Me` or `Area\Journal` protects `About Me` or `Area/Journal`
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
   escapes from the memory directory — and leading dots, which would

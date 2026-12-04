@@ -1287,6 +1287,38 @@ describe("deleteNote", () => {
     expect(await readFile(join(vault, storedFolder, "Principles.md"), "utf8")).toBe("protected")
   })
 
+  it.each([
+    {
+      // loadConfig trims "Space End " from the env to "Space End".
+      label: "a stored name ending in a space, set without it",
+      storedFolder: "Space End ",
+      protectedFolder: "Space End",
+    },
+    {
+      // daily-notes.json keeps the spaces in a setting of " Journal ".
+      label: "a setting with edge spaces, stored without them",
+      storedFolder: "Journal",
+      protectedFolder: " Journal ",
+    },
+  ])("protects a folder when $label", async ({ storedFolder, protectedFolder }) => {
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "keep.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/keep.md`,
+          protectedPaths: [protectedFolder],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/keep.md"`))
+    expect(await readFile(join(vault, storedFolder, "keep.md"), "utf8")).toBe("protected")
+  })
+
   describe("empty-folder prune", () => {
     /** True when a folder still exists in the vault — used to assert pruning. */
     const folderExists = async (path: string): Promise<boolean> => {

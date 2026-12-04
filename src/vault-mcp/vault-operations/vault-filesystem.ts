@@ -158,15 +158,20 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
-const foldForProtectedCheck = (path: string): string => toPlainSpaces(caseFoldPath(path))
+const foldForProtectedCheck = (path: string): string => {
+  const segments = toPlainSpaces(caseFoldPath(path)).split("/")
+  return segments.map((segment) => segment.trim()).join("/")
+}
 
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes).
  *  - The comparison is case-folded, so a case-aliased spelling can't slip past
  *    the guard on a case-insensitive filesystem (macOS/Windows bind mounts).
- *  - No-break spaces compare as plain spaces. The folder readers return plain
- *    spaces, as Obsidian names folders, so a folder whose stored name holds a
- *    no-break space still matches its setting.
+ *  - No-break spaces compare as plain spaces, and whitespace at either end of
+ *    each name is ignored. The env readers trim their settings and every
+ *    reader returns plain spaces, as Obsidian names folders, so a folder whose
+ *    stored name holds either still matches its setting. A sibling whose name
+ *    differs from a protected folder's only in that whitespace is protected too.
  *  - Both sides must already be in toNormalizedPosixPath's spelling, with no
  *    trailing slash: the path from resolveVaultRelativePath, the folders from
  *    vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
