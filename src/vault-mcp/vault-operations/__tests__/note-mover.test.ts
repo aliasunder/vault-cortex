@@ -223,8 +223,14 @@ describe("moveNote — a backslash in a backlink source's stored name", () => {
     const { writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Inbox/Draft.md", "Body.\n")
 
-    await moveNote({ oldPath: "Inbox\\Draft.md", newPath: "Done\\Draft.md" })
+    const result = await moveNote({ oldPath: "Inbox\\Draft.md", newPath: "Done\\Draft.md" })
 
+    expect(result).toEqual({
+      moved_to: "Done/Draft.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
     expect(await noteExists("Inbox/Draft.md")).toBe(false)
     expect(await readNote("Done/Draft.md")).toBe("Body.\n")
   })

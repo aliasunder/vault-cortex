@@ -673,7 +673,7 @@ describe("a backslash in a name read from the vault", () => {
       logger,
     )
 
-    expect(asset.buffer.toString("utf8")).toBe("literal")
+    expect(asset).toEqual({ buffer: Buffer.from("literal"), bytes: 7, extension: ".png" })
   })
 
   it("pruneEmptyParents starts from the stored name's own folder", async () => {

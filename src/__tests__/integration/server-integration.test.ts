@@ -1449,6 +1449,7 @@ describe("default config", () => {
         args: { path: "Scratch/backslash-test.md" },
       })
       expect(afterDelete.isError).toBe(true)
+      expect(textContent(afterDelete)).toBe('[Error]: note not found: "Scratch/backslash-test.md"')
     })
   })
 
