@@ -1537,9 +1537,8 @@ Docker hardening, and durability seatbelts above.
 
 - **`resolveSafePath()`** (`vault-filesystem.ts`): `resolve()` +
   prefix check. Every vault-relative path a caller sends passes through it
-  before any filesystem access, except a `vault_read_file` path:
-  `asset-operations.ts` reads its `\` as `/`, and `readAsset` runs the same
-  checks through `resolveStoredPath()`.
+  before any filesystem access, except `vault_read_file`'s (see
+  `resolveStoredPath()`).
   - It first reads each `\` as `/`, as Obsidian does, so every tool that
     opens a file names the same file for one path, and the checks see
     `a\.obsidian\x` as hidden and `\etc\x` as absolute.
@@ -1559,8 +1558,9 @@ Docker hardening, and durability seatbelts above.
     guard via direct `readFile`.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
-  backlink scans and sources, PDF indexing through `readAsset`, and folder
-  pruning.
+  backlink scans and sources, folder pruning, and `readAsset`, which serves
+  PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
+  caller's `\` as `/`.
   - Linux stores `\` inside a name, so converting a stray name such as
     `a\..\..\x.png` would fail a whole listing page or a move with a
     traversal error.
