@@ -45,16 +45,10 @@ import { assertNoControlCharacters } from "../../utils/assert-no-control-charact
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { toCanonicalVaultPath, toPlainSpaces } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
 import type { Logger } from "../../logger.js"
-
-/** Normalizes a note path's spelling by converting Windows backslashes to
- *  forward slashes and collapsing "./" and "../" segments. Purely lexical —
- *  absolute and vault-escaping paths pass through unchanged, so safety checks
- *  belong to resolveSafePath and prefix guards to resolveVaultRelativePath. */
-export const toVaultRelativePath = (input: string): string =>
-  posix.normalize(input.replace(/\\/g, "/"))
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
  *  Obsidian's only form, so an absolute one is refused even when it lands
@@ -68,8 +62,9 @@ export const assertRelativePath = (notePath: string): void => {
 }
 
 /** Refuses a path holding a NUL character. Node's file calls would reject one
- *  with a TypeError that no tool's Errors list names, so the refusal takes a
- *  filesystem error's form, which the "another filesystem error" entry covers. */
+ *  with a TypeError that no tool description's `Errors:` section names, so the
+ *  refusal takes a filesystem error's form, which the path tools' "another
+ *  filesystem error" entry covers. */
 const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
@@ -125,26 +120,30 @@ export const resolveSafePath = (vaultPath: string, notePath: string): string => 
   return resolvedPath
 }
 
-/** Canonical vault-relative form of a note path — prefix guards must run on
- *  this form so path aliases (separator variants, traversal segments) can't
- *  evade them. Throws resolveSafePath's absolute/length/NUL/traversal/hidden
- *  errors for unsafe input. */
+/** The canonical vault-relative form of a note path, the form prefix guards
+ *  run on.
+ *  - Separator variants and traversal segments collapse as
+ *    toCanonicalVaultPath collapses them, so they can't evade a guard. Letter
+ *    case and Unicode form stay as sent; isProtectedPath case-folds both.
+ *  - Throws resolveSafePath's absolute, length, NUL, traversal and hidden
+ *    errors for unsafe input. */
 export const resolveVaultRelativePath = (params: {
   vaultPath: string
   notePath: string
 }): string => {
-  // The checks run on the input as sent, before toVaultRelativePath: besides
-  // its cost, normalizing drops a segment that ".." cancels, so a NUL in
-  // "a<NUL>/../b.md" would never reach resolveSafePath, which repeats the
-  // checks for its own direct callers.
+  // The checks run on the input as sent, before toCanonicalVaultPath, for two
+  // reasons:
+  // - normalizing is a cost assertPathCanBeResolved exists to bound;
+  // - normalizing drops a segment that ".." cancels, so a NUL in
+  //   "a<NUL>/../b.md" would never reach resolveSafePath.
+  // resolveSafePath repeats the checks for its own direct callers.
   assertPathCanBeResolved(params.notePath)
 
-  const normalizedInput = toVaultRelativePath(params.notePath)
+  const normalizedInput = toCanonicalVaultPath(params.notePath)
   // resolveSafePath is called for its safety guards; its absolute result is
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
-  const relativePath = relative(resolve(params.vaultPath), resolvedPath)
-  return toVaultRelativePath(relativePath)
+  return relative(resolve(params.vaultPath), resolvedPath)
 }
 
 /** Refuses a markdown note where a non-markdown file is expected, the one
@@ -158,18 +157,70 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
+const foldNamesForProtectedCheck = (path: string): string[] => {
+  const names = toPlainSpaces(caseFoldPath(path)).split("/")
+  return names.map((name) => name.trim())
+}
+
+/** True when the path's names start with the folder's and go deeper. */
+const isInsideFolderNames = (params: {
+  pathNames: readonly string[]
+  folderNames: readonly string[]
+}): boolean => {
+  const { pathNames, folderNames } = params
+  const namesAFolder = folderNames.length > 0
+  const isDeeperThanFolder = pathNames.length > folderNames.length
+  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+  return namesAFolder && isDeeperThanFolder && startsWithFolder
+}
+
+/** The first names that put a folder setting in toCanonicalVaultPath's
+ *  spelling at the vault root ("" or ".") or above it ("../Journal"). Such a
+ *  setting names no folder inside the vault. */
+const ROOT_OR_ABOVE_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
+
 /** True when the path sits under one of the protected folders (memory, daily
- *  notes). The comparison is case-folded so a case-aliased spelling can't slip
- *  past the guard on a case-insensitive filesystem (macOS/Windows bind
- *  mounts); the path must already be canonical (resolveVaultRelativePath). */
+ *  notes). Both sides are folded the same way, name by name:
+ *  - Letter case is folded, so a case-aliased spelling can't slip past the
+ *    guard on a case-insensitive filesystem (macOS/Windows bind mounts).
+ *  - No-break spaces compare as plain spaces, and whitespace at either end of
+ *    each name is ignored. The env readers trim their settings and every
+ *    reader returns plain spaces, as Obsidian names folders, so a folder whose
+ *    stored name holds either still matches its setting. A sibling whose name
+ *    differs from a protected folder's only in that whitespace is protected too.
+ *  - A setting can carry a whitespace-only name its folder on disk lacks: a
+ *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
+ *    folder's names are tried as written and again with the empty names
+ *    dropped. The path's names are never dropped, so a file whose last name
+ *    is only whitespace still counts as inside its folder.
+ *  Both sides must already be in toCanonicalVaultPath's spelling: the path
+ *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
+ *  and normalizeFolderSetting (vault-paths.ts). A vault-root entry ("" or ".")
+ *  or one above the root ("../Journal") protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
-  const foldedPath = caseFoldPath(params.path)
-  return params.protectedPaths
-    .map((folder) => (folder.endsWith("/") ? folder : `${folder}/`))
-    .some((prefix) => foldedPath.startsWith(caseFoldPath(prefix)))
+  const pathNames = foldNamesForProtectedCheck(params.path)
+  const isUnderFolder = (folder: string): boolean => {
+    const [firstFolderName = ""] = folder.split("/")
+
+    // - The names below are trimmed, so a vault folder named " ", " ." or " .."
+    //   would match a root or above-root entry, and nothing in that folder
+    //   could be deleted or moved. This return drops such an entry before any
+    //   name is compared.
+    // - The entry's first name is read untrimmed, so an entry naming the vault
+    //   folder " ." still protects it.
+    if (ROOT_OR_ABOVE_FIRST_NAMES.has(firstFolderName)) return false
+
+    const folderNames = foldNamesForProtectedCheck(folder)
+    const nonEmptyFolderNames = folderNames.filter(Boolean)
+    return (
+      isInsideFolderNames({ pathNames, folderNames }) ||
+      isInsideFolderNames({ pathNames, folderNames: nonEmptyFolderNames })
+    )
+  }
+  return params.protectedPaths.some(isUnderFolder)
 }
 
 /**

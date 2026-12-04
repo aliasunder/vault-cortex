@@ -4,6 +4,7 @@ import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { vaultFs } from "./vault-filesystem.js"
 import { momentToLuxonFormat, findUnsupportedTokens } from "../obsidian-markdown/moment-format.js"
+import { normalizeFolderSetting } from "../obsidian-markdown/vault-paths.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
@@ -73,26 +74,6 @@ const DEFAULT_DAILY_NOTES_FORMAT = "YYYY-MM-DD"
 const FALLBACK_FILE_SETTINGS: DailyNotesFileSettings = {
   folderSetting: { kind: "no-file" },
   format: DEFAULT_DAILY_NOTES_FORMAT,
-}
-
-/** Matches each run of forward or back slashes in a folder setting. */
-const SLASH_RUN_RE = /[\\/]+/g
-
-/** Matches the no-break space (U+00A0) and the narrow no-break space
- *  (U+202F), which Obsidian turns into plain spaces in a path. */
-const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
-
-/** Normalizes a folder setting the way Obsidian's normalizePath does before
- *  using it:
- *  - Slash runs (either direction) become one "/", and leading and trailing
- *    slashes are dropped. Obsidian saves the vault root as "/", which becomes "".
- *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
-const normalizeFolderSetting = (folderSetting: string): string => {
-  return folderSetting
-    .replace(SLASH_RUN_RE, "/")
-    .replace(/^\/|\/$/g, "")
-    .replace(NO_BREAK_SPACE_RE, " ")
-    .normalize("NFC")
 }
 
 /** Reads and parses .obsidian/daily-notes.json. A missing file gives the
@@ -185,7 +166,7 @@ const resolveDedicatedFolder = (folderSetting: DailyNotesFolderSetting): string 
   if (folderSetting.kind === "no-file") return DEFAULT_DAILY_NOTES_FOLDER
   if (folderSetting.kind === "blank") return null
 
-  // A vault-root setting ("/") normalizes to "".
+  // normalizeFolderSetting spells every vault-root setting ("/", "./") "".
   const isVaultRoot = folderSetting.folder === ""
 
   if (isVaultRoot) return null

@@ -104,6 +104,39 @@ describe("loadConfig", () => {
       const config = loadConfig({ MEMORY_DIR: "My Vault/Memory" })
       expect(config.memoryDir).toBe("My Vault/Memory")
     })
+
+    it.each([
+      { label: "a leading ./", input: "./About Me", expected: "About Me" },
+      { label: "repeated slashes", input: "Area//Memory", expected: "Area/Memory" },
+      { label: "a backslash separator", input: "Area\\Memory", expected: "Area/Memory" },
+      { label: "a /./ segment", input: "Area/./Memory", expected: "Area/Memory" },
+      { label: "a trailing /.", input: "Memory/.", expected: "Memory" },
+      { label: "a no-break space", input: "Journal\u00A0Log", expected: "Journal Log" },
+      { label: "a narrow no-break space", input: "Journal\u202FLog", expected: "Journal Log" },
+    ])("reads $label in the canonical spelling", ({ input, expected }) => {
+      const config = loadConfig({ MEMORY_DIR: input })
+      expect(config.memoryDir).toBe(expected)
+    })
+
+    it("accepts a folder name with two dots inside a segment", () => {
+      const config = loadConfig({ MEMORY_DIR: "Notes..old" })
+      expect(config.memoryDir).toBe("Notes..old")
+    })
+
+    it("refuses a .. segment spelled with backslashes", () => {
+      expect(() => loadConfig({ MEMORY_DIR: "Area\\..\\Memory" })).toThrow(
+        "path traversal (..) not allowed",
+      )
+    })
+
+    it("refuses a backslash-led value as an absolute path", () => {
+      expect(() => loadConfig({ MEMORY_DIR: "\\etc" })).toThrow("absolute paths not allowed")
+    })
+
+    it("keeps a lone ./ as the dot folder", () => {
+      const config = loadConfig({ MEMORY_DIR: "./" })
+      expect(config.memoryDir).toBe(".")
+    })
   })
 
   describe("DAILY_NOTES_FOLDER", () => {
@@ -148,6 +181,17 @@ describe("loadConfig", () => {
       expect(config.dailyNotesFolder).toBe("Journal")
     })
 
+    it.each([
+      { label: "a leading ./", input: "./Journal", expected: "Journal" },
+      { label: "repeated slashes", input: "Area//Journal", expected: "Area/Journal" },
+      { label: "a backslash separator", input: "Area\\Journal", expected: "Area/Journal" },
+      { label: "a /./ segment", input: "Area/./Journal", expected: "Area/Journal" },
+      { label: "a no-break space", input: "Daily\u00A0Notes", expected: "Daily Notes" },
+    ])("reads $label in the canonical spelling", ({ input, expected }) => {
+      const config = loadConfig({ DAILY_NOTES_FOLDER: input })
+      expect(config.dailyNotesFolder).toBe(expected)
+    })
+
     it("rejects path traversal", () => {
       expect(() => loadConfig({ DAILY_NOTES_FOLDER: "../escape" })).toThrow(
         "path traversal (..) not allowed",
@@ -165,6 +209,8 @@ describe("loadConfig", () => {
       { label: "a slash with surrounding spaces", input: "  /  " },
       { label: "repeated slashes", input: "//" },
       { label: "a backslash", input: "\\" },
+      { label: "a lone ./", input: "./" },
+      { label: "a lone dot", input: "." },
     ])("reads $label as the vault root", ({ input }) => {
       const config = loadConfig({ DAILY_NOTES_FOLDER: input })
       expect(config.dailyNotesFolder).toBe("")
@@ -297,6 +343,19 @@ describe("loadConfig", () => {
     it("validates each entry", () => {
       expect(() => loadConfig({ PROTECTED_PATHS: "Secrets,../escape" })).toThrow("path traversal")
     })
+
+    it("reads every entry in the canonical spelling", () => {
+      const config = loadConfig({
+        PROTECTED_PATHS: "./Secrets,Area//Journal,Area\\Archive,Area/./Inbox,Old\u202FNotes",
+      })
+      expect(config.protectedPathsOverride).toEqual([
+        "Secrets",
+        "Area/Journal",
+        "Area/Archive",
+        "Area/Inbox",
+        "Old Notes",
+      ])
+    })
   })
 
   describe("ORPHAN_EXCLUDE_FOLDERS (comma-separated)", () => {
@@ -332,6 +391,18 @@ describe("loadConfig", () => {
 
     it("validates each entry", () => {
       expect(() => loadConfig({ ORPHAN_EXCLUDE_FOLDERS: "/absolute" })).toThrow("absolute paths")
+    })
+
+    it("reads every entry in the canonical spelling", () => {
+      const config = loadConfig({
+        ORPHAN_EXCLUDE_FOLDERS: "./Archive,Area//Scratch,Area\\Old,Area/./Inbox",
+      })
+      expect(config.orphanExcludeFoldersOverride).toEqual([
+        "Archive",
+        "Area/Scratch",
+        "Area/Old",
+        "Area/Inbox",
+      ])
     })
   })
 

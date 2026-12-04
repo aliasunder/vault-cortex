@@ -62,10 +62,16 @@ const MOMENT_BRACKET_ESCAPE = /\[([^\]]*)\]/g
  *  reads as the vault root. */
 const VAULT_ROOT_FOLDER_RE = /^[\\/]+$/
 
-/** Why a vault folder name is refused, or undefined when it is a vault-relative name. */
+/** Why a vault folder name is refused, or undefined when it is a vault-relative
+ *  name. Matches the server's check: a backslash is a folder separator, and
+ *  only a whole `..` segment is traversal, so `Notes..old` is a valid name. */
 const describeInvalidVaultFolder = (folderName: string): string | undefined => {
-  if (folderName.includes("..")) return "Path traversal (..) is not allowed in folder names."
-  if (folderName.startsWith("/")) {
+  const folderPath = folderName.replaceAll("\\", "/")
+
+  if (folderPath.split("/").includes("..")) {
+    return "Path traversal (..) is not allowed in folder names."
+  }
+  if (folderPath.startsWith("/")) {
     return "Absolute paths are not allowed — use a vault-relative folder name."
   }
   return undefined

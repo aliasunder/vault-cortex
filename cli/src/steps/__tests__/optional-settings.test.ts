@@ -736,6 +736,38 @@ describe("askFolder validation", () => {
     ])
     expect(overrides).toEqual({ MEMORY_DIR: "My Notes" })
   })
+
+  it("reads a backslash as a folder separator, as the server does", async () => {
+    const scripted = createScriptedPrompts([
+      ["MEMORY_DIR"],
+      "\\Memory",
+      "Area\\..\\Memory",
+      "My Notes",
+    ])
+
+    const overrides = await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "MEMORY_DIR=About Me\n" },
+      scripted.prompts,
+    )
+
+    expect(scripted.errors).toEqual([
+      "Absolute paths are not allowed — use a vault-relative folder name.",
+      "Path traversal (..) is not allowed in folder names.",
+    ])
+    expect(overrides).toEqual({ MEMORY_DIR: "My Notes" })
+  })
+
+  it("accepts a name that holds .. inside a segment", async () => {
+    const scripted = createScriptedPrompts([["MEMORY_DIR"], "Notes..old"])
+
+    const overrides = await askOptionalSettings(
+      { portsInUse: new Map(), mode: "local", envContent: "MEMORY_DIR=About Me\n" },
+      scripted.prompts,
+    )
+
+    expect(scripted.errors).toEqual([])
+    expect(overrides).toEqual({ MEMORY_DIR: "Notes..old" })
+  })
 })
 
 describe("DAILY_NOTES_FOLDER validate callback", () => {

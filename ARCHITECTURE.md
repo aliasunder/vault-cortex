@@ -291,7 +291,9 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
-- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
+- **Folder from `DAILY_NOTES_FOLDER`:** a value made only of slashes or backslashes (`/`, `\`, `//`), or one that collapses to `.` (`.`, `./`), is the vault root; any other value is validated as a vault folder name
+- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized
+- **File folder `.` and `..` segments:** the server resolves them, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root. A `..` with no folder before it stays (`../Journal` names a folder outside the vault), so such a setting protects no vault folder and daily-note reads refuse it
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -1568,22 +1570,34 @@ Docker hardening, and durability seatbelts above.
   `resolveSafePath()`, PDF text reads, and memory updates and deletes;
   memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
-  validation rejects absolute paths, traversal (`..`), and blank names
-  before they reach any file operation.
+  validation of the folder settings, before they reach any file operation.
+  - It reads `\` as `/`, then rejects absolute paths (`\etc` among them),
+    traversal (`..`) and blank names.
+  - It stores each folder in the spelling the protected-path check
+    compares: `./`, `//` and `/./` collapse, and no-break spaces become
+    plain spaces, as Obsidian names folders. These spelling rules live in
+    `obsidian-markdown/vault-paths.ts`.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading
   dots, which would create hidden files (memory paths are built via
   `join`, bypassing `resolveSafePath`'s hidden-path guard).
-- **Protected paths**: `PROTECTED_PATHS` (default: `MEMORY_DIR` plus the
-  daily notes folder, from `DAILY_NOTES_FOLDER`, then
-  `.obsidian/daily-notes.json`, then `Daily Notes`; none for a vault-root or
-  blank folder setting) blocks deleting
-  notes and files in, moving notes out of, and moving notes into
-  configured folders. The check (`isProtectedPath()`, shared by delete and move)
-  runs on the canonical vault-relative path with a case-folded
-  comparison, so a case-aliased spelling on a case-insensitive
-  filesystem is refused too.
+- **Protected paths** (`isProtectedPath()`, shared by delete and move)
+  block deleting notes and files in, moving notes out of, and moving notes
+  into the configured folders:
+  - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
+    daily notes folder (`DAILY_NOTES_FOLDER`, then
+    `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
+    daily folder setting adds none.
+  - The canonical vault-relative path is compared against folder settings
+    that are canonical as well (`vaultFolderName` for the environment
+    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    `daily-notes.json`), so a folder configured as `./About Me` protects
+    `About Me`. Both sides are folded the same way first:
+    - letter case, so a case-variant path on a case-insensitive filesystem
+      is refused too;
+    - no-break spaces, which read as plain spaces;
+    - whitespace at either end of each name, which is ignored.
 
 #### SQL + search safety
 

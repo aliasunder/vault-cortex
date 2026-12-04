@@ -34,6 +34,7 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  isProtectedPath,
   pruneEmptyParents,
   readTrashFileState,
   resolveSafePath,
@@ -42,6 +43,7 @@ import {
   trashDomainLockKey,
 } from "../vault-filesystem.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
+import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,
   parseNote,
@@ -136,6 +138,33 @@ const describeOutputRefusal = (
 }
 
 const FIXED_UUID = "123e4567-e89b-12d3-a456-426614174000"
+
+/** The error Node's fs raises, with every field it sets, so `rejects.toEqual`
+ *  compares the whole error. errno is negative, as libuv reports it, and has
+ *  the same value on Linux and macOS for the codes used here. */
+const nodeFsError = (params: {
+  message: string
+  errno: number
+  code: string
+  syscall: string
+  path: string
+  dest?: string
+}): Error => {
+  const { message, ...fields } = params
+  return Object.assign(new Error(message), fields)
+}
+
+/** The EEXIST that link() raises when the staged temp file's target exists. */
+const linkTargetExistsError = (params: { tmpPath: string; target: string }): Error => {
+  return nodeFsError({
+    message: `EEXIST: file already exists, link '${params.tmpPath}' -> '${params.target}'`,
+    errno: -17,
+    code: "EEXIST",
+    syscall: "link",
+    path: params.tmpPath,
+    dest: params.target,
+  })
+}
 
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
 const NAME_ONE_BYTE_UNDER_LIMIT = `${"n".repeat(251)}.md`
@@ -268,12 +297,11 @@ describe("atomicWriteFileExclusive", () => {
   it("throws EEXIST and leaves existing content untouched when the target exists", async () => {
     const target = join(vault, "taken.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     // The no-clobber guard must not have modified the existing file.
     expect(await readFile(target, "utf8")).toBe("original\n")
   })
@@ -286,11 +314,11 @@ describe("atomicWriteFileExclusive", () => {
   it("leaves no .tmp staging file behind when the target already exists", async () => {
     const target = join(vault, "exists.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "body\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     expect(await readdir(vault)).toEqual(["exists.md"])
   })
 
@@ -308,9 +336,7 @@ describe("atomicWriteFileExclusive", () => {
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("failed to remove temp file", {
@@ -361,7 +387,15 @@ describe("atomicWriteFileExclusive", () => {
           },
           logger,
         ),
-      ).rejects.toMatchObject({ code: "EEXIST" })
+      ).rejects.toEqual(
+        nodeFsError({
+          message: `EEXIST: file already exists, open '${target}'`,
+          errno: -17,
+          code: "EEXIST",
+          syscall: "open",
+          path: target,
+        }),
+      )
       // The no-clobber guard must not have modified the existing file.
       expect(await readFile(target, "utf8")).toBe("original\n")
     })
@@ -1102,6 +1136,22 @@ describe("deleteNote", () => {
     await expect(readFile(join(vault, "ok.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  it("allows deletion in a folder whose name starts with a protected folder's name", async () => {
+    await mkdir(join(vault, "Secrets Archive"))
+    await writeFile(join(vault, "Secrets Archive/old.md"), "old", "utf8")
+    await deleteNote(
+      {
+        vaultPath: vault,
+        path: "Secrets Archive/old.md",
+        protectedPaths: ["Secrets"],
+        pruneEmptyFolders: false,
+        trashOption: "system",
+      },
+      logger,
+    )
+    await expect(readFile(join(vault, "Secrets Archive/old.md"))).rejects.toThrow(/ENOENT/)
+  })
+
   it("rejects a non-existent note with a vault-relative note-not-found error", async () => {
     await expect(
       deleteNote(
@@ -1249,8 +1299,68 @@ describe("deleteNote", () => {
     expect(await readFile(join(vault, "About Me/Principles.md"), "utf8")).toBe("protected")
   })
 
+  it("protects a folder whose stored name holds a no-break space", async () => {
+    // The folder readers return "Journal Log" with a plain space, while a
+    // folder created from an earlier setting can hold U+00A0 on disk.
+    const storedFolder = "Journal\u00A0Log"
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "Principles.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/Principles.md`,
+          protectedPaths: ["Journal Log"],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/Principles.md"`))
+    expect(await readFile(join(vault, storedFolder, "Principles.md"), "utf8")).toBe("protected")
+  })
+
+  it.each([
+    {
+      // loadConfig trims "Space End " from the env to "Space End".
+      label: "a stored name ending in a space, set without it",
+      storedFolder: "Space End ",
+      protectedFolder: "Space End",
+    },
+    {
+      // daily-notes.json keeps the spaces in a setting of " Journal ".
+      label: "a setting with edge spaces, stored without them",
+      storedFolder: "Journal",
+      protectedFolder: " Journal ",
+    },
+    {
+      // daily-notes.json keeps " /Journal"; the folder stored under that
+      // spelling (a "Journal" inside a folder named " ") stays protected.
+      label: "a whitespace-only name before it, set and stored the same",
+      storedFolder: " /Journal",
+      protectedFolder: " /Journal",
+    },
+  ])("protects a folder when $label", async ({ storedFolder, protectedFolder }) => {
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "keep.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/keep.md`,
+          protectedPaths: [protectedFolder],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/keep.md"`))
+    expect(await readFile(join(vault, storedFolder, "keep.md"), "utf8")).toBe("protected")
+  })
+
   describe("empty-folder prune", () => {
-    /** True when a folder still exists in the vault — used to assert pruning. */
     const folderExists = async (path: string): Promise<boolean> => {
       try {
         await stat(join(vault, path))
@@ -1260,8 +1370,8 @@ describe("deleteNote", () => {
       }
     }
 
-    const deleteWithPrune = (path: string) =>
-      deleteNote(
+    const deleteWithPrune = (path: string) => {
+      return deleteNote(
         {
           vaultPath: vault,
           path,
@@ -1271,6 +1381,7 @@ describe("deleteNote", () => {
         },
         logger,
       )
+    }
 
     it("leaves the parent folder in place when prune is off (Obsidian default)", async () => {
       await mkdir(join(vault, "Folder"))
@@ -1368,6 +1479,96 @@ describe("deleteNote", () => {
         error: `[Error]: ENOTDIR: not a directory, scandir '${join(vault, "NotADir")}'`,
       })
     })
+  })
+})
+
+describe("isProtectedPath", () => {
+  // The check folds more than letter case. Each extra fold may only widen what
+  // it protects, so every path a case-folded prefix match protects must stay
+  // protected; a fold that narrows the check fails here.
+  it("protects every path that a case-folded prefix match protects", () => {
+    const folders = [
+      "About Me",
+      "Journal",
+      "Area/Journal",
+      " Journal ",
+      "Journal/ ",
+      " /Journal",
+      "Space End ",
+      "Journal Log",
+      " ",
+      ".",
+    ]
+    const paths = [
+      "About Me/x.md",
+      "about me/x.md",
+      "About Me/ ",
+      "About Me/\u00A0",
+      "About Me/ /x.md",
+      "Journal/x.md",
+      "Journal/ ",
+      " /Journal/x.md",
+      "Area/Journal/x.md",
+      " Journal /x.md",
+      "Space End /x.md",
+      "Journal Log/ ",
+      " /x.md",
+      "Other/x.md",
+    ]
+    const isPrefixMatch = (folder: string, path: string): boolean => {
+      return caseFoldPath(path).startsWith(caseFoldPath(`${folder}/`))
+    }
+
+    const narrowed = folders.flatMap((folder) => {
+      const missedPaths = paths.filter((path) => {
+        return isPrefixMatch(folder, path) && !isProtectedPath({ path, protectedPaths: [folder] })
+      })
+      return missedPaths.map((path) => `${folder} -> ${path}`)
+    })
+
+    expect(narrowed).toEqual([])
+  })
+
+  // Each path's first name trims to its entry's first name, so these fail when
+  // the vault-root check runs on trimmed names or is removed.
+  it.each([
+    { label: "an empty vault-root entry", protectedFolder: "", path: " /x.md" },
+    { label: "a dot vault-root entry", protectedFolder: ".", path: " ./x.md" },
+    {
+      label: "an entry above the vault root",
+      protectedFolder: "../Journal",
+      path: " ../Journal/x.md",
+    },
+  ])("protects nothing for $label", ({ protectedFolder, path }) => {
+    expect(isProtectedPath({ path, protectedPaths: [protectedFolder] })).toBe(false)
+  })
+
+  it('protects the folder a setting written as " ../Journal" names', () => {
+    expect(isProtectedPath({ path: " ../Journal/x.md", protectedPaths: [" ../Journal"] })).toBe(
+      true,
+    )
+  })
+
+  it("protects only whitespace-named folders for an entry of whitespace-only names", () => {
+    // daily-notes.json keeps a folder setting of " ". Trimmed, the entry has
+    // no names left, and an entry with no names must not match every path.
+    const paths = [" /x.md", "Other/x.md", "x.md"]
+
+    const protectedResults = paths.map((path) => isProtectedPath({ path, protectedPaths: [" "] }))
+
+    expect(protectedResults).toEqual([true, false, false])
+  })
+
+  it("leaves a file named like a protected folder unprotected", () => {
+    // A case-sensitive filesystem can hold a file "journal" beside the
+    // protected folder "Journal"; only paths below the folder are protected.
+    const paths = ["journal", "Journal/x.md"]
+
+    const protectedResults = paths.map((path) => {
+      return isProtectedPath({ path, protectedPaths: ["Journal"] })
+    })
+
+    expect(protectedResults).toEqual([false, true])
   })
 })
 
@@ -1671,16 +1872,18 @@ describe("readTrashFileState", () => {
   })
 
   it("rejects with lstat's ENOENT when nothing is at the path", async () => {
-    // The sweep reads the error code to tell a missing file from a failed
-    // read. A partial match, because the error also carries a stack trace.
+    // The sweep reads the error code to tell a missing file from a failed read.
     const absentPath = join(vault, "absent.md")
 
-    await expect(readTrashFileState(absentPath)).rejects.toMatchObject({
-      message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
-      code: "ENOENT",
-      syscall: "lstat",
-      path: absentPath,
-    })
+    await expect(readTrashFileState(absentPath)).rejects.toEqual(
+      nodeFsError({
+        message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
+        errno: -2,
+        code: "ENOENT",
+        syscall: "lstat",
+        path: absentPath,
+      }),
+    )
   })
 })
 
@@ -3357,14 +3560,13 @@ describe("write size logging", () => {
       logger,
     )
 
-    // The merge ran and logged its own line, so the absence below is not a no-op
+    // The merge's own line is the only info line, so no replace line was logged
+    expect(infoSpy).toHaveBeenCalledTimes(1)
     expect(infoSpy).toHaveBeenCalledWith("updated properties", {
       path: "p.md",
       beforeBytes: 29,
       afterBytes: 44,
     })
-    // Any payload under this message would be wrong, so the match is deliberately open
-    expect(infoSpy).not.toHaveBeenCalledWith("replaced properties", expect.anything())
   })
 })
 

@@ -43,7 +43,6 @@ import {
   atomicWriteFile,
   atomicWriteFileExclusive,
   pruneEmptyParents,
-  toVaultRelativePath,
 } from "./vault-filesystem.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
@@ -57,6 +56,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
+import { toCanonicalVaultPath } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
 
 // ── Types ───────────────────────────────────────────────────────
@@ -966,7 +966,7 @@ const moveNote = async (
   })
   // The destination doesn't exist yet, so the file listing holds no other
   // spelling of it. This canonical form is final, unlike oldPath, which is
-  // rebound below to the listing's spelling.
+  // rebound below to the spelling allNotePaths lists for it.
   const newPath = resolveVaultRelativePath({
     vaultPath,
     notePath: params.newPath,
@@ -997,7 +997,8 @@ const moveNote = async (
       pathB: newPath,
     }))
 
-  // Guards use canonical spelling; file operations use the listing's spelling.
+  // Guards use the canonical spelling; file operations use the spelling
+  // allNotePaths lists.
   // A listed path skips the await, so an ordinary move takes its file locks
   // before moveNote returns its promise. A write the caller starts right after
   // then finds the files locked instead of racing the move.
@@ -1027,7 +1028,7 @@ const moveNote = async (
 
   while (true) {
     const resolvedBacklinkSources = backlinkSourcePaths.map((sourcePath) => {
-      const source = toVaultRelativePath(sourcePath)
+      const source = toCanonicalVaultPath(sourcePath)
       try {
         return { source, fullPath: resolveSafePath(vaultPath, source) }
       } catch (error) {
