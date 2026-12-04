@@ -185,8 +185,9 @@ export default defineConfig(
                 "**/setup/**",
                 "**/utils/**",
                 // A pure utils/ helper is re-allowed only when a parser needs it.
-                "!**/utils/is-record.js",
+                "!**/utils/batched-text.js",
                 "!**/utils/compare-utf8-bytes.js",
+                "!**/utils/is-record.js",
                 "**/logger.js",
               ],
               allowTypeImports: true,

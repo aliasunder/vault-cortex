@@ -10,8 +10,8 @@
 import { Buffer } from "node:buffer"
 import { posix } from "node:path"
 import parseEntities from "parse-entities"
+import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
-import { createTextJoiner, replaceAllInBatches } from "./batched-text.js"
 import { classifyLines } from "./lines.js"
 
 // ── Grammar (private) ───────────────────────────────────────────
