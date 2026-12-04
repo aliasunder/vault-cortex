@@ -93,7 +93,7 @@ src/
   __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, plain-spaces, batched-text
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, batched-text
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
@@ -969,14 +969,16 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   description.
 - **A `\` in an input that opens a file is a folder separator,** as
   Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
-  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool. A new tool
-  that opens a caller's path resolves it with `resolveSafePath`; one that
-  shares a reader with stored names, as `vault_read_file` shares `readAsset`
-  with PDF indexing, applies `toForwardSlashes` first. Names read from the
-  vault (a listing, the search index, a link scan) go through
-  `resolveStoredPath`, which keeps `\` as a character of the name. Index
-  lookups that open nothing (backlinks, outgoing links, `vault_list_tasks`'s
-  `path`, search folder filters) match the path as sent.
+  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
+  - A new tool that opens a caller's path resolves it with
+    `resolveSafePath`. A tool that shares a reader with stored names, as
+    `vault_read_file` shares `readAsset` with PDF indexing, applies
+    `toForwardSlashes` (`obsidian-markdown/vault-paths.ts`) first.
+  - Names read from the vault (a listing, the search index, a link scan) go
+    through `resolveStoredPath`, which keeps `\` as a character of the name.
+  - Index lookups that open nothing (backlinks, outgoing links,
+    `vault_list_tasks`'s `path`, search folder filters) match the path as
+    sent.
 
 ### Test conventions
 

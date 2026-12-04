@@ -45,10 +45,13 @@ import { assertNoControlCharacters } from "../../utils/assert-no-control-charact
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
-import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
+import {
+  toForwardSlashes,
+  toNormalizedPosixPath,
+  toPlainSpaces,
+} from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
-import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import {
   assertVisibleStoredPath,
   hiddenPathBlockedMessage,
@@ -221,7 +224,7 @@ const namesRootOrAbove = (folder: string): boolean => {
  *    dropped. The path's names are never dropped, so a file whose last name
  *    is only whitespace still counts as inside its folder.
  *  The folders must already be in toNormalizedPosixPath's spelling, from
- *  vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
+ *  vaultFolderName (config.ts) and normalizeFolderSetting (vault-paths.ts).
  *  The path is the caller's, from resolveVaultRelativePath, or the stored
  *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
  *  of its name. A vault-root entry ("" or ".") or one above the root

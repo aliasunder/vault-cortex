@@ -426,7 +426,7 @@ Link queries use a `links` table populated during indexing:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
    - bytes that are not UTF-8
 
-The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case, which turns a caller's `\` into `/` before it routes. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same traversal + hidden-path guards as notes (through `resolveStoredPath`, because the PDF child process also calls it with names from the vault to index them), rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
+The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case, which turns a caller's `\` into `/` before it routes. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same traversal + hidden-path guards as notes, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). `readAsset` runs those guards through `resolveStoredPath`, because the PDF child process also calls it with names read from the vault. The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
 
 `vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module:
 
@@ -1608,12 +1608,13 @@ Docker hardening, and durability seatbelts above.
   `resolveSafePath()`, `resolveStoredPath()`, PDF text reads, and memory
   updates and deletes; memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
-  validation reads `\` as `/`, then rejects absolute paths (`\etc` among
-  them), traversal (`..`), and blank names before they reach any file
-  operation. It stores the folder in the spelling the protected-path check
-  compares against, with `./`, `//` and `/./` collapsed by
-  `toNormalizedPosixPath` and no-break spaces turned into plain spaces, as
-  Obsidian names folders.
+  validation of the folder settings, before they reach any file operation.
+  - It reads `\` as `/`, then rejects absolute paths (`\etc` among them),
+    traversal (`..`) and blank names.
+  - It stores each folder in the spelling the protected-path check
+    compares: `./`, `//` and `/./` collapse, and no-break spaces become
+    plain spaces, as Obsidian names folders. These spelling rules live in
+    `obsidian-markdown/vault-paths.ts`.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and hidden
@@ -1628,9 +1629,10 @@ Docker hardening, and durability seatbelts above.
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
     daily folder setting adds none.
   - The canonical vault-relative path is compared against folder settings
-    that are canonical as well (`vaultFolderName`, `normalizeFolderSetting`),
-    so a folder configured as `./About Me` protects `About Me`. Both sides
-    are folded the same way first:
+    that are canonical as well (`vaultFolderName` for the environment
+    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    `daily-notes.json`), so a folder configured as `./About Me` protects
+    `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem
       is refused too;
     - no-break spaces, which read as plain spaces;

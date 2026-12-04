@@ -33,7 +33,7 @@ import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/f
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
-import { toForwardSlashes } from "../../utils/to-normalized-posix-path.js"
+import { toForwardSlashes } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
 
 /**
