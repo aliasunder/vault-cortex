@@ -244,7 +244,36 @@ describe("judgmentFileSchema", () => {
     })
 
     if (parsed.success) throw new Error("expected judgment validation to fail")
-    expect(parsed.error.issues.map((issue) => issue.path)).toEqual([["queries", 0, "max_rank"]])
+    expect(parsed.error.issues).toEqual([
+      {
+        origin: "number",
+        code: "too_small",
+        minimum: 1,
+        inclusive: true,
+        path: ["queries", 0, "max_rank"],
+        message: "Too small: expected number to be >=1",
+      },
+    ])
+  })
+
+  it("rejects a max_rank that is not a whole number", () => {
+    const parsed = judgmentFileSchema.safeParse({
+      ...baseJudgment,
+      queries: [
+        { id: "q1", class: "recall", query: "text", expected_any: ["a.md"], max_rank: 2.5 },
+      ],
+    })
+
+    if (parsed.success) throw new Error("expected judgment validation to fail")
+    expect(parsed.error.issues).toEqual([
+      {
+        expected: "int",
+        format: "safeint",
+        code: "invalid_type",
+        path: ["queries", 0, "max_rank"],
+        message: "Invalid input: expected int, received number",
+      },
+    ])
   })
 
   const filteredQuery = {

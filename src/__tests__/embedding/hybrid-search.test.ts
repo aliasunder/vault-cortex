@@ -96,13 +96,6 @@ const EXPECTED_MEMORY_ENTRIES = [
   },
 ]
 
-const memoryRecallSchema = z.object({
-  entries: z.array(
-    z.object({ file: z.string(), section: z.string(), date: z.string(), text: z.string() }),
-  ),
-  search_mode: z.enum(["hybrid", "fts"]),
-})
-
 type ServerHandle = Awaited<ReturnType<typeof startServer>>
 
 const logLineSchema = z.looseObject({
@@ -236,6 +229,18 @@ const rankingCases = judgment.queries.flatMap((judgmentQuery) => {
   return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
 })
 
+// The eval's precision class also fails a query whose top results hold files
+// it does not expect.
+const precisionCases = rankingCases.filter((rankingCase) => {
+  return rankingCase.judgmentQuery.class === "precision"
+})
+
+const judgmentSearchArgs = (judgmentQuery: JudgmentQuery, limit: number): SearchArgs => ({
+  query: judgmentQuery.query,
+  limit,
+  ...(judgmentQuery.filters ? { filters: judgmentQuery.filters } : {}),
+})
+
 describe("hybrid search with the embedding model and the reranker", () => {
   // let: beforeAll assigns both, and a server boot is too slow to repeat per test.
   let server: ServerHandle | undefined
@@ -274,11 +279,7 @@ describe("hybrid search with the embedding model and the reranker", () => {
     async ({ limit, judgmentQuery }) => {
       const { response, problems } = await searchVault({
         ...connected(),
-        args: {
-          query: judgmentQuery.query,
-          limit,
-          ...(judgmentQuery.filters ? { filters: judgmentQuery.filters } : {}),
-        },
+        args: judgmentSearchArgs(judgmentQuery, limit),
       })
       assertHealthyEvalResult({ queryId: judgmentQuery.id, searchResult: response, problems })
 
@@ -286,16 +287,25 @@ describe("hybrid search with the embedding model and the reranker", () => {
       const maxRank = maxRankFor(judgmentQuery)
       const diagnosis = `rank ${String(rank)}, max rank ${maxRank}, top results: ${topPaths(response).join(", ")}`
       expect(rankWithinMaxRank({ rank, maxRank }), diagnosis).toBe(true)
+    },
+  )
 
-      if (judgmentQuery.class === "precision") {
-        const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
-        const unexpectedFiles = countUnexpectedFilesInWindow(
-          response.results,
-          judgmentQuery,
-          pollutionWindow,
-        )
-        expect(unexpectedFiles, diagnosis).toBe(0)
-      }
+  it.each(precisionCases)(
+    "keeps unexpected files out of the top results for $id at limit $limit",
+    async ({ limit, judgmentQuery }) => {
+      const { response, problems } = await searchVault({
+        ...connected(),
+        args: judgmentSearchArgs(judgmentQuery, limit),
+      })
+      assertHealthyEvalResult({ queryId: judgmentQuery.id, searchResult: response, problems })
+
+      const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
+      const unexpectedFiles = countUnexpectedFilesInWindow(
+        response.results,
+        judgmentQuery,
+        pollutionWindow,
+      )
+      expect(unexpectedFiles, `top results: ${topPaths(response).join(", ")}`).toBe(0)
     },
   )
 
@@ -328,9 +338,17 @@ describe("hybrid search with the embedding model and the reranker", () => {
       name: "vault_memory_recall",
       args: { query: MEMORY_QUERY },
     })
-    const recall = memoryRecallSchema.parse(JSON.parse(textContent(toolResult)))
+    const recall: unknown = JSON.parse(textContent(toolResult))
 
-    expect(recall).toEqual({ entries: EXPECTED_MEMORY_ENTRIES, search_mode: "hybrid" })
+    // reranked: true rules out the fallback that keeps vector hits by distance
+    // alone when the reranker fails.
+    expect(recall).toEqual({
+      entries: EXPECTED_MEMORY_ENTRIES,
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 })
 

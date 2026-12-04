@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 
 import { describe, expect, it, onTestFinished } from "vitest"
 
@@ -42,8 +42,8 @@ const waitForPortToRefuse = async (port: number, timeoutMs: number): Promise<boo
 }
 
 /** A fresh temp folder, removed when the test finishes. */
-const makeTempFolder = async (prefix: string): Promise<string> => {
-  const folder = await mkdtemp(join(tmpdir(), prefix))
+const makeTempFolder = async (prefix: string, parentFolder = tmpdir()): Promise<string> => {
+  const folder = await mkdtemp(join(parentFolder, prefix))
   onTestFinished(() => rm(folder, { recursive: true, force: true }))
   return folder
 }
@@ -109,18 +109,43 @@ describe("startServer", () => {
     })
   }, 45_000)
 
+  it("links a model folder given relative to the working directory", async () => {
+    // The folder sits inside the working directory, so its relative path has
+    // no "..". A path out to the OS temp folder climbs to the filesystem root,
+    // so it reaches the same folder from the server's data folder too.
+    const cacheParent = join(process.cwd(), "node_modules", ".cache")
+    await mkdir(cacheParent, { recursive: true })
+    const modelCacheDir = await makeTempFolder("vc-harness-models-", cacheParent)
+    await writeFile(join(modelCacheDir, "model.onnx"), "weights")
+    const server = await startServer(
+      await freePort(),
+      {},
+      { modelCacheDir: relative(process.cwd(), modelCacheDir) },
+    )
+    onTestFinished(() => server.cleanup())
+
+    const modelThroughLink = await readFile(join(server.dataDir, "models", "model.onnx"), "utf8")
+
+    expect(modelThroughLink).toBe("weights")
+  }, 45_000)
+
   it("leaves the shared model folder and its files in place after cleanup", async () => {
     const modelCacheDir = await makeTempFolder("vc-harness-models-")
     await writeFile(join(modelCacheDir, "model.onnx"), "weights")
     const server = await startServer(await freePort(), {}, { modelCacheDir })
     onTestFinished(() => server.cleanup())
 
+    // Read through the link first, so the test fails if no link was made
+    // rather than passing because cleanup had nothing to follow.
+    const modelThroughLink = await readFile(join(server.dataDir, "models", "model.onnx"), "utf8")
+
     await server.cleanup()
 
     expect({
+      modelThroughLink,
       dataDirRemoved: !existsSync(server.dataDir),
       cachedModel: await readFile(join(modelCacheDir, "model.onnx"), "utf8"),
-    }).toEqual({ dataDirRemoved: true, cachedModel: "weights" })
+    }).toEqual({ modelThroughLink: "weights", dataDirRemoved: true, cachedModel: "weights" })
   }, 45_000)
 })
 
