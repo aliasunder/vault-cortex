@@ -99,9 +99,9 @@ const assertPathCanBeResolved = (notePath: string): void => {
  *  - paths longer than any filesystem accepts;
  *  - paths holding a NUL character, which no file name can hold;
  *  - traversal, and the vault root itself, which names no entry;
- *  - hidden paths (dot-prefixed segments, which Obsidian ignores), checked on
- *    the resolved relative path so "./" and "../" normalize first, and before
- *    any fs access so no existence leaks.
+ *  - hidden paths (a hidden name in any segment, which Obsidian ignores),
+ *    checked on the resolved relative path so "./" and "../" normalize first,
+ *    and before any fs access so no existence leaks.
  *  Internal ".obsidian/" config readers deliberately bypass this via direct
  *  readFile. */
 export const resolveStoredPath = (vaultPath: string, storedPath: string): string => {
@@ -1175,8 +1175,8 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
 /** Recursively walks the vault (or a folder within it) and returns the sorted
  *  vault-relative paths of every file of the requested kind — "note"
  *  (.md files) or "file" (everything else). The .md extension is the
- *  single definition of that boundary. Follows valid symlinks; hidden
- *  segments (any path part starting with ".") are skipped. */
+ *  single definition of that boundary. Follows valid symlinks; a path with a
+ *  hidden name in any segment is skipped. */
 const listVaultFilePaths = async (
   params: {
     vaultPath: string

@@ -1,7 +1,8 @@
 /** Reads the names a path's entries are stored under, so the path checks
  *  judge the entry a path opens rather than its spelling.
- *  - The checks are readVisibleStoredPath's hidden check,
- *    isInsideProtectedFolderEntry and the file tools' note checks.
+ *  - The checks are readVisibleStoredPath's hidden check, memory-store's
+ *    check of a memory file's stored name, isInsideProtectedFolderEntry and
+ *    the file tools' note checks.
  *  - Some mounts open one entry under several spellings, and only the folder
  *    listing holds the stored one.
  *  - Identities come from lstat, so a symlink is judged as the link itself
@@ -56,10 +57,10 @@ export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolea
 /** The name the folder lists for the entry the requested name opens.
  *  - An exactly listed name is the stored name.
  *  - Otherwise each listed name is compared by identity, case-fold-equal names
- *    first, until a visible (not dot-prefixed) name matches. A hard link gives
- *    one entry several names, and atomicWriteFileExclusive links a
- *    dot-prefixed temp name to its target, so a hidden match counts only when
- *    no visible name carries the identity.
+ *    first, until a visible name matches. A hard link gives one entry several
+ *    names, and atomicWriteFileExclusive links a dot-prefixed temp name to
+ *    its target, so a hidden match counts only when no visible name carries
+ *    the identity.
  *  - A listed name that disappears before its lstat is skipped.
  *  - Throws when no listed name carries the identity: the entry moved during
  *    the walk, or the mount reports inode 0. The message takes a filesystem

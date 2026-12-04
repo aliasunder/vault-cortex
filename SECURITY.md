@@ -91,7 +91,7 @@ mechanism-level detail.
   folder configured as
   `./About Me` or `Area\Journal` protects `About Me` or `Area/Journal`
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
-  escapes from the memory directory — and leading dots, which would
+  escapes from the memory directory — and hidden names, which would
   create hidden files
 - The trash retention sweep deletes only files it previously recorded,
   and only inside `.trash/`. It skips with a warning, instead of

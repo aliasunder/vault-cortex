@@ -1576,8 +1576,8 @@ Docker hardening, and durability seatbelts above.
     so a symlink is judged as the link. A name the parent folder lists
     exactly is the stored name; otherwise the listed names are compared by
     identity, case-fold-equal ones first, until a visible name matches.
-  - A dot-prefixed match counts only when no visible name carries the
-    identity, because a save links a dot-prefixed temp file to its target
+  - A hidden match counts only when no visible name carries the identity,
+    because a save links a dot-prefixed temp file to its target
     (`atomicWriteFileExclusive`).
   - A segment that does not exist yet, sits under a file or is longer than
     the filesystem allows keeps its requested spelling, and so does every
@@ -1612,8 +1612,8 @@ Docker hardening, and durability seatbelts above.
   Obsidian names folders.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
-  like `../../outside` cannot escape the memory directory — and leading
-  dots, which would create hidden files (memory paths are built via
+  like `../../outside` cannot escape the memory directory — and hidden
+  names, which would create hidden files (memory paths are built via
   `join`, bypassing `resolveSafePath`'s hidden-path guard). A name whose
   stored name is hidden gets the same refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
