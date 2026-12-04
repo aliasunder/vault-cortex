@@ -265,10 +265,14 @@ const toTrimmedFolderSetting = (folder: string): string => {
   return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
 }
 
-/** True when a folder on the stored path is the entry a protected folder
- *  setting opens, compared by device and inode. isProtectedPath compares
+/** True when the stored path sits in a protected folder, judged by the
+ *  entries the path opens. isProtectedPath on the caller's spelling compares
  *  names, and a mount can open one folder under names its fold keeps apart,
- *  so delete and move run both checks.
+ *  so delete and move run both checks. This one is true when either holds:
+ *  - The stored names pass isProtectedPath.
+ *  - A folder on the stored path is the entry a protected folder setting
+ *    opens, compared by device and inode.
+ *  For the second:
  *  - Only the stored path's folders count, never its final segment.
  *  - Each setting is looked up as written and as toTrimmedFolderSetting
  *    spells it, because isProtectedPath matches both spellings to one folder.
@@ -282,6 +286,14 @@ export const isInsideProtectedFolderEntry = async (params: {
   protectedPaths: readonly string[]
 }): Promise<boolean> => {
   const { names, identities } = params.storedPath
+
+  // A folder can be stored under a name the name check matches to its
+  // setting while no lookup of the setting opens it, so the identity
+  // comparison below would find nothing.
+  if (isProtectedPath({ path: names.join("/"), protectedPaths: params.protectedPaths })) {
+    return true
+  }
+
   const folderCount = names.length - 1
   const existingFolderIdentities = identities.slice(0, folderCount)
 

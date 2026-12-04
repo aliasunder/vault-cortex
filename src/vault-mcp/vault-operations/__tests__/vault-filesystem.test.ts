@@ -1837,6 +1837,16 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(isProtected).toBe(true)
   })
 
+  it("matches an alias of a protected folder stored under a name only the name check matches to its setting", async () => {
+    // isProtectedPath reads a no-break space as a plain one, but no lookup of
+    // "About Me" opens this folder.
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+
+    expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
+  })
+
   it("does not match a path in a folder that is not protected", async () => {
     await createProtectedFixtures()
 
@@ -4960,6 +4970,19 @@ describe("guards on the entry a path opens", () => {
       new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
     )
     expect(await readFile(join(vault, "About Me", "keep.md"), "utf8")).toBe("keep")
+  })
+
+  it("deleteNote refuses an alias of a protected folder whose stored name differs from its setting and leaves the note", async () => {
+    // isProtectedPath reads a no-break space as a plain one, but no lookup of
+    // "About Me" opens this folder.
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+
+    await expect(deleteNote(deleteOptions("alias-of-about-me/keep.md"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
+    )
+    expect(await readFile(join(vault, "About Me", "keep.md"), "utf8")).toBe("keep")
   })
 
   it("deleteAsset refuses an alias of a protected folder and leaves the file", async () => {
