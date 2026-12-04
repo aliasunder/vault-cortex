@@ -50,7 +50,7 @@ to get started.
    npm run build
    ```
 
-   Before pushing, run the same npm checks as CI's `checks` job:
+   Run the same npm checks as CI's `checks` job with:
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
