@@ -510,7 +510,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(3)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("warns and continues when sync fails and the memory layer is disabled", () => {
@@ -521,7 +521,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("warns and continues when the memory layer is disabled via the 0 spelling", () => {
@@ -532,7 +532,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("treats MEMORY_ENABLED case-insensitively, matching config.ts asBool", () => {
@@ -543,7 +543,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("exits 1 without syncing when VAULT_PATH does not exist", () => {
@@ -595,7 +595,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("trims MEMORY_DIR whitespace, matching config.ts normalization", () => {
@@ -610,7 +610,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it("reads a backslash in MEMORY_DIR as a folder separator, matching config.ts", () => {
@@ -624,7 +624,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   it.each([
@@ -642,7 +642,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(0)
-    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + WARN_AND_CONTINUE)
   })
 
   // -- Sync-state vault guard (recorded local files + vault without content) --
