@@ -2501,6 +2501,42 @@ describe("hybridSearch — ranking tuning", () => {
     ])
   })
 
+  it("gives the reranker a name-only file's title, since its snippet is empty", async () => {
+    const capturingReranker = {
+      rerankPairs: vi.fn((_query: string, documents: readonly string[]) => {
+        return Promise.resolve(documents.map(() => 0))
+      }),
+    }
+    const nameIndex = createSearchIndex(":memory:", createHybridMockEmbedder(), capturingReranker, {
+      fileToolsEnabled: true,
+    })
+    await seedNoteAndFile(nameIndex)
+    nameIndex.upsertNonMdFile("docs/deployment-guide.png", 300)
+    nameIndex.upsertFileNameOnly(
+      { filePath: "docs/deployment-guide.png", fileStat: testStat(3000, 300) },
+      logger,
+    )
+
+    const { results } = await nameIndex.hybridSearch({ query: "deployment guide" }, logger)
+
+    const resultPaths = results.map((result) => result.path)
+    expect(resultPaths.toSorted()).toEqual([
+      "docs/deployment-guide.png",
+      "docs/guide.txt",
+      "notes/career.md",
+    ])
+    const documentByPath: Readonly<Record<string, string>> = {
+      "docs/deployment-guide.png": "deployment-guide",
+      "docs/guide.txt": `guide\n\n${FILE_CONTENT}`,
+      // The chunk keeps the body's leading newline after the title prefix.
+      "notes/career.md": "Career\n\n\nCareer goals and aspirations.",
+    }
+    expect(capturingReranker.rerankPairs).toHaveBeenCalledExactlyOnceWith(
+      "deployment guide",
+      resultPaths.map((path) => documentByPath[path]),
+    )
+  })
+
   it("cuts a file result's prefixed document to 32,768 code points before the reranker reads it", async () => {
     const capturingReranker = {
       rerankPairs: vi.fn((_query: string, documents: readonly string[]) => {

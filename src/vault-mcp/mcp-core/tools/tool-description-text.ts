@@ -25,11 +25,12 @@ export const formatServedSentencesLine = (gatedSentences: readonly string[]): st
 export const formatExtensionsOfKind = (kind: FileKind): string =>
   getExtensionsOfKind(kind).join("/")
 
-/** The file kinds vault_search indexes by content. vault_search,
- *  vault_read_file and vault_list_files all name them through this one phrase,
- *  so their descriptions cannot list different kinds. The text kind is named
- *  by its extensions alone, because the file tools call any UTF-8 file a text
- *  file, and search has no row for a file of an extension outside this list. */
+/** The file kinds vault_search indexes by content; every other file is found by
+ *  its name only. vault_search, vault_read_file and vault_list_files all name
+ *  them through this one phrase, so their descriptions cannot list different
+ *  kinds. The text kind is named by its extensions alone, because the file
+ *  tools call any UTF-8 file a text file, and search reads the content of only
+ *  these extensions. */
 export const SEARCHED_FILE_KINDS_TEXT = `canvases, PDFs, HTML pages (${formatExtensionsOfKind("html")}, visible text only), scripts (${formatExtensionsOfKind("script")}), and ${formatExtensionsOfKind("text")} files`
 
 /** The save rules every body-editing tool opens with. A properties-block
@@ -105,6 +106,11 @@ export const CONCURRENT_WRITE_RETRY_ERROR_ENTRY =
  *  listing, and the caller can list around it. */
 export const LISTING_FILESYSTEM_ERROR_ENTRY =
   '- "ENAMETOOLONG: …" or another filesystem error — the message names the folder it could not read, and what to do; until then, pass a folder outside it'
+
+/** The Errors entry of a listing tool that filters by glob: a glob still
+ *  matching at the deadline, or one waiting behind too many others, is refused. */
+export const GLOB_TIMEOUT_ERROR_ENTRY =
+  '- "glob matching timed out" — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry.'
 
 /** The Errors entry of a tool that reads stored index rows back through the
  *  parsers in search-helpers.ts: a SQLite engine failure or a row the server

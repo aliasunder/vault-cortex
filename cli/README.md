@@ -12,7 +12,8 @@ agent hybrid search, task management, structured memory, and read/write
 access to your Obsidian vault — including its images, PDFs, canvases,
 web pages, scripts, and data files — see the
 [full feature overview](https://github.com/aliasunder/vault-cortex#what-you-get).
-Search covers the first 100 KB or 500 pages of each PDF's text. The server
+Search covers the first 100 KB or 500 pages of each PDF's text, and finds
+images and other files by the words in their names. The server
 runs as a Docker container; this CLI scaffolds the config and
 manages the container so you don't have to.
 
