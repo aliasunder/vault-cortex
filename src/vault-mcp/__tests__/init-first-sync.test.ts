@@ -105,6 +105,8 @@ type GateRun = {
   syncCalls: number
   /** Obsidian config directory the script resolved. */
   configDir: string
+  /** The VAULT_PATH the script ran with. */
+  vaultPath: string
   /** Every `ob` invocation, in order (subcommand + args). */
   obCalls: string[]
   /** Every `s6-setuidgid` invocation as "<user> <command>". */
@@ -401,6 +403,7 @@ const runGateScript = (options: GateRunOptions): GateRun => {
     stderr: result.stderr,
     syncCalls: obCalls.filter((obCall) => obCall === "sync").length,
     configDir,
+    vaultPath,
     obCalls,
     setuidgidCalls: readLoggedCalls(setuidgidCallLogPath),
     activeStateDbPath,
@@ -415,6 +418,40 @@ describe("init-first-sync gate script", () => {
   const WARN_AND_CONTINUE =
     "[obsidian-sync] WARNING: First sync did not complete — starting services anyway.\n" +
     "[obsidian-sync] Continuous sync will keep retrying; check the network and your Obsidian Sync login if this persists.\n"
+
+  const attemptLine = (attempt: number): string => {
+    return `[obsidian-sync] First sync (attempt ${attempt}/3) — waiting for completion before starting services...\n`
+  }
+
+  const SYNC_COMPLETE = "[obsidian-sync] First sync complete.\n"
+
+  const MEMORY_FOLDER_REFUSAL =
+    "[obsidian-sync] ERROR: First sync failed and the memory folder ('About Me') has not synced yet.\n" +
+    "[obsidian-sync] Refusing to start: the MCP server would create memory template files\n" +
+    "[obsidian-sync] that sync could push over your real notes once it recovers.\n" +
+    "[obsidian-sync] Check the network and your Obsidian Sync login — the container's restart policy retries.\n"
+
+  const emptyVaultRefusal = (configDir: string): string => {
+    return (
+      "[obsidian-sync] ERROR: The vault is empty but this device has previously synced.\n" +
+      "[obsidian-sync] Starting sync in this state would cause the sync engine to interpret\n" +
+      "[obsidian-sync] every previously-synced file as a local deletion, pushing mass\n" +
+      "[obsidian-sync] deletions to all connected devices.\n" +
+      "[obsidian-sync] To restore the vault: re-attach the vault volume or restore from backup.\n" +
+      "[obsidian-sync] If you emptied the vault on purpose, this stop is expected.\n" +
+      "[obsidian-sync] Re-register the device as below. A fresh device downloads the empty vault without deleting anything.\n" +
+      `[obsidian-sync] To start fresh: remove the Obsidian config directory (${configDir} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT) to re-register the device.\n`
+    )
+  }
+
+  /** Keeps only the script's own lines. A shell's cd error or a Node stack
+   *  trace can come first, and its wording varies by shell and machine. */
+  const scriptLinesFrom = (output: string): string => {
+    const scriptLines = output.split("\n").filter((outputLine) => {
+      return outputLine.startsWith("[obsidian-sync] ")
+    })
+    return scriptLines.map((scriptLine) => `${scriptLine}\n`).join("")
+  }
 
   it("skips the first sync in setup mode, before the vault directory check", () => {
     // With no vault directory and no setup mode, the cd fails and the
@@ -436,7 +473,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("retries and succeeds when a later attempt completes", () => {
@@ -444,7 +481,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(2)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + attemptLine(2) + SYNC_COMPLETE)
   })
 
   it("refuses to start when sync fails and the memory folder has not synced", () => {
@@ -452,10 +489,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(3)
-    expect(run.stderr).toContain(
-      "ERROR: First sync failed and the memory folder ('About Me') has not synced yet.",
-    )
-    expect(run.stderr).toContain("Refusing to start")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + MEMORY_FOLDER_REFUSAL)
   })
 
   it("refuses on a content-warm vault whose memory folder has not synced", () => {
@@ -469,7 +503,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(1)
-    expect(run.stderr).toContain("Refusing to start")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + MEMORY_FOLDER_REFUSAL)
   })
 
   it("still refuses when only hidden entries arrived before the failure", () => {
@@ -480,7 +514,7 @@ describe("init-first-sync gate script", () => {
     })
 
     expect(run.status).toBe(1)
-    expect(run.stderr).toContain("Refusing to start")
+    expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + MEMORY_FOLDER_REFUSAL)
   })
 
   it.each([
@@ -555,7 +589,10 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: Failed to change directory to VAULT_PATH=")
+    // The shell prints its own cd error first, worded differently by each sh.
+    expect(scriptLinesFrom(run.stderr)).toBe(
+      `[obsidian-sync] ERROR: Failed to change directory to VAULT_PATH='${run.vaultPath}'.\n`,
+    )
   })
 
   it("retries three times and refuses when VAULT_NAME is unset and the memory folder is absent", () => {
@@ -656,15 +693,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
-    expect(run.stderr).toContain("If you emptied the vault on purpose, this stop is expected.")
-    expect(run.stderr).toContain(
-      "Re-register the device as below. A fresh device downloads the empty vault without deleting anything.",
-    )
-    expect(run.stderr).toContain("To start fresh: remove the Obsidian config directory (")
-    expect(run.stderr).toContain(
-      " — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT) to re-register the device.",
-    )
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("refuses when the vault holds only the Sync client's own .obsidian/.sync.lock and a prior sync completed", () => {
@@ -677,7 +706,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("refuses when the vault has only a non-Obsidian dotfile and a prior sync completed", () => {
@@ -690,7 +719,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("allows sync when the vault holds only synced Obsidian config and a prior sync completed", () => {
@@ -703,7 +732,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("allows sync when the vault holds a hidden non-lock entry under .obsidian/ and a prior sync completed", () => {
@@ -716,7 +745,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("allows sync when the vault has a note inside a folder and a prior sync completed", () => {
@@ -731,7 +760,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("refuses when only empty folders remain and a prior sync completed", () => {
@@ -746,7 +775,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("refuses when a dotfile inside a folder is the only file and a prior sync completed", () => {
@@ -762,7 +791,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("allows sync on a fresh device with an empty vault (no sync state)", () => {
@@ -770,7 +799,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("allows sync on a device whose sync state records zero files when the vault is empty", () => {
@@ -782,7 +811,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   // The guard reads every store under the sync root, not just the first or
@@ -798,7 +827,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("refuses to sync when only the first of two stores records files and the vault is empty", () => {
@@ -811,7 +840,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("allows sync when two stores both record zero files and the vault is empty", () => {
@@ -824,7 +853,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("allows sync when the record holds only folder rows and the vault is empty", () => {
@@ -840,7 +869,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.syncCalls).toBe(1)
-    expect(run.stdout).toContain("[obsidian-sync] First sync complete.")
+    expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
 
   it("refuses to sync when file rows sit beside folder rows and the vault is empty", () => {
@@ -853,7 +882,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("refuses to sync when the sync state exists but cannot be read", () => {
@@ -865,8 +894,10 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain(
-      `ERROR: Could not read this device's sync state under ${join(run.configDir, "obsidian-headless", "sync")}.`,
+    // Node prints the failed read's stack first, and its file paths vary.
+    expect(scriptLinesFrom(run.stderr)).toBe(
+      `[obsidian-sync] ERROR: Could not read this device's sync state under ${join(run.configDir, "obsidian-headless", "sync")}.\n` +
+        "[obsidian-sync] Refusing to sync without knowing which files this device has already synced.\n",
     )
   })
 
@@ -882,8 +913,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
-    expect(run.stderr).toContain(`remove the Obsidian config directory (${run.configDir} —`)
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   it("fires the guard regardless of VAULT_NAME", () => {
@@ -891,7 +921,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.syncCalls).toBe(0)
-    expect(run.stderr).toContain("ERROR: The vault is empty but this device has previously synced.")
+    expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
   // -- Never-downloaded files (queued before each attempt) --------------------
@@ -1344,7 +1374,7 @@ describe("init-first-sync gate script", () => {
     )
     // Node prints the thrown error's stack before the script's own lines, and
     // the stack's file paths vary, so only the script's lines are pinned.
-    expect(run.stderr).toContain(
+    expect(scriptLinesFrom(run.stderr)).toBe(
       `[obsidian-sync] ERROR: Could not check the queued downloads for edits made on this device (${run.activeStateDbPath}).\n` +
         "[obsidian-sync] Refusing to sync: without that step, a pull-only sync could overwrite those edits, and Obsidian Sync keeps no copy of them.\n",
     )
