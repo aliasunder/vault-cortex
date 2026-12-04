@@ -12,12 +12,18 @@ import type { ToolName } from "./mcp-core/tool-registry.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
+/** Matches the no-break spaces (U+00A0, U+202F) that Obsidian's normalizePath
+ *  turns into plain spaces when it names a folder. */
+const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
+
 /** Validates a trimmed vault folder name and returns it in the spelling the
  *  protected-folder check compares note paths against, so `./About Me`
  *  protects `About Me`:
  *  - An empty, blank or absolute name, or one with a `..` segment, is refused.
  *  - `\` reads as `/`, as Obsidian reads it.
- *  - Trailing slashes drop, and `./`, `//` and `/./` collapse. */
+ *  - Trailing slashes drop, and `./`, `//` and `/./` collapse.
+ *  - No-break spaces become plain spaces, so a name pasted from formatted
+ *    text names the folder Obsidian created. */
 const vaultFolderName = z
   .string()
   .min(1, "folder name cannot be empty")
@@ -33,7 +39,7 @@ const vaultFolderName = z
   )
   // Collapsing runs after the refusals, so "a/../b" is refused for its ".."
   // instead of collapsing to "b" first.
-  .transform(toNormalizedPosixPath)
+  .transform((folder) => toNormalizedPosixPath(folder).replace(NO_BREAK_SPACE_RE, " "))
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */

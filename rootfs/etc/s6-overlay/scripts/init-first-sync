@@ -368,12 +368,17 @@ queued_downloads_remaining() {
 }
 
 # Mirrors how config.ts reads these two settings — keep them in lockstep:
-# - MEMORY_DIR: whitespace trimmed and a backslash read as a folder separator;
-#   empty or whitespace-only means "About Me". config.ts also collapses ./, //
-#   and /./, which the -d check below resolves to the same folder.
+# - MEMORY_DIR: no-break spaces (U+00A0, U+202F) read as plain spaces, then
+#   whitespace trimmed and a backslash read as a folder separator; empty or
+#   whitespace-only means "About Me". config.ts also collapses ./, // and /./,
+#   which the -d check below resolves to the same folder.
 # - MEMORY_ENABLED: case-insensitive, default true; "false" or "0" turns it
 #   off (env-var's asBool).
-MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s|\\|/|g')
+NO_BREAK_SPACE=$(printf '\302\240')
+NARROW_NO_BREAK_SPACE=$(printf '\342\200\257')
+MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" \
+  | sed "s/$NO_BREAK_SPACE/ /g;s/$NARROW_NO_BREAK_SPACE/ /g" \
+  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s|\\|/|g')
 MEMORY_DIR="${MEMORY_DIR:-About Me}"
 MEMORY_ENABLED=$(printf '%s' "${MEMORY_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')
 MEMORY_IS_ENABLED=true

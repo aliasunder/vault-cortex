@@ -1567,7 +1567,8 @@ Docker hardening, and durability seatbelts above.
   them), traversal (`..`), and blank names before they reach any file
   operation. It stores the folder in the spelling the protected-path check
   compares against, with `./`, `//` and `/./` collapsed by
-  `toNormalizedPosixPath`.
+  `toNormalizedPosixPath` and no-break spaces turned into plain spaces, as
+  Obsidian names folders.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading

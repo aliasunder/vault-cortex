@@ -111,6 +111,8 @@ describe("loadConfig", () => {
       { label: "a backslash separator", input: "Area\\Memory", expected: "Area/Memory" },
       { label: "a /./ segment", input: "Area/./Memory", expected: "Area/Memory" },
       { label: "a trailing /.", input: "Memory/.", expected: "Memory" },
+      { label: "a no-break space", input: "Journal\u00A0Log", expected: "Journal Log" },
+      { label: "a narrow no-break space", input: "Journal\u202FLog", expected: "Journal Log" },
     ])("reads $label in the canonical spelling", ({ input, expected }) => {
       const config = loadConfig({ MEMORY_DIR: input })
       expect(config.memoryDir).toBe(expected)
@@ -184,6 +186,7 @@ describe("loadConfig", () => {
       { label: "repeated slashes", input: "Area//Journal", expected: "Area/Journal" },
       { label: "a backslash separator", input: "Area\\Journal", expected: "Area/Journal" },
       { label: "a /./ segment", input: "Area/./Journal", expected: "Area/Journal" },
+      { label: "a no-break space", input: "Daily\u00A0Notes", expected: "Daily Notes" },
     ])("reads $label in the canonical spelling", ({ input, expected }) => {
       const config = loadConfig({ DAILY_NOTES_FOLDER: input })
       expect(config.dailyNotesFolder).toBe(expected)
@@ -343,13 +346,14 @@ describe("loadConfig", () => {
 
     it("reads every entry in the canonical spelling", () => {
       const config = loadConfig({
-        PROTECTED_PATHS: "./Secrets,Area//Journal,Area\\Archive,Area/./Inbox",
+        PROTECTED_PATHS: "./Secrets,Area//Journal,Area\\Archive,Area/./Inbox,Old\u202FNotes",
       })
       expect(config.protectedPathsOverride).toEqual([
         "Secrets",
         "Area/Journal",
         "Area/Archive",
         "Area/Inbox",
+        "Old Notes",
       ])
     })
   })

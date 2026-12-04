@@ -627,6 +627,24 @@ describe("init-first-sync gate script", () => {
     expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
   })
 
+  it.each([
+    { label: "a no-break space", memoryDir: "Journal\u00A0Log" },
+    { label: "a narrow no-break space", memoryDir: "Journal\u202FLog" },
+    { label: "a trailing no-break space", memoryDir: "Journal Log\u00A0" },
+  ])("reads $label in MEMORY_DIR as config.ts does", ({ memoryDir }) => {
+    // config.ts loads each of these as "Journal Log", the folder Obsidian
+    // creates; a check of the literal name would refuse to start.
+    const run = runGateScript({
+      syncOutcomes: [1],
+      vaultName: "Test",
+      memoryDir,
+      vaultDirs: ["Journal Log"],
+    })
+
+    expect(run.status).toBe(0)
+    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+  })
+
   // -- Sync-state vault guard (recorded local files + vault without content) --
 
   it("refuses to sync when the vault is empty but the device recorded synced files", () => {
