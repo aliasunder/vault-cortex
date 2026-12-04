@@ -65,9 +65,9 @@ mechanism-level detail.
 - `resolveSafePath()` rejects absolute paths — every path input is
   vault-relative, so a spelling anchored at the filesystem root
   (`/vault/Note.md`) throws before any filesystem access
-- `resolveSafePath()` resolves then prefix-checks every path a client
-  sends, and `resolveStoredPath()` applies the same checks to a name a tool
-  or the PDF indexer takes from a listing, the search index or a link scan —
+- Every path a client sends, and every name a tool or the PDF indexer takes
+  from a listing, the search index or a link scan, is resolved then
+  prefix-checked (`resolveSafePath()` and `resolveStoredPath()`) —
   `../../etc/passwd` throws before any filesystem access
 - A path longer than any Linux filesystem accepts (more than 4,095 bytes)
   is refused before path resolution or a write lock sees it — a note, file
@@ -86,8 +86,8 @@ mechanism-level detail.
   environment variable or `.obsidian/daily-notes.json` sets them, so a
   folder configured as `./About Me` or `Area\Journal` protects `About Me`
   or `Area/Journal`. Separators, `.` segments, repeated slashes, no-break
-  spaces and whitespace at either end of a name all fold to that spelling.
-  The `vaultFolderName` Zod schema rejects `..`, absolute paths and blank
+  spaces and whitespace at either end of a name all fold to that spelling
+- The `vaultFolderName` Zod schema rejects `..`, absolute paths and blank
   names in the environment settings at config parse time
 - Memory file names reject `/`, `\` and hidden names; the separators would
   allow `../../outside`-style escapes from the memory directory
