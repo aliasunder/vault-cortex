@@ -292,7 +292,7 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
 - **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. The server also collapses the file's `.` and `..` segments, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root
-- **Folder from `DAILY_NOTES_FOLDER`:** `/` is the vault root; any other value is validated as a vault folder name, so `./` loads as `.`
+- **Folder from `DAILY_NOTES_FOLDER`:** `/` or `./` is the vault root; any other value is validated as a vault folder name
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`

@@ -47,7 +47,7 @@ import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-le
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
-import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
+import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -143,8 +143,7 @@ export const resolveVaultRelativePath = (params: {
   // resolveSafePath is called for its safety guards; its absolute result is
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
-  const relativePath = relative(resolve(params.vaultPath), resolvedPath)
-  return toForwardSlashes(relativePath)
+  return relative(resolve(params.vaultPath), resolvedPath)
 }
 
 /** Refuses a markdown note where a non-markdown file is expected, the one

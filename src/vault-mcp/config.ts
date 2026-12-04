@@ -40,9 +40,14 @@ const vaultFolderName = z
 const VAULT_ROOT_FOLDER_RE = /^[\\/]+$/
 
 /** Parses DAILY_NOTES_FOLDER. "/", the value Obsidian saves for the vault
- *  root, loads as ""; anything else must be a vault folder name. */
+ *  root, and a value that collapses to "." (such as "./") load as "", as the
+ *  daily-notes.json reader reads them; anything else must be a vault folder
+ *  name. */
 const parseDailyNotesFolder = (folder: string): string => {
-  return VAULT_ROOT_FOLDER_RE.test(folder) ? "" : vaultFolderName.parse(folder)
+  if (VAULT_ROOT_FOLDER_RE.test(folder)) return ""
+
+  const folderName = vaultFolderName.parse(folder)
+  return folderName === "." ? "" : folderName
 }
 
 /** Splits a comma-separated env value into its entries.
