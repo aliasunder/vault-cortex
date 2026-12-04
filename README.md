@@ -402,7 +402,7 @@ Vault Cortex writes to personal notes — the file safety layer is built to prev
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. The default does not protect daily notes kept in the vault root or in the **Default location for new notes** folder, as [Daily notes](#daily-notes) explains.
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
 - **Injection prevention** — search queries are parameterized and FTS5-sanitized, and vault content in prompts is wrapped as data with closing-tag escaping to prevent tag-breakout injection.
-- **Container hardening** — a non-root user, a PID 1 init, a digest-pinned base image and no package managers in the runtime image.
+- **Container hardening** — a non-root user, a PID 1 init, a digest-pinned base image and no Node.js package managers in the runtime image.
 
 See [ARCHITECTURE.md → Data Integrity](./ARCHITECTURE.md#data-integrity) for the mechanism behind each guarantee and [SECURITY.md → Runtime Hardening](./SECURITY.md#runtime-hardening) for how each part of the server is hardened.
 

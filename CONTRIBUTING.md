@@ -56,8 +56,8 @@ to get started.
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
    ```
 
-`npm test` runs the default suite (the CLI PTY, remote-boot and embedding
-tiers have their own `npm run test:*` commands): unit tests for individual modules, and
+`npm test` runs the default suite (the CLI PTY and remote-boot tiers have
+their own `npm run test:*` commands): unit tests for individual modules, and
 integration tests that boot a real server as a child process and call
 every tool and prompt over real HTTP. The integration tests verify that
 each config combination serves the correct tool surface, that auth
