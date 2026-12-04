@@ -131,6 +131,11 @@ const bodyWithoutProperties = (fileContent: string): string => {
   return fileContent.slice(fileContent.indexOf("\n---\n") + "\n---\n".length).trim()
 }
 
+/** A memory file name whose first visible character is a dot, so it is hidden
+ *  though its first character is not one. Built from the code point so no
+ *  invisible literal hides in the source. */
+const HIDDEN_NAME_AFTER_INVISIBLE_CHARACTER = `${String.fromCodePoint(0xfeff)}.Secret.md`
+
 /** The all-files read of the two fixtures, in alphabetical order. */
 const ALL_FILES_READ = [
   bodyWithoutProperties(OPINIONS_MD),
@@ -169,15 +174,20 @@ describe("getMemory", () => {
   // A pre-existing hidden file on disk (created outside the server) must not
   // leak through the concatenate-all read — the enumeration filter, not just
   // the explicit-name rejection, is what excludes it.
-  it("excludes a pre-existing hidden memory file from the all-files read", async () => {
+  it("excludes pre-existing hidden memory files from the all-files read", async () => {
     await writeFile(
       join(vault, "About Me", ".secret.md"),
       "# Hidden\n\nleaked-fixture-content\n",
       "utf8",
     )
+    await writeFile(
+      join(vault, "About Me", HIDDEN_NAME_AFTER_INVISIBLE_CHARACTER),
+      "# Hidden\n\nleaked-fixture-content\n",
+      "utf8",
+    )
     const result = await getMemory({ vaultPath: vault }, logger)
     // The read returns the two visible files and nothing else, so it ran and
-    // left the hidden file out.
+    // left the hidden files out.
     expect(result).toBe(ALL_FILES_READ)
   })
 
@@ -2453,8 +2463,13 @@ describe("listMemoryFiles", () => {
     expect(readFile).toHaveBeenCalledTimes(17)
   })
 
-  it("excludes a pre-existing hidden memory file from the outlines", async () => {
+  it("excludes pre-existing hidden memory files from the outlines", async () => {
     await writeFile(join(vault, "About Me", ".secret.md"), "# Hidden\n", "utf8")
+    await writeFile(
+      join(vault, "About Me", HIDDEN_NAME_AFTER_INVISIBLE_CHARACTER),
+      "# Hidden\n",
+      "utf8",
+    )
     const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
     expect(outlines.map((outline) => outline.file)).toEqual(["Opinions", "Principles"])
   })
@@ -2822,8 +2837,13 @@ describe("listMemoryFileNames", () => {
     expect(names).toEqual(["Opinions", "Principles"])
   })
 
-  it("excludes a pre-existing hidden memory file", async () => {
+  it("excludes pre-existing hidden memory files", async () => {
     await writeFile(join(vault, "About Me/.secret.md"), "# Hidden\n", "utf8")
+    await writeFile(
+      join(vault, "About Me", HIDDEN_NAME_AFTER_INVISIBLE_CHARACTER),
+      "# Hidden\n",
+      "utf8",
+    )
     const names = await listMemoryFileNames({ vaultPath: vault }, logger)
     expect(names).toEqual(["Opinions", "Principles"])
   })

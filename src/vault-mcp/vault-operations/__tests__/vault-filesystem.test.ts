@@ -1840,9 +1840,9 @@ describe("isInsideProtectedFolderEntry", () => {
   it("matches an alias of a protected folder stored under a name only the name check matches to its setting", async () => {
     // isProtectedPath reads a no-break space as a plain one, but no lookup of
     // "About Me" opens this folder.
-    await mkdir(join(vault, "About Me"), { recursive: true })
-    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
-    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+    await mkdir(join(vault, "About\u00a0Me"), { recursive: true })
+    await writeFile(join(vault, "About\u00a0Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About\u00a0Me")]]))
 
     expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
   })
@@ -4848,6 +4848,19 @@ describe("guards on the entry a path opens", () => {
     }
   }
 
+  it("readNote reports a spelling no listed name carries before reading", async () => {
+    await mkdir(join(vault, "Projects"), { recursive: true })
+    await writeFile(join(vault, "Projects", "Plan.md"), "plan", "utf8")
+    stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
+
+    await expect(readNote({ vaultPath: vault, path: "projects/Plan.md" }, logger)).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "projects/Plan.md"), "utf8")
+  })
+
   it("readNote refuses an alias of a hidden folder before reading", async () => {
     await createAliasedFixtures()
 
@@ -4975,14 +4988,14 @@ describe("guards on the entry a path opens", () => {
   it("deleteNote refuses an alias of a protected folder whose stored name differs from its setting and leaves the note", async () => {
     // isProtectedPath reads a no-break space as a plain one, but no lookup of
     // "About Me" opens this folder.
-    await mkdir(join(vault, "About Me"), { recursive: true })
-    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
-    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+    await mkdir(join(vault, "About\u00a0Me"), { recursive: true })
+    await writeFile(join(vault, "About\u00a0Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About\u00a0Me")]]))
 
     await expect(deleteNote(deleteOptions("alias-of-about-me/keep.md"), logger)).rejects.toThrow(
       new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
     )
-    expect(await readFile(join(vault, "About Me", "keep.md"), "utf8")).toBe("keep")
+    expect(await readFile(join(vault, "About\u00a0Me", "keep.md"), "utf8")).toBe("keep")
   })
 
   it("deleteAsset refuses an alias of a protected folder and leaves the file", async () => {

@@ -4824,9 +4824,11 @@ describe("moveNote — guards on the entry a path opens", () => {
   const setupDailyNotesStoredApart = async () => {
     const vaultSetup = setupVault()
     const { vault, writeFixture } = vaultSetup
-    await writeFixture("Daily Notes/keep.md", "keep\n")
+    await writeFixture("Daily\u00a0Notes/keep.md", "keep\n")
     await writeFixture("Open/note.md", "note\n")
-    stubLstatAliases(new Map([[join(vault, "alias-of-daily-notes"), join(vault, "Daily Notes")]]))
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-daily-notes"), join(vault, "Daily\u00a0Notes")]]),
+    )
     return vaultSetup
   }
 
@@ -4836,7 +4838,7 @@ describe("moveNote — guards on the entry a path opens", () => {
     await expect(
       moveNote({ oldPath: "alias-of-daily-notes/keep.md", newPath: "Open/moved.md" }),
     ).rejects.toThrow(new Error('cannot move protected path "alias-of-daily-notes/keep.md"'))
-    expect(await noteExists("Daily Notes/keep.md")).toBe(true)
+    expect(await noteExists("Daily\u00a0Notes/keep.md")).toBe(true)
     expect(await noteExists("Open/moved.md")).toBe(false)
   })
 
@@ -4847,6 +4849,6 @@ describe("moveNote — guards on the entry a path opens", () => {
       moveNote({ oldPath: "Open/note.md", newPath: "alias-of-daily-notes/moved.md" }),
     ).rejects.toThrow(new Error('cannot move into protected path "alias-of-daily-notes/moved.md"'))
     expect(await noteExists("Open/note.md")).toBe(true)
-    expect(await noteExists("Daily Notes/moved.md")).toBe(false)
+    expect(await noteExists("Daily\u00a0Notes/moved.md")).toBe(false)
   })
 })
