@@ -82,8 +82,8 @@ mechanism-level detail.
   environment variable or `.obsidian/daily-notes.json` sets them, so a
   folder configured as `./About Me` or `Area\Journal` protects `About Me`
   or `Area/Journal`. Separators, `.` segments, repeated slashes, no-break
-  spaces and whitespace at either end of a name all fold to that spelling.
-  The `vaultFolderName` Zod schema rejects `..`, absolute paths and blank
+  spaces and whitespace at either end of a name all fold to that spelling
+- The `vaultFolderName` Zod schema rejects `..`, absolute paths and blank
   names in the environment settings at config parse time
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
   escapes from the memory directory — and leading dots, which would
