@@ -4365,9 +4365,7 @@ describe("readAsset", () => {
     const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff])
     await writeFile(join(vault, "photo.PNG"), bytes)
     const asset = await readAsset({ vaultPath: vault, path: "photo.PNG", maxBytes: 1024 }, logger)
-    expect(asset.buffer.equals(bytes)).toBe(true)
-    expect(asset.bytes).toBe(6)
-    expect(asset.extension).toBe(".png")
+    expect(asset).toEqual({ buffer: bytes, bytes: 6, extension: ".png" })
   })
 
   it("reports the extension of the file read, not of a trailing dot segment", async () => {
