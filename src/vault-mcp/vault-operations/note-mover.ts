@@ -37,7 +37,7 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import {
-  resolveListedPath,
+  resolveStoredPath,
   resolveSafePath,
   resolveVaultRelativePath,
   isProtectedPath,
@@ -709,7 +709,7 @@ const listedSpellingForAliasedPath = async (params: {
 
   if (!listedSpelling) return params.path
 
-  const listedStats = await statOrNull(resolveListedPath(params.vaultPath, listedSpelling))
+  const listedStats = await statOrNull(resolveStoredPath(params.vaultPath, listedSpelling))
   const namesSameFile = listedStats !== null && isSameFile(listedStats, inputStats)
   return namesSameFile ? listedSpelling : params.path
 }
@@ -874,7 +874,7 @@ const discoverBacklinksFromFilesystem = async (
     concurrency: REWRITE_CONCURRENCY,
     mapper: async (candidatePath): Promise<string | null> => {
       try {
-        const fullPath = resolveListedPath(params.vaultPath, candidatePath)
+        const fullPath = resolveStoredPath(params.vaultPath, candidatePath)
         const content = await readFile(fullPath, "utf8")
         // Skip files whose text can't contain a link — a cheap substring
         // pre-filter before the full parse below.
@@ -1010,7 +1010,7 @@ const moveNote = async (
         allNotePaths,
       })
 
-  const oldFullPath = resolveListedPath(vaultPath, oldPath)
+  const oldFullPath = resolveStoredPath(vaultPath, oldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)
 
   // ── Backlink verification + retry loop ──────────────────────────
@@ -1031,7 +1031,7 @@ const moveNote = async (
     // name as the vault stores it; a "\" in one is part of the name.
     const resolvedBacklinkSources = backlinkSourcePaths.map((source) => {
       try {
-        return { source, fullPath: resolveListedPath(vaultPath, source) }
+        return { source, fullPath: resolveStoredPath(vaultPath, source) }
       } catch (error) {
         logger.error("note move aborted: could not resolve a backlink source path", {
           source,

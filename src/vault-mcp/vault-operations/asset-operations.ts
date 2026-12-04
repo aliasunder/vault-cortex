@@ -310,9 +310,10 @@ const readAssetContent = async (
   logger: Logger,
 ): Promise<AssetReadResult> => {
   const { raw, startLine, limit } = params
-  // readAsset and the PDF extractor read a path as written, because PDF
-  // indexing passes them names from the vault. A caller's "\" is a folder
-  // separator, so it becomes "/" here, before the two branch.
+  // readAsset reads a path as a stored name, because the PDF extraction child
+  // also calls it with names from the vault to index them. A client's "\" is a
+  // folder separator, so it becomes "/" here, before either branch reads the
+  // file.
   const path = toForwardSlashes(params.path)
   const fileKind = getFileKind(path)
   const isPdfTextRead = fileKind === "pdf" && !raw
