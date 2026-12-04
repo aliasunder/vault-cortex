@@ -674,6 +674,71 @@ const resolveNoteTitle = (params: {
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
 }
 
+/** The statements over the file_content tables, which exist only while file tools are on. Each
+ *  file_content_fts row has its file_content row's rowid, as the comment above upsertNotesStmt
+ *  explains. */
+const prepareFileContentStatements = (db: Database.Database) => {
+  return {
+    upsertRow: db.prepare<
+      {
+        path: string
+        title: string
+        content: string
+        folder: string
+        mtime: number
+        bytes: number
+      },
+      { rowid: number }
+    >(
+      `INSERT INTO file_content (path, title, content, folder, mtime, bytes)
+       VALUES (@path, @title, @content, @folder, @mtime, @bytes)
+       ON CONFLICT (path) DO UPDATE SET
+         title = excluded.title, content = excluded.content, folder = excluded.folder,
+         mtime = excluded.mtime, bytes = excluded.bytes
+       RETURNING rowid`,
+    ),
+    deleteRow: db.prepare<[string], { rowid: number }>(
+      `DELETE FROM file_content WHERE path = ? RETURNING rowid`,
+    ),
+    deleteFtsRow: db.prepare<[number]>(`DELETE FROM file_content_fts WHERE rowid = ?`),
+    insertFtsRow: db.prepare<[number, string, string, string]>(
+      `INSERT INTO file_content_fts (rowid, path, title, content) VALUES (?, ?, ?, ?)`,
+    ),
+    // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
+    // sees every in-folder match, not just those that rank inside the candidate
+    // window vault-wide; callers bind "%" when no folder filter applies.
+    searchFts: db.prepare<
+      [number, string, string, number],
+      {
+        path: string
+        title: string
+        folder: string
+        mtime: number
+        bytes: number
+        snippet: string
+      }
+    >(
+      `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
+              snippet(file_content_fts, 2, '', '', '...', ?) as snippet
+       FROM file_content_fts
+       JOIN file_content fc ON fc.path = file_content_fts.path
+       WHERE file_content_fts MATCH ?
+         AND fc.path LIKE ? ESCAPE '\\'
+       ORDER BY rank, fc.path LIMIT ?`,
+    ),
+    selectMetadata: db.prepare<
+      [string],
+      {
+        path: string
+        title: string
+        folder: string
+        mtime: number
+        bytes: number
+      }
+    >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?"),
+  }
+}
+
 // ── Factory ─────────────────────────────────────────────────────
 
 export const createSearchIndex = (
@@ -1195,77 +1260,7 @@ export const createSearchIndex = (
   }
 
   // ── File content prepared statements (conditional on fileToolsEnabled) ──
-  // Each file_content_fts row has its file_content row's rowid, as the comment
-  // above upsertNotesStmt explains.
-  const upsertFileContentStmt = fileToolsEnabled
-    ? db.prepare<
-        {
-          path: string
-          title: string
-          content: string
-          folder: string
-          mtime: number
-          bytes: number
-        },
-        { rowid: number }
-      >(
-        `INSERT INTO file_content (path, title, content, folder, mtime, bytes)
-         VALUES (@path, @title, @content, @folder, @mtime, @bytes)
-         ON CONFLICT (path) DO UPDATE SET
-           title = excluded.title, content = excluded.content, folder = excluded.folder,
-           mtime = excluded.mtime, bytes = excluded.bytes
-         RETURNING rowid`,
-      )
-    : null
-  const deleteFileContentStmt = fileToolsEnabled
-    ? db.prepare<[string], { rowid: number }>(
-        `DELETE FROM file_content WHERE path = ? RETURNING rowid`,
-      )
-    : null
-  const deleteFileContentFtsStmt = fileToolsEnabled
-    ? db.prepare<[number]>(`DELETE FROM file_content_fts WHERE rowid = ?`)
-    : null
-  const insertFileContentFtsStmt = fileToolsEnabled
-    ? db.prepare<[number, string, string, string]>(
-        `INSERT INTO file_content_fts (rowid, path, title, content) VALUES (?, ?, ?, ?)`,
-      )
-    : null
-  // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
-  // sees every in-folder match, not just those that rank inside the candidate
-  // window vault-wide; callers bind "%" when no folder filter applies.
-  const searchFileContentFtsStmt = fileToolsEnabled
-    ? db.prepare<
-        [number, string, string, number],
-        {
-          path: string
-          title: string
-          folder: string
-          mtime: number
-          bytes: number
-          snippet: string
-        }
-      >(
-        `SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-                snippet(file_content_fts, 2, '', '', '...', ?) as snippet
-         FROM file_content_fts
-         JOIN file_content fc ON fc.path = file_content_fts.path
-         WHERE file_content_fts MATCH ?
-           AND fc.path LIKE ? ESCAPE '\\'
-         ORDER BY rank, fc.path LIMIT ?`,
-      )
-    : null
-  const selectFileContentMetadataStmt = fileToolsEnabled
-    ? db.prepare<
-        [string],
-        {
-          path: string
-          title: string
-          folder: string
-          mtime: number
-          bytes: number
-        }
-      >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?")
-    : null
+  const fileContentStatements = fileToolsEnabled ? prepareFileContentStatements(db) : null
 
   /** Pending embeddings retain their source write's symbol because content and mtime can repeat.
    *  - upsertNote and upsertFileContent replace the path's symbol after successful writes.
@@ -1794,7 +1789,7 @@ export const createSearchIndex = (
 
     db.transaction(() => {
       // The FTS statements exist only when fileToolsEnabled is on.
-      if (upsertFileContentStmt && deleteFileContentFtsStmt && insertFileContentFtsStmt) {
+      if (fileContentStatements) {
         const contentToIndex = fileTextToIndexedText({
           filePath: params.filePath,
           fileText: params.rawContent,
@@ -1818,7 +1813,7 @@ export const createSearchIndex = (
         // The FTS row indexes the title too, so a row with no content is still
         // found by the words of the file's name.
         const title = basename(params.filePath, posix.extname(params.filePath))
-        const upsertedRow = upsertFileContentStmt.get({
+        const upsertedRow = fileContentStatements.upsertRow.get({
           path: params.filePath,
           title,
           content: truncatedContent,
@@ -1829,8 +1824,13 @@ export const createSearchIndex = (
 
         // RETURNING yields the inserted or updated row on every upsert.
         if (!upsertedRow) throw new Error(`file content upsert returned no row: ${params.filePath}`)
-        deleteFileContentFtsStmt.run(upsertedRow.rowid)
-        insertFileContentFtsStmt.run(upsertedRow.rowid, params.filePath, title, truncatedContent)
+        fileContentStatements.deleteFtsRow.run(upsertedRow.rowid)
+        fileContentStatements.insertFtsRow.run(
+          upsertedRow.rowid,
+          params.filePath,
+          title,
+          truncatedContent,
+        )
       }
 
       // A canvas's links feed backlinks and the graph, which do not depend on fileToolsEnabled.
@@ -1860,7 +1860,7 @@ export const createSearchIndex = (
     logger.debug("indexed file content", {
       path: params.filePath,
       links: canvasLinks.fileCardPaths.length + canvasLinks.textCardLinks.length,
-      fts: Boolean(upsertFileContentStmt),
+      fts: Boolean(fileContentStatements),
     })
     return sourceVersion
   }
@@ -1900,9 +1900,9 @@ export const createSearchIndex = (
   /** Removes a file's FTS content, graph links, chunks and vectors, invalidating pending embeds. */
   const removeFileContent = (params: { filePath: string }, logger: Logger): void => {
     db.transaction(() => {
-      const deletedRow = deleteFileContentStmt?.get(params.filePath)
+      const deletedRow = fileContentStatements?.deleteRow.get(params.filePath)
 
-      if (deletedRow) deleteFileContentFtsStmt?.run(deletedRow.rowid)
+      if (deletedRow) fileContentStatements?.deleteFtsRow.run(deletedRow.rowid)
       removeFileChunksAndVectors(params.filePath)
       deleteLinksStmt.run(params.filePath)
     })()
@@ -3620,7 +3620,7 @@ export const createSearchIndex = (
           knnInFileStmt: memoryKnnInFileStmt,
         }
       : null,
-    fileContentFts: searchFileContentFtsStmt ? { searchStmt: searchFileContentFtsStmt } : null,
+    fileContentFts: fileContentStatements ? { searchStmt: fileContentStatements.searchFts } : null,
     fileContentVector:
       fileContentKnnSearchStmt && fileContentKnnSearchInFolderStmt
         ? {
@@ -3629,7 +3629,7 @@ export const createSearchIndex = (
             selectFirstFileChunkStmt,
           }
         : null,
-    selectFileContentMetadataStmt,
+    selectFileContentMetadataStmt: fileContentStatements?.selectMetadata ?? null,
   }
 
   /** Binds the query context as the first argument of a query function,
