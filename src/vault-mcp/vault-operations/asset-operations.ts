@@ -7,6 +7,7 @@ import {
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
   resolveSafePath,
+  resolveStoredPath,
   vaultFs,
 } from "./vault-filesystem.js"
 import { buildTextResult, requestsLineWindow, describePdfOpenFailure } from "./asset-text.js"
@@ -319,10 +320,10 @@ const readAssetContent = async (
 
   // The kind comes from the file the read opens, as readAsset's extension
   // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
-  // resolveSafePath refuses an over-long path before resolving it, because
+  // resolveStoredPath refuses an over-long path before resolving it, because
   // collapsing dot segments in a crafted path costs time that grows with the
   // square of its length.
-  const fileKind = getFileKind(resolveSafePath(params.vaultPath, path))
+  const fileKind = getFileKind(resolveStoredPath(params.vaultPath, path))
   const isPdfTextRead = fileKind === "pdf" && !raw
 
   if (isPdfTextRead) return params.pdfExtractor.readText({ path, startLine, limit }, logger)
