@@ -34,6 +34,7 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
   readTrashFileState,
@@ -42,6 +43,8 @@ import {
   tempSavePath,
   trashDomainLockKey,
 } from "../vault-filesystem.js"
+import { readStoredPath } from "../stored-path.js"
+import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
@@ -1697,6 +1700,54 @@ describe("isProtectedPath", () => {
     })
 
     expect(protectedResults).toEqual([false, true])
+  })
+})
+
+describe("isInsideProtectedFolderEntry", () => {
+  /** Writes `About Me/keep.md` and `Open/x.md`, with "About Me" protected. */
+  const createProtectedFixtures = async (): Promise<void> => {
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    await mkdir(join(vault, "Open"), { recursive: true })
+    await writeFile(join(vault, "Open", "x.md"), "x", "utf8")
+  }
+
+  const isInsideAboutMe = async (relativePath: string): Promise<boolean> => {
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, relativePath),
+    })
+    return isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["About Me"],
+    })
+  }
+
+  it("matches a path through an unlisted alias of a protected folder", async () => {
+    await createProtectedFixtures()
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+
+    expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
+  })
+
+  it("does not match a path in a folder that is not protected", async () => {
+    await createProtectedFixtures()
+
+    expect(await isInsideAboutMe("Open/x.md")).toBe(false)
+  })
+
+  it("does not match a protected folder named as the path's final segment", async () => {
+    await createProtectedFixtures()
+
+    expect(await isInsideAboutMe("About Me")).toBe(false)
+  })
+
+  it("matches no folder on a mount that reports inode 0", async () => {
+    await createProtectedFixtures()
+    stubZeroInodes()
+
+    expect(await isInsideAboutMe("Open/x.md")).toBe(false)
   })
 })
 

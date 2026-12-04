@@ -1,0 +1,135 @@
+/** Reads the names a path's entries are stored under, so the hidden, protected
+ *  and note checks judge the entry a path opens rather than its spelling. A
+ *  case-insensitive, Unicode-folding or FAT-family mount can open one entry
+ *  under several spellings, and only the folder listing holds the stored one.
+ *  Identities come from lstat, so a symlink is judged as the link itself and
+ *  never by what it points at. */
+import { lstat, readdir } from "node:fs/promises"
+import { join, relative, resolve } from "node:path"
+import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import { isErrnoException } from "../../utils/is-errno-exception.js"
+
+/** One entry's device and inode, read as bigints so no two compare equal by
+ *  rounding. */
+export type EntryIdentity = Readonly<{ dev: bigint; ino: bigint }>
+
+/** A path's names as the vault stores them. */
+export type StoredPath = Readonly<{
+  /** One name per segment. A segment that does not exist yet keeps the
+   *  spelling the caller sent, and so does every segment after it. */
+  names: readonly string[]
+  /** The identity of each existing segment, in order: the first
+   *  `identities.length` names exist. */
+  identities: readonly EntryIdentity[]
+}>
+
+/** The entry's identity, or null when nothing is there (ENOENT) or a folder in
+ *  the path is a file (ENOTDIR). Any other error propagates. */
+export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
+  try {
+    const stats = await lstat(path, { bigint: true })
+    return { dev: stats.dev, ino: stats.ino }
+  } catch (error) {
+    if (isErrnoException(error, "ENOENT") || isErrnoException(error, "ENOTDIR")) return null
+    throw error
+  }
+}
+
+/** True when both identities name one entry. Some mounts report inode 0 for
+ *  every entry, so an inode of 0 matches nothing. */
+export const isSameEntry = (first: EntryIdentity, second: EntryIdentity): boolean => {
+  const hasInode = first.ino !== 0n
+  return hasInode && first.ino === second.ino && first.dev === second.dev
+}
+
+/** The name the folder lists for the entry the requested name opens.
+ *  - An exactly listed name is the stored name.
+ *  - Otherwise each listed name is compared by identity, case-fold-equal names
+ *    first, until a visible (not dot-prefixed) name matches. A hard link gives
+ *    one entry several names, and the server's own exclusive writes link a
+ *    dot-prefixed temp name to their target, so a hidden match counts only
+ *    when no visible name carries the identity.
+ *  - A listed name that disappears before its lstat is skipped.
+ *  - Throws an ENOENT-form refusal when no listed name carries the identity:
+ *    the entry moved during the walk, or the mount reports inode 0. */
+const findStoredName = async (params: {
+  folderPath: string
+  requestedName: string
+  identity: EntryIdentity
+  quotedPath: string
+}): Promise<string> => {
+  const { folderPath, requestedName, identity } = params
+  const listedNames = await readdir(folderPath)
+
+  if (listedNames.includes(requestedName)) return requestedName
+
+  const foldedName = caseFoldPath(requestedName)
+  const isCaseVariant = (listedName: string): boolean => caseFoldPath(listedName) === foldedName
+  const candidateNames = [
+    ...listedNames.filter(isCaseVariant),
+    ...listedNames.filter((listedName) => !isCaseVariant(listedName)),
+  ]
+  const hiddenMatches: string[] = []
+
+  // Sequential, so the scan stops at the first visible match. The scan runs
+  // only for a spelling the folder does not list.
+  for (const candidateName of candidateNames) {
+    const candidateIdentity = await readIdentityOrNull(join(folderPath, candidateName))
+
+    if (!candidateIdentity || !isSameEntry(identity, candidateIdentity)) continue
+    if (!candidateName.startsWith(".")) return candidateName
+    hiddenMatches.push(candidateName)
+  }
+
+  const [hiddenMatch] = hiddenMatches
+
+  if (hiddenMatch) return hiddenMatch
+  throw new Error(
+    `ENOENT: "${params.quotedPath}" matches no name its folder lists; use the spelling a listing returns`,
+  )
+}
+
+/** Walks a path from the vault root, one segment at a time, and returns each
+ *  existing segment's stored name and identity. `fullPath` is a path
+ *  resolveSafePath or resolveStoredPath returned; errors quote it relative to
+ *  the vault root. A folder listing that fails propagates its error. */
+export const readStoredPath = async (params: {
+  vaultPath: string
+  fullPath: string
+}): Promise<StoredPath> => {
+  const vaultRoot = resolve(params.vaultPath)
+  const quotedPath = relative(vaultRoot, params.fullPath)
+  const requestedNames = quotedPath.split("/")
+  const storedNames: string[] = []
+  const identities: EntryIdentity[] = []
+
+  // Each stored name sets the folder the next segment is listed in, so the
+  // segments are read in order.
+  for (const [index, requestedName] of requestedNames.entries()) {
+    const folderPath = join(vaultRoot, ...storedNames)
+    const identity = await readIdentityOrNull(join(folderPath, requestedName))
+
+    if (!identity) {
+      return { names: [...storedNames, ...requestedNames.slice(index)], identities }
+    }
+    storedNames.push(await findStoredName({ folderPath, requestedName, identity, quotedPath }))
+    identities.push(identity)
+  }
+  return { names: storedNames, identities }
+}
+
+/** readStoredPath, refusing a path whose stored names hold a hidden segment
+ *  with the hidden-path error resolveStoredPath gives a hidden spelling. */
+export const readVisibleStoredPath = async (params: {
+  vaultPath: string
+  fullPath: string
+}): Promise<StoredPath> => {
+  const storedPath = await readStoredPath(params)
+
+  if (hasHiddenPathSegment(storedPath.names.join("/"))) {
+    const quotedPath = relative(resolve(params.vaultPath), params.fullPath)
+    throw new Error(`hidden path blocked: "${quotedPath}" targets a hidden file or folder`)
+  }
+  return storedPath
+}

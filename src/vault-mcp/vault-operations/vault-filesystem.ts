@@ -49,6 +49,8 @@ import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
 import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
+import { isSameEntry, readIdentityOrNull } from "./stored-path.js"
+import type { EntryIdentity, StoredPath } from "./stored-path.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -191,6 +193,12 @@ const isInsideFolderNames = (params: {
  *  setting names no folder inside the vault. */
 const ROOT_OR_ABOVE_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
 
+/** True when a folder setting's first name puts it at the vault root or above. */
+const namesRootOrAbove = (folder: string): boolean => {
+  const [firstFolderName = ""] = folder.split("/")
+  return ROOT_OR_ABOVE_FIRST_NAMES.has(firstFolderName)
+}
+
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes). Both sides are folded the same way, name by name:
  *  - Letter case is folded, so a case-aliased spelling can't slip past the
@@ -215,15 +223,13 @@ export const isProtectedPath = (params: {
 }): boolean => {
   const pathNames = foldNamesForProtectedCheck(params.path)
   const isUnderFolder = (folder: string): boolean => {
-    const [firstFolderName = ""] = folder.split("/")
-
     // - The names below are trimmed, so a vault folder named " ", " ." or " .."
     //   would match a root or above-root entry, and nothing in that folder
     //   could be deleted or moved. This return drops such an entry before any
     //   name is compared.
     // - The entry's first name is read untrimmed, so an entry naming the vault
     //   folder " ." still protects it.
-    if (ROOT_OR_ABOVE_FIRST_NAMES.has(firstFolderName)) return false
+    if (namesRootOrAbove(folder)) return false
 
     const folderNames = foldNamesForProtectedCheck(folder)
     const nonEmptyFolderNames = folderNames.filter(Boolean)
@@ -233,6 +239,39 @@ export const isProtectedPath = (params: {
     )
   }
   return params.protectedPaths.some(isUnderFolder)
+}
+
+/** True when a folder on the stored path is the entry a protected folder
+ *  setting opens, compared by device and inode. isProtectedPath compares
+ *  names, and a mount can open one folder under names its fold keeps apart,
+ *  so delete and move run both checks.
+ *  - Only the stored path's folders count, never its final segment.
+ *  - A setting at the vault root or above is skipped, as isProtectedPath
+ *    skips it, and so is a protected folder that does not exist.
+ *  - Both sides come from lstat, so a symlinked folder is compared as the
+ *    link, never as its target. */
+export const isInsideProtectedFolderEntry = async (params: {
+  vaultPath: string
+  storedPath: StoredPath
+  protectedPaths: readonly string[]
+}): Promise<boolean> => {
+  const { names, identities } = params.storedPath
+  const folderIdentities = identities.slice(0, names.length - 1)
+
+  if (folderIdentities.length === 0) return false
+
+  const vaultRoot = resolve(params.vaultPath)
+  const protectedFolders = params.protectedPaths.filter((folder) => !namesRootOrAbove(folder))
+  const protectedIdentities = await Promise.all(
+    protectedFolders.map((folder) => readIdentityOrNull(join(vaultRoot, folder))),
+  )
+  const isProtectedFolderIdentity = (folderIdentity: EntryIdentity): boolean => {
+    return protectedIdentities.some(
+      (protectedIdentity) =>
+        protectedIdentity !== null && isSameEntry(protectedIdentity, folderIdentity),
+    )
+  }
+  return folderIdentities.some(isProtectedFolderIdentity)
 }
 
 /**
