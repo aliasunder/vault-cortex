@@ -171,6 +171,65 @@ describe("moveNote — file relocation", () => {
   })
 })
 
+describe("moveNote — a backslash in a backlink source's stored name", () => {
+  // A Linux tool can store "\" inside a name. The source "a\b.md" sits at the
+  // vault root beside a folder note "a/b.md" that does not link to the target,
+  // so reading the "\" as a separator would rewrite or scan the wrong note.
+  const writeLiteralSourceAndDecoy = async (
+    writeFixture: (path: string, content: string) => Promise<void>,
+  ): Promise<void> => {
+    await writeFixture("Target.md", "Target body.\n")
+    await writeFixture("a\\b.md", "See [[Target]].\n")
+    await writeFixture("a/b.md", "Unrelated.\n")
+  }
+
+  it("rewrites the stored name the search index reports as a source", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeLiteralSourceAndDecoy(writeFixture)
+
+    const result = await moveNote({
+      oldPath: "Target.md",
+      newPath: "Moved.md",
+      backlinkSources: ["a\\b.md"],
+    })
+
+    expect(result).toEqual({
+      moved_to: "Moved.md",
+      links_updated: 1,
+      updated_notes: ["a\\b.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("a\\b.md")).toBe("See [[Moved]].\n")
+    expect(await readNote("a/b.md")).toBe("Unrelated.\n")
+  })
+
+  it("finds and rewrites the stored name when the index has not reported it", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeLiteralSourceAndDecoy(writeFixture)
+
+    const result = await moveNote({ oldPath: "Target.md", newPath: "Moved.md" })
+
+    expect(result).toEqual({
+      moved_to: "Moved.md",
+      links_updated: 1,
+      updated_notes: ["a\\b.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("a\\b.md")).toBe("See [[Moved]].\n")
+    expect(await readNote("a/b.md")).toBe("Unrelated.\n")
+  })
+
+  it("moves a note named with the separator spelling of its folder path", async () => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Inbox/Draft.md", "Body.\n")
+
+    await moveNote({ oldPath: "Inbox\\Draft.md", newPath: "Done\\Draft.md" })
+
+    expect(await noteExists("Inbox/Draft.md")).toBe(false)
+    expect(await readNote("Done/Draft.md")).toBe("Body.\n")
+  })
+})
+
 describe("moveNote — link rewriting forms", () => {
   it("rewrites a bare wikilink on rename", async () => {
     const { writeFixture, moveNote, readNote } = setupVault()

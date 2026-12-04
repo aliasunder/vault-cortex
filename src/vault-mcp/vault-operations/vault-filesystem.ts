@@ -48,7 +48,7 @@ import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
-import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
+import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -83,7 +83,9 @@ const assertPathCanBeResolved = (notePath: string): void => {
   assertPathHasNoNul(notePath)
 }
 
-/** Resolves a note path within the vault. It throws on:
+/** Resolves a path read from the vault (a listing, the search index, a link
+ *  scan) as written, so a "\" stays a character of the name, as Linux stores
+ *  it. A caller's path goes through resolveSafePath instead. It throws on:
  *  - absolute paths;
  *  - paths longer than any filesystem accepts;
  *  - paths holding a NUL character, which no file name can hold;
@@ -93,7 +95,7 @@ const assertPathCanBeResolved = (notePath: string): void => {
  *    any fs access so no existence leaks.
  *  Internal ".obsidian/" config readers deliberately bypass this via direct
  *  readFile. */
-export const resolveSafePath = (vaultPath: string, notePath: string): string => {
+export const resolveListedPath = (vaultPath: string, notePath: string): string => {
   assertPathCanBeResolved(notePath)
 
   const vaultRoot = resolve(vaultPath)
@@ -119,6 +121,14 @@ export const resolveSafePath = (vaultPath: string, notePath: string): string => 
   }
 
   return resolvedPath
+}
+
+/** Resolves a caller's path within the vault with resolveListedPath's checks,
+ *  after reading every "\" as a folder separator, as Obsidian does. So
+ *  "Projects\Plan.md" names "Projects/Plan.md" for every tool, "\etc\x.md" is
+ *  refused as absolute, and errors quote the path with "/" separators. */
+export const resolveSafePath = (vaultPath: string, notePath: string): string => {
+  return resolveListedPath(vaultPath, toForwardSlashes(notePath))
 }
 
 /** The canonical vault-relative form of a note path, the form prefix guards
@@ -233,8 +243,10 @@ export const isProtectedPath = (params: {
  * The delete/move that triggered the prune has already succeeded, so a failure
  * to remove a folder (permissions, a race, a vanished dir) is logged and ends
  * the walk rather than thrown — it never fails the tool call. An unsafe `path`
- * throws resolveSafePath's absolute/length/NUL/traversal/hidden error before any folder
- * is touched.
+ * throws resolveListedPath's absolute/length/NUL/traversal/hidden error before
+ * any folder is touched. `path` is read as written: callers pass a canonical
+ * path, the move's listed spelling or a trash row, and a "\" in a stored name
+ * must not move the walk to another folder.
  * Returns the number of folders removed.
  */
 export const pruneEmptyParents = async (
@@ -242,7 +254,7 @@ export const pruneEmptyParents = async (
   logger: Logger,
 ): Promise<number> => {
   const vaultRoot = resolve(params.vaultPath)
-  const start = dirname(resolveSafePath(params.vaultPath, params.path))
+  const start = dirname(resolveListedPath(params.vaultPath, params.path))
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
     // Stop at the vault root (never remove it) and defend against the
@@ -1174,12 +1186,15 @@ const listAssets = async (
  *  files as notes, not bytes. The stat-before-read cap guards memory, and the
  *  read itself goes through a handle with a buffer bounded by that stat plus
  *  one sentinel byte — a file that grows between stat and read (a sync race)
- *  is rejected instead of ballooning memory or serving torn content. */
+ *  is rejected instead of ballooning memory or serving torn content.
+ *  The path is read as written (resolveListedPath), because PDF indexing passes
+ *  names from the vault; assetOperations.readAssetContent turns a caller's
+ *  "\" into "/" first. */
 const readAsset = async (
   params: { vaultPath: string; path: string; maxBytes: number },
   logger: Logger,
 ): Promise<{ buffer: Buffer; bytes: number; extension: string }> => {
-  const fullPath = resolveSafePath(params.vaultPath, params.path)
+  const fullPath = resolveListedPath(params.vaultPath, params.path)
 
   // Checked on the resolved path, so a trailing "/" or "/." cannot hide a note
   assertNotMarkdownNote({ resolvedPath: fullPath, path: params.path })
@@ -1257,7 +1272,7 @@ const statAssets = async (
     // assets is statted in batches rather than all at the same moment
     concurrency: 16,
     mapper: async (assetPath) => {
-      const fileStats = await statOrNull(resolveSafePath(params.vaultPath, assetPath))
+      const fileStats = await statOrNull(resolveListedPath(params.vaultPath, assetPath))
 
       if (!fileStats) return null
       return { path: assetPath, bytes: fileStats.size }

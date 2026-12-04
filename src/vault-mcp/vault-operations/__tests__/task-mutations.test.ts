@@ -200,6 +200,37 @@ const numberedLaneNames = (count: number): string[] => {
 // ── Status changes ──────────────────────────────────────────────
 
 describe("task-mutations", () => {
+  describe("a backslash in the path", () => {
+    it("updates the task in the note the separator spelling names", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "Projects/tasks.md", SIMPLE_NOTE)
+      // A root-level file whose name holds the backslash, which a literal read would update
+      await writeTestNote(vault, "Projects\\tasks.md", SIMPLE_NOTE)
+
+      const result = await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "Projects\\tasks.md",
+          line: 5,
+          status: "in_progress",
+        },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "Projects\\tasks.md",
+        line: 5,
+        description: "Buy groceries",
+        changes: ["status: todo → in_progress"],
+      })
+      expect(await readTestNote(vault, "Projects/tasks.md")).toBe(
+        SIMPLE_NOTE.replace("- [ ] Buy groceries", "- [/] Buy groceries"),
+      )
+      expect(await readTestNote(vault, "Projects\\tasks.md")).toBe(SIMPLE_NOTE)
+    })
+  })
+
   describe("status changes", () => {
     it("completes a simple non-Kanban task — checkbox and done date", async () => {
       const vault = await createVault()

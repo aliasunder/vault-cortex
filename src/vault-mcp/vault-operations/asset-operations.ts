@@ -30,6 +30,7 @@ import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/f
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
+import { toForwardSlashes } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 /**
@@ -308,7 +309,11 @@ const readAssetContent = async (
   },
   logger: Logger,
 ): Promise<AssetReadResult> => {
-  const { path, raw, startLine, limit } = params
+  const { raw, startLine, limit } = params
+  // readAsset and the PDF extractor read a path as written, because PDF
+  // indexing passes them names from the vault. A caller's "\" is a folder
+  // separator, so it becomes "/" here, before the two branch.
+  const path = toForwardSlashes(params.path)
   const fileKind = getFileKind(path)
   const isPdfTextRead = fileKind === "pdf" && !raw
 

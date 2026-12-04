@@ -137,6 +137,41 @@ describe("readAssetContent — isolated PDF text", () => {
   })
 })
 
+describe("readAssetContent — a backslash in the path", () => {
+  it("hands the PDF extractor the path with forward slashes", async () => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf" }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "papers\\report.pdf" },
+      logger,
+    )
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf", startLine: undefined, limit: undefined },
+      logger,
+    )
+  })
+
+  it("reads any other file through the path with forward slashes", async () => {
+    mockedReadAsset.mockResolvedValue({ buffer: Buffer.from("hello"), bytes: 5, extension: ".txt" })
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "Notes\\todo.txt" },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text", text: "hello", path: "Notes/todo.txt" })
+    expect(mockedReadAsset).toHaveBeenCalledTimes(1)
+    expect(mockedReadAsset).toHaveBeenCalledWith(
+      { vaultPath: "/vault", path: "Notes/todo.txt", maxBytes: defaultParams.maxFileBytes },
+      logger,
+    )
+  })
+})
+
 // ── PDF page rendering (raw: true) ────────────────────────────
 
 /** Builds a fake FittedImage result for page rendering tests. */
@@ -1223,6 +1258,12 @@ describe("writeAssetContent — refusals before any file is written", () => {
       path: "Projects/plan.md/",
       content: "# Plan",
       message: 'not a file: "Projects/plan.md/" is a markdown note',
+    },
+    {
+      label: "a markdown note named with a trailing backslash",
+      path: "Projects/plan.md\\",
+      content: "# Plan",
+      message: 'not a file: "Projects/plan.md\\" is a markdown note',
     },
     {
       label: 'an image named with a trailing "/."',

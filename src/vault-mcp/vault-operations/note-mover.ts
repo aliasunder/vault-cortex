@@ -37,6 +37,7 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import {
+  resolveListedPath,
   resolveSafePath,
   resolveVaultRelativePath,
   isProtectedPath,
@@ -56,7 +57,6 @@ import { describeError } from "../../utils/describe-error.js"
 import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 // ── Types ───────────────────────────────────────────────────────
@@ -709,7 +709,7 @@ const listedSpellingForAliasedPath = async (params: {
 
   if (!listedSpelling) return params.path
 
-  const listedStats = await statOrNull(resolveSafePath(params.vaultPath, listedSpelling))
+  const listedStats = await statOrNull(resolveListedPath(params.vaultPath, listedSpelling))
   const namesSameFile = listedStats !== null && isSameFile(listedStats, inputStats)
   return namesSameFile ? listedSpelling : params.path
 }
@@ -874,7 +874,7 @@ const discoverBacklinksFromFilesystem = async (
     concurrency: REWRITE_CONCURRENCY,
     mapper: async (candidatePath): Promise<string | null> => {
       try {
-        const fullPath = resolveSafePath(params.vaultPath, candidatePath)
+        const fullPath = resolveListedPath(params.vaultPath, candidatePath)
         const content = await readFile(fullPath, "utf8")
         // Skip files whose text can't contain a link — a cheap substring
         // pre-filter before the full parse below.
@@ -1010,7 +1010,7 @@ const moveNote = async (
         allNotePaths,
       })
 
-  const oldFullPath = resolveSafePath(vaultPath, oldPath)
+  const oldFullPath = resolveListedPath(vaultPath, oldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)
 
   // ── Backlink verification + retry loop ──────────────────────────
@@ -1027,10 +1027,11 @@ const moveNote = async (
   let attempt = 0
 
   while (true) {
-    const resolvedBacklinkSources = backlinkSourcePaths.map((sourcePath) => {
-      const source = toNormalizedPosixPath(sourcePath)
+    // Sources come from the search index and the filesystem scan, so each is a
+    // name as the vault stores it; a "\" in one is part of the name.
+    const resolvedBacklinkSources = backlinkSourcePaths.map((source) => {
       try {
-        return { source, fullPath: resolveSafePath(vaultPath, source) }
+        return { source, fullPath: resolveListedPath(vaultPath, source) }
       } catch (error) {
         logger.error("note move aborted: could not resolve a backlink source path", {
           source,
