@@ -1320,10 +1320,10 @@ rules follow from each doc's readers:
   "composable mutations"); every other doc keeps its engineering terms.
   A feature claim names the kinds of file or action it covers and states
   the conditions a working file meets in normal use (its size, its
-  encoding, a scanned PDF). It leaves out failure states on damaged or
-  unreadable input (a file the server cannot open, a canvas whose JSON
-  does not parse), which ARCHITECTURE.md records; a finding that asks
-  for one is answered by pointing there.
+  encoding, a scanned PDF). A finding that asks it to add a failure
+  state on damaged or unreadable input (a file the server cannot open, a
+  canvas whose JSON does not parse) is answered by pointing to
+  ARCHITECTURE.md, which records them.
 - **In the README and SECURITY.md, sentences about how the project is
   built use the standard names** for the techniques it chose and the
   hazards it guards against (FTS5, RRF, cross-encoder, per-file mutex,
@@ -1362,8 +1362,9 @@ match their siblings' length and shape.
   the variant genuinely differs.
 - Factual claims match the implementation — capability lists and
   data-flow descriptions are verified against the code; conditional
-  capabilities are stated conditionally (failure states on damaged or
-  unreadable input stay in ARCHITECTURE.md, as the reader rules above
+  capabilities are stated conditionally (a finding that asks a
+  user-facing doc to add a failure state on damaged or unreadable input
+  is answered by pointing to ARCHITECTURE.md, as the reader rules above
   say).
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
