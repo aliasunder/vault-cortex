@@ -172,6 +172,8 @@ const foldForProtectedCheck = (path: string): string => {
  *    reader returns plain spaces, as Obsidian names folders, so a folder whose
  *    stored name holds either still matches its setting. A sibling whose name
  *    differs from a protected folder's only in that whitespace is protected too.
+ *  - A setting's name that folds to nothing (only whitespace) is dropped, so a
+ *    daily-notes.json folder written as `Journal/ ` protects `Journal`.
  *  - Both sides must already be in toNormalizedPosixPath's spelling, with no
  *    trailing slash: the path from resolveVaultRelativePath, the folders from
  *    vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
@@ -182,7 +184,8 @@ export const isProtectedPath = (params: {
 }): boolean => {
   const foldedPath = foldForProtectedCheck(params.path)
   const isUnderFolder = (folder: string): boolean => {
-    return foldedPath.startsWith(foldForProtectedCheck(`${folder}/`))
+    const folderNames = foldForProtectedCheck(folder).split("/").filter(Boolean)
+    return foldedPath.startsWith(`${folderNames.join("/")}/`)
   }
   return params.protectedPaths.some(isUnderFolder)
 }
