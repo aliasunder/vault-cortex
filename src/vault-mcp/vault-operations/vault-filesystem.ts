@@ -46,8 +46,8 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import {
+  toCanonicalVaultPath,
   toForwardSlashes,
-  toNormalizedPosixPath,
   toPlainSpaces,
 } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
@@ -146,7 +146,7 @@ export const resolveSafePath = (vaultPath: string, clientPath: string): string =
 /** The canonical vault-relative form of a note path, the form prefix guards
  *  run on.
  *  - Separator variants and traversal segments collapse as
- *    toNormalizedPosixPath collapses them, so they can't evade a guard. Letter
+ *    toCanonicalVaultPath collapses them, so they can't evade a guard. Letter
  *    case and Unicode form stay as sent; isProtectedPath case-folds both.
  *  - Throws resolveSafePath's absolute, length, NUL, traversal and hidden
  *    errors for unsafe input. */
@@ -154,7 +154,7 @@ export const resolveVaultRelativePath = (params: {
   vaultPath: string
   notePath: string
 }): string => {
-  // The checks run on the input as sent, before toNormalizedPosixPath, for two
+  // The checks run on the input as sent, before toCanonicalVaultPath, for two
   // reasons:
   // - normalizing is a cost assertPathCanBeResolved exists to bound;
   // - normalizing drops a segment that ".." cancels, so a NUL in
@@ -163,7 +163,7 @@ export const resolveVaultRelativePath = (params: {
   // a "\"-led path such as "\etc\x.md" is refused as absolute.
   assertPathCanBeResolved(params.notePath)
 
-  const normalizedInput = toNormalizedPosixPath(params.notePath)
+  const normalizedInput = toCanonicalVaultPath(params.notePath)
   // resolveSafePath is called for its safety guards; its absolute result is
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
@@ -198,7 +198,7 @@ const isInsideFolderNames = (params: {
   return namesAFolder && isDeeperThanFolder && startsWithFolder
 }
 
-/** The first names that put a folder setting in toNormalizedPosixPath's
+/** The first names that put a folder setting in toCanonicalVaultPath's
  *  spelling at the vault root ("" or ".") or above it ("../Journal"). Such a
  *  setting names no folder inside the vault. */
 const ROOT_OR_ABOVE_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
@@ -223,7 +223,7 @@ const namesRootOrAbove = (folder: string): boolean => {
  *    folder's names are tried as written and again with the empty names
  *    dropped. The path's names are never dropped, so a file whose last name
  *    is only whitespace still counts as inside its folder.
- *  The folders must already be in toNormalizedPosixPath's spelling, from
+ *  The folders must already be in toCanonicalVaultPath's spelling, from
  *  vaultFolderName (config.ts) and normalizeFolderSetting (vault-paths.ts).
  *  The path is the caller's, from resolveVaultRelativePath, or the stored
  *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
