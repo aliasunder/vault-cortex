@@ -61,7 +61,7 @@
 npx vault-cortex@latest init
 ```
 
-That's it — the CLI asks for your vault path, generates the config files and the MCP token (`MCP_AUTH_TOKEN`), starts the server, and prints the connection details for your MCP client ([CLI reference →](./cli/)).
+That's it — the CLI asks for your vault path, writes the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and prints the token with the connection details for your MCP client ([CLI reference →](./cli/)).
 
 <p align="center"><img src="./assets/demo-cli-init.gif" width="720" alt="npx vault-cortex@latest init — the interactive setup wizard picks a mode, finds your vault, offers the optional settings, generates the config, and starts the server"></p>
 
@@ -85,7 +85,7 @@ docker compose up
 
 </details>
 
-**Set up with Compose?** Stick with Compose for updates too (`docker compose pull && docker compose up -d`) — the CLI and Compose manage the container independently.
+**Used the manual setup?** Stick with Compose for updates too (`docker compose pull && docker compose up -d`) — the CLI and Compose manage the container independently.
 
 **[Full local guide →](./deploy/local/)** (includes [Windows setup](./deploy/local/#windows-docker-desktop))
 
@@ -95,8 +95,8 @@ Your vault on a server, kept current by Obsidian Sync, reachable from any MCP cl
 
 Every remote setup asks for your vault name and, if your vault is encrypted, its password.
 
-- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the Railway or Render guide shows where to find the token.
-- **Your own server:** the CLI also asks for your public URL, captures your Obsidian Sync token for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up.
+- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the [Railway](./deploy/railway/README.md#your-url-and-token) or [Render](./deploy/render/README.md#your-url-and-token) guide shows where to find the token.
+- **Your own server:** the CLI also asks for your public URL, offers to sign in to Obsidian Sync for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up before you run the CLI.
 
 | **Setup**      | Railway                                                                                                                                                                             | Render                                                                                                                                                  | Self-hosted                                                  |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -144,7 +144,7 @@ Left `OBSIDIAN_AUTH_TOKEN` empty? The sign-in form sends your Obsidian password 
 
 </details>
 
-**Set up with Compose?** Stick with Compose for updates too (`docker compose pull && docker compose up -d`) — the CLI and Compose manage the container independently.
+**Used the manual setup?** Stick with Compose for updates too (`docker compose pull && docker compose up -d`) — the CLI and Compose manage the container independently.
 
 ### Connect your MCP client
 
@@ -246,7 +246,7 @@ Task metadata lives in plain markdown — scattered across files, encoded in emo
 The task layer handles this so agents don't have to:
 
 - **Find** — filter by status, any of the Tasks plugin's date fields, priority, folder, or Kanban lane. Each result says which note and line holds the task and the heading or lane it sits under, so no follow-up read is needed to locate it
-- **Create** — add a correctly-formatted task in one step, with description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items, under a heading at a chosen position or nested under a parent task as a sub-task. On a Kanban board a sub-task takes no block ID, because the Kanban plugin would copy it over the card's own
+- **Create** — add a correctly-formatted task in one step, with description, priority, dates, recurrence, "On completion" action, dependencies, block ID (`^id`) and checklist items, under a heading at a chosen position or nested under a parent task as a sub-task. On a Kanban board a sub-task takes no block ID, because when the Kanban plugin saves the board, it copies a sub-task's block ID onto its card, replacing the card's own
 - **Update** — reprioritize, edit the text, set or clear dates, recurrence, and the "On completion" action, add checklist items, move tasks between headings, and reorder within a lane in a single call
 - **Complete** — marking a task done stamps the completion date when the Tasks plugin's "Set done date" setting is on, and on a Kanban board moves the card to the done lane; marking it not done removes the date. Completion also runs the plugin's own behaviors:
   - a recurring task spawns its next occurrence, dates advanced the way the plugin computes them
@@ -261,7 +261,7 @@ See [ARCHITECTURE.md → Tasks](./ARCHITECTURE.md#tasks) for the indexing model,
 
 Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it — linked, sized, readable, deletable, and for text formats writable, each in the form an agent can use:
 
-- **Images** — the image itself, not the filename, shrunk when needed to fit the tightest mainstream client's limit, so even a phone session can look at a 5MB architecture diagram
+- **Images** — the image itself, not the filename, shrunk when needed to fit the response size every mainstream MCP client accepts, so even a phone session can look at a 5MB architecture diagram
 - **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board as a readable outline, full-text searchable; the links and files on its cards join the link graph like a note's links
 - **PDFs** — text with headings, code blocks and hyperlinks kept, full-text searchable, or pages rendered as images when layout matters or the PDF is a scan
 - **Text and data files** — TXT, SVG, JSON, XML, CSV, YAML, logs and [Bases](https://help.obsidian.md/bases) files as written, full-text searchable, big ones a line range at a time
@@ -384,7 +384,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 
 `vault_get_daily_note` and the daily-review prompt find your daily notes using the folder and filename date format set in Obsidian's Daily notes options; in remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so those settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin and the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides.
 
-When your daily notes live in the vault root, or in the **Default location for new notes** folder because Daily notes' **New file location** is empty, the `PROTECTED_PATHS` default does not protect them, since protecting that folder would protect every other note in it.
+The `PROTECTED_PATHS` default leaves daily notes unprotected in two places, because protecting the folder would protect every other note in it: the vault root, and the **Default location for new notes** folder when Daily notes' **New file location** is empty.
 
 ---
 
@@ -394,7 +394,7 @@ Vault Cortex writes to personal notes — the file safety layer is built to prev
 
 - **Atomic writes** — every write stages to a temp file, then renames, so a reader never sees a partial note. A note move and a new file from `vault_write_file` both reach their destination through `link()` (POSIX no-clobber), which closes the TOCTOU window. Under `WINDOWS_MODE=true`, where hard links aren't available, the destination is reserved empty for an instant instead.
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
-- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, but drops YAML comments and may change the block's formatting. When the block is one the server can't keep, the rewrite is refused, the note stays unchanged and the error says how to repair it.
+- **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, but drops YAML comments and may change the block's formatting. When the block isn't valid YAML, isn't a set of `key: value` properties, or holds a YAML tag such as `!!str`, the rewrite is refused, the note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
 - **Path traversal blocked** — every path is resolved, then prefix-checked against the vault folder, so `../` can't climb out of it. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).

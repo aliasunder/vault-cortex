@@ -40,9 +40,12 @@ AWS setup this repo's own IaC provisions (Lightsail + API Gateway via SST,
 walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 
 - the [Component Diagram](#component-diagram)
-- the four flows that open [Data Flow](#data-flow)
-- the Lambda authorizer, Optional hardening and Durability parts of
-  [Infrastructure](#infrastructure)
+- the Read, Write, Sync and Hybrid query flows at the top of
+  [Data Flow](#data-flow)
+- the Lambda authorizer (**Layer 1** under
+  [Auth](#auth-oauth-21--defense-in-depth)),
+  [Optional hardening + customization](#optional-hardening--customization)
+  and [Durability](#durability)
 - [Cost](#cost)
 
 ## Capabilities
@@ -50,7 +53,7 @@ walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as [Tool gating](#mcp-tools) describes.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -69,17 +72,17 @@ The constraints that shaped every decision below:
 Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
 
 - **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup rebuild derive SQLite from the files, so the index can be deleted and rebuilt at any time ([Indexing](#indexing)).
-- **Vault content is indexed only by the startup rebuild and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold the watcher while the rebuild reads. Bookkeeping the tools write directly, such as trash records, lives in the same database but is not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **Vault content is indexed only by the startup rebuild and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while the rebuild reads. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` links the staged file into place exclusively, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, those two reserve the path empty and rename over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` hard-links the staged file to its destination, which fails if a file already exists there, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, those two create an empty file at the destination first and rename over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
-- **A guard that cannot engage fails closed.** A settings file that exists but cannot be read refuses the delete or move it protects, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
+- **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the process that parses PDFs.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
 - **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
-- **Filters apply inside SQL on every retrieval leg, before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
+- **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
 - **No user input reaches SQL syntax.** Values are bound parameters, the one interpolated number is coerced first, FTS5 input is sanitized, and LIKE values are escaped ([SQL + search safety](#sql--search-safety)).
 - **A prompt never embeds a procedure that can go stale.** Prompts assemble live vault content over the same data layer the tools use, plus thin durable instruction ([MCP Prompts](#mcp-prompts)).
 - **Error responses never carry the server's own paths or stack traces.** Every tool handler is wrapped, a Node error's paths are rewritten vault-relative, and a library error that would quote install paths is replaced by the server's own message with the original kept as the cause ([Error boundary + info-leak prevention](#error-boundary--info-leak-prevention)).
@@ -370,7 +373,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Listing:** `vault_list_memory_files` lists only the files a memory tool can name, so it skips hidden files and a file whose name ends in `.md` twice (`Opinions.md.md`), whether or not a file has frontmatter or a scope callout; [Memory file name rejection](#path-traversal--boundary-enforcement) has the name rules.
 
-**Opt-out:** `MEMORY_ENABLED=false` removes the memory tools ([Tool gating](#mcp-tools)) and the `memory-review` prompt, skips auto-initialization, and stops memory-entry indexing. Every reference to a memory tool disappears with it, and vault CRUD and search work as before.
+**Opt-out:** `MEMORY_ENABLED=false` removes the memory tools (**Tool gating** under [MCP Tools](#mcp-tools)) and the `memory-review` prompt, skips auto-initialization, and stops memory-entry indexing. Every reference to a memory tool disappears with it, and vault CRUD and search work as before.
 
 ### Link queries
 
@@ -490,7 +493,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB be
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
-**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the four file tools ([Tool gating](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
+**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the four file tools (**Tool gating** under [MCP Tools](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
 
 ### Tasks
 
@@ -1288,17 +1291,22 @@ multi-stage build, a digest-pinned base, non-root processes, a PID 1 init
 that forwards SIGTERM so SQLite's WAL closes cleanly, package-manager
 removal, build-time Debian security fixes, and graceful shutdown. The
 `Dockerfile`'s header comment carries the build-time reasons (why trixie, why
-Debian over Alpine, why the bindings run during the build). Compose log
-rotation (`max-size: 10m`, `max-file: 3`) prevents disk exhaustion. The
+Debian over Alpine, why the bindings run during the build). The remote
+setups' Compose files and `docker run` commands rotate the container log
+(`max-size: 10m`, `max-file: 3`) to prevent disk exhaustion. The
 proxy-trust settings that give the rate limiters a client IP behind a proxy
 are covered under **Rate limiting** in [Auth](#auth-oauth-21--defense-in-depth).
 
 ### Durability
 
 Four layers protect the Lightsail VM, each against a different failure class:
-app-level and resource-level Pulumi `protect: true`, resource-level
-`retainOnDelete: true`, and Lightsail's daily auto-snapshot (`addOn`, 7-day
-rolling retention). Only the snapshot covers AWS-side events (hardware
+
+- app-level Pulumi `protect: true`
+- resource-level Pulumi `protect: true`
+- resource-level `retainOnDelete: true`
+- Lightsail's daily auto-snapshot (`addOn`, 7-day rolling retention)
+
+Only the snapshot covers AWS-side events (hardware
 failure, AZ outage) and in-VM mistakes (fat-finger `rm -rf`, container
 compromise); the IaC seatbelts cover only Pulumi-driven replacement and
 `sst remove`. The layer table, restore procedures, the intentional-replace

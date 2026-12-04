@@ -87,8 +87,8 @@ These may change in any release:
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file
   that synced before still syncs; removing one is a breaking change
 - Log format and log fields
-- Internal module layout and the search index's schema. The index is
-  rebuilt from the vault at every start, so a schema change needs nothing
+- Internal module layout and the search index's schema. The server updates
+  the index's schema itself when it starts, so a schema change needs nothing
   from you
 
 ## How a covered part is retired

@@ -102,8 +102,9 @@ mkdir -p .data && PUBLIC_URL=http://localhost:8000 MCP_AUTH_TOKEN=local-dev-toke
 
 ### Docker (local)
 
-Runs the MCP server in Docker against your local vault (the Dockerfile's
-`local` target — no Lightsail, no Obsidian Sync):
+Runs the MCP server in Docker from the Dockerfile's `local` target, with no
+Lightsail and no Obsidian Sync. `docker-compose.local.yml` mounts `~/Vault`
+read-only, so write tools fail until you change that mount:
 
 ```bash
 npm run dev:docker

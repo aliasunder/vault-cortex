@@ -12,9 +12,11 @@ restart automatically
 
 The CLI, the Compose file and the spelled-out `docker run` command below all
 produce the same container, with the same restart policy, log rotation and
-health check. Only the `docker run` command ignores `BIND_ADDRESS`. Podman or any OCI-compatible container runtime works in place of
-Docker. A hosting platform that allows only one volume runs the same image in the
-single-volume layout under [Setup](#setup).
+health check, except that the `docker run` command publishes port 8000 on
+every address of the server whatever `.env` says. Podman or any OCI-compatible container runtime works in place of
+Docker. A hosting platform that allows only one volume runs the same image with
+everything on that volume, as **Single persistent volume** under
+[Setup](#setup) describes.
 
 **Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Troubleshooting](#troubleshooting)
 
@@ -30,7 +32,7 @@ single-volume layout under [Setup](#setup).
 
 ## Setup
 
-Pick an [HTTPS access](#https-access) option before running the CLI,
+Set up an [HTTPS access](#https-access) option before running the CLI,
 because the CLI asks for the public URL that option gives you.
 
 ```bash
@@ -39,9 +41,10 @@ npx vault-cortex@latest init --mode remote
 
 The CLI asks for that public URL, your vault name and, for an encrypted
 vault, its password. It can sign in to your Obsidian account and
-[capture the Sync token](../../cli/#get-sync-token) for you. It then
-generates the MCP token (`MCP_AUTH_TOKEN`), starts the server and prints the
-connection details for your MCP client ([CLI reference →](../../cli/)).
+[capture the Sync token](../../cli/#get-sync-token) for you. It then writes
+the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex`
+folder, starts the server and prints the token with the connection details
+for your MCP client ([CLI reference →](../../cli/)).
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
@@ -347,8 +350,8 @@ your Obsidian password to the server:
 1. **Open the setup page**: visit your `PUBLIC_URL` in a browser — the
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
-2. **Paste your `MCP_AUTH_TOKEN`** — the value you set in `.env` — in the
-   token field.
+2. **Paste your `MCP_AUTH_TOKEN`** from `.env`, or from the CLI's output, in
+   the token field.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -511,8 +514,8 @@ docker stop vault-cortex
 
 > **Never delete the vault volume, or the `vault` directory of a single
 > volume, while keeping the Sync setup** in `obsidian_config` or the `config`
-> directory. The container refuses to start to prevent the sync engine from
-> pushing mass deletions to every connected device. Restore the vault, or
+> directory. If you do, the container refuses to start, so the sync engine
+> can't push mass deletions to every connected device. Restore the vault, or
 > delete everything together to start fresh.
 
 **Set up with the CLI?** Start again any time with
@@ -742,12 +745,11 @@ root. **Same folder as current file** also means the vault root, as it does
 in Obsidian for daily notes. If you can't sync Main settings, set
 `DAILY_NOTES_FOLDER`, as described below.
 
-When daily notes land in the vault root, or in the **Default location for
-new notes** folder because **New file location** is empty, the
-`PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave them out:
-delete and move work on them, and orphan results (`vault_find_orphans`) can
-list them. Protecting or excluding that folder would also cover every other
-note in it.
+The `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave daily notes
+out in two places: the vault root, and the **Default location for new notes**
+folder when **New file location** is empty. Daily notes there can be deleted
+and moved, and orphan results (`vault_find_orphans`) can list them, because
+protecting or excluding the folder would also cover every other note in it.
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (any
@@ -782,7 +784,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Leave it empty to keep the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `EMBEDDING_ENABLED`         | `true`                                                      | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `RERANK_MODE`               | `blended`                                                   | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking for lower latency. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

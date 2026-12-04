@@ -18,8 +18,9 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 npx vault-cortex@latest init
 ```
 
-The CLI asks for your vault path, generates the config files and the MCP
-token (`MCP_AUTH_TOKEN`), starts the server, and prints the connection details for your MCP client
+The CLI asks for your vault path, writes the config files and the MCP token
+(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
+prints the token with the connection details for your MCP client
 ([CLI reference →](../../cli/)).
 
 What happens on first start:
@@ -437,12 +438,11 @@ The folder the server looks in depends on that file:
 The filename format is the one set in Obsidian, or `YYYY-MM-DD` when the
 file is missing or unreadable.
 
-When daily notes land in the vault root, or in the **Default location for
-new notes** folder because **New file location** is empty, the
-`PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave them out:
-delete and move work on them, and orphan results (`vault_find_orphans`) can
-list them. Protecting or excluding that folder would also cover every other
-note in it.
+The `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave daily notes
+out in two places: the vault root, and the **Default location for new notes**
+folder when **New file location** is empty. Daily notes there can be deleted
+and moved, and orphan results (`vault_find_orphans`) can list them, because
+protecting or excluding the folder would also cover every other note in it.
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
@@ -492,7 +492,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `TRUST_PROXY_HOPS`          | `0`                                           | Set `1` when exactly one tunnel or reverse proxy you control (Caddy, nginx, Cloudflare Tunnel) fronts the server and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For` rather than the proxy's. With `0`, `X-Forwarded-For` is ignored                                                                                               |
 | `TRUST_FORWARDED_HOPS`      | `0`                                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                     |
 | `LOG_LEVEL`                 | `info`                                        | Logging verbosity: `debug`, `info`, `warn`, `error`                                                                                                                                                                                                                                                                                                                                             |
-| `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation; use a path on the `/data` volume, which keeps them (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                                          |
+| `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation; use a path under `/data`, where the search index volume is mounted (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                          |
 | `LOG_RETENTION_DAYS`        | `90`                                          | Days to keep log files once `LOG_DIR` is a path; cleanup runs at startup and each day. Digits only; `0` keeps today, and invalid values warn and use `90`                                                                                                                                                                                                                                       |
 | `LOG_MAX_DAILY_MB`          | `25`                                          | Maximum MB per daily log file: whole numbers of at least 1, or `none` for no cap. At the cap, file logging pauses until midnight in `TZ`; the container log continues                                                                                                                                                                                                                           |
 
