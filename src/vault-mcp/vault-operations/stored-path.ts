@@ -1,9 +1,8 @@
 /** Reads the names a path's entries are stored under, so the hidden, protected
- *  and note checks judge the entry a path opens rather than its spelling. A
- *  case-insensitive, Unicode-folding or FAT-family mount can open one entry
- *  under several spellings, and only the folder listing holds the stored one.
- *  Identities come from lstat, so a symlink is judged as the link itself and
- *  never by what it points at. */
+ *  and note checks judge the entry a path opens rather than its spelling. Some
+ *  mounts open one entry under several spellings, and only the folder listing
+ *  holds the stored one. Identities come from lstat, so a symlink is judged as
+ *  the link itself and never by what it points at. */
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
