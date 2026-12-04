@@ -152,7 +152,8 @@ const embeddingPassFinished = (lines: ReadonlyArray<LogLine>): boolean => {
   })
 
   if (embedProblem) {
-    throw new Error(`the server logged a ${embedProblem.level}: ${embedProblem.message}`)
+    const levelWithArticle = embedProblem.level === "error" ? "an error" : "a warn"
+    throw new Error(`the server logged ${levelWithArticle}: ${embedProblem.message}`)
   }
 
   const completion = lines.find((line) => line.message === "embedding pass complete")
@@ -237,6 +238,20 @@ const topPaths = (response: SearchResponse): string[] => {
 }
 
 const judgment = judgmentFileSchema.parse(JSON.parse(readFileSync(JUDGMENT_FILE, "utf8")))
+
+// The server indexes the whole fixture vault, while the eval reads the vault
+// and exclusions the judgment file names, so any other setting would make the
+// two score different notes.
+const judgmentScoresFixtureVault =
+  resolve(judgment.vault_path) === FIXTURE_VAULT &&
+  judgment.exclude_paths.length === 0 &&
+  judgment.exclude_prefixes.length === 0
+
+if (!judgmentScoresFixtureVault) {
+  throw new Error(
+    "judgment.json must name the fixture vault and exclude nothing, because the tier indexes every fixture note",
+  )
+}
 
 const rankingCases = judgment.queries.flatMap((judgmentQuery) => {
   return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
