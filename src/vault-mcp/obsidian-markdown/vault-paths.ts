@@ -2,7 +2,7 @@
  * Holds Obsidian's rules for reading a path inside a vault, and the canonical
  * spelling the server's guards compare (toCanonicalVaultPath).
  * - Obsidian reads `\` as a folder separator and a no-break space as a plain
- *   space.
+ *   space, and hides dot-prefixed names.
  * - The functions are lexical and never check that a path stays inside the
  *   vault, so each caller keeps its own safety checks.
  */
@@ -59,4 +59,23 @@ export const normalizeFolderSetting = (folderSetting: string): string => {
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return toPlainSpaces(folder).normalize("NFC")
+}
+
+/** Matches a name whose first character outside the Unicode
+ *  Default_Ignorable_Code_Point property is a dot. */
+const HIDDEN_NAME_RE = /^\p{Default_Ignorable_Code_Point}*\./u
+
+/** True when the name's first visible character is a dot.
+ *  - Obsidian hides dot-prefixed names (`.obsidian`, `.trash`, dotfiles), and
+ *    characters that render as nothing in front of the dot never make such a
+ *    name visible here.
+ *  - Every hidden check in the server uses this one definition, so the
+ *    checks can't drift. */
+export const isHiddenName = (name: string): boolean => {
+  return HIDDEN_NAME_RE.test(name)
+}
+
+/** True when any segment of a POSIX vault-relative path is a hidden name. */
+export const hasHiddenPathSegment = (relativePath: string): boolean => {
+  return relativePath.split("/").some(isHiddenName)
 }

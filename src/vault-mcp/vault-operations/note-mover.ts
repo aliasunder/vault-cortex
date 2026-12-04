@@ -40,11 +40,13 @@ import {
   resolveStoredPath,
   resolveSafePath,
   resolveVaultRelativePath,
+  isInsideProtectedFolderEntry,
   isProtectedPath,
   atomicWriteFile,
   atomicWriteFileExclusive,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
@@ -675,11 +677,16 @@ const buildMoveAbortError = (params: { subject: string; error: unknown }): Error
 // ── Orchestration ───────────────────────────────────────────────
 
 /** True when two stats describe one file. ino is the file's identity on disk,
- *  independent of its name; dev is the filesystem it lives on. Both must
- *  match — inode numbers repeat across filesystems, so ino alone can name two
- *  different files. */
+ *  independent of its name; dev is the filesystem it lives on.
+ *  - Both must match: inode numbers repeat across filesystems, so ino alone
+ *    can name two different files.
+ *  - Some mounts report inode 0 for every file, so an inode of 0 matches
+ *    nothing, as in stored-path.ts's isSameEntry. That rule compares the
+ *    entries a path opens; this one compares the files they lead to, following
+ *    symlinks, because a move asks whether two spellings open one note. */
 const isSameFile = (statsA: Stats, statsB: Stats): boolean => {
-  return statsA.ino === statsB.ino && statsA.dev === statsB.dev
+  const sharesNonzeroInode = statsA.ino === statsB.ino && statsA.ino !== 0
+  return sharesNonzeroInode && statsA.dev === statsB.dev
 }
 
 /** The filesystem listing's spelling for a path it does not contain verbatim.
@@ -726,6 +733,43 @@ const namesSameFileOnDisk = async (params: {
     statOrNull(resolveSafePath(params.vaultPath, params.pathB)),
   ])
   return statsA !== null && statsB !== null && isSameFile(statsA, statsB)
+}
+
+/** Refuses a move whose source or destination opens a hidden entry or one
+ *  inside a protected folder, judged by the entries the paths open. moveNote's
+ *  checks on the canonical spellings run first; a mount can open a guarded
+ *  entry under a spelling they pass. The protected-folder errors quote the
+ *  canonical paths. */
+const assertMoveOpensNoGuardedEntry = async (params: {
+  vaultPath: string
+  oldFullPath: string
+  canonicalOldPath: string
+  newFullPath: string
+  canonicalNewPath: string
+  protectedPaths: readonly string[]
+}): Promise<void> => {
+  const { vaultPath, protectedPaths } = params
+  const oldStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.oldFullPath })
+  const newStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.newFullPath })
+  const sourceIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: oldStoredPath,
+    protectedPaths,
+  })
+
+  if (sourceIsProtected) {
+    throw new Error(`cannot move protected path "${params.canonicalOldPath}"`)
+  }
+
+  const destinationIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: newStoredPath,
+    protectedPaths,
+  })
+
+  if (destinationIsProtected) {
+    throw new Error(`cannot move into protected path "${params.canonicalNewPath}"`)
+  }
 }
 
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
@@ -997,7 +1041,8 @@ const moveNote = async (
       pathB: newPath,
     }))
 
-  // Guards use the canonical spelling; file operations use the spelling
+  // The name checks above use the canonical spelling. File operations, and
+  // the entry check inside the lock, open the source by the spelling
   // allNotePaths lists.
   // A listed path skips the await, so an ordinary move takes its file locks
   // before moveNote returns its promise. A write the caller starts right after
@@ -1068,6 +1113,15 @@ const moveNote = async (
     const lockResult:
       { retry: true; additionalSources: string[] } | { retry: false; result: MoveResult } =
       await withExclusiveMultiFileLock(lockPaths, async () => {
+        await assertMoveOpensNoGuardedEntry({
+          vaultPath,
+          oldFullPath,
+          canonicalOldPath,
+          newFullPath,
+          canonicalNewPath: newPath,
+          protectedPaths,
+        })
+
         // ── Filesystem verification: catch backlinks the index missed ──
         const knownPaths = new Set([
           newPath,

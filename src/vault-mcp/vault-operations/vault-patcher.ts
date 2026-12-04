@@ -6,10 +6,9 @@ import {
   joinNoteKeepingBlock,
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
-import { resolveSafePath, atomicWriteFile } from "./vault-filesystem.js"
+import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
-import { readFileOrNull } from "../../utils/fs.js"
 import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
@@ -144,7 +143,8 @@ const applySectionOperation = (params: {
 
 /** Reads a note for a body edit: the text before its body (the properties
  *  block, with LF line breaks), which the edit writes back without parsing,
- *  and its body lines. */
+ *  and its body lines. A path that opens a hidden entry is refused before the
+ *  read. Callers hold the note's write lock. */
 const readNoteForPatch = async (
   vaultPath: string,
   path: string,
@@ -159,11 +159,7 @@ const readNoteForPatch = async (
 }> => {
   assertPathHasExtension(path, ".md")
   const fullPath = resolveSafePath(vaultPath, path)
-  const fileContent = await readFileOrNull(fullPath)
-
-  if (fileContent === null) {
-    throw new Error(`note not found: "${path}"`)
-  }
+  const fileContent = await readExistingNote({ vaultPath, fullPath, path })
   const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
   return {
     fullPath,

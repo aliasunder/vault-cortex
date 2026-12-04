@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
 import {
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -25,6 +26,10 @@ vi.mock("../vault-filesystem.js", { spy: true })
 // The fs helpers are pass-through spies too, so one write test can delete a
 // file between the write's existence check and its binary check.
 vi.mock("../../../utils/fs.js", { spy: true })
+// Pass-through spies too, so a test can stub the identity reads the path walk
+// makes (helpers/stub-entry-identity.ts)
+vi.mock("node:fs/promises", { spy: true })
+import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 const {
   mockDestroy,
@@ -1707,4 +1712,226 @@ describe("writeAssetContent — overwriting", () => {
       })
     },
   )
+})
+
+describe("guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with another entry's identity, as a mount that opens one entry under two
+  // spellings would. Nothing exists at an alias for any other call.
+  const makeAliasedVault = async (): Promise<string> => {
+    const vaultPath = await makeTempVault()
+    await mkdir(join(vaultPath, ".obsidian"), { recursive: true })
+    await writeFile(join(vaultPath, ".obsidian", "app.json"), "{}", "utf8")
+    await writeFile(join(vaultPath, ".obsidian", "guide.pdf"), "%PDF-1.4", "utf8")
+    await mkdir(join(vaultPath, "Open"), { recursive: true })
+    await writeFile(join(vaultPath, "Open", "note.md"), "note", "utf8")
+    stubLstatAliases(
+      new Map([
+        [join(vaultPath, "alias-of-obsidian"), join(vaultPath, ".obsidian")],
+        [join(vaultPath, "Open", "alias-of-note"), join(vaultPath, "Open", "note.md")],
+      ]),
+    )
+    return vaultPath
+  }
+
+  const hiddenAliasError = (path: string): Error => {
+    return new Error(`hidden path blocked: "${path}" targets a hidden file or folder`)
+  }
+
+  it("readAssetContent refuses an alias of a hidden folder before reading", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "alias-of-obsidian/app.json" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/app.json"))
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("readAssetContent refuses an alias of a hidden folder before the PDF extractor runs", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "alias-of-obsidian/guide.pdf" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/guide.pdf"))
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+
+  it("readAssetContent refuses an alias of a note before reading", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "Open/alias-of-note" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('not a file: "Open/alias-of-note" is a markdown note'))
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("writeAssetContent refuses an alias of a hidden folder and writes nothing", async () => {
+    const vaultPath = await makeAliasedVault()
+    const entriesBefore = await readdir(vaultPath)
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-obsidian/app.json",
+          content: '{"changed":true}',
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/app.json"))
+    expect(await readdir(vaultPath)).toEqual(entriesBefore)
+    expect(await readFile(join(vaultPath, ".obsidian", "app.json"), "utf8")).toBe("{}")
+  })
+
+  it("writeAssetContent refuses an alias of a note and leaves the note", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "Open/alias-of-note",
+          content: "replaced",
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('not a file: "Open/alias-of-note" is a markdown note'))
+    expect(await readdir(join(vaultPath, "Open"))).toEqual(["note.md"])
+    expect(await readFile(join(vaultPath, "Open", "note.md"), "utf8")).toBe("note")
+  })
+
+  it("writeAssetContent refuses an alias of a PDF and leaves the PDF", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "report.pdf"), "%PDF-1.4", "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-report"), join(vaultPath, "report.pdf")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-report", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('cannot write "alias-of-report" as text: images and PDFs are binary files'),
+    )
+    expect(await readdir(vaultPath)).toEqual(["report.pdf"])
+    expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")
+  })
+
+  it("writeAssetContent judges an existing file's binary data by its stored name and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // A hard link the listing leaves out stands in for a spelling no folder
+    // lists that opens the same file, with an extension of the text kind.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data.txt"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.txt",
+          content: "text",
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data.txt": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data.txt"))).toEqual(binaryContent)
+  })
+
+  it("writeAssetContent checks an existing file for binary data when the spelling sent reads as a checked kind", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // The file also has a listed name of the text kind, which the walk returns
+    // first. A third link the listing leaves out stands in for a spelling no
+    // folder lists that opens the same file.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "data-copy.txt"))
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data-copy.txt", "data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-data", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data"))).toEqual(binaryContent)
+  })
+
+  it("writeAssetContent checks an alias of a canvas against the canvas format and leaves the canvas", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "plan.canvas"), '{"nodes":[]}', "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-plan"), join(vaultPath, "plan.canvas")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-plan", content: "[]", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("invalid .canvas JSON: the top level must be an object"))
+    expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
+    expect(await readFile(join(vaultPath, "plan.canvas"), "utf8")).toBe('{"nodes":[]}')
+  })
+
+  it.each([
+    { label: "lowercase", path: "x.md." },
+    { label: "uppercase", path: "x.MD." },
+  ])(
+    "writeAssetContent refuses a new $label name a FAT drive would save as a note",
+    async ({ path }) => {
+      const vaultPath = await makeTempVault()
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path, content: "x" },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(
+          `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+        ),
+      )
+      expect(await readdir(vaultPath)).toEqual([])
+    },
+  )
+
+  it("writeAssetContent replaces an existing file whose name a FAT drive would save as a note", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "x.md."), "old", "utf8")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "x.md.", content: "new", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "x.md."), "utf8")).toBe("new")
+  })
 })
