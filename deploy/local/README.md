@@ -268,8 +268,8 @@ npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 
 # Stop and delete all volumes (rebuilds the index; reconnect each MCP client):
-docker compose down -v                   # Compose
-npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # CLI
+npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
+docker compose down -v                                                   # Compose
 
 # Stop without removing (any setup method; docker start resumes):
 docker stop vault-cortex
