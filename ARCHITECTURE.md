@@ -1581,8 +1581,9 @@ Docker hardening, and durability seatbelts above.
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
     daily folder setting adds none.
-  - The canonical vault-relative path is compared, case-folded, against
-    folder settings that are canonical as well (`vaultFolderName`,
+  - The canonical vault-relative path is compared, case-folded and with
+    no-break spaces read as plain spaces, against folder settings that are
+    canonical as well (`vaultFolderName`,
     `normalizeFolderSetting`), so a folder configured as `./About Me`
     protects `About Me`, and a case-variant path on a case-insensitive
     filesystem is refused too.

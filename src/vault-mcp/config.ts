@@ -4,6 +4,7 @@ import { z } from "zod"
 import envVar from "env-var"
 import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
+import { toPlainSpaces } from "./obsidian-markdown/plain-spaces.js"
 import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { toForwardSlashes, toNormalizedPosixPath } from "../utils/to-normalized-posix-path.js"
@@ -11,10 +12,6 @@ import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 
 // ── Validation ─────────────────────────────────────────────────
-
-/** Matches the no-break spaces (U+00A0, U+202F) that Obsidian's normalizePath
- *  turns into plain spaces when it names a folder. */
-const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
 
 /** Validates a trimmed vault folder name and returns it in the spelling the
  *  protected-folder check compares note paths against, so `./About Me`
@@ -39,7 +36,7 @@ const vaultFolderName = z
   )
   // Collapsing runs after the refusals, so "a/../b" is refused for its ".."
   // instead of collapsing to "b" first.
-  .transform((folder) => toNormalizedPosixPath(folder).replace(NO_BREAK_SPACE_RE, " "))
+  .transform((folder) => toPlainSpaces(toNormalizedPosixPath(folder)))
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */

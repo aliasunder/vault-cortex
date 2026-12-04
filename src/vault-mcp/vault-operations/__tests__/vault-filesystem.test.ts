@@ -1265,6 +1265,28 @@ describe("deleteNote", () => {
     expect(await readFile(join(vault, "About Me/Principles.md"), "utf8")).toBe("protected")
   })
 
+  it("protects a folder whose stored name holds a no-break space", async () => {
+    // The folder readers return "Journal Log" with a plain space, while a
+    // folder created from an earlier setting can hold U+00A0 on disk.
+    const storedFolder = "Journal\u00A0Log"
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "Principles.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/Principles.md`,
+          protectedPaths: ["Journal Log"],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/Principles.md"`))
+    expect(await readFile(join(vault, storedFolder, "Principles.md"), "utf8")).toBe("protected")
+  })
+
   describe("empty-folder prune", () => {
     /** True when a folder still exists in the vault — used to assert pruning. */
     const folderExists = async (path: string): Promise<boolean> => {

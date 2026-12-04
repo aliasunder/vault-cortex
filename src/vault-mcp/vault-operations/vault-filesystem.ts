@@ -45,6 +45,7 @@ import { assertNoControlCharacters } from "../../utils/assert-no-control-charact
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
 import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
@@ -157,10 +158,15 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
+const foldForProtectedCheck = (path: string): string => toPlainSpaces(caseFoldPath(path))
+
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes).
  *  - The comparison is case-folded, so a case-aliased spelling can't slip past
  *    the guard on a case-insensitive filesystem (macOS/Windows bind mounts).
+ *  - No-break spaces compare as plain spaces. The folder readers return plain
+ *    spaces, as Obsidian names folders, so a folder whose stored name holds a
+ *    no-break space still matches its setting.
  *  - Both sides must already be in toNormalizedPosixPath's spelling, with no
  *    trailing slash: the path from resolveVaultRelativePath, the folders from
  *    vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
@@ -169,8 +175,10 @@ export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
-  const foldedPath = caseFoldPath(params.path)
-  return params.protectedPaths.some((folder) => foldedPath.startsWith(caseFoldPath(`${folder}/`)))
+  const foldedPath = foldForProtectedCheck(params.path)
+  return params.protectedPaths.some((folder) =>
+    foldedPath.startsWith(foldForProtectedCheck(`${folder}/`)),
+  )
 }
 
 /**

@@ -4,6 +4,7 @@ import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { vaultFs } from "./vault-filesystem.js"
 import { momentToLuxonFormat, findUnsupportedTokens } from "../obsidian-markdown/moment-format.js"
+import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
 import { describeError } from "../../utils/describe-error.js"
 import { isMissingPathError, readFileOrNull } from "../../utils/fs.js"
 import { isRecord } from "../../utils/is-record.js"
@@ -79,10 +80,6 @@ const FALLBACK_FILE_SETTINGS: DailyNotesFileSettings = {
 /** Matches each run of forward or back slashes in a folder setting. */
 const SLASH_RUN_RE = /[\\/]+/g
 
-/** Matches the no-break space (U+00A0) and the narrow no-break space
- *  (U+202F), which Obsidian turns into plain spaces in a path. */
-const NO_BREAK_SPACE_RE = /[\u00A0\u202F]/g
-
 /** Matches a slash at the start or the end of a folder setting whose slash
  *  runs are already one slash each. */
 const EDGE_SLASH_RE = /^\/|\/$/g
@@ -100,7 +97,7 @@ const normalizeFolderSetting = (folderSetting: string): string => {
   const dotSegmentsCollapsed = toNormalizedPosixPath(slashesNormalized)
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
-  return folder.replace(NO_BREAK_SPACE_RE, " ").normalize("NFC")
+  return toPlainSpaces(folder).normalize("NFC")
 }
 
 /** Reads and parses .obsidian/daily-notes.json. A missing file gives the
