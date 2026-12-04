@@ -8,6 +8,7 @@ import {
   atomicWriteFileExclusive,
   filterVaultPathsByGlob,
   resolveSafePath,
+  resolveStoredPath,
   vaultFs,
 } from "./vault-filesystem.js"
 import { buildTextResult, requestsLineWindow, describePdfOpenFailure } from "./asset-text.js"
@@ -31,6 +32,7 @@ import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/f
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
+import { toForwardSlashes } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
 
 /**
@@ -309,8 +311,20 @@ const readAssetContent = async (
   },
   logger: Logger,
 ): Promise<AssetReadResult> => {
-  const { path, raw, startLine, limit } = params
-  const fileKind = getFileKind(path)
+  const { raw, startLine, limit } = params
+
+  // readAsset reads a path as a stored name, because the PDF extraction child
+  // also calls it with names from the vault to index them. A client's "\" is a
+  // folder separator, so it becomes "/" here, before either branch reads the
+  // file.
+  const path = toForwardSlashes(params.path)
+
+  // The kind comes from the file the read opens, as readAsset's extension
+  // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
+  // resolveStoredPath refuses an over-long path before resolving it, because
+  // collapsing dot segments in a crafted path costs time that grows with the
+  // square of its length.
+  const fileKind = getFileKind(resolveStoredPath(params.vaultPath, path))
   const isPdfTextRead = fileKind === "pdf" && !raw
 
   if (isPdfTextRead) return params.pdfExtractor.readText({ path, startLine, limit }, logger)

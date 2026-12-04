@@ -190,6 +190,22 @@ describe("markdown path requirement", () => {
   })
 })
 
+describe("a backslash in the path", () => {
+  it("patchNote patches the note the separator spelling names", async () => {
+    await writeTestNote("Projects/Plan.md", "Body.\n")
+    // A root-level file whose name holds the backslash, which a literal read would patch
+    await writeTestNote("Projects\\Plan.md", "Decoy.\n")
+
+    await patchNote(
+      { vaultPath: vault, path: "Projects\\Plan.md", operation: "append", content: "Added." },
+      logger,
+    )
+
+    expect(await readTestNote("Projects/Plan.md")).toBe("Body.\nAdded.\n")
+    expect(await readTestNote("Projects\\Plan.md")).toBe("Decoy.\n")
+  })
+})
+
 // ── parseHeadings (tested indirectly via patchNote) ─────────────
 
 describe("heading parsing", () => {

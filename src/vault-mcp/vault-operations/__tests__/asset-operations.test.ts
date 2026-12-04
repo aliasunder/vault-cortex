@@ -11,6 +11,10 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import {
+  CHILD_DEADLINE_MS,
+  runScriptInChild,
+} from "../../../__tests__/helpers/run-script-in-child.js"
 import { assetOperations } from "../asset-operations.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
@@ -134,6 +138,116 @@ describe("readAssetContent — isolated PDF text", () => {
     )
     expect(mockedReadAsset).not.toHaveBeenCalled()
     expect(mockCreatePdfDocumentProxy).not.toHaveBeenCalled()
+  })
+})
+
+describe("readAssetContent — a backslash in the path", () => {
+  it("hands the PDF extractor the path with forward slashes", async () => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf" }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "papers\\report.pdf" },
+      logger,
+    )
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf", startLine: undefined, limit: undefined },
+      logger,
+    )
+  })
+
+  it("reads any other file through the path with forward slashes", async () => {
+    mockedReadAsset.mockResolvedValue({ buffer: Buffer.from("hello"), bytes: 5, extension: ".txt" })
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "Notes\\todo.txt" },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text", text: "hello", path: "Notes/todo.txt" })
+    expect(mockedReadAsset).toHaveBeenCalledTimes(1)
+    expect(mockedReadAsset).toHaveBeenCalledWith(
+      { vaultPath: "/vault", path: "Notes/todo.txt", maxBytes: defaultParams.maxFileBytes },
+      logger,
+    )
+  })
+})
+
+describe("readAssetContent — an over-long path", () => {
+  it(
+    "refuses a million-character padded path before resolving it",
+    () => {
+      const assetOperationsUrl = new URL("../asset-operations.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+
+      // Without the length check placed first, collapsing the "b/.." pairs
+      // stalls for minutes, and the deadline's SIGKILL fails the test.
+      const output = runScriptInChild(`
+        import { assetOperations } from ${JSON.stringify(assetOperationsUrl)};
+        import { logger } from ${JSON.stringify(loggerUrl)};
+        const path = "a".repeat(500000) + "/b/..".repeat(500000) + "/x.txt";
+        const pdfExtractor = { readText: async () => { throw new Error("PDF extractor called") } };
+        try {
+          await assetOperations.readAssetContent(
+            { vaultPath: "/vault", path, maxFileBytes: 1000, maxImageOutputBytes: 1000, maxPdfRenderPages: 1, pdfExtractor },
+            logger,
+          );
+          process.stdout.write("not refused");
+        } catch (error) {
+          const refused = error.message === "ENAMETOOLONG: name too long, '" + path + "'";
+          process.stdout.write(refused ? "refused" : "other error: " + error.message.slice(0, 200));
+        }
+      `)
+
+      expect(output).toBe("refused")
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
+})
+
+describe("readAssetContent — an unsafe PDF path", () => {
+  const overLongPdfPath = `${"a".repeat(4096)}.pdf`
+
+  it.each([
+    {
+      label: "an over-long PDF path",
+      path: overLongPdfPath,
+      message: `ENAMETOOLONG: name too long, '${overLongPdfPath}'`,
+    },
+    {
+      label: "a traversal PDF path",
+      path: "../secret.pdf",
+      message: 'path traversal blocked: "../secret.pdf" escapes vault root',
+    },
+  ])("refuses $label without handing it to the extractor", async ({ path, message }) => {
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path }, logger),
+    ).rejects.toThrow(new Error(message))
+
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+})
+
+describe("readAssetContent — a trailing dot segment", () => {
+  it.each([
+    { label: 'a trailing "/."', path: "papers/report.pdf/." },
+    { label: 'a trailing "\\."', path: "papers\\report.pdf\\." },
+  ])("routes a PDF path with $label as a PDF, the file it opens", async ({ path }) => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf/." }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent({ ...defaultParams, path }, logger)
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf/.", startLine: undefined, limit: undefined },
+      logger,
+    )
+    expect(mockedReadAsset).not.toHaveBeenCalled()
   })
 })
 
@@ -1048,6 +1162,19 @@ describe("buildAssetListing", () => {
       expect(await listPaths("./attachments")).toEqual(expectedPaths)
     })
 
+    it("matches the glob inside the folder a backslash spelling names", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        { vaultPath, folder: "attachments\\sub", glob: "Pasted image *", limit: 10 },
+        logger,
+      )
+
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/sub/Pasted image 4.png",
+      ])
+    })
+
     it("matches the glob against vault-relative paths when no folder is given", async () => {
       const vaultPath = await makeGlobVault()
 
@@ -1340,6 +1467,12 @@ describe("writeAssetContent — refusals before any file is written", () => {
       path: "Projects/plan.md/",
       content: "# Plan",
       message: 'not a file: "Projects/plan.md/" is a markdown note',
+    },
+    {
+      label: "a markdown note named with a trailing backslash",
+      path: "Projects/plan.md\\",
+      content: "# Plan",
+      message: 'not a file: "Projects/plan.md\\" is a markdown note',
     },
     {
       label: 'an image named with a trailing "/."',

@@ -447,7 +447,7 @@ log would produce N lines during a vault rebuild (one per note), it's
   them (`describeErrorRelativeTo`), so a wrapper passes the Node error as
   `cause` and never copies its message into its own. Errors the server
   throws itself keep their text, since they can quote the caller's input
-  (a refused absolute path comes back as sent).
+  (a refused absolute path stays absolute in its message).
 - `/healthz` needs no sign-in, so never add deployment settings or host
   details to its response. The full server returns `{ ok: true }`, and
   setup mode adds `mode: "setup"` so the setup page can tell when the full
@@ -959,6 +959,18 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write and delete tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
+- **A `\` in an input that opens a file is a folder separator,** as
+  Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
+  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
+  - A new tool that opens a caller's path resolves it with
+    `resolveSafePath`. A tool that shares a reader with stored names, as
+    `vault_read_file` shares `readAsset` with PDF indexing, applies
+    `toForwardSlashes` (`obsidian-markdown/vault-paths.ts`) first.
+  - Names read from the vault (a listing, the search index, a link scan) go
+    through `resolveStoredPath`, which keeps `\` as a character of the name.
+  - Index lookups that open nothing (backlinks, outgoing links,
+    `vault_list_tasks`'s `path`, search folder filters) match the path as
+    sent.
 
 ### Test conventions
 

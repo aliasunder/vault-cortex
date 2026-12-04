@@ -1408,6 +1408,51 @@ describe("default config", () => {
     })
   })
 
+  describe("a backslash in a note path", () => {
+    it("reads and deletes the note the separator spelling names", async () => {
+      const writeResult = await callTool({
+        client,
+        name: "vault_write_note",
+        args: { path: "Scratch/backslash-test.md", body: "Written with slashes." },
+      })
+      onTestFinished(async () => {
+        await callTool({
+          client,
+          name: "vault_delete_note",
+          args: { path: "Scratch/backslash-test.md" },
+        })
+      })
+      expect(writeResult.isError).not.toBe(true)
+
+      const readResult = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: "Scratch\\backslash-test.md" },
+      })
+      expect(readResult.isError).not.toBe(true)
+      expect(textContent(readResult)).toBe("Written with slashes.\n")
+
+      const deleteResult = await callTool({
+        client,
+        name: "vault_delete_note",
+        args: { path: "Scratch\\backslash-test.md" },
+      })
+      expect(deleteResult.isError).not.toBe(true)
+      // The message quotes the path as sent; the trash location is the note's own
+      expect(textContent(deleteResult)).toBe(
+        "Moved Scratch\\backslash-test.md to trash (.trash/Scratch/backslash-test.md)",
+      )
+
+      const afterDelete = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: "Scratch/backslash-test.md" },
+      })
+      expect(afterDelete.isError).toBe(true)
+      expect(textContent(afterDelete)).toBe('[Error]: note not found: "Scratch/backslash-test.md"')
+    })
+  })
+
   describe("asset tools", () => {
     it("vault_list_files", async () => {
       const result = await callTool({ client, name: "vault_list_files" })

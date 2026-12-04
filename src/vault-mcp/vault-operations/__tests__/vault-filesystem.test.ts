@@ -559,6 +559,134 @@ describe("absolute paths", () => {
   })
 })
 
+describe("a backslash in a caller's path", () => {
+  // Each test that reads or writes also holds a root-level file whose name
+  // carries the backslash literally, so reading "\" as a character instead of
+  // a separator lands on that decoy and the test fails.
+  const writeNestedNoteAndDecoy = async (): Promise<void> => {
+    await mkdir(join(vault, "Projects"))
+    await writeFile(join(vault, "Projects/Plan.md"), "nested", "utf8")
+    await writeFile(join(vault, "Projects\\Plan.md"), "literal decoy", "utf8")
+  }
+
+  it("readNote reads the note the separator spelling names", async () => {
+    await writeNestedNoteAndDecoy()
+
+    const content = await readNote({ vaultPath: vault, path: "Projects\\Plan.md" }, logger)
+
+    expect(content).toBe("nested")
+  })
+
+  it("writeNote writes the note the separator spelling names", async () => {
+    await writeNestedNoteAndDecoy()
+
+    await writeNote(
+      { vaultPath: vault, path: "Projects\\Plan.md", body: "rewritten", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "Projects/Plan.md"), "utf8")).toBe("rewritten\n")
+    expect(await readFile(join(vault, "Projects\\Plan.md"), "utf8")).toBe("literal decoy")
+  })
+
+  it("refuses a hidden folder spelled with backslashes", async () => {
+    // On disk, so the read would succeed if the hidden check missed the folder
+    await mkdir(join(vault, "a/.obsidian"), { recursive: true })
+    await writeFile(join(vault, "a/.obsidian/x.md"), "secret", "utf8")
+
+    await expect(
+      readNote({ vaultPath: vault, path: "a\\.obsidian\\x.md" }, logger),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "a/.obsidian/x.md" targets a hidden file or folder'),
+    )
+  })
+
+  it("refuses a backslash-led path as absolute", async () => {
+    await expect(readNote({ vaultPath: vault, path: "\\etc\\x.md" }, logger)).rejects.toThrow(
+      new Error('absolute path blocked: "/etc/x.md" must be vault-relative'),
+    )
+  })
+
+  it("listNotes lists the folder and glob a separator spelling names", async () => {
+    await mkdir(join(vault, "Projects/Sub"), { recursive: true })
+    await writeFile(join(vault, "Projects/Sub/a.md"), "a", "utf8")
+    await writeFile(join(vault, "Projects/Sub/b.md"), "b", "utf8")
+    await writeFile(join(vault, "Projects/other.md"), "other", "utf8")
+
+    const listed = await listNotes(
+      { vaultPath: vault, folder: "Projects\\Sub", glob: "a.md" },
+      logger,
+    )
+
+    expect(listed).toEqual(["Projects/Sub/a.md"])
+  })
+
+  it("listAssets lists the folder a separator spelling names", async () => {
+    await mkdir(join(vault, "Projects/Sub"), { recursive: true })
+    await writeFile(join(vault, "Projects/Sub/a.png"), "a", "utf8")
+    await writeFile(join(vault, "Projects/b.png"), "b", "utf8")
+
+    const listed = await listAssets({ vaultPath: vault, folder: "Projects\\Sub" }, logger)
+
+    expect(listed).toEqual(["Projects/Sub/a.png"])
+  })
+
+  it("deleteNote with pruning removes the folder the separator spelling names", async () => {
+    await mkdir(join(vault, "Folder"))
+    await writeFile(join(vault, "Folder/only.md"), "body", "utf8")
+
+    const result = await deleteNote(
+      {
+        vaultPath: vault,
+        path: "Folder\\only.md",
+        protectedPaths: [],
+        pruneEmptyFolders: true,
+        trashOption: "none",
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ prunedFolderCount: 1 })
+    expect(await readdir(vault)).toEqual([])
+  })
+})
+
+describe("a backslash in a name read from the vault", () => {
+  // A Linux tool can store "\" inside a name. Each test fails if the function
+  // read that "\" as a separator.
+
+  it("statAssets sizes a listed name whose backslashes would climb out of the vault", async () => {
+    await writeFile(join(vault, "a\\..\\..\\x.png"), "12345", "utf8")
+
+    const statted = await statAssets({ vaultPath: vault, paths: ["a\\..\\..\\x.png"] }, logger)
+
+    expect(statted).toEqual([{ path: "a\\..\\..\\x.png", bytes: 5 }])
+  })
+
+  it("readAsset reads the file whose stored name holds the backslash", async () => {
+    await mkdir(join(vault, "Assets"))
+    await writeFile(join(vault, "Assets/a.png"), "nested", "utf8")
+    await writeFile(join(vault, "Assets\\a.png"), "literal", "utf8")
+
+    const asset = await readAsset(
+      { vaultPath: vault, path: "Assets\\a.png", maxBytes: 1024 },
+      logger,
+    )
+
+    expect(asset).toEqual({ buffer: Buffer.from("literal"), bytes: 7, extension: ".png" })
+  })
+
+  it("pruneEmptyParents starts from the stored name's own folder", async () => {
+    // An empty folder the "\" would name if it were read as a separator
+    await mkdir(join(vault, "a"))
+
+    const pruned = await pruneEmptyParents({ vaultPath: vault, path: "a\\b.md" }, logger)
+
+    expect(pruned).toBe(0)
+    expect(await readdir(vault)).toEqual(["a"])
+  })
+})
+
 // The longest path Linux accepts: PATH_MAX (4,096 bytes) less its terminating NUL
 const LONGEST_ACCEPTED_PATH_BYTES = 4095
 
@@ -4237,9 +4365,16 @@ describe("readAsset", () => {
     const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff])
     await writeFile(join(vault, "photo.PNG"), bytes)
     const asset = await readAsset({ vaultPath: vault, path: "photo.PNG", maxBytes: 1024 }, logger)
-    expect(asset.buffer.equals(bytes)).toBe(true)
-    expect(asset.bytes).toBe(6)
-    expect(asset.extension).toBe(".png")
+    expect(asset).toEqual({ buffer: bytes, bytes: 6, extension: ".png" })
+  })
+
+  it("reports the extension of the file read, not of a trailing dot segment", async () => {
+    const bytes = Buffer.from([0x89, 0x50])
+    await writeFile(join(vault, "photo.PNG"), bytes)
+
+    await expect(
+      readAsset({ vaultPath: vault, path: "photo.PNG/.", maxBytes: 1024 }, logger),
+    ).resolves.toEqual({ buffer: bytes, bytes: 2, extension: ".png" })
   })
 
   it("rejects a .md path as not a file", async () => {
