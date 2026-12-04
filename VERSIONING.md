@@ -87,8 +87,8 @@ These may change in any release:
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file
   that synced before still syncs; removing one is a breaking change
 - Log format and log fields
-- Internal module layout and the search index's schema. The index is
-  rebuilt from the vault at every start, so a schema change needs nothing
+- Internal module layout and the search index's schema. The server updates
+  the index's schema itself when it starts, so a schema change needs nothing
   from you
 
 ## How a covered part is retired
@@ -98,8 +98,8 @@ When a covered part (a tool, parameter, setting, flag, route, tag, path or
 convention) has to go:
 
 1. Its replacement ships first.
-2. The old form keeps working, and its tool description, its row in the
-   README's configuration table, or its `--help` text says it is deprecated
+2. The old form keeps working, and its tool description, its row in each
+   configuration table that lists it, or its `--help` text says it is deprecated
    and names the replacement. The release notes say the same.
 3. Both forms stay available for at least one minor release after the one
    that deprecates the old form.

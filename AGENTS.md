@@ -1332,11 +1332,25 @@ rules follow from each doc's readers:
   keeps is not a gloss.
 - **One home per fact; other docs link to it**, because a second copy
   goes stale when the first is edited. Windows setup lives in
-  `deploy/local/`, and the README links there. Deliberate copies stay:
-  registry descriptions, the generated DOCKERHUB.md, each doc's env var
-  table, the clause the first rule keeps beside a protection, an opt-out
-  stated in its feature's section and the recovery path beside a
-  destructive-outcome claim.
+  `deploy/local/`, and the README links there. The Configuration table
+  in `deploy/local/README.md` and the one in `deploy/remote/README.md`
+  are each the full settings reference for that setup; the env var
+  checklist's step 3 says which rows the root README keeps. Deliberate
+  copies stay: registry descriptions, the generated
+  DOCKERHUB.md, each doc's env var table, the clause the first rule
+  keeps beside a protection, an opt-out stated in its feature's section,
+  the recovery path beside a destructive-outcome claim, and the README
+  Development section's quick path (the dev commands and the MCP
+  Inspector block) beside CONTRIBUTING.md's full setup.
+- **Moving a section's settings to a deploy guide leaves the section
+  stating what the reader can do.** A feature section cut to one
+  sentence and a link answers no reader's question; the capability
+  bullets stay and the pointer follows them.
+- **A table of contents lists every feature section the reader looks
+  for by name and every phrase the front door sells** (daily notes,
+  one-click deploy). Matching labels to headings never drops an entry:
+  a section folded into another keeps its entry, pointing at the
+  heading that now holds it.
 - **Before calling a doc done, walk the entire document start to finish
   as each reader it serves.** Line-level fact-checking cannot validate a
   doc; each sentence can be true while the doc as a whole misleads.
@@ -1373,7 +1387,9 @@ match their siblings' length and shape.
 - Pair a destructive-outcome claim with its actual recovery path at
   the same point in the doc.
 - Mechanism language is earned — "caches", "batches", "switches
-  automatically" only when the code implements that mechanism.
+  automatically" only when the code implements that mechanism. A credit
+  line's idiom ("powered by", "inspired by") in Acknowledgments is not a
+  mechanism claim and is never rewritten into which process runs what.
 - Corrections leave no residue — fixing an over-claim states the
   current design directly, never a walk-back parenthetical explaining
   what "actually" handles it; in inventory-style sections, one
@@ -1420,7 +1436,7 @@ Several files outside `src/` reflect the project's feature surface and
 need updating alongside code changes. What to check depends on what
 changed:
 
-- `README.md`: New deployment mode, new feature worth mentioning in the value prop
+- `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes (roughly once or twice a year) that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered — that section is a static foundations sketch, not a changelog
 - `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
@@ -1446,7 +1462,7 @@ changed:
 env var that the server reads (defined in `config.ts`, `server.ts`,
 `setup/setup-server.ts`, or `logger.ts`), update every downstream surface.
 Not every var goes in every file — container-internal vars (HOST, INDEX_DB_PATH) are hardcoded
-in compose and skip .env.example; remote-only vars (OBSIDIAN_AUTH_TOKEN,
+in compose and skip .env.example and the guides' Configuration tables; remote-only vars (OBSIDIAN_AUTH_TOKEN,
 PUID, etc.) only go in the remote surfaces. Use existing entries as a
 pattern:
 
@@ -1456,9 +1472,15 @@ pattern:
 2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
    `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
    in `environment:`
-3. **Deploy .env.example** (`deploy/local/.env.example` and/or
-   `deploy/remote/.env.example`) — document for users with comment + default.
-   These are the source of truth for optional var documentation.
+3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
+   `deploy/remote/`):
+   - document the var in that folder's `.env.example` with a comment and
+     its default; these files are the source of truth for optional var
+     documentation, and step 4 syncs from them
+   - add its row to the Configuration table in that folder's `README.md`;
+     no drift test checks the table rows
+   - a required var or a switch most installs change also gets a row in
+     the root `README.md`'s Configuration table
 4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
    step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
    `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
@@ -1477,8 +1499,9 @@ pattern:
    the remote guide's table. A PR that edits the Railway table says so in its
    description; the maintainer re-publishes the template at merge time.
 
-CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions across
-steps 2–4 after the fact and pin the committed hosted templates (step 8);
+CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
+the compose files, `.env.example` files and CLI templates (steps 2–4) after the
+fact and pin the committed hosted templates (step 8);
 following the checklist avoids the omissions in the first place.
 
 Not every PR touches these. A new tool in an existing category updates
