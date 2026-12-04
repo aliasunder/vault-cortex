@@ -248,17 +248,20 @@ export const isProtectedPath = (params: {
   return params.protectedPaths.some(isUnderFolder)
 }
 
-/** A folder setting with whitespace at either end of each name removed and
- *  whitespace-only names dropped: the folder isProtectedPath matches a
- *  setting such as `Journal/ ` to. Null when trimming would turn a name into
- *  "." or "..", which join would read as a step up or in place rather than
- *  as a folder name. */
-const toTrimmedFolderSetting = (folder: string): string | null => {
-  const trimmedNames = folder.split("/").map((name) => name.trim())
-  const makesPathStep = trimmedNames.some((name) => name === "." || name === "..")
+/** A folder name with whitespace at either end removed, unless the trimmed
+ *  name is "." or "..": join would read that as a step up or in place rather
+ *  than as a folder name, so such a name keeps its written spelling. */
+const toTrimmedFolderName = (name: string): string => {
+  const trimmedName = name.trim()
+  const makesPathStep = trimmedName === "." || trimmedName === ".."
+  return makesPathStep ? name : trimmedName
+}
 
-  if (makesPathStep) return null
-  return trimmedNames.filter(Boolean).join("/")
+/** A folder setting with each name trimmed (toTrimmedFolderName) and
+ *  whitespace-only names dropped: the folder isProtectedPath matches a
+ *  setting such as `Journal/ ` to. */
+const toTrimmedFolderSetting = (folder: string): string => {
+  return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
 }
 
 /** True when a folder on the stored path is the entry a protected folder
@@ -285,8 +288,7 @@ export const isInsideProtectedFolderEntry = async (params: {
 
   const vaultRoot = resolve(params.vaultPath)
   const settingSpellings = params.protectedPaths.flatMap((folder) => {
-    const trimmedFolder = toTrimmedFolderSetting(folder)
-    return trimmedFolder === null ? [folder] : [folder, trimmedFolder]
+    return [folder, toTrimmedFolderSetting(folder)]
   })
   const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
     return !namesRootOrAbove(folder)

@@ -1748,15 +1748,15 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(isProtected).toBe(true)
   })
 
-  it("skips a setting whose trimmed spelling starts at the vault root, as isProtectedPath does", async () => {
+  it("does not match the vault's own folder through a setting whose first name trims to a step in place", async () => {
     await createProtectedFixtures()
     const storedPath = await readStoredPath({
       vaultPath: vault,
       fullPath: join(vault, "About Me", "keep.md"),
     })
-    // Trimmed, " ./About Me" reads "./About Me", which opens the vault's About
-    // Me. isProtectedPath protects only the About Me inside a folder named
-    // " ." for this setting. The plain setting shows the same path matches.
+    // isProtectedPath protects only the About Me inside a folder named " ."
+    // for this setting, so the lookup keeps that name as written. The plain
+    // setting shows the same path matches.
     const settings = [[" ./About Me"], ["About Me"]]
 
     const protectedResults = await Promise.all(
@@ -1768,13 +1768,43 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(protectedResults).toEqual([false, true])
   })
 
-  it("does not match an unrelated folder through a setting name that trims to a path step", async () => {
-    await mkdir(join(vault, "Archive"), { recursive: true })
-    await mkdir(join(vault, "Journal"), { recursive: true })
-    await writeFile(join(vault, "Journal", "plan.md"), "plan", "utf8")
+  // For each setting, isProtectedPath protects only the Journal inside a
+  // whitespace-padded folder in Archive. The plain setting shows the same path
+  // matches.
+  it.each([
+    { label: "a step up", setting: "Archive/ ../Journal", unrelatedFolder: "Journal" },
+    { label: "a step in place", setting: "Archive/ ./Journal", unrelatedFolder: "Archive/Journal" },
+  ])(
+    "does not match an unrelated folder through a setting name that trims to $label",
+    async ({ setting, unrelatedFolder }) => {
+      await mkdir(join(vault, unrelatedFolder), { recursive: true })
+      await writeFile(join(vault, unrelatedFolder, "plan.md"), "plan", "utf8")
+      const storedPath = await readStoredPath({
+        vaultPath: vault,
+        fullPath: join(vault, unrelatedFolder, "plan.md"),
+      })
+      const settings = [[setting], [unrelatedFolder]]
+
+      const protectedResults = await Promise.all(
+        settings.map((protectedPaths) => {
+          return isInsideProtectedFolderEntry({ vaultPath: vault, storedPath, protectedPaths })
+        }),
+      )
+
+      expect(protectedResults).toEqual([false, true])
+    },
+  )
+
+  it("matches an alias of a protected folder whose setting has a name that trims to a step up", async () => {
+    await mkdir(join(vault, "Archive", " ..", "Journal"), { recursive: true })
+    await mkdir(join(vault, "alias-of-journal"), { recursive: true })
+    await writeFile(join(vault, "alias-of-journal", "plan.md"), "plan", "utf8")
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-journal"), join(vault, "Archive", " ..", "Journal")]]),
+    )
     const storedPath = await readStoredPath({
       vaultPath: vault,
-      fullPath: join(vault, "Journal", "plan.md"),
+      fullPath: join(vault, "alias-of-journal", "plan.md"),
     })
 
     const isProtected = await isInsideProtectedFolderEntry({
@@ -1783,7 +1813,28 @@ describe("isInsideProtectedFolderEntry", () => {
       protectedPaths: ["Archive/ ../Journal"],
     })
 
-    expect(isProtected).toBe(false)
+    expect(isProtected).toBe(true)
+  })
+
+  it("matches an alias of a protected folder whose setting mixes a step name with a padded name", async () => {
+    await mkdir(join(vault, "Archive", " ..", "Journal", "Sub"), { recursive: true })
+    await mkdir(join(vault, "alias-of-sub"), { recursive: true })
+    await writeFile(join(vault, "alias-of-sub", "plan.md"), "plan", "utf8")
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-sub"), join(vault, "Archive", " ..", "Journal", "Sub")]]),
+    )
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, "alias-of-sub", "plan.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["Archive/ ../Journal /Sub"],
+    })
+
+    expect(isProtected).toBe(true)
   })
 
   it("does not match a path in a folder that is not protected", async () => {
