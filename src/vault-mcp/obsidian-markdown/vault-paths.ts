@@ -1,8 +1,9 @@
 /**
- * Spells paths inside a vault the way Obsidian reads them, and in the one
- * canonical form that the protected-folder check compares.
- * - Obsidian reads `\` as a folder separator, and it names files and folders
- *   with plain spaces where a path holds a no-break space.
+ * Reads paths inside a vault by Obsidian's rules, and spells them in the one
+ * canonical form that the server's guards compare.
+ * - Obsidian reads `\` as a folder separator, names files and folders with
+ *   plain spaces where a path holds a no-break space, and hides a name whose
+ *   first visible character is a dot.
  * - The canonical form also collapses `.` and `..` segments and repeated
  *   slashes.
  * Every function here is lexical. None checks that a path stays inside the
@@ -56,4 +57,22 @@ export const normalizeFolderSetting = (folderSetting: string): string => {
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return toPlainSpaces(folder).normalize("NFC")
+}
+
+/** Matches a name whose first character outside the Unicode
+ *  Default_Ignorable_Code_Point property is a dot. */
+const HIDDEN_NAME_PATTERN = /^\p{Default_Ignorable_Code_Point}*\./u
+
+/** True when Obsidian hides the name (`.obsidian`, `.trash`, dotfiles).
+ *  - Characters that render as nothing in front of the dot never make a
+ *    hidden name visible.
+ *  - Listings, the file watcher, index rebuilds and the path-safety guard
+ *    share this one definition, so they can't drift. */
+export const isHiddenName = (name: string): boolean => {
+  return HIDDEN_NAME_PATTERN.test(name)
+}
+
+/** True when any segment of a POSIX vault-relative path is a hidden name. */
+export const hasHiddenPathSegment = (relativePath: string): boolean => {
+  return relativePath.split("/").some(isHiddenName)
 }

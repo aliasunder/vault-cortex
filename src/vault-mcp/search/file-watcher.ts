@@ -34,7 +34,7 @@ import {
   realpathOrNull,
   statOrNull,
 } from "../../utils/fs.js"
-import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 
 /** ms between filesystem polls when usePolling is on. chokidar's raw default is

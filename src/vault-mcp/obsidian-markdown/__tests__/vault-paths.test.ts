@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
+  hasHiddenPathSegment,
+  isHiddenName,
   normalizeFolderSetting,
-  toForwardSlashes,
   toCanonicalVaultPath,
+  toForwardSlashes,
   toPlainSpaces,
 } from "../vault-paths.js"
 
@@ -60,5 +62,47 @@ describe("normalizeFolderSetting", () => {
     { label: "a decomposed letter", setting: "Cafe\u0301", expected: "Caf\u00E9" },
   ])("normalizes $label", ({ setting, expected }) => {
     expect(normalizeFolderSetting(setting)).toBe(expected)
+  })
+})
+
+describe("hasHiddenPathSegment", () => {
+  it.each([
+    { label: "a hidden top folder", relativePath: ".obsidian/app.json", expected: true },
+    { label: "a hidden inner folder", relativePath: "notes/.trash/x.md", expected: true },
+    { label: "a hidden file", relativePath: ".hidden.md", expected: true },
+    { label: "a hidden path of one name", relativePath: ".obsidian", expected: true },
+    { label: "a hidden middle segment", relativePath: "a/.b/c", expected: true },
+    { label: "a visible path", relativePath: "notes/plan.md", expected: false },
+    { label: "a dot inside a folder name", relativePath: "a.b/c.md", expected: false },
+    { label: "a dot ending a folder name", relativePath: "dir./file", expected: false },
+    { label: "an empty path", relativePath: "", expected: false },
+  ])("returns $expected for $label", ({ relativePath, expected }) => {
+    expect(hasHiddenPathSegment(relativePath)).toBe(expected)
+  })
+
+  it("treats a segment whose first visible character is a dot as hidden", () => {
+    const relativePath = `notes/${String.fromCodePoint(0xfeff)}.probe/new.md`
+
+    expect(hasHiddenPathSegment(relativePath)).toBe(true)
+  })
+})
+
+describe("isHiddenName", () => {
+  it("treats a plain dot name as hidden", () => {
+    expect(isHiddenName(".obsidian")).toBe(true)
+  })
+
+  it("treats a name whose first visible character is a dot as hidden", () => {
+    const names = [`${String.fromCodePoint(0xfeff)}.probe`, `${String.fromCodePoint(0x200d)}.probe`]
+
+    expect(names.map(isHiddenName)).toEqual([true, true])
+  })
+
+  it("treats a name whose first visible character is not a dot as visible", () => {
+    expect(isHiddenName(`a${String.fromCodePoint(0x200d)}.md`)).toBe(false)
+  })
+
+  it("treats an empty name as visible", () => {
+    expect(isHiddenName("")).toBe(false)
   })
 })

@@ -10,7 +10,7 @@
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
-import { hasHiddenPathSegment, isHiddenName } from "../../utils/has-hidden-path-segment.js"
+import { hasHiddenPathSegment, isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 
 /** One entry's device and inode, read as bigints so no two compare equal by

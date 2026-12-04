@@ -46,12 +46,12 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import {
+  hasHiddenPathSegment,
   toCanonicalVaultPath,
   toForwardSlashes,
   toPlainSpaces,
 } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
-import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
 import {
   assertVisibleStoredPath,
   hiddenPathBlockedMessage,

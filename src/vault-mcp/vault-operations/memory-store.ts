@@ -22,7 +22,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { withFileLock } from "../../utils/file-write-lock.js"
-import { isHiddenName } from "../../utils/has-hidden-path-segment.js"
+import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import {
   isDoubledMarkdownFileName,
   memoryEntryLineDate,

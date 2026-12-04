@@ -1549,8 +1549,9 @@ Docker hardening, and durability seatbelts above.
     and on hidden paths — any segment whose first visible character is a
     dot (`.obsidian/x`, `.trash/y.md`), checked on the resolved relative
     path so `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
-  - The hidden-path predicate (`utils/has-hidden-path-segment.ts`) is
-    shared with the listing filter, file watcher, and index rebuild — one
+  - The hidden-path predicate (`hasHiddenPathSegment` in
+    `obsidian-markdown/vault-paths.ts`) is shared with the listing filter,
+    file watcher, and index rebuild — one
     definition of "hidden", every layer ("one rule, every layer", like
     `assertPathHasExtension`).
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
