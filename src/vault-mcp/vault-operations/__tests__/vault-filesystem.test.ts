@@ -1488,10 +1488,9 @@ describe("isProtectedPath", () => {
     }
 
     const narrowed = folders.flatMap((folder) => {
-      const missedPaths = paths.filter(
-        (path) =>
-          isPrefixMatch(folder, path) && !isProtectedPath({ path, protectedPaths: [folder] }),
-      )
+      const missedPaths = paths.filter((path) => {
+        return isPrefixMatch(folder, path) && !isProtectedPath({ path, protectedPaths: [folder] })
+      })
       return missedPaths.map((path) => `${folder} -> ${path}`)
     })
 
@@ -1516,6 +1515,28 @@ describe("isProtectedPath", () => {
     expect(isProtectedPath({ path: " ../Journal/x.md", protectedPaths: [" ../Journal"] })).toBe(
       true,
     )
+  })
+
+  it("protects only whitespace-named folders for an entry of whitespace-only names", () => {
+    // daily-notes.json keeps a folder setting of " ". Trimmed, the entry has
+    // no names left, and an entry with no names must not match every path.
+    const paths = [" /x.md", "Other/x.md", "x.md"]
+
+    const protectedResults = paths.map((path) => isProtectedPath({ path, protectedPaths: [" "] }))
+
+    expect(protectedResults).toEqual([true, false, false])
+  })
+
+  it("leaves a file named like a protected folder unprotected", () => {
+    // A case-sensitive filesystem can hold a file "journal" beside the
+    // protected folder "Journal"; only paths below the folder are protected.
+    const paths = ["journal", "Journal/x.md"]
+
+    const protectedResults = paths.map((path) => {
+      return isProtectedPath({ path, protectedPaths: ["Journal"] })
+    })
+
+    expect(protectedResults).toEqual([false, true])
   })
 })
 
