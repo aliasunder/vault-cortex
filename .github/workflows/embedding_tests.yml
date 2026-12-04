@@ -38,12 +38,9 @@ jobs:
         # Without this, onnxruntime-node's postinstall downloads CUDA binaries on linux/x64
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      # - The models load from the Hugging Face Hub's main revision with no
-      #   pin, so a cached copy can be older than what a fresh install
-      #   downloads. Bump the key's v1 (or delete the cache) to fetch the
-      #   current weights.
-      # - The key hashes embedder.ts and reranker.ts because they name the
-      #   models, so switching a model starts a fresh cache.
+      # The key hashes embedder.ts and reranker.ts because they name each
+      # model and the Hugging Face commit it loads, so switching a model or
+      # its pin starts a fresh cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/embedding-models
