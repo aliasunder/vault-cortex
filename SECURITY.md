@@ -156,9 +156,11 @@ mechanism-level detail.
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- The file tools refuse a markdown note, judged by the name it is stored
-  under as well as the spelling sent, so disabling a note tool also keeps
-  notes out of the file tools' reach.
+- `vault_write_file` and `vault_delete_file` refuse a markdown note in any
+  letter case, judged by the name it is stored under as well as the spelling
+  sent, so disabling `vault_write_note` or `vault_delete_note` also keeps
+  notes out of the file tools' reach. `vault_read_file` refuses only an
+  exact `.md` name, so a note stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
