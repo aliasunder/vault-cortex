@@ -291,8 +291,11 @@ describe("hybrid search with the embedding model and the reranker", () => {
   })
 
   afterAll(async () => {
-    await client?.close()
-    await server?.cleanup()
+    try {
+      await client?.close()
+    } finally {
+      await server?.cleanup()
+    }
   })
 
   const connected = (): { client: Client; server: ServerHandle } => {
@@ -389,8 +392,11 @@ describe("hybrid search without the reranker", () => {
   })
 
   afterAll(async () => {
-    await client?.close()
-    await server?.cleanup()
+    try {
+      await client?.close()
+    } finally {
+      await server?.cleanup()
+    }
   })
 
   it("orders two notes that tie on fusion score by path", async () => {
