@@ -421,6 +421,15 @@ const assertExistingFileIsText = async (params: {
   )
 }
 
+/** Refuses text for an image or a PDF, judged by kindPath's extension and
+ *  reported for path. */
+const assertNotImageOrPdf = (params: { kindPath: string; path: string }): void => {
+  const fileKind = getFileKind(params.kindPath)
+
+  if (fileKind !== "image" && fileKind !== "pdf") return
+  throw new Error(`cannot write "${params.path}" as text: images and PDFs are binary files`)
+}
+
 const fileExistsMessage = (path: string): string => `file already exists: "${path}"`
 
 const notAFileMessage = (path: string): string => {
@@ -455,21 +464,28 @@ const saveNewFile = async (
  *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
 const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
 
-/** Refuses a write whose path opens a hidden entry or a note, judged by the
- *  names the entries are stored under, and a new file whose name a FAT or
- *  exFAT drive would store as a note. The new-name refusal also applies on a
- *  filesystem that would keep such a name as given. */
+/** Refuses a write judged by the names the path's entries are stored under,
+ *  as writeAssetContent judges the path's spelling before the lock: a hidden
+ *  entry, a note, an image or a PDF, or content that would break the stored
+ *  file's format. Also refuses a new file whose name a FAT or exFAT drive
+ *  would store as a note, even on a filesystem that would keep such a name as
+ *  given. */
 const assertStoredPathWritable = async (params: {
   vaultPath: string
   fullPath: string
   path: string
+  content: string
 }): Promise<void> => {
   const { vaultPath, fullPath, path } = params
   const { names, identities } = await readVisibleStoredPath({ vaultPath, fullPath })
   const storedNames = names.join("/")
 
-  // Lowercased, as writeAssetContent's spelling check is
+  // A mount can open a note, an image or a file with a checked format under a
+  // spelling whose extension names another kind. The note check is lowercased,
+  // as writeAssetContent's spelling check is.
   assertNotMarkdownNote({ resolvedPath: storedNames.toLowerCase(), path })
+  assertNotImageOrPdf({ kindPath: storedNames, path })
+  assertTextFileSyntax({ path: storedNames, content: params.content })
 
   // An existing file keeps the name its folder lists, which the note check
   // above has judged, so the FAT and exFAT check applies only to a name the
@@ -518,17 +534,12 @@ const writeAssetContent = async (
   // "Plan.MD" opens the note "Plan.md". Reads keep the exact match, so a
   // "README.MD" that is not a note stays readable.
   assertNotMarkdownNote({ resolvedPath: fullPath.toLowerCase(), path })
-
-  const fileKind = getFileKind(fullPath)
-
-  if (fileKind === "image" || fileKind === "pdf") {
-    throw new Error(`cannot write "${path}" as text: images and PDFs are binary files`)
-  }
+  assertNotImageOrPdf({ kindPath: fullPath, path })
   assertNoControlCharacters(content, "content")
   assertTextFileSyntax({ path: fullPath, content })
 
   await withExclusiveFileLock(fullPath, async () => {
-    await assertStoredPathWritable({ vaultPath: params.vaultPath, fullPath, path })
+    await assertStoredPathWritable({ vaultPath: params.vaultPath, fullPath, path, content })
     await mkdir(dirname(fullPath), { recursive: true })
 
     const existingStats = await statOrNull(fullPath)

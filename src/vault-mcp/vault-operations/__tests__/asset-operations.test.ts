@@ -1682,6 +1682,38 @@ describe("guards on the entry a path opens", () => {
     expect(await readFile(join(vaultPath, "Open", "note.md"), "utf8")).toBe("note")
   })
 
+  it("writeAssetContent refuses an alias of a PDF and leaves the PDF", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "report.pdf"), "%PDF-1.4", "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-report"), join(vaultPath, "report.pdf")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-report", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('cannot write "alias-of-report" as text: images and PDFs are binary files'),
+    )
+    expect(await readdir(vaultPath)).toEqual(["report.pdf"])
+    expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")
+  })
+
+  it("writeAssetContent checks an alias of a canvas against the canvas format and leaves the canvas", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "plan.canvas"), '{"nodes":[]}', "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-plan"), join(vaultPath, "plan.canvas")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-plan", content: "[]", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("invalid .canvas JSON: the top level must be an object"))
+    expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
+    expect(await readFile(join(vaultPath, "plan.canvas"), "utf8")).toBe('{"nodes":[]}')
+  })
+
   it.each([
     { label: "lowercase", path: "x.md." },
     { label: "uppercase", path: "x.MD." },
