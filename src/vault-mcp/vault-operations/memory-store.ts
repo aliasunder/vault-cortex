@@ -391,7 +391,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       return await readFile(join(params.vaultPath, memoryDir, params.filename), "utf8")
     } catch (error) {
       logger.warn("cannot read memory file", { file: params.filename, error: describeError(error) })
-      throw new Error(`cannot read memory file "${memoryDir}/${params.filename}"`, { cause: error })
+      throw memoryReadError({ filename: params.filename, error })
     }
   }
 
@@ -436,6 +436,12 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
 
   const hiddenMemoryFileMessage = (file: string): string => {
     return `memory file must not start with a dot: "${file}" would be a hidden file`
+  }
+
+  const memoryReadError = (params: { filename: string; error: unknown }): Error => {
+    return new Error(`cannot read memory file "${memoryDir}/${params.filename}"`, {
+      cause: params.error,
+    })
   }
 
   // A memory file is a bare name, never a path, and every memory path built
@@ -630,16 +636,13 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   ): Promise<string | null> => {
     const filePath = memoryFilePath(params.vaultPath, params.file)
     const filename = `${params.file}.md`
-    const memoryReadError = (error: unknown): Error => {
-      return new Error(`cannot read memory file "${memoryDir}/${filename}"`, { cause: error })
-    }
     const readStoredFileName = async (): Promise<string | undefined> => {
       try {
         const { names } = await readStoredPath({ vaultPath: params.vaultPath, fullPath: filePath })
         return names.at(-1)
       } catch (error) {
         logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
-        throw memoryReadError(error)
+        throw memoryReadError({ filename, error })
       }
     }
 
@@ -657,7 +660,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       return await readFileOrNull(filePath)
     } catch (error) {
       logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
-      throw memoryReadError(error)
+      throw memoryReadError({ filename, error })
     }
   }
 
