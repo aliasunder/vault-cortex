@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   normalizeFolderSetting,
   toForwardSlashes,
-  toNormalizedPosixPath,
+  toCanonicalVaultPath,
   toPlainSpaces,
 } from "../vault-paths.js"
 
@@ -12,7 +12,7 @@ describe("toForwardSlashes", () => {
   })
 })
 
-describe("toNormalizedPosixPath", () => {
+describe("toCanonicalVaultPath", () => {
   it.each([
     { label: "a backslash separator", input: "Area\\Journal", expected: "Area/Journal" },
     { label: "a leading ./", input: "./About Me", expected: "About Me" },
@@ -24,7 +24,7 @@ describe("toNormalizedPosixPath", () => {
     { label: "an absolute path", input: "/etc/x", expected: "/etc/x" },
     { label: "an empty path", input: "", expected: "." },
   ])("spells $label one way", ({ input, expected }) => {
-    expect(toNormalizedPosixPath(input)).toBe(expected)
+    expect(toCanonicalVaultPath(input)).toBe(expected)
   })
 })
 

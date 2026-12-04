@@ -56,7 +56,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { toNormalizedPosixPath } from "../obsidian-markdown/vault-paths.js"
+import { toCanonicalVaultPath } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
 
 // ── Types ───────────────────────────────────────────────────────
@@ -1028,7 +1028,7 @@ const moveNote = async (
 
   while (true) {
     const resolvedBacklinkSources = backlinkSourcePaths.map((sourcePath) => {
-      const source = toNormalizedPosixPath(sourcePath)
+      const source = toCanonicalVaultPath(sourcePath)
       try {
         return { source, fullPath: resolveSafePath(vaultPath, source) }
       } catch (error) {

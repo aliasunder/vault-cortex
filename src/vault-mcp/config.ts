@@ -6,7 +6,7 @@ import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
 import {
   toForwardSlashes,
-  toNormalizedPosixPath,
+  toCanonicalVaultPath,
   toPlainSpaces,
 } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
@@ -39,7 +39,7 @@ const vaultFolderName = z
   )
   // Collapsing runs after the refusals, so "a/../b" is refused for its ".."
   // instead of collapsing to "b" first.
-  .transform((folder) => toPlainSpaces(toNormalizedPosixPath(folder)))
+  .transform((folder) => toPlainSpaces(toCanonicalVaultPath(folder)))
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */
