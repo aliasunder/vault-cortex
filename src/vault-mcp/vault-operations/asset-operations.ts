@@ -398,14 +398,21 @@ const readAssetContent = async (
 const NUL_REFUSING_KINDS: ReadonlySet<FileKind> = new Set(["html", "script", "other"])
 
 /** Throws when the file at fullPath is one readAssetContent would refuse as
- *  binary when read under kindPath, the name it is stored under, so text never
- *  replaces it. Reads only the leading window, whatever the file's size. */
+ *  binary when read under any of kindPaths, so text never replaces it.
+ *  - kindPaths are the spelling sent and the name the file is stored under.
+ *    An entry with several names lists one of them as its stored name, so the
+ *    spelling sent is judged too.
+ *  - Reads only the leading window, whatever the file's size. */
 const assertExistingFileIsText = async (params: {
   fullPath: string
-  kindPath: string
+  kindPaths: readonly string[]
   path: string
 }): Promise<void> => {
-  if (!NUL_REFUSING_KINDS.has(getFileKind(params.kindPath))) return
+  const isChecked = params.kindPaths.some((kindPath) => {
+    return NUL_REFUSING_KINDS.has(getFileKind(kindPath))
+  })
+
+  if (!isChecked) return
 
   const leadingBytes = await readFileBytePrefixOrNull({
     path: params.fullPath,
@@ -513,8 +520,9 @@ const assertStoredPathWritable = (params: {
  * refuses:
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
- * - an existing file whose stored name is of the html, script or other kind,
- *   holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES.
+ * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
+ *   when the spelling sent or its stored name is of the html, script or other
+ *   kind.
  */
 const writeAssetContent = async (
   params: {
@@ -560,7 +568,11 @@ const writeAssetContent = async (
       // file stops here.
       if (!existingStats.isFile()) throw new Error(notAFileMessage(path))
       if (!overwrite) throw new Error(fileExistsMessage(path))
-      await assertExistingFileIsText({ fullPath, kindPath: storedPath.names.join("/"), path })
+      await assertExistingFileIsText({
+        fullPath,
+        kindPaths: [fullPath, storedPath.names.join("/")],
+        path,
+      })
       await atomicWriteFile({ filePath: fullPath, content }, logger)
     } else {
       // The path was missing at the stat, so the save is exclusive even with

@@ -1730,6 +1730,32 @@ describe("guards on the entry a path opens", () => {
     expect(await readFile(join(vaultPath, "alias-of-data.txt"))).toEqual(binaryContent)
   })
 
+  it("writeAssetContent checks an existing file for binary data when the spelling sent reads as a checked kind", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // The file also has a listed name of the text kind, which the walk returns
+    // first. A third link the listing leaves out stands in for a spelling no
+    // folder lists that opens the same file.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "data-copy.txt"))
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data-copy.txt", "data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-data", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data"))).toEqual(binaryContent)
+  })
+
   it("writeAssetContent checks an alias of a canvas against the canvas format and leaves the canvas", async () => {
     const vaultPath = await makeTempVault()
     await writeFile(join(vaultPath, "plan.canvas"), '{"nodes":[]}', "utf8")
