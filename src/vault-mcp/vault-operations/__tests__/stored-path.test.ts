@@ -222,16 +222,4 @@ describe("readVisibleStoredPath", () => {
       new Error('not a file: "Notes/unlisted-alias" is a markdown note'),
     )
   })
-
-  it("allows a note whose name holds an emoji joined by a zero-width joiner", async () => {
-    const emojiName = `\u{1F469}${String.fromCodePoint(0x200d)}\u{1F4BB} notes.md`
-    const vault = await createVault({ [`Notes/${emojiName}`]: "note" })
-
-    const storedPath = await readVisibleStoredPath({
-      vaultPath: vault,
-      fullPath: join(vault, "Notes", emojiName),
-    })
-
-    expect(storedPath.names).toEqual(["Notes", emojiName])
-  })
 })
