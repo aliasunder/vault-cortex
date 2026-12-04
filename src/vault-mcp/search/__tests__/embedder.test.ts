@@ -65,7 +65,7 @@ describe("createEmbedder", () => {
       )
     })
 
-    it("pins ONNX to single-threaded execution to prevent CPU saturation", async () => {
+    it("loads the model's q8 files from the pinned Hub commit on one ONNX thread", async () => {
       const transformers = await import("@huggingface/transformers")
       const mockedPipeline = vi.mocked(transformers.pipeline)
 
@@ -77,6 +77,7 @@ describe("createEmbedder", () => {
         "feature-extraction",
         "Xenova/bge-small-en-v1.5",
         {
+          revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
           dtype: "q8",
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         },
