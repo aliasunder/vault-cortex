@@ -13,6 +13,7 @@ import parseEntities from "parse-entities"
 import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
+import { isRecord } from "../../utils/is-record.js"
 import { classifyLines } from "./lines.js"
 
 // ── Grammar (private) ───────────────────────────────────────────
@@ -1401,9 +1402,8 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
       for (const item of frontmatterValue) collectWikilinksFrom(item)
       return
     }
-    // Nested object: recurse into every value. The null guard is required —
-    // `typeof null === "object"`, and Object.values(null) would throw.
-    if (frontmatterValue !== null && typeof frontmatterValue === "object") {
+    // Nested object: recurse into every value.
+    if (isRecord(frontmatterValue)) {
       for (const nestedValue of Object.values(frontmatterValue)) {
         collectWikilinksFrom(nestedValue)
       }

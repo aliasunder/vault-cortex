@@ -43,6 +43,17 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
  * reached only through cli/src/adapters/, so rules, steps and commands ban
  * these imports at runtime.
  */
+/** Modules in src/ outside vault-mcp/ that utils/ and obsidian-markdown/
+ *  never import at runtime. A new top-level src/ module goes here, so both
+ *  layer blocks ban it. */
+const SRC_INFRASTRUCTURE_MODULES = [
+  "**/functions/**",
+  "**/auth.js",
+  "**/jwt.js",
+  "**/http-error-middleware.js",
+  "**/logger.js",
+]
+
 const CLI_IO_OUTSIDE_ADAPTERS_RESTRICTION = {
   group: [
     "node:fs",
@@ -183,13 +194,9 @@ export default defineConfig(
                 "**/mcp-core/**",
                 "**/oauth/**",
                 "**/setup/**",
-                "**/functions/**",
                 "**/config.js",
                 "**/server.js",
-                "**/auth.js",
-                "**/jwt.js",
-                "**/http-error-middleware.js",
-                "**/logger.js",
+                ...SRC_INFRASTRUCTURE_MODULES,
                 "**/utils/**",
                 // A "!" pattern re-allows what an earlier pattern bans, so each
                 // pure helper a parser needs is listed after "**/utils/**".
@@ -233,14 +240,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: [
-                "**/vault-mcp/**",
-                "**/functions/**",
-                "**/auth.js",
-                "**/jwt.js",
-                "**/http-error-middleware.js",
-                "**/logger.js",
-              ],
+              group: ["**/vault-mcp/**", ...SRC_INFRASTRUCTURE_MODULES],
               allowTypeImports: true,
               message:
                 "utils/ has zero domain knowledge — no runtime imports of domain or infrastructure modules (AGENTS.md → utils/ admission)",
