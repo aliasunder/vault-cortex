@@ -452,8 +452,7 @@ const saveNewFile = async (
 }
 
 /** Matches a name ending in ".md", in any letter case, followed by any run of
- *  dots and spaces. FAT and exFAT drives drop a new name's trailing dots, so
- *  creating a file with such a name stores a note. */
+ *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
 const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
 
 /** Refuses a write whose path opens a hidden entry or a note, judged by the
