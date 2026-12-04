@@ -183,6 +183,12 @@ export default defineConfig(
                 "**/mcp-core/**",
                 "**/oauth/**",
                 "**/setup/**",
+                "**/functions/**",
+                "**/config.js",
+                "**/server.js",
+                "**/auth.js",
+                "**/jwt.js",
+                "**/http-error-middleware.js",
                 "**/logger.js",
                 "**/utils/**",
                 // A "!" pattern re-allows what an earlier pattern bans, so each
@@ -191,6 +197,7 @@ export default defineConfig(
                 "!**/utils/batched-text.js",
                 "!**/utils/compare-utf8-bytes.js",
                 "!**/utils/is-record.js",
+                "!**/utils/truncate-to-code-point-limit.js",
               ],
               allowTypeImports: true,
               message:
@@ -226,7 +233,14 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["**/vault-mcp/**", "**/logger.js"],
+              group: [
+                "**/vault-mcp/**",
+                "**/functions/**",
+                "**/auth.js",
+                "**/jwt.js",
+                "**/http-error-middleware.js",
+                "**/logger.js",
+              ],
               allowTypeImports: true,
               message:
                 "utils/ has zero domain knowledge — no runtime imports of domain or infrastructure modules (AGENTS.md → utils/ admission)",

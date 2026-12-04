@@ -1,5 +1,6 @@
 import { posix } from "node:path"
 import { isRecord } from "../../utils/is-record.js"
+import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 import { stripLeadingBom } from "./frontmatter.js"
 import { links } from "./links.js"
 
@@ -255,36 +256,15 @@ const displayName = (node: CanvasNode): string => {
 // text.
 const EDGE_NAME_CODE_POINT_LIMIT = 100
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" })
-
 /** Cuts the node's display name to whole graphemes within
  *  EDGE_NAME_CODE_POINT_LIMIT code points, ending in an ellipsis when anything
  *  was cut. */
 const edgeLineName = (node: CanvasNode): string => {
   const name = displayName(node)
+  const nameWithinLimit = truncateToCodePointLimit(name, EDGE_NAME_CODE_POINT_LIMIT)
 
-  // A string never holds more code points than UTF-16 units.
-  if (name.length <= EDGE_NAME_CODE_POINT_LIMIT) return name
-
-  const codePointPrefix = name[Symbol.iterator]()
-    .take(EDGE_NAME_CODE_POINT_LIMIT)
-    .toArray()
-    .join("")
-  const cutIndex = codePointPrefix.length
-  const nameFitsCodePointLimit = cutIndex === name.length
-
-  if (nameFitsCodePointLimit) return name
-
-  // Whether the cut splits a grapheme depends on the text before it and the
-  // one code point after it, at most two UTF-16 units.
-  const graphemeAtCut = graphemeSegmenter.segment(name.slice(0, cutIndex + 2)).containing(cutIndex)
-
-  // cutIndex is inside the segmented text, so a segment always contains it.
-  if (!graphemeAtCut) throw new Error(`no grapheme contains index ${cutIndex}`)
-
-  // The grapheme at the cut starts at cutIndex when the cut falls between two
-  // graphemes, and before it when the cut splits one, which is then dropped.
-  return `${name.slice(0, graphemeAtCut.index)}…`
+  if (nameWithinLimit === name) return name
+  return `${nameWithinLimit}…`
 }
 
 /** One node's rendition: a `[type]` marker, then its content. */
