@@ -10,6 +10,7 @@
 import { Buffer } from "node:buffer"
 import { posix } from "node:path"
 import parseEntities from "parse-entities"
+import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { createTextJoiner, replaceAllInBatches } from "./batched-text.js"
 import { classifyLines } from "./lines.js"
 
@@ -1278,7 +1279,7 @@ const splitMarkdownLink = (linkText: string): MarkdownLinkParts | null => {
 
 /** Linux's PATH_MAX is 4,096 bytes and counts the terminating NUL, so no file
  *  path is longer than this. It must match MAX_PATH_BYTES in
- *  utils/assert-path-within-max-length.ts, which this leaf layer cannot import. */
+ *  utils/assert-path-within-max-length.ts, which keeps that constant private. */
 const MAX_PATH_BYTES = 4095
 
 /** The longest link Obsidian writes from the current file, 10,236 bytes. Such
@@ -1436,9 +1437,7 @@ const compareShortestPathFirst = (leftPath: string, rightPath: string): number =
 
   if (lengthDifference !== 0) return lengthDifference
 
-  // This leaf layer cannot import utils, so it compares the bytes here rather
-  // than calling compareByUtf8Bytes.
-  return Buffer.compare(Buffer.from(leftPath), Buffer.from(rightPath))
+  return compareByUtf8Bytes(leftPath, rightPath)
 }
 
 /** Wraps `build` so it runs on the first call only; every call returns what it built. */

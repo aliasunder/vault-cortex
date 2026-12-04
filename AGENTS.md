@@ -217,9 +217,9 @@ Three rules keep this honest:
 
 - **Dependency direction.** `utils/` depends on nothing internal (the leaf
   layer). `obsidian-markdown/` imports only the pure `utils/` helpers its lint
-  block re-allows by name (`utils/is-record.ts`), never an I/O helper such as
-  `utils/fs.ts`; re-allow another pure helper when a parser needs it, rather
-  than copying it. `vault-operations/` and `search/` depend on those;
+  block re-allows by name, never an I/O helper such as `utils/fs.ts`;
+  re-allow another pure helper when a parser needs it, rather than copying
+  it. `vault-operations/` and `search/` depend on those;
   `mcp-core/` and the top-level wiring depend on everything. A _search_ module
   importing a _parser_ should read as "uses the shared parser," never as reaching
   sideways into `vault-operations/`.
