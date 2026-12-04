@@ -220,10 +220,12 @@ const namesRootOrAbove = (folder: string): boolean => {
  *    folder's names are tried as written and again with the empty names
  *    dropped. The path's names are never dropped, so a file whose last name
  *    is only whitespace still counts as inside its folder.
- *  Both sides must already be in toNormalizedPosixPath's spelling: the path
- *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
- *  and normalizeFolderSetting (daily-notes.ts). A vault-root entry ("" or ".")
- *  or one above the root ("../Journal") protects nothing. */
+ *  The folders must already be in toNormalizedPosixPath's spelling, from
+ *  vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
+ *  The path is the caller's, from resolveVaultRelativePath, or the stored
+ *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
+ *  of its name. A vault-root entry ("" or ".") or one above the root
+ *  ("../Journal") protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
