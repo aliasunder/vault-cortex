@@ -174,6 +174,11 @@ const isInsideFolderNames = (params: {
   return folderNames.length > 0 && isDeeperThanFolder && startsWithFolder
 }
 
+/** The first names that put a folder setting in toNormalizedPosixPath's
+ *  spelling at the vault root ("" or ".") or above it ("../Journal"). Such a
+ *  setting names no folder inside the vault. */
+const NON_VAULT_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
+
 /** True when the path sits under one of the protected folders (memory, daily
  *  notes). Both sides are folded the same way, name by name:
  *  - Letter case is folded, so a case-aliased spelling can't slip past the
@@ -191,13 +196,19 @@ const isInsideFolderNames = (params: {
  *  Both sides must already be in toNormalizedPosixPath's spelling: the path
  *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
  *  and normalizeFolderSetting (daily-notes.ts). A vault-root entry ("" or ".")
- *  then protects nothing. */
+ *  or one above the root ("../Journal") protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
   const pathNames = foldNamesForProtectedCheck(params.path)
   const isUnderFolder = (folder: string): boolean => {
+    const [firstFolderName = ""] = folder.split("/")
+
+    // Checked before trimming. Trimmed, a vault folder named " ", " ." or " .."
+    // would match this entry, and nothing in it could be deleted or moved.
+    if (NON_VAULT_FIRST_NAMES.has(firstFolderName)) return false
+
     const folderNames = foldNamesForProtectedCheck(folder)
     const nonEmptyFolderNames = folderNames.filter(Boolean)
     return (

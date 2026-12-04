@@ -1497,6 +1497,26 @@ describe("isProtectedPath", () => {
 
     expect(narrowed).toEqual([])
   })
+
+  // Each path's first name trims to its entry's first name, so these fail when
+  // the vault-root check runs on trimmed names or is removed.
+  it.each([
+    { label: "an empty vault-root entry", protectedFolder: "", path: " /x.md" },
+    { label: "a dot vault-root entry", protectedFolder: ".", path: " ./x.md" },
+    {
+      label: "an entry above the vault root",
+      protectedFolder: "../Journal",
+      path: " ../Journal/x.md",
+    },
+  ])("protects nothing for $label", ({ protectedFolder, path }) => {
+    expect(isProtectedPath({ path, protectedPaths: [protectedFolder] })).toBe(false)
+  })
+
+  it('protects the folder a setting written as " ../Journal" names', () => {
+    expect(isProtectedPath({ path: " ../Journal/x.md", protectedPaths: [" ../Journal"] })).toBe(
+      true,
+    )
+  })
 })
 
 describe("deleteAsset", () => {

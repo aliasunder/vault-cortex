@@ -42,10 +42,10 @@ const vaultFolderName = z
  *  as the vault root. */
 const VAULT_ROOT_FOLDER_RE = /^[\\/]+$/
 
-/** Parses DAILY_NOTES_FOLDER. "/", the value Obsidian saves for the vault
- *  root, and a value that collapses to "." (such as "./") load as "", as the
- *  daily-notes.json reader reads them; anything else must be a vault folder
- *  name. */
+/** Parses DAILY_NOTES_FOLDER. A value made only of slashes or backslashes
+ *  (Obsidian saves the vault root as "/") and one that collapses to "." (such
+ *  as "./") load as "", as the daily-notes.json reader reads them; anything
+ *  else must be a vault folder name. */
 const parseDailyNotesFolder = (folder: string): string => {
   if (VAULT_ROOT_FOLDER_RE.test(folder)) return ""
 
