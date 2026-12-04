@@ -1768,6 +1768,24 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(protectedResults).toEqual([false, true])
   })
 
+  it("does not match an unrelated folder through a setting name that trims to a path step", async () => {
+    await mkdir(join(vault, "Archive"), { recursive: true })
+    await mkdir(join(vault, "Journal"), { recursive: true })
+    await writeFile(join(vault, "Journal", "plan.md"), "plan", "utf8")
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, "Journal", "plan.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["Archive/ ../Journal"],
+    })
+
+    expect(isProtected).toBe(false)
+  })
+
   it("does not match a path in a folder that is not protected", async () => {
     await createProtectedFixtures()
 

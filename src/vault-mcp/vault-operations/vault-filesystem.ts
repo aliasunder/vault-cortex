@@ -250,9 +250,14 @@ export const isProtectedPath = (params: {
 
 /** A folder setting with whitespace at either end of each name removed and
  *  whitespace-only names dropped: the folder isProtectedPath matches a
- *  setting such as `Journal/ ` to. */
-const toTrimmedFolderSetting = (folder: string): string => {
+ *  setting such as `Journal/ ` to. Null when trimming would turn a name into
+ *  "." or "..", which join would read as a step up or in place rather than
+ *  as a folder name. */
+const toTrimmedFolderSetting = (folder: string): string | null => {
   const trimmedNames = folder.split("/").map((name) => name.trim())
+  const makesPathStep = trimmedNames.some((name) => name === "." || name === "..")
+
+  if (makesPathStep) return null
   return trimmedNames.filter(Boolean).join("/")
 }
 
@@ -280,7 +285,8 @@ export const isInsideProtectedFolderEntry = async (params: {
 
   const vaultRoot = resolve(params.vaultPath)
   const settingSpellings = params.protectedPaths.flatMap((folder) => {
-    return [folder, toTrimmedFolderSetting(folder)]
+    const trimmedFolder = toTrimmedFolderSetting(folder)
+    return trimmedFolder === null ? [folder] : [folder, trimmedFolder]
   })
   const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
     return !namesRootOrAbove(folder)
