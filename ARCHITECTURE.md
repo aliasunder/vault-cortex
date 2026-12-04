@@ -432,7 +432,7 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 1. **By path,** the tool refuses `.md` in any letter case, because on a macOS or Windows bind mount `Plan.MD` opens the note `Plan.md`. It also refuses the image and PDF kinds, which text input cannot produce.
 2. **By content, before any file access,** it refuses control characters other than tab and line breaks, as `vault_write_note` does, and syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that isn't a JSON Canvas object, a `.json` file that isn't valid JSON, or a `.base` file that isn't valid YAML.
-3. **Inside the fail-fast write lock,** it first judges the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)): the hidden-name check, item 1's type refusals and item 2's format check run again on the stored name. It then creates missing parent folders and refuses an existing file without `overwrite` and a folder or a broken symlink at the path. With `overwrite`, it also refuses an existing file whose stored name the read side's item 5 treats as binary.
+3. **Inside the fail-fast write lock,** it first judges the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)): the hidden-name check, item 1's type refusals and item 2's format check run again on the stored name. It then creates missing parent folders and refuses an existing file without `overwrite` and a folder or a broken symlink at the path. With `overwrite`, it also refuses an existing file that the read side's item 5 treats as binary under the name sent or its stored name.
 4. **The save** is atomic. A path that was missing at the existence check is created exclusively (`atomicWriteFileExclusive`), even with `overwrite`, so outside `WINDOWS_MODE` a file Obsidian Sync delivers between the check and the save is never replaced unchecked. An existing file is overwritten by a rename over the path, so the last writer wins against writers outside the server, as for notes.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary and canonicalizes the path before calling the core. The file side's refusal runs on the canonical path the delete acts on, in any letter case: `owned.md\` ends in a backslash as sent but canonicalizes to the note, so a check on the input as sent would let it through. Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
@@ -1590,10 +1590,10 @@ Docker hardening, and durability seatbelts above.
     runs only for a spelling the folder does not list.
   - The file tools also refuse a stored name that is a note.
     `writeAssetContent` also judges the stored name's kind: it refuses an
-    image or a PDF, checks content against the name's format, and decides by
-    the name whether an existing file is checked for binary data before it
-    is replaced. It refuses a new name that FAT and exFAT drives would store
-    as a note.
+    image or a PDF, checks content against the name's format, and checks an
+    existing file for binary data before replacing it when either the name
+    sent or the stored name calls for the check. It refuses a new name that
+    FAT and exFAT drives would store as a note.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
