@@ -1362,10 +1362,8 @@ match their siblings' length and shape.
   the variant genuinely differs.
 - Factual claims match the implementation — capability lists and
   data-flow descriptions are verified against the code; conditional
-  capabilities are stated conditionally (a finding that asks a
-  user-facing doc to add a failure state on damaged or unreadable input
-  is answered by pointing to ARCHITECTURE.md, as the reader rules above
-  say).
+  capabilities are stated conditionally (the reader rule on feature
+  claims above covers failure states).
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
   for every first mention, a bare protocol name, or a broad capability
