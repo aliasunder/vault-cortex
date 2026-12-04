@@ -6,8 +6,8 @@ import eslintConfigPrettier from "eslint-config-prettier"
 
 // no-restricted-syntax options replace rather than merge across overlapping
 // config blocks, so any block that narrows the file set has to restate every
-// selector it still wants. These shared arrays are spread into each such block
-// so a new restriction can't silently lapse in the narrower one.
+// selector it still wants. The two selector arrays below are spread into each
+// such block so a new restriction can't silently lapse in the narrower one.
 
 /** AGENTS.md → Code style: Luxon DateTime over the native Date API. */
 const LUXON_OVER_DATE_RESTRICTIONS = [
@@ -38,13 +38,8 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
   },
 ]
 
-/**
- * The CLI's outside world (files, child processes, the terminal prompts) is
- * reached only through cli/src/adapters/, so rules, steps and commands ban
- * these imports at runtime.
- */
-/** Modules in src/ outside vault-mcp/ that utils/ and obsidian-markdown/
- *  never import at runtime. A new top-level src/ module goes here, so both
+/** utils/ and obsidian-markdown/ never import these src/ modules outside
+ *  vault-mcp/ at runtime. A new top-level src/ module goes here, so both
  *  layer blocks ban it. */
 const SRC_INFRASTRUCTURE_MODULES = [
   "**/functions/**",
@@ -54,6 +49,11 @@ const SRC_INFRASTRUCTURE_MODULES = [
   "**/logger.js",
 ]
 
+/**
+ * The CLI's outside world (files, child processes, the terminal prompts) is
+ * reached only through cli/src/adapters/, so rules, steps and commands ban
+ * these imports at runtime.
+ */
 const CLI_IO_OUTSIDE_ADAPTERS_RESTRICTION = {
   group: [
     "node:fs",

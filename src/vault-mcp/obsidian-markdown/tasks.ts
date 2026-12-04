@@ -2408,6 +2408,7 @@ const parseKanbanCardInsertionMethod = (
     const parsed: unknown = JSON.parse(jsonLines.join("\n"))
 
     if (!isRecord(parsed)) return undefined
+
     const method = parsed["new-card-insertion-method"]
 
     if (method === "prepend") return "prepend"

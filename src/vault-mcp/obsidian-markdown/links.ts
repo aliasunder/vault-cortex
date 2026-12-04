@@ -1387,7 +1387,6 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
   // `targets`. A string holds links, an array or object recurses into its
   // values, and anything else (a number, a boolean, null) holds no link.
   const collectWikilinksFrom = (frontmatterValue: unknown): void => {
-    // Leaf: a string may hold one or more wikilinks — pull out each target.
     if (typeof frontmatterValue === "string") {
       scanWikilinks(frontmatterValue, ({ targetStart, targetEnd }) => {
         const rawTarget = frontmatterValue.slice(targetStart, targetEnd)
@@ -1397,12 +1396,12 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
       })
       return
     }
-    // Array (e.g. a multi-value `related:`): recurse into every element.
+
     if (Array.isArray(frontmatterValue)) {
-      for (const item of frontmatterValue) collectWikilinksFrom(item)
+      for (const listValue of frontmatterValue) collectWikilinksFrom(listValue)
       return
     }
-    // Nested object: recurse into every value.
+
     if (isRecord(frontmatterValue)) {
       for (const nestedValue of Object.values(frontmatterValue)) {
         collectWikilinksFrom(nestedValue)
