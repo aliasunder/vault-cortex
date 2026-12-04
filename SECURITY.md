@@ -23,8 +23,9 @@ notes below describe what the maintainer uses.
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked by
   `resolveSafePath()` and `resolveStoredPath()` (resolve + prefix check), and
-  hidden paths (any dot-prefixed segment, e.g. `.obsidian/`) are rejected for
-  every read and write. Notes and files in protected folders
+  hidden paths (any dot-prefixed segment, e.g. `.obsidian/`, in the path or in
+  the names its entries are stored under) are rejected for every read and
+  write. Notes and files in protected folders
   (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved, no note
   can be moved into one, and `READONLY_MODE=true` removes every vault-writing
   tool from the server entirely
@@ -77,6 +78,10 @@ mechanism-level detail.
   comparison — an aliased spelling (`\` separators,
   `X/../Protected/file.md`, or a case variant on a case-insensitive
   filesystem) cannot evade the guard
+- Delete and move also judge the entry a path opens: each existing folder on
+  the path is compared by device and inode with the protected folders, so a
+  spelling the filesystem matches to a protected folder is refused even where
+  the case-folded comparison keeps the names apart
 - `vaultFolderName` Zod schema rejects `..`, absolute paths, and blank
   names at config parse time
 - Protected folders are compared in canonical spelling, whether an
@@ -106,6 +111,15 @@ mechanism-level detail.
   compromised MCP token's reach — relevant in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
   the server whenever the desktop pushes them.
+- Every operation that opens a path also judges the entry the path opens,
+  before its first read or write. For each existing name on the path, it
+  finds the name the folder lists for that entry, matched by device and
+  inode, and refuses the path when a listed name is hidden. Some
+  filesystems open one entry under several spellings, and only the folder
+  listing holds the stored one. Memory file names get the same check.
+- The file tools judge the note boundary the same way: they refuse a path
+  whose stored name is a note, and `vault_write_file` refuses a new file
+  name that FAT and exFAT drives would store as a note.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
@@ -133,11 +147,13 @@ mechanism-level detail.
   vault's "Deleted files" setting; under Obsidian Sync the delete is
   permanent. Files in the protected folders are refused, as notes are.
   `DISABLED_TOOLS=vault_delete_file` removes the tool.
-- The path checks are lexical: reads follow a visible symlink, and writes
-  and deletes follow a visible folder symlink, even into `.obsidian/` or
-  outside the vault. Creating a symlink requires direct filesystem access — no
-  tool can create one, and anyone with that access can already read and write
-  those files.
+- The path checks judge names and never what a symlink points to: the
+  entry checks compare `lstat` identities, so a symlink is judged as the
+  link itself. Reads follow a visible symlink, and writes and deletes
+  follow a visible folder symlink, even into `.obsidian/` or outside the
+  vault. Creating a symlink requires direct filesystem access — no tool can
+  create one, and anyone with that access can already read and write those
+  files.
 
 ### Read-only mode
 

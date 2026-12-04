@@ -1566,6 +1566,34 @@ Docker hardening, and durability seatbelts above.
     traversal error.
   - A caller cannot name such a file, because its `\` reads as a
     separator; the file stays listed and searchable.
+- **Stored-entry checks** (`readVisibleStoredPath()` in `stored-path.ts`):
+  the checks above read a path's spelling, and some filesystems open one
+  entry under several spellings, so every data-layer function that opens a
+  caller's path also judges the entry the path opens, before its first
+  read or write (inside the write lock for writes).
+  - The walk reads each existing segment's device and inode with `lstat`,
+    so a symlink is judged as the link. A name the parent folder lists
+    exactly is the stored name; otherwise the listed names are compared by
+    identity, case-fold-equal ones first, until a visible name matches.
+  - A dot-prefixed match counts only when no visible name carries the
+    identity, because a save links a dot-prefixed temp file to its target
+    (`atomicWriteFileExclusive`).
+  - A segment that does not exist yet, sits under a file or is longer than
+    the filesystem allows keeps its requested spelling, and so does every
+    segment after it; the operation then creates or refuses it as before.
+  - An existing spelling that no listed name carries is refused with an
+    `ENOENT`-form message: the entry moved during the walk, or the mount
+    reports inode 0, which matches nothing. A failed listing propagates.
+  - It costs one folder listing per existing segment; the identity scan
+    runs only for a spelling the folder does not list.
+  - It runs in the note reads and writes, `readNoteForPatch` (the patch
+    tools), `readNoteContent` (the task tools), folder listings,
+    `readAssetContent` (before the PDF branch, so PDF indexing is never
+    walked), `writeAssetContent`, deletes, both sides of a move, and
+    `readMemoryFileOrNull` (every memory read and write by name).
+  - The file tools also refuse a stored name that is a note, and
+    `writeAssetContent` refuses a new name that FAT and exFAT drives would
+    store as a note.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
@@ -1589,7 +1617,8 @@ Docker hardening, and durability seatbelts above.
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading
   dots, which would create hidden files (memory paths are built via
-  `join`, bypassing `resolveSafePath`'s hidden-path guard).
+  `join`, bypassing `resolveSafePath`'s hidden-path guard). A name whose
+  stored name is hidden gets the same refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
   block deleting notes and files in, moving notes out of, and moving notes
   into the configured folders:
@@ -1605,6 +1634,11 @@ Docker hardening, and durability seatbelts above.
       is refused too;
     - no-break spaces, which read as plain spaces;
     - whitespace at either end of each name, which is ignored.
+  - Inside their locks, delete and move also run
+    `isInsideProtectedFolderEntry()`, which compares each existing folder
+    on the stored path with each existing protected folder by `lstat`
+    identity, so a spelling the fold keeps apart is refused too. Settings
+    at the vault root or above are skipped, as in the name check.
 
 #### SQL + search safety
 
