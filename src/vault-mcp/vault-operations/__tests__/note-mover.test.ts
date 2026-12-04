@@ -21,8 +21,12 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
-import { fileExists, statOrNull } from "../../../utils/fs.js"
-import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
+import { fileExists } from "../../../utils/fs.js"
+import {
+  stubFolderListing,
+  stubLstatAliases,
+  stubZeroInodes,
+} from "./helpers/stub-entry-identity.js"
 import type { Logger } from "../../../logger.js"
 
 // The modules are spy-wrapped so single tests can shape the aliased-path
@@ -3084,23 +3088,14 @@ describe("moveNote — guards", () => {
   })
 
   it("reconciles a case-aliased old path to the filesystem listing's spelling on any host", async () => {
-    // The stat probe is redirected to the real spelling for the aliased path,
-    // so the listing-reconciliation branch runs on every host — CI's
+    // The identity probe is redirected to the real spelling for the aliased
+    // path, so the listing-reconciliation branch runs on every host — CI's
     // case-sensitive filesystem would otherwise never execute it. The
     // platform-gated pair above covers the real-filesystem behavior.
     const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
     await writeFixture("Projects/todo.md", "content\n")
     await writeFixture("Hub.md", "Links [[todo]].\n")
-
-    const actualFs =
-      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
-    const aliasedFullPath = join(vault, "projects/todo.md")
-    const realFullPath = join(vault, "Projects/todo.md")
-    vi.mocked(statOrNull).mockImplementation((path) => {
-      if (path === aliasedFullPath) return actualFs.statOrNull(realFullPath)
-      return actualFs.statOrNull(path)
-    })
-    onTestFinished(() => vi.mocked(statOrNull).mockRestore())
+    stubLstatAliases(new Map([[join(vault, "projects/todo.md"), join(vault, "Projects/todo.md")]]))
 
     const result = await moveNote({
       oldPath: "projects/todo.md",
@@ -3120,8 +3115,8 @@ describe("moveNote — guards", () => {
 
   it("does not substitute a case-variant sibling that is a different file", async () => {
     // Simulates a case-sensitive vault holding two case-distinct files where
-    // the requested one is absent from the supplied path list — the stat probe reports a real
-    // but different inode for the input, and its existence check stays false.
+    // the requested one is absent from the supplied path list — the identity probe reports a
+    // real but different entry for the input, and its existence check stays false.
     // The reconciliation must decline, because matching by folded name alone
     // would move and unlink the sibling, the wrong user-visible note.
     const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
@@ -3131,19 +3126,12 @@ describe("moveNote — guards", () => {
     const actualFs =
       await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
     const aliasedFullPath = join(vault, "projects/todo.md")
-    const distinctFilePath = join(vault, "Hub.md")
-    vi.mocked(statOrNull).mockImplementation((path) => {
-      if (path === aliasedFullPath) return actualFs.statOrNull(distinctFilePath)
-      return actualFs.statOrNull(path)
-    })
+    stubLstatAliases(new Map([[aliasedFullPath, join(vault, "Hub.md")]]))
     vi.mocked(fileExists).mockImplementation((path) => {
       if (path === aliasedFullPath) return Promise.resolve(false)
       return actualFs.fileExists(path)
     })
-    onTestFinished(() => {
-      vi.mocked(statOrNull).mockRestore()
-      vi.mocked(fileExists).mockRestore()
-    })
+    onTestFinished(() => vi.mocked(fileExists).mockRestore())
 
     await expect(
       moveNote({ oldPath: "projects/todo.md", newPath: "Archive/done.md" }),
@@ -3152,23 +3140,14 @@ describe("moveNote — guards", () => {
     expect(await noteExists("Archive/done.md")).toBe(false)
   })
 
-  /** Redirects the stat probe for the lowercase spelling to the real file,
+  /** Redirects the identity probe for the lowercase spelling to the real file,
    *  putting the move on the case-only rename branch on every host. */
   const forceCaseOnlyRenameDetection = (vault: string): void => {
-    const lowercaseFullPath = join(vault, "foo.md")
-    const realFullPath = join(vault, "Foo.md")
-    vi.mocked(statOrNull).mockImplementation(async (path) => {
-      const actualFs =
-        await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
-
-      if (path === lowercaseFullPath) return actualFs.statOrNull(realFullPath)
-      return actualFs.statOrNull(path)
-    })
-    onTestFinished(() => vi.mocked(statOrNull).mockRestore())
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
   }
 
   it("performs a case-only rename and rewrites links to the new casing", async () => {
-    // The stat probe reports the same inode for both spellings, as a
+    // The identity probe reports the same entry for both spellings, as a
     // case-insensitive filesystem would; on a case-sensitive filesystem the
     // real rename behaves as an ordinary move, so the assertions hold on
     // both hosts.
@@ -3191,6 +3170,55 @@ describe("moveNote — guards", () => {
     })
     expect(await readNote("foo.md")).toBe("Self [[foo]].\n")
     expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
+  })
+
+  it("refuses a case-aliased old path on a mount that reports inode 0", async () => {
+    // Inode 0 cannot show that the listed spelling is the requested note, so
+    // the move keeps the spelling it was sent and the walk refuses it, as the
+    // other tools do.
+    const { vault, writeFixture, moveNote, noteExists } = setupVault()
+    await writeFixture("Projects/todo.md", "content\n")
+    stubZeroInodes(
+      new Map([
+        [join(vault, "projects"), join(vault, "Projects")],
+        [join(vault, "projects/todo.md"), join(vault, "Projects/todo.md")],
+      ]),
+    )
+
+    await expect(
+      moveNote({ oldPath: "projects/todo.md", newPath: "Archive/done.md" }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/todo.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await noteExists("Projects/todo.md")).toBe(true)
+    expect(await noteExists("Archive/done.md")).toBe(false)
+  })
+
+  it("refuses a case-only rename onto a distinct note on a mount that reports inode 0", async () => {
+    // A case-sensitive mount can hold "Foo.md" and a different "foo.md"; with
+    // inode 0 on both, only the names tell them apart, so the move must check
+    // the destination instead of renaming over it. "Other.md" stands in for
+    // the distinct "foo.md", which a case-insensitive host cannot hold.
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Other.md", "# Other\n")
+    stubZeroInodes(new Map([[join(vault, "foo.md"), join(vault, "Other.md")]]))
+    stubFolderListing({ folderPath: vault, listedNames: ["Foo.md", "foo.md", "Other.md"] })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    vi.mocked(fileExists).mockImplementation((path) => {
+      if (path === join(vault, "foo.md")) return Promise.resolve(true)
+      return actualFs.fileExists(path)
+    })
+    onTestFinished(() => vi.mocked(fileExists).mockRestore())
+
+    await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+      new Error('destination exists: "foo.md"'),
+    )
+    expect(await readNote("Foo.md")).toBe("# Foo\n")
+    expect(await readNote("Other.md")).toBe("# Other\n")
   })
 
   it("leaves a link already in the new casing alone on a case-only rename", async () => {

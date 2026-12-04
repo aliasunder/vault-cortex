@@ -161,7 +161,7 @@ mechanism-level detail.
   letter case, judged by the name it is stored under as well as the spelling
   sent, so disabling `vault_write_note` or `vault_delete_note` also keeps
   notes out of the file tools' reach. `vault_read_file` refuses only an
-  exact `.md` name, so a note stored as `Plan.MD` reads as text.
+  exact `.md` name, so a file stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
