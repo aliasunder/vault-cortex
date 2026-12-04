@@ -426,9 +426,9 @@ Both halves come from the dedicated deploy keypair set up in [Prerequisites](#pr
 
 ### Cutting a release
 
-Actions tab → "Manual Release" → Run workflow → choose `patch`/`minor`/`major`. The workflow bumps the version in `package.json`, `package-lock.json`, and `server.json`, commits, tags, deploys, and creates the GitHub Release. Tick `skip_deploy` when restarting compose would overwrite a manually deployed stack: the Docker image is still built and pushed, but the SST deploy and the instance update are skipped.
+Actions tab → "Manual Release" → Run workflow → choose `patch`/`minor`/`major`. The workflow runs the embedding tests, then bumps the version in `package.json`, `package-lock.json`, and `server.json`, commits, tags, deploys, and creates the GitHub Release. Tick `skip_deploy` when restarting compose would overwrite a manually deployed stack: the Docker image is still built and pushed, but the SST deploy and the instance update are skipped.
 
-The release's first job runs the embedding tests. When they fail, the release stops before its version commit and tag, so nothing needs undoing:
+When the embedding tests fail, the release stops before its version commit and tag, so nothing needs undoing:
 
 | What the job log shows                                                                                                                                              | Cause                                                                                                                                   | What to do                                                                                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

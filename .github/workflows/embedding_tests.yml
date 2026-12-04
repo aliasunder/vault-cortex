@@ -2,10 +2,10 @@ name: Embedding Tests
 
 # Runs npm run test:embedding, which boots the server with the real embedding
 # model and reranker and checks search ranks over a synthetic vault. It runs
-# before every release (manual_release.yml calls it), on demand, and on pull
-# requests that change the paths below. Other pull requests skip it, so the
-# real models run only when a release or a person asks for them; run it on a
-# search change's branch before merging.
+# before every server release (manual_release.yml calls it), on demand, and on
+# pull requests that change the paths below. Other pull requests skip it, so
+# the real models run only when a server release or a person asks for them;
+# run it on a search change's branch before merging.
 on:
   workflow_dispatch:
   workflow_call:

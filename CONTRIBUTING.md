@@ -93,8 +93,8 @@ says when CI runs them and which changes need a run before merging.
 
 A failing query prints its rank, the rank it needed (its `max_rank` in
 `judgment.json`, or 3) and the top results. To see every query's rank at
-every limit, run the search eval over the same fixtures; the `--json-out`
-file lists them:
+every limit, run `npm run eval:search` over the same fixtures; its
+`--json-out` file lists them:
 
 ```bash
 npm run eval:search -- --judgment src/__tests__/embedding/fixtures/judgment.json --work-dir <dir> --json-out <file>

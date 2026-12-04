@@ -1232,9 +1232,10 @@ models rank the right result above its competitors. Run via
 `npm run test:embedding`, which uses a separate vitest config excluded
 from `npm test`.
 
-Every release runs them before it tags. Pull-request CI runs them only
-when a PR changes `src/__tests__/embedding/`, `vitest.embedding.config.ts`
-or `embedding_tests.yml`, so run them yourself before merging:
+Every server release runs them before it tags. Pull-request CI runs them
+only when a PR changes `src/__tests__/embedding/`,
+`vitest.embedding.config.ts` or `embedding_tests.yml`, so run them yourself
+before merging:
 
 - a change to `src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
   `src/__tests__/integration/test-harness.ts`;
@@ -1258,9 +1259,10 @@ keywords whatever the vectors do.
 
 **Never add:**
 
-- Keyword-only behaviour — `src/vault-mcp/search/__tests__/hybrid-search.test.ts`
-  and `search-index.test.ts` cover it on real SQLite with a mock embedder
-  or none.
+- Keyword-only behaviour —
+  `src/vault-mcp/search/__tests__/hybrid-search.test.ts` and
+  `search-index.test.ts` cover it on real SQLite with a mock embedder or
+  none.
 - Chunk shapes — `chunker.test.ts` pins them, including effects too
   small to change ranks at fixture scale.
 
