@@ -406,9 +406,9 @@ links), for notes and for other files alike:
 - **"Move to system trash" (Obsidian's default)** — the container has no
   system trash, so a deleted note or file moves to the `.trash` folder inside
   your vault, the same fallback Obsidian itself uses when a system trash isn't
-  available. The server removes what it moved there after 30 days
-  (`TRASH_RETENTION_DAYS` in `.env` changes the window, and `none` keeps
-  everything it moved there). Anything you or Obsidian put in `.trash` stays until you
+  available. The server removes what it moved there after 30 days. Set
+  `TRASH_RETENTION_DAYS` in `.env` to change the window, or
+  `TRASH_RETENTION_DAYS=none` to keep everything it moved there. Anything you or Obsidian put in `.trash` stays until you
   empty the folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
   most Linux file managers shows it.
 - **"Move to Obsidian trash (.trash folder)"** — a deleted note or file
@@ -447,7 +447,8 @@ note in it.
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (same
-tokens as Obsidian's date format setting), or both, in `.env`. A set value
+tokens as Obsidian's date format setting, such as `YYYY-MM-DD-dddd` or
+`YYYY/MM/DD`), or both, in `.env`. A set value
 always wins over `daily-notes.json`. Apply `.env` edits as the
 **Changed `.env`?** note under [Restart](#restart) says.
 
@@ -461,7 +462,8 @@ format uses any of them, `vault_get_daily_note` returns an error; change the for
 ## Configuration
 
 Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
-[`.env.example`](./.env.example) documents each one.
+[`.env.example`](./.env.example) documents each one. Apply `.env` edits as
+the **Changed `.env`?** note under [Restart](#restart) says.
 
 | Setting                     | Default                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -488,9 +490,9 @@ Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optio
 | `MAX_PDF_RENDER_PAGES`      | `5`                                           | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                      |
 | `SERVICE_DOCUMENTATION_URL` | the GitHub repo URL                           | URL returned in OAuth discovery metadata                                                                                                                                                                                                                                                                                                                                                        |
 | `TRUST_PROXY_HOPS`          | `0`                                           | Set `1` when exactly one tunnel or reverse proxy you control (Caddy, nginx, Cloudflare Tunnel) fronts the server and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For` rather than the proxy's. With `0`, `X-Forwarded-For` is ignored                                                                                               |
-| `TRUST_FORWARDED_HOPS`      | `0`                                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                                            |
+| `TRUST_FORWARDED_HOPS`      | `0`                                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                     |
 | `LOG_LEVEL`                 | `info`                                        | Logging verbosity: `debug`, `info`, `warn`, `error`                                                                                                                                                                                                                                                                                                                                             |
-| `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                                                                                              |
+| `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation; use a path on the `/data` volume, which keeps them (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                                          |
 | `LOG_RETENTION_DAYS`        | `90`                                          | Days to keep log files once `LOG_DIR` is a path; cleanup runs at startup and each day. Digits only; `0` keeps today, and invalid values warn and use `90`                                                                                                                                                                                                                                       |
 | `LOG_MAX_DAILY_MB`          | `25`                                          | Maximum MB per daily log file: whole numbers of at least 1, or `none` for no cap. At the cap, file logging pauses until midnight in `TZ`; the container log continues                                                                                                                                                                                                                           |
 
