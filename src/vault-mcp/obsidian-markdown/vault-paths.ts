@@ -18,11 +18,12 @@ export const toForwardSlashes = (path: string): string => {
   return path.replace(BACKSLASH_PATTERN, "/")
 }
 
-/** Spells a path one way: backslashes become forward slashes, then
- *  `posix.normalize` collapses `.` and `..` segments and repeated slashes.
+/** Spells a vault path in its canonical form: backslashes become forward
+ *  slashes, then `posix.normalize` collapses `.` and `..` segments and
+ *  repeated slashes.
  *  - An absolute or escaping path passes through.
  *  - An empty path becomes `"."`, as `posix.normalize` makes it. */
-export const toNormalizedPosixPath = (path: string): string => {
+export const toCanonicalVaultPath = (path: string): string => {
   return posix.normalize(toForwardSlashes(path))
 }
 
@@ -51,7 +52,7 @@ const EDGE_SLASH_RE = /^\/|\/$/g
  *  - No-break spaces become plain spaces, and the result is NFC-normalized. */
 export const normalizeFolderSetting = (folderSetting: string): string => {
   const slashesNormalized = folderSetting.replace(SLASH_RUN_RE, "/").replace(EDGE_SLASH_RE, "")
-  const dotSegmentsCollapsed = toNormalizedPosixPath(slashesNormalized)
+  const dotSegmentsCollapsed = toCanonicalVaultPath(slashesNormalized)
   const folder = dotSegmentsCollapsed === "." ? "" : dotSegmentsCollapsed
 
   return toPlainSpaces(folder).normalize("NFC")
