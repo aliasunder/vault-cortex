@@ -50,7 +50,7 @@ to get started.
    npm run build
    ```
 
-   To run the npm checks CI's `checks` job runs:
+   CI's `checks` job runs the full set. To run it locally before pushing:
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
