@@ -208,6 +208,29 @@ describe("readAssetContent — an over-long path", () => {
   )
 })
 
+describe("readAssetContent — an unsafe PDF path", () => {
+  const overLongPdfPath = `${"a".repeat(4096)}.pdf`
+
+  it.each([
+    {
+      label: "an over-long PDF path",
+      path: overLongPdfPath,
+      message: `ENAMETOOLONG: name too long, '${overLongPdfPath}'`,
+    },
+    {
+      label: "a traversal PDF path",
+      path: "../secret.pdf",
+      message: 'path traversal blocked: "../secret.pdf" escapes vault root',
+    },
+  ])("refuses $label without handing it to the extractor", async ({ path, message }) => {
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path }, logger),
+    ).rejects.toThrow(new Error(message))
+
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+})
+
 describe("readAssetContent — a trailing dot segment", () => {
   it.each([
     { label: 'a trailing "/."', path: "papers/report.pdf/." },
