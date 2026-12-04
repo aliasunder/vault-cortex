@@ -118,7 +118,9 @@ mechanism-level detail.
   filesystems open one entry under several spellings, and only the folder
   listing holds the stored one. Memory file names get the same check.
 - The file tools judge the note boundary the same way: they refuse a path
-  whose stored name is a note, and `vault_write_file` refuses a new file
+  whose stored name is a note. `vault_write_file` also judges the stored
+  name's kind: it refuses an image or a PDF and checks `.canvas`, `.json`
+  and `.base` content against that name's format. It also refuses a new file
   name that FAT and exFAT drives would store as a note.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth

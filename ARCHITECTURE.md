@@ -1588,9 +1588,10 @@ Docker hardening, and durability seatbelts above.
     reports inode 0, which matches nothing. A failed listing propagates.
   - It costs one folder listing per existing segment; the identity scan
     runs only for a spelling the folder does not list.
-  - The file tools also refuse a stored name that is a note, and
-    `writeAssetContent` refuses a new name that FAT and exFAT drives would
-    store as a note.
+  - The file tools also refuse a stored name that is a note.
+    `writeAssetContent` also refuses a stored name that is an image or a
+    PDF, checks content against the stored name's format, and refuses a new
+    name that FAT and exFAT drives would store as a note.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
