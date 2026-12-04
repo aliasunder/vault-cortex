@@ -1748,6 +1748,26 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(isProtected).toBe(true)
   })
 
+  it("skips a setting whose trimmed spelling starts at the vault root, as isProtectedPath does", async () => {
+    await createProtectedFixtures()
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, "About Me", "keep.md"),
+    })
+    // Trimmed, " ./About Me" reads "./About Me", which opens the vault's About
+    // Me. isProtectedPath protects only the About Me inside a folder named
+    // " ." for this setting. The plain setting shows the same path matches.
+    const settings = [[" ./About Me"], ["About Me"]]
+
+    const protectedResults = await Promise.all(
+      settings.map((protectedPaths) => {
+        return isInsideProtectedFolderEntry({ vaultPath: vault, storedPath, protectedPaths })
+      }),
+    )
+
+    expect(protectedResults).toEqual([false, true])
+  })
+
   it("does not match a path in a folder that is not protected", async () => {
     await createProtectedFixtures()
 
