@@ -4861,6 +4861,19 @@ describe("guards on the entry a path opens", () => {
     expect(readFile).not.toHaveBeenCalledWith(join(vault, "projects/Plan.md"), "utf8")
   })
 
+  it("deleteNote reports a spelling no listed name carries and leaves the note", async () => {
+    await mkdir(join(vault, "Projects"), { recursive: true })
+    await writeFile(join(vault, "Projects", "Plan.md"), "plan", "utf8")
+    stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
+
+    await expect(deleteNote(deleteOptions("projects/Plan.md"), logger)).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await readFile(join(vault, "Projects", "Plan.md"), "utf8")).toBe("plan")
+  })
+
   it("readNote refuses an alias of a hidden folder before reading", async () => {
     await createAliasedFixtures()
 

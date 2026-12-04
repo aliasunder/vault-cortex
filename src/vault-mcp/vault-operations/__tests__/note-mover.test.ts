@@ -22,7 +22,7 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { fileExists, statOrNull } from "../../../utils/fs.js"
-import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
+import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import type { Logger } from "../../../logger.js"
 
 // The modules are spy-wrapped so single tests can shape the aliased-path
@@ -4797,6 +4797,25 @@ describe("moveNote — guards on the entry a path opens", () => {
     )
     expect(await noteExists("Open/note.md")).toBe(true)
     expect(await noteExists(".trash/moved.md")).toBe(false)
+  })
+
+  it("reports a source spelling no listed name carries and moves nothing", async () => {
+    const { vault, writeFixture, moveNote, noteExists } = setupVault()
+    await writeFixture("Projects/Plan.md", "plan\n")
+    // An alias, not a case variant: a case-insensitive filesystem opens
+    // "projects/Plan.md" itself, so the move would take the listed spelling
+    // and never reach the walk.
+    stubZeroInodes(new Map([[join(vault, "alias-of-projects"), join(vault, "Projects")]]))
+
+    await expect(
+      moveNote({ oldPath: "alias-of-projects/Plan.md", newPath: "Projects/Moved.md" }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "alias-of-projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await noteExists("Projects/Plan.md")).toBe(true)
+    expect(await noteExists("Projects/Moved.md")).toBe(false)
   })
 
   it("refuses a source that is an alias of a protected folder and moves nothing", async () => {
