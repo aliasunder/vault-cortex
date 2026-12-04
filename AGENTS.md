@@ -858,16 +858,17 @@ the description and each parameter's Zod `.describe()` text.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says, then judge its stored names before
    the first read or write, inside the write lock for a write:
-   `readExistingNote` for a note read, otherwise `readVisibleStoredPath`
-   (`stored-path.ts`), or `assertVisibleStoredPath` when the names aren't
-   needed. A file tool also runs `assertNotMarkdownNote` on
-   the stored names, and a delete or move runs `isInsideProtectedFolderEntry`.
-   Add a test that gives a second spelling the entry's identity
-   (`vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
-   the refusal and that the operation never ran.
+   - a note read: `readExistingNote`;
+   - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
+     or `assertVisibleStoredPath` when the names aren't needed;
+   - a file tool: also `assertNotMarkdownNote` on the stored names;
+   - a delete or move: also `isInsideProtectedFolderEntry`.
 4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
    `server-integration.test.ts` (see "Integration tests — when to add").
    Cover the handler's behavior, not just the schema.
+   - For a path guard: a test that gives a second spelling the entry's
+     identity (`vault-operations/__tests__/helpers/stub-entry-identity.ts`)
+     and asserts the refusal and that the operation never ran.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.

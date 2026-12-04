@@ -24,11 +24,12 @@ notes below describe what the maintainer uses.
 - **File system access** — vault reads and writes. Path traversal is blocked
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
-  for every read and write, under any spelling the filesystem opens. Notes
-  and files in protected folders (`PROTECTED_PATHS`) can't be deleted under
-  any spelling the filesystem opens, notes there can't be moved, no note can
-  be moved into one, and `READONLY_MODE=true` removes every vault-writing
-  tool from the server entirely
+  for every read and write. Notes and files in protected folders
+  (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved, and no
+  note can be moved into one. The hidden-path and protected-folder checks
+  both judge a path under any spelling the filesystem opens.
+  `READONLY_MODE=true` removes every vault-writing tool from the server
+  entirely
 - **Docker image** — two targets from one Dockerfile: `local` (`:latest`,
   tini + MCP server) and `remote` (`:remote`, s6-overlay supervising
   obsidian-sync + MCP server in a single container, sharing a `/vault`
@@ -143,9 +144,9 @@ mechanism-level detail.
 - The path checks judge a symlink as the link itself, never by what it
   points to. Reads follow a visible symlink, and writes and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem access — no tool can
-  create one, and anyone with that access can already read and write those
-  files.
+  folder or outside the vault. Creating a symlink requires direct filesystem
+  access — no tool can create one, and anyone with that access can already
+  read and write those files.
 
 ### Read-only mode
 
