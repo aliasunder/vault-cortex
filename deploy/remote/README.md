@@ -175,15 +175,15 @@ directory
 ([how the paths are laid out →](../../ARCHITECTURE.md#single-volume-layout)).
 
 Single-volume mode is set up with `docker run` or through a hosting platform,
-with the same `.env` file, and three things differ from the three-volume
-command:
+with the same `.env` file, and three things to know:
 
 - the CLI's `init` cannot create this layout;
 - the command sets `LOG_DIR` with its own `-e` flag, because the
   `.env.example` value, `/data/logs`, falls outside the volume, so a `LOG_DIR`
   in `.env` has no effect here;
-- its `-p 8000:8000` publishes on every address and ignores `BIND_ADDRESS`,
-  so behind a tunnel or reverse proxy pass `-p 127.0.0.1:8000:8000` instead.
+- like the three-volume command, its `-p 8000:8000` publishes on every
+  address and ignores `BIND_ADDRESS`, so behind a tunnel or reverse proxy pass
+  `-p 127.0.0.1:8000:8000` instead.
 
 On a plain Docker host the complete command is:
 

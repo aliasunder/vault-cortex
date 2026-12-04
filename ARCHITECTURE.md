@@ -64,7 +64,7 @@ The constraints that shaped every decision below:
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
 - **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction runs in a managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
-- **Secure by default** — every client-facing endpoint requires OAuth 2.1 or a bearer token, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
+- **Secure by default** — the MCP endpoint requires OAuth 2.1 or a bearer token in every deployment, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
 
 ## Architecture Invariants
@@ -76,7 +76,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
@@ -1289,7 +1289,7 @@ the MCP server as PID 1's only child.
 
 [SECURITY.md → Container hardening](./SECURITY.md#container-hardening) owns
 the list of the runtime image's measures and what each prevents. This
-document adds three facts of its own:
+document adds what belongs to the build and the host:
 
 - The `Dockerfile`'s header comment carries the build-time reasons (why
   trixie, why Debian over Alpine, why the bindings run during the build).

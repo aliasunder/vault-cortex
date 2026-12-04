@@ -95,7 +95,7 @@ Your vault on a server, kept current by Obsidian Sync, reachable from any MCP cl
 
 Every remote setup asks for your vault name and, if your vault is encrypted, its password.
 
-- **One click (Render or Railway):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the [Railway](./deploy/railway/README.md#your-url-and-token) or [Render](./deploy/render/README.md#your-url-and-token) guide shows where to find the token.
+- **One click (Render or Railway):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the [Render](./deploy/render/README.md#your-url-and-token) or [Railway](./deploy/railway/README.md#your-url-and-token) guide shows where to find the token.
 - **Your own server:** the CLI also asks for your public URL, offers to sign in to Obsidian Sync for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up before you run the CLI.
 
 | **Setup**      | Railway                                                                                                                                                                             | Render                                                                                                                                                  | Self-hosted                                                  |
