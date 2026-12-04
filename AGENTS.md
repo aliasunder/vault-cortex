@@ -1234,28 +1234,27 @@ from `npm test`.
 
 Every release runs them before it tags. Pull-request CI runs them only
 when a PR changes `src/__tests__/embedding/`, `vitest.embedding.config.ts`
-or `embedding_tests.yml`, so run them before merging a change to
-`src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
-`src/__tests__/integration/test-harness.ts`, or a bump of
-`@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+or `embedding_tests.yml`, so run them yourself before merging:
 
-Ranking queries live in `fixtures/judgment.json`, in the schema the search
-eval (`npm run eval:search`) reads. At each of the limits 20, 5 and 3, a
-query's first expected result must rank no lower than the query's
-`max_rank`, which defaults to 3. Never quote a judgment query in a fixture note: a note
-holding the query's exact words ranks high on keywords whatever the
-vectors do.
+- a change to `src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
+  `src/__tests__/integration/test-harness.ts`;
+- a bump of `@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+
+Ranking regressions live in `fixtures/judgment.json`, in the schema the
+search eval (`npm run eval:search`) reads. At each of the limits 20, 5
+and 3, a judgment query's first expected result must rank no lower than
+its `max_rank`, which defaults to 3. Never quote a judgment query in a
+fixture note: a note holding the query's exact words ranks high on
+keywords whatever the vectors do.
 
 **Always add:**
 
 - A ranking regression found by the eval or a user → a judgment-file
   query, with fixture notes that reproduce it.
 - New search leg, candidate window or fusion weight → a scenario that
-  fails when that leg, window or weight is broken on purpose.
-
-For every new scenario, break the code it guards on your branch, confirm
-that scenario's test fails, revert the break, and name the failed test in
-the PR description.
+  fails when that leg, window or weight is broken on purpose. Break the
+  code it guards on your branch, confirm the scenario's test fails,
+  revert the break, and name the failed test in the PR description.
 
 **Never add:**
 
