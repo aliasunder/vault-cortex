@@ -1703,4 +1703,16 @@ describe("guards on the entry a path opens", () => {
       expect(await readdir(vaultPath)).toEqual([])
     },
   )
+
+  it("writeAssetContent replaces an existing file whose name a FAT drive would save as a note", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "x.md."), "old", "utf8")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "x.md.", content: "new", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "x.md."), "utf8")).toBe("new")
+  })
 })
