@@ -152,6 +152,55 @@ describe("resolveEffectiveProtectedPaths", () => {
     expect(await readFile(join(vaultPath, notePath), "utf8")).toBe("keep body\n")
   })
 
+  // Each case is a change loadConfig makes to a folder setting's spelling (a
+  // trim, a no-break space read as a plain space). The folder stays stored
+  // under the spelling the setting was written in, so the guard's fold must
+  // undo the change; a loader change that adds a transform without a matching
+  // fold fails here.
+  it.each([
+    { label: "a trailing space trimmed from MEMORY_DIR", env: { MEMORY_DIR: "Space End " } },
+    { label: "a leading space trimmed from PROTECTED_PATHS", env: { PROTECTED_PATHS: " Lead" } },
+    {
+      label: "a no-break space read as a plain space in DAILY_NOTES_FOLDER",
+      env: { DAILY_NOTES_FOLDER: "Journal\u00A0Log" },
+    },
+    {
+      label: "a narrow no-break space read as a plain space in PROTECTED_PATHS",
+      env: { PROTECTED_PATHS: "Journal\u202FLog" },
+    },
+    {
+      label: "a trailing no-break space trimmed from MEMORY_DIR",
+      env: { MEMORY_DIR: "Memory\u00A0" },
+    },
+  ])("protects the folder a setting names after $label", async ({ env }) => {
+    const [storedFolder] = Object.values(env)
+
+    if (!storedFolder) throw new Error("each case sets one folder setting")
+
+    const notePath = `${storedFolder}/keep.md`
+    const vaultPath = await createVault()
+    await mkdir(join(vaultPath, storedFolder))
+    await writeFile(join(vaultPath, notePath), "keep body\n")
+    const protectedPaths = await resolveEffectiveProtectedPaths(
+      { config: loadConfig(env), vaultPath },
+      logger,
+    )
+
+    await expect(
+      vaultFs.deleteNote(
+        {
+          vaultPath,
+          path: notePath,
+          protectedPaths,
+          pruneEmptyFolders: false,
+          trashOption: "none",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${notePath}"`))
+    expect(await readFile(join(vaultPath, notePath), "utf8")).toBe("keep body\n")
+  })
+
   it("uses DAILY_NOTES_FOLDER without reading the file when the format is unset", async () => {
     const vaultPath = await createVault("broken")
     const requestLogger = { ...logger, warn: vi.fn() }
