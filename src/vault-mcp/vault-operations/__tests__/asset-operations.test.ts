@@ -11,6 +11,10 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import {
+  CHILD_DEADLINE_MS,
+  runScriptInChild,
+} from "../../../__tests__/helpers/run-script-in-child.js"
 import { assetOperations } from "../asset-operations.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
@@ -170,6 +174,38 @@ describe("readAssetContent — a backslash in the path", () => {
       logger,
     )
   })
+})
+
+describe("readAssetContent — an over-long path", () => {
+  it(
+    "refuses a million-character padded path before resolving it",
+    () => {
+      const assetOperationsUrl = new URL("../asset-operations.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+
+      // Without the length check placed first, collapsing the "b/.." pairs
+      // stalls for minutes, and the deadline's SIGKILL fails the test.
+      const output = runScriptInChild(`
+        import { assetOperations } from ${JSON.stringify(assetOperationsUrl)};
+        import { logger } from ${JSON.stringify(loggerUrl)};
+        const path = "a".repeat(500000) + "/b/..".repeat(500000) + "/x.txt";
+        const pdfExtractor = { readText: async () => { throw new Error("PDF extractor called") } };
+        try {
+          await assetOperations.readAssetContent(
+            { vaultPath: "/vault", path, maxFileBytes: 1000, maxImageOutputBytes: 1000, maxPdfRenderPages: 1, pdfExtractor },
+            logger,
+          );
+          process.stdout.write("not refused");
+        } catch (error) {
+          const refused = error.message === "ENAMETOOLONG: name too long, '" + path + "'";
+          process.stdout.write(refused ? "refused" : "other error: " + error.message.slice(0, 200));
+        }
+      `)
+
+      expect(output).toBe("refused")
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
 })
 
 describe("readAssetContent — a trailing dot segment", () => {

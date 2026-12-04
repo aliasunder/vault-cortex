@@ -319,7 +319,10 @@ const readAssetContent = async (
 
   // The kind comes from the file the read opens, as readAsset's extension
   // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
-  const fileKind = getFileKind(posix.normalize(path))
+  // resolveSafePath refuses an over-long path before resolving it, because
+  // collapsing dot segments in a crafted path costs time that grows with the
+  // square of its length.
+  const fileKind = getFileKind(resolveSafePath(params.vaultPath, path))
   const isPdfTextRead = fileKind === "pdf" && !raw
 
   if (isPdfTextRead) return params.pdfExtractor.readText({ path, startLine, limit }, logger)
