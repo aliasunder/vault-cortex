@@ -171,6 +171,10 @@ export const rankOfFirstExpected = (
   return index === -1 ? null : index + 1
 }
 
+/** How many top results the pollution count checks for files the query does
+ *  not expect. */
+export const POLLUTION_WINDOW = 5
+
 /** Skips the files the query expects, so a query whose answer is a file does
  *  not count its own answer. A precision query expects only notes, so for it
  *  every file in the window counts. */

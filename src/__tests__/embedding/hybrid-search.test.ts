@@ -16,6 +16,7 @@ import {
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
   maxRankFor,
+  POLLUTION_WINDOW,
   rankOfFirstExpected,
   rankWithinMaxRank,
 } from "../../../scripts/search-eval-plan.js"
@@ -47,9 +48,6 @@ const EMBEDDING_PASS_POLL_MS = 250
 // The limits the eval reads by default. Each one shapes the candidate and
 // rerank windows, so a query must pass at all three.
 const LIMITS = [20, 5, 3] as const
-// The eval's precision class counts unexpected files in the top 5, or in the
-// whole result when the limit is smaller.
-const POLLUTION_WINDOW = 5
 
 const WARM_UP_QUERY = "embedding tier warm-up probe"
 
@@ -327,11 +325,10 @@ describe("hybrid search with the embedding model and the reranker", () => {
       })
       assertHealthyEvalResult({ queryId: judgmentQuery.id, searchResult: response, problems })
 
-      const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
       const unexpectedFiles = countUnexpectedFilesInWindow(
         response.results,
         judgmentQuery,
-        pollutionWindow,
+        POLLUTION_WINDOW,
       )
       expect(unexpectedFiles, `top results: ${topPaths(response).join(", ")}`).toBe(0)
     },

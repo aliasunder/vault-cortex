@@ -87,12 +87,9 @@ expected results near the top. The first run downloads about 59 MB of
 models into `vault-cortex-embedding-test-models` in your temp directory;
 set `EMBEDDING_TEST_MODEL_CACHE` to use another folder.
 
-`npm test` skips these tests, and pull-request CI runs them only for a PR
-that changes the tests themselves. Every release runs them before it tags,
-so run them before merging a change to `src/vault-mcp/search/`,
-`scripts/search-eval-plan.ts` or the integration test harness that boots
-their server, or a bump of `@huggingface/transformers`, `sqlite-vec` or
-`better-sqlite3`.
+`npm test` skips these tests.
+[AGENTS.md → Embedding tests — when to add](./AGENTS.md#embedding-tests--when-to-add)
+says when CI runs them and which changes need a run before merging.
 
 A failing query prints its rank, the rank it needed (its `max_rank` in
 `judgment.json`, or 3) and the top results. To see every query's rank at

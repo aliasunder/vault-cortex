@@ -62,6 +62,7 @@ import {
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
   maxRankFor,
+  POLLUTION_WINDOW,
   rankOfFirstExpected,
   rankWithinMaxRank,
   resolveEvalRunPlan,
@@ -129,14 +130,6 @@ const createRecordingLogger = (): {
 
 // ── Scoring ────────────────────────────────────────────────────
 
-/** How many top results the pollution count checks for files the query does
- *  not expect. */
-const POLLUTION_WINDOW_TARGET = 5
-
-/** How many of each query's top result paths the JSON output keeps: the
- *  pollution window's depth, so the paths include every file it counted. */
-const TOP_PATHS_RECORDED = 5
-
 type QueryScore = {
   id: string
   class: JudgmentQuery["class"]
@@ -150,6 +143,7 @@ type QueryScore = {
   // This counts only the files the query does not expect.
   filesInWindow: number
   latencyMs: number
+  // As deep as the pollution window, so the paths include every file it counted.
   topPaths: string[]
 }
 
@@ -332,7 +326,7 @@ const main = async (): Promise<void> => {
         problems: problems.slice(problemsBeforeQuery),
       })
 
-      const pollutionWindow = Math.min(POLLUTION_WINDOW_TARGET, limit)
+      const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
       scores.push({
         id: judgmentQuery.id,
         class: judgmentQuery.class,
@@ -347,7 +341,7 @@ const main = async (): Promise<void> => {
           pollutionWindow,
         ),
         latencyMs,
-        topPaths: searchResult.results.slice(0, TOP_PATHS_RECORDED).map((result) => result.path),
+        topPaths: searchResult.results.slice(0, POLLUTION_WINDOW).map((result) => result.path),
       })
     }
   }
