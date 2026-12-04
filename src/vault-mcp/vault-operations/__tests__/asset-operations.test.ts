@@ -172,6 +172,26 @@ describe("readAssetContent — a backslash in the path", () => {
   })
 })
 
+describe("readAssetContent — a trailing dot segment", () => {
+  it.each([
+    { label: 'a trailing "/."', path: "papers/report.pdf/." },
+    { label: 'a trailing "\\."', path: "papers\\report.pdf\\." },
+  ])("routes a PDF path with $label as a PDF, the file it opens", async ({ path }) => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf/." }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent({ ...defaultParams, path }, logger)
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf/.", startLine: undefined, limit: undefined },
+      logger,
+    )
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+})
+
 // ── PDF page rendering (raw: true) ────────────────────────────
 
 /** Builds a fake FittedImage result for page rendering tests. */
