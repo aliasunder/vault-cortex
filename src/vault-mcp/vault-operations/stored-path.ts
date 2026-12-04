@@ -109,9 +109,10 @@ const toQuotedPath = (params: { vaultPath: string; fullPath: string }): string =
 }
 
 /** Walks a path from the vault root, one segment at a time, and returns each
- *  existing segment's stored name and identity. `fullPath` is a path
- *  resolveSafePath or resolveStoredPath returned, so it lies below the vault
- *  root, never at it. A folder listing that fails propagates its error. */
+ *  existing segment's stored name and identity. `fullPath` lies below the
+ *  vault root, never at it, as every path resolveSafePath, resolveStoredPath
+ *  and memoryFilePath return does. A folder listing that fails propagates its
+ *  error. */
 export const readStoredPath = async (params: {
   vaultPath: string
   fullPath: string

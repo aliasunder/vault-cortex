@@ -470,7 +470,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   //   name with a separator keeps its own message;
   // - the check measures and quotes the vault-relative path, as the other
   //   memory errors do, so the refusal never shows the vault's location.
-  // Reads take no lock and fold nothing, so they skip the check.
+  // Reads take no lock, and fold a name only once the filesystem has found an
+  // entry under it, so they skip the check.
   const memoryWritePath = (vaultPath: string, file: string): string => {
     const filePath = memoryFilePath(vaultPath, file)
     assertPathWithinMaxLength(`${memoryDir}/${file}.md`)
