@@ -1167,6 +1167,19 @@ describe("buildAssetListing", () => {
       expect(await listPaths("./attachments")).toEqual(expectedPaths)
     })
 
+    it("matches the glob inside the folder a backslash spelling names", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        { vaultPath, folder: "attachments\\sub", glob: "Pasted image *", limit: 10 },
+        logger,
+      )
+
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/sub/Pasted image 4.png",
+      ])
+    })
+
     it("matches the glob against vault-relative paths when no folder is given", async () => {
       const vaultPath = await makeGlobVault()
 
