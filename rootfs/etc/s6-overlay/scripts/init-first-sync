@@ -368,10 +368,12 @@ queued_downloads_remaining() {
 }
 
 # Mirrors how config.ts reads these two settings — keep them in lockstep:
-# - MEMORY_DIR: whitespace trimmed; empty or whitespace-only means "About Me".
+# - MEMORY_DIR: whitespace trimmed and a backslash read as a folder separator;
+#   empty or whitespace-only means "About Me". config.ts also collapses ./, //
+#   and /./, which the -d check below resolves to the same folder.
 # - MEMORY_ENABLED: case-insensitive, default true; "false" or "0" turns it
 #   off (env-var's asBool).
-MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s|\\|/|g')
 MEMORY_DIR="${MEMORY_DIR:-About Me}"
 MEMORY_ENABLED=$(printf '%s' "${MEMORY_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')
 MEMORY_IS_ENABLED=true

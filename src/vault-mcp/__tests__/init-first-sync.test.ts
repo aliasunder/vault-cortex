@@ -613,6 +613,20 @@ describe("init-first-sync gate script", () => {
     expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
   })
 
+  it("reads a backslash in MEMORY_DIR as a folder separator, matching config.ts", () => {
+    // config.ts loads "Area\Memory" as "Area/Memory"; a check of the literal
+    // name would refuse to start while the memory folder is on disk.
+    const run = runGateScript({
+      syncOutcomes: [1],
+      vaultName: "Test",
+      memoryDir: "Area\\Memory",
+      vaultDirs: ["Area/Memory"],
+    })
+
+    expect(run.status).toBe(0)
+    expect(run.stderr).toContain("WARNING: First sync did not complete — starting services anyway.")
+  })
+
   // -- Sync-state vault guard (recorded local files + vault without content) --
 
   it("refuses to sync when the vault is empty but the device recorded synced files", () => {
