@@ -439,18 +439,23 @@ The file tools stay a bounded set: at most one tool per action Obsidian's file e
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
-Search indexes file content in the `file_content` + `file_content_fts` tables, cut to 100 KiB before FTS insertion. Each kind is indexed as follows:
+While `FILE_TOOLS_ENABLED` is on, search indexes file content in the `file_content` + `file_content_fts` tables, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row there. Each kind is indexed as follows:
 
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above)                                                                                                                          | Yes      |
 | PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
 | Text formats (item 3)        | The file's first 100 KiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                         | Yes      |
-| HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB is found by file name only                                                                                                                | Yes      |
-| Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB is found by file name only                                                                                                                                                       | No       |
+| HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
+| Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
+| Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
 - **HTML extraction** runs htmlparser2's tokenizer, which keeps no element stack, so unclosed tags cost no more than closed ones. Hidden elements (script, style, noscript, template, the fallback content of iframe, noembed and noframes, and an inline SVG's title and desc tooltips) end only at a closing tag with their own name, so a stray closing tag never shows hidden text. Block elements become line breaks, other whitespace collapses, and reading stops at the 100 KiB cap. Extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
-- **HTML pages and scripts are read as bytes**, and their text is indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text from a page or script that a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one whose size is over 16 MiB, which limits the memory one read takes. Search finds such a file by name, even when `vault_read_file` would refuse it. When a watched page or script stops passing that test, its stored content is removed and its file row stays.
+- **HTML pages and scripts are read as bytes**, and their text is indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text from a page or script that a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one whose size is over 16 MiB, which limits the memory one read takes. Search finds such a file by name, even when `vault_read_file` would refuse it.
+- **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
+  - The search index's `getSearchRowReader` decides each kind's row, and `readSearchRowText` reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
+  - A query matches the row only when every term is in the title, and the reranker scores it on that title.
+  - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
@@ -560,7 +565,7 @@ Both models lazy-load on first use (~1–2s cold start each, kept in memory afte
 1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
    - The title column holds the note's title and each of its [aliases](https://obsidian.md/help/aliases), one per line, so an alias match ranks like a title match. The metadata column keeps only alias entries that are not text, such as numbers.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-2. **File content FTS5** — linearized canvas, extracted PDF text, text files, HTML visible text, and scripts (skipped when note-specific filters are active)
+2. **File content FTS5** — linearized canvas, extracted PDF text, text files, HTML visible text, scripts, and the name-only rows of every other file (skipped when note-specific filters are active)
 3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
@@ -620,7 +625,7 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 **Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
-2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content. A PDF gets its file-name row now and its text in the PDF pass
+2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content, and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
@@ -640,8 +645,8 @@ A file that is created after step 1 and deleted within chokidar's 2 s write-stab
 
 Vector tables persist across restarts and rebuilds (only FTS, notes, links, tasks, non-md, and file content tables are cleared). Pass 3 cleans up vectors for deleted notes and files, then embeds only new or modified chunks via content-hash gating. An embedding failure deletes no vectors, so chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
-- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it removes a PDF's chunks and vectors before it writes the file-name row.
-- **PDFs left with only their file-name row:** a PDF over `MAX_FILE_BYTES` loses its chunks and vectors when the rebuild writes its file-name row, and one whose extraction or publication fails loses them in the PDF pass.
+- **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it writes a changed PDF's row with `upsertFileNameOnly`, which removes its chunks and vectors.
+- **PDFs left with only their file-name row:** the rebuild indexes a PDF over `MAX_FILE_BYTES` by its name only, which removes its chunks and vectors, and one whose extraction or publication fails loses them in the PDF pass.
 
 **Incremental updates:** the file watcher calls `embedNote` after `upsertNote` and `embedFileContent` after `upsertFileContent`; deletion cleans up both vectors and chunks.
 
@@ -693,7 +698,7 @@ flowchart TD
     VF[Vault Files] --> RB[rebuildFromVault]
     RB --> P1[Pass 1: Index Notes\nFTS5 + metadata]
     P1 --> P2[Pass 2: Extract Links\nresolve with full path list]
-    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF names → FTS5]
+    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF and other\nfile names → FTS5]
     FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
     P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
     FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
@@ -715,8 +720,9 @@ flowchart TD
     FW --> |non-.md add/change| UNA[upsertNonMdFile]
     UNA --> RN
     FW --> |canvas or non-PDF\ncontent-indexed file add/change| UFC[upsertFileContent]
-    FW --> |PDF add/change| PN[Publish Filename\nclear old text and vectors]
-    PN --> PG
+    FW --> |add/change of a PDF, or of a file\nindexed by name only| UFN[upsertFileNameOnly\nclear chunks + vectors]
+    UFN --> FFTS
+    UFN --> |PDF| PG
     PP --> FFTS
     PP --> EFC
     UFC --> FFTS[Update file_content_fts]
@@ -733,7 +739,7 @@ flowchart TD
 
     FW --> |non-.md delete| RMN[removeNonMdFile]
     RMN --> RR
-    FW --> |canvas or content-indexed\nfile delete| RMF[removeFileContent]
+    FW --> |canvas delete, or any\nnon-.md delete with\nfile tools on| RMF[removeFileContent]
     RMF --> FD1[Delete FTS + links]
     RMF --> FD2[Delete file chunks + vectors]
 
@@ -751,7 +757,7 @@ The search query and indexing layer is split into nine modules (the embedding pi
 
 | Module               | Responsibility                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search-index.ts`    | Factory/closure (`createSearchIndex`), schema, migrations, write operations (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `removeFileContent`), embedder + reranker wiring                                                                                                                                                                        |
+| `search-index.ts`    | Factory/closure (`createSearchIndex`), schema, migrations, write operations (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder + reranker wiring                                                                                                                                                  |
 | `search-queries.ts`  | `SearchQueryContext`, shared note-filter SQL (`buildNoteFilterSql`) + 16 query methods — `fullTextSearch`, `memoryRecall`, `searchByTag`, `searchByFolder`, `listTasks`, `recentNotes`, `listAllTags`, `listPropertyKeys`, `listPropertyValues`, `searchByProperty`, `getBacklinks`, `getOutgoingLinks`, `findOrphans`, `brokenLinkCount`, `modifiedOnDate`, `vaultStats` |
 | `hybrid-search.ts`   | `hybridSearch` — runs the note FTS, note vector, file-content FTS, and file-content vector legs, fuses them with RRF, applies cross-encoder reranking; falls back to FTS-only when no embeddings are available                                                                                                                                                            |
 | `search-helpers.ts`  | Pure data transforms — row mappers (`rowToMetadata`, `rowToTaskEntry`, `noteRowToSearchResult`, `fileContentRowToSearchResult`), tag comparison (`foldTag`, `NESTED_TAG_PREDICATE_SQL`), snippet construction                                                                                                                                                             |

@@ -1509,7 +1509,7 @@ describe("vault_search description reflects EMBEDDING_ENABLED", () => {
     const description = findSearchDescription(registerWithConfig({}))
     const openingSentence = description.slice(0, description.indexOf(". ") + 1)
     expect(openingSentence).toBe(
-      "Hybrid search across vault notes and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files, ranked by combined keyword and semantic relevance.",
+      "Hybrid search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files, ranked by combined keyword and semantic relevance.",
     )
     expect(description).toContain("career aspirations")
     expect(description).toContain("search_mode")
@@ -1537,12 +1537,12 @@ describe("vault_search description reflects FILE_TOOLS_ENABLED", () => {
   // line tests below pin where they differ.
   const FILE_RESULT_WORDING = {
     searchedScope:
-      "search across vault notes and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files",
+      "search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files",
     filtersLeadIn:
       "Filters — all conditions AND-combine with each other and the text query; any filter but folder returns notes only:",
     resultFields: `results array (path, title, snippet, score, ${TAG_FIELDS_WORDING}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`,
     kindSentence:
-      'kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf").',
+      'kind is "note" or, for non-markdown content, "file", which also carries extension (e.g. ".pdf"); snippet is empty for a file found by its name only.',
   }
   const NOTE_ONLY_WORDING = {
     searchedScope: "search across vault notes",
@@ -1598,14 +1598,16 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
   const BEHAVIOR_LEAD =
     "Behavior: Results can lag a file change by a few seconds. No matches returns an empty results array with total 0, not an error."
   // Stated only while file content is searched (FILE_TOOLS_ENABLED on)
+  const NAME_MATCH_RULE =
+    "A file found by its name only needs every query term in its name, without the extension."
   const FILE_CONTENT_LIMITS =
-    "Files contribute their first 100 KiB of text; PDFs also stop after 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB is found by its name only"
+    "Files contribute their first 100 KiB of text; PDFs also stop after 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
   it.each([
     {
       label: "bounds both modes for notes and files and states the file limits by default",
       env: {},
-      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${FILE_CONTENT_LIMITS}; scripts match by keyword only.`,
+      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${FILE_CONTENT_LIMITS}; scripts match by keyword only. ${NAME_MATCH_RULE}`,
     },
     {
       label: "bounds both modes for notes only when file tools are off",
@@ -1616,7 +1618,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
       label:
         "states only the keyword bound for notes and files, and the file limits, when embeddings are off",
       env: { EMBEDDING_ENABLED: "false" },
-      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${FILE_CONTENT_LIMITS}.`,
+      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${FILE_CONTENT_LIMITS}. ${NAME_MATCH_RULE}`,
     },
     {
       label: "states only the keyword bound for notes when embeddings and file tools are off",
@@ -3760,7 +3762,7 @@ describe("DISABLED_TOOLS", () => {
 
   it("vault_list_files contrasts itself with the note discovery tools while all three are served", () => {
     expect(listFilesWhenToUse("")).toBe(
-      "When to use: discovering what files exist before reading them with vault_read_file. vault_list_notes and vault_search_by_folder cover only markdown notes, and beyond notes vault_search indexes only canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files, so this is the discovery surface for everything else. For the files one specific note links to, prefer vault_get_outgoing_links.",
+      "When to use: discovering what files exist before reading them with vault_read_file. vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.svg/.log/.yaml/.yml/.base files. List files here by folder, extension or glob. For the files one specific note links to, prefer vault_get_outgoing_links.",
     )
   })
 
