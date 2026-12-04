@@ -176,9 +176,10 @@ export const isProtectedPath = (params: {
   protectedPaths: readonly string[]
 }): boolean => {
   const foldedPath = foldForProtectedCheck(params.path)
-  return params.protectedPaths.some((folder) =>
-    foldedPath.startsWith(foldForProtectedCheck(`${folder}/`)),
-  )
+  const isUnderFolder = (folder: string): boolean => {
+    return foldedPath.startsWith(foldForProtectedCheck(`${folder}/`))
+  }
+  return params.protectedPaths.some(isUnderFolder)
 }
 
 /**
