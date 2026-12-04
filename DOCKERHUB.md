@@ -66,10 +66,10 @@ See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quic
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
 
 | Category | Tool | Description |
-| --------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **Vault CRUD** | `vault_read_note` | Read a note — full body, properties, outline, or a section |
 |  | `vault_write_note` | Create a note (fails if it already exists; set `overwrite` to replace) |
-|  | `vault_patch_note` | Heading-targeted edit (append, prepend, replace with `include_children` guard, insert) |
+|  | `vault_patch_note` | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
 |  | `vault_replace_in_note` | Find-and-replace text in a note (first match or `replace_all_occurrences`) |
 |  | `vault_delete_span` | Delete a block of lines by short anchors, no full re-quote |
 |  | `vault_replace_span` | Replace a block of lines by short anchors with new content |

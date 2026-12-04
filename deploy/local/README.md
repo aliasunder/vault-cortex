@@ -268,7 +268,7 @@ policy), Docker daemon restart, or system reboot.
 npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 
-# Stop and delete all volumes (rebuilds the index; reconnect each MCP client):
+# Stop and delete all volumes (rebuilds the index and forgets connected clients' sign-ins; reconnect each MCP client):
 npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
 docker compose down -v                                                   # Compose
 
@@ -428,7 +428,7 @@ up; changes you make in Obsidian apply on the next call.
 
 The folder the server looks in depends on that file:
 
-| In `daily-notes.json`                                                                                    | Folder the server uses                                                     |
+| Obsidian's settings                                                                                      | Folder the server uses                                                     |
 | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | The file is missing or unreadable                                                                        | `Daily Notes`                                                              |
 | **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links) |

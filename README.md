@@ -95,7 +95,7 @@ Your vault on a server, kept current by Obsidian Sync, reachable from any MCP cl
 
 Every remote setup asks for your vault name and, if your vault is encrypted, its password.
 
-- **One click (Railway or Render):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the [Railway](./deploy/railway/README.md#your-url-and-token) or [Render](./deploy/render/README.md#your-url-and-token) guide shows where to find the token.
+- **One click (Render or Railway):** you also give your timezone. The platform handles HTTPS, restarts and persistent storage, and generates the MCP token. The **Your URL and token** section of the [Railway](./deploy/railway/README.md#your-url-and-token) or [Render](./deploy/render/README.md#your-url-and-token) guide shows where to find the token.
 - **Your own server:** the CLI also asks for your public URL, offers to sign in to Obsidian Sync for you, and generates the MCP token; [HTTPS](./deploy/remote/#https-access) is yours to set up before you run the CLI.
 
 | **Setup**      | Railway                                                                                                                                                                             | Render                                                                                                                                                  | Self-hosted                                                  |
@@ -284,43 +284,43 @@ See [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) for the image pipeline,
 
 Reads and edits can work on part of a note, so a long note doesn't fill the agent's context window. `vault_read_note` can return just a note's properties, its heading outline, one section, or a window of lines. `vault_replace_span` and `vault_delete_span` find a block by a short fragment of its first and last lines, and `vault_insert_at_anchor` places new lines beside a line found the same way, so the agent edits a block without reproducing it.
 
-| Category        | Tool                         | Description                                                                                                                  |
-| --------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Vault CRUD**  | `vault_read_note`            | Read a note — full body, properties, outline, or a section                                                                   |
-|                 | `vault_write_note`           | Create a note (fails if it already exists; set `overwrite` to replace)                                                       |
-|                 | `vault_patch_note`           | Heading-targeted edit (append, prepend, replace with `include_children` guard, insert)                                       |
-|                 | `vault_replace_in_note`      | Find-and-replace text in a note (first match or `replace_all_occurrences`)                                                   |
-|                 | `vault_delete_span`          | Delete a block of lines by short anchors, no full re-quote                                                                   |
-|                 | `vault_replace_span`         | Replace a block of lines by short anchors with new content                                                                   |
-|                 | `vault_insert_at_anchor`     | Insert content before or after a line identified by a short anchor                                                           |
-|                 | `vault_list_notes`           | List notes with optional glob/folder filter                                                                                  |
-|                 | `vault_delete_note`          | Delete a note — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)              |
-|                 | `vault_move_note`            | Move or rename a note, rewriting links across the vault                                                                      |
-| **Search**      | `vault_search`               | Hybrid search with tag/folder/property/date filters                                                                          |
-|                 | `vault_search_by_tag`        | Find notes by tag, including the tags nested under it                                                                        |
-|                 | `vault_search_by_folder`     | Browse notes in a folder with metadata                                                                                       |
-|                 | `vault_recent_notes`         | Recently modified or created notes                                                                                           |
-|                 | `vault_list_tags`            | All tags with usage counts                                                                                                   |
-| **Tasks**       | `vault_list_tasks`           | Vault-wide task index with sub-task depth — Kanban-aware, date/priority/heading filters                                      |
-|                 | `vault_create_task`          | Create a correctly-formatted task — dates, priority, recurrence, on_completion, sub-tasks, block_id                          |
-|                 | `vault_update_task`          | Edit any task field in one call — completing a recurring task creates its next occurrence                                    |
-| **Memory**      | `vault_get_memory`           | Read structured memory (file, section, or all)                                                                               |
-|                 | `vault_update_memory`        | Append a dated entry to a memory section                                                                                     |
-|                 | `vault_delete_memory`        | Remove a specific memory entry by date                                                                                       |
-|                 | `vault_list_memory_files`    | Discover memory files, their sections, and each file's entry policy                                                          |
-|                 | `vault_memory_recall`        | Entry-granular hybrid recall of a topic across memory files, oldest-first                                                    |
-| **Properties**  | `vault_list_property_keys`   | All property keys with sample values                                                                                         |
-|                 | `vault_list_property_values` | Distinct values for a property key                                                                                           |
-|                 | `vault_search_by_property`   | Find notes by property key-value                                                                                             |
-|                 | `vault_update_properties`    | Add, update, or replace properties without touching the body                                                                 |
-| **Links**       | `vault_get_backlinks`        | Notes linking to a given path                                                                                                |
-|                 | `vault_get_outgoing_links`   | Links from a given note                                                                                                      |
-|                 | `vault_find_orphans`         | Notes with no incoming links                                                                                                 |
-| **Files**       | `vault_read_file`            | Read a non-markdown file — images delivered as images, canvases as readable outlines                                         |
-|                 | `vault_write_file`           | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first                                   |
-|                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
-|                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob             |
-| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note                                                                                           |
+| Category        | Tool                         | Description                                                                                                                    |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Vault CRUD**  | `vault_read_note`            | Read a note — full body, properties, outline, or a section                                                                     |
+|                 | `vault_write_note`           | Create a note (fails if it already exists; set `overwrite` to replace)                                                         |
+|                 | `vault_patch_note`           | Heading-targeted edit (append, prepend, insert, or replace, which refuses a section with child headings unless told otherwise) |
+|                 | `vault_replace_in_note`      | Find-and-replace text in a note (first match or `replace_all_occurrences`)                                                     |
+|                 | `vault_delete_span`          | Delete a block of lines by short anchors, no full re-quote                                                                     |
+|                 | `vault_replace_span`         | Replace a block of lines by short anchors with new content                                                                     |
+|                 | `vault_insert_at_anchor`     | Insert content before or after a line identified by a short anchor                                                             |
+|                 | `vault_list_notes`           | List notes with optional glob/folder filter                                                                                    |
+|                 | `vault_delete_note`          | Delete a note — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)                |
+|                 | `vault_move_note`            | Move or rename a note, rewriting links across the vault                                                                        |
+| **Search**      | `vault_search`               | Hybrid search with tag/folder/property/date filters                                                                            |
+|                 | `vault_search_by_tag`        | Find notes by tag, including the tags nested under it                                                                          |
+|                 | `vault_search_by_folder`     | Browse notes in a folder with metadata                                                                                         |
+|                 | `vault_recent_notes`         | Recently modified or created notes                                                                                             |
+|                 | `vault_list_tags`            | All tags with usage counts                                                                                                     |
+| **Tasks**       | `vault_list_tasks`           | Vault-wide task index with sub-task depth — Kanban-aware, date/priority/heading filters                                        |
+|                 | `vault_create_task`          | Create a correctly-formatted task — dates, priority, recurrence, on_completion, sub-tasks, block_id                            |
+|                 | `vault_update_task`          | Edit any task field in one call — completing a recurring task creates its next occurrence                                      |
+| **Memory**      | `vault_get_memory`           | Read structured memory (file, section, or all)                                                                                 |
+|                 | `vault_update_memory`        | Append a dated entry to a memory section                                                                                       |
+|                 | `vault_delete_memory`        | Remove a specific memory entry by date                                                                                         |
+|                 | `vault_list_memory_files`    | Discover memory files, their sections, and each file's entry policy                                                            |
+|                 | `vault_memory_recall`        | Entry-granular hybrid recall of a topic across memory files, oldest-first                                                      |
+| **Properties**  | `vault_list_property_keys`   | All property keys with sample values                                                                                           |
+|                 | `vault_list_property_values` | Distinct values for a property key                                                                                             |
+|                 | `vault_search_by_property`   | Find notes by property key-value                                                                                               |
+|                 | `vault_update_properties`    | Add, update, or replace properties without touching the body                                                                   |
+| **Links**       | `vault_get_backlinks`        | Notes linking to a given path                                                                                                  |
+|                 | `vault_get_outgoing_links`   | Links from a given note                                                                                                        |
+|                 | `vault_find_orphans`         | Notes with no incoming links                                                                                                   |
+| **Files**       | `vault_read_file`            | Read a non-markdown file — images delivered as images, canvases as readable outlines                                           |
+|                 | `vault_write_file`           | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first                                     |
+|                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced)   |
+|                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob               |
+| **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note                                                                                             |
 
 ---
 
@@ -396,7 +396,8 @@ Vault Cortex writes to personal notes — the file safety layer is built to prev
 - **Per-file mutex** — concurrent tool calls on one file serialize or fail fast. A move locks the source, the destination and every backlink source as one unit.
 - **Properties survive edits** — a body edit leaves the properties block as written, comments included. A rewrite of the properties keeps every property and value, but drops YAML comments and may change the block's formatting. When the block isn't valid YAML, isn't a set of `key: value` properties, or holds a YAML tag such as `!!str`, the rewrite is refused, the note stays unchanged and the error says how to repair it.
 - **Broken properties don't hide a note** — a note whose properties aren't valid YAML still shows in search and task lists, still counts in the link graph, and can be read, edited and moved with its block left as written. The server log flags it for repair.
-- **Path traversal blocked** — every path is resolved, then prefix-checked against the vault folder, so `../` can't climb out of it. Hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
+- **Path traversal blocked** — every path is resolved, then prefix-checked against the vault folder, so `../` can't climb out of it.
+- **Hidden paths are off-limits** — hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
 - **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. The default does not protect daily notes kept in the vault root or in the **Default location for new notes** folder, as [Daily notes](#daily-notes) explains.
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.

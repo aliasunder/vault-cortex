@@ -236,7 +236,7 @@ remote setups — without leaving the CLI:
 npx vault-cortex@latest get-sync-token
 ```
 
-The command prompts for your Obsidian account email, password, and MFA code
+The command prompts for your Obsidian account email, password, and two-factor code
 (if enabled), signs in via the Obsidian API, and prints the token. Use
 `--dir <path>` to write the token straight into an existing `.env` instead:
 

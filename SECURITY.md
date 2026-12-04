@@ -372,8 +372,8 @@ sign-in form. The page has these protections:
   file 0600, owned by UID 1000) — the same file `ob login` writes
 - **No re-entry while the full server runs** — the full server answers
   `/setup` with a static page. The form returns only on a later boot that
-  finds no token or keeps failing to log in with the saved one, whether
-  Obsidian rejected that token or could not be reached. With
+  meets the conditions above, whether Obsidian rejected the saved token or
+  could not be reached. With
   `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
   form is served; changing accounts goes through the same setting
 - **Plain-HTTP warning** — the page tells the owner when it was served

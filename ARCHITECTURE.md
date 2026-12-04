@@ -79,7 +79,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` hard-links the staged file to its destination, which fails if a file already exists there, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, those two create an empty file at the destination first and rename over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
-- **No token or vault setting reaches the process that parses PDFs.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input ([Files](#files)).
+- **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
 - **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
 - **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
 - **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
@@ -487,7 +487,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB be
 **PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
 
 - **Limits:** a 512 MiB V8 heap; on Linux a data limit of 512 MiB above the child's startup footprint, applied with `prlimit` before the first request, and a best-effort `oom_score_adj=1000` so the kernel prefers the child to the server; a 20 s deadline per request. Neither the heap limit nor the data limit is an RSS ceiling, and the data limit does not apply on macOS. The server checks `MAX_FILE_BYTES` before queueing an index extraction and the child's bounded read checks again.
-- **Environment:** the child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG`, so no token or vault setting reaches the process that parses PDFs; its own output is discarded, and it reports each failure to the server, which logs it.
+- **Environment:** the child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG`, so no token or vault setting reaches the child that extracts PDF text; its own output is discarded, and it reports each failure to the server, which logs it.
 - **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing and expire after 60 s in the queue; index requests wait until the server listens, and a new one for a path replaces the one still queued for it.
 - **Failures:** a crashed child is reaped before its replacement starts, and the request it was serving fails; shutdown kills the child before the server drains requests. When `prlimit` cannot apply the data limit, every PDF request fails rather than run unlimited.
 
@@ -524,7 +524,7 @@ Four design choices shape that query surface:
 - **Date cascade sorting** — when the primary sort date is absent on a task, actionable date sorts fall back through the remaining fields in urgency order (due → scheduled → start → created), each using its own natural direction. (`done`, a terminal-state date, stands alone.) Tasks with sparse dates sort usably instead of clustering at the end.
 - **Kanban awareness** — each task carries an `is_kanban_task` flag, derived via `json_extract` on the parent note's `kanban-plugin` frontmatter. When true, `heading` carries the lane name, and `sort_by: "position"` (file path then line number) preserves the board's card arrangement as the sort order. A `done_lanes` field (populated at index time by scanning for the Kanban plugin's `**Complete**` marker between headings and list items) tells agents which lane(s) represent task completion.
 
-`vault_create_task` builds a task line (description, priority, recurrence, `on_completion`, dates, `task_id`, `depends_on`, `block_id`) plus optional checklist sub-item lines. The line builder is a pure string transform in `obsidian-markdown/tasks.ts`, and the I/O orchestration lives in `vault-operations/task-mutations.ts`. Four rules shape the line:
+`vault_create_task` builds a task line (description, priority, recurrence, `on_completion`, dates, `task_id`, `depends_on`, `block_id`) plus optional checklist sub-item lines; a checklist sub-item carries text only, while a sub-task placed under a parent carries its own dates. The line builder is a pure string transform in `obsidian-markdown/tasks.ts`, and the I/O orchestration lives in `vault-operations/task-mutations.ts`. Four rules shape the line:
 
 - **Field ordering is guaranteed** — description → priority → 🔁 recurrence → 🏁 onCompletion → ➕ created → 🛫 start → ⏳ scheduled → 📅 due → 🆔 task_id → ⛔ depends_on → ^block_id.
 - **Always todo** (`[ ]` by default, or the status registry's configured todo symbol) — creating a task is not starting it.
@@ -552,6 +552,7 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts/get`) — user-initiated workflows, distinct from the model-driven tools:
 
 - **Registration:** mirrors the tools pattern — `prompt-definitions.ts` orchestrates group modules under `mcp-core/prompts/`, called per session in `mcp-router.ts`.
+- **Handlers degrade, never throw:** a failure returns a fallback message, so a prompt never hard-fails the client ([Error boundary](#error-boundary--info-leak-prevention)).
 - **No drift by construction:** handlers assemble live vault content at invocation time over the same data layer the tools use — live content plus thin, durable instruction, never an embedded procedure that can go stale.
 
 | Prompt              | Arguments             | Data it assembles                                                                                                                                        |
@@ -604,7 +605,7 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 4–10:** 50% / 50% — even blend in the middle
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
-Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log.
+Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
 
 **Hybrid query flow:**
 
@@ -772,8 +773,8 @@ flowchart TD
 The reference deployment: API Gateway terminates TLS and authenticates at the
 edge, fronting a Lightsail instance that runs the `:remote` container — all
 provisioned via SST (`sst.config.ts` is the full IaC). The subsections cover
-the reference deployment's edge (the Lambda authorizer, hardening,
-durability), the server's own auth, which runs in every deployment, the
+the reference deployment's edge (the Lambda authorizer, Optional hardening,
+Durability), the server's own auth, which runs in every deployment, the
 `:remote` image's container startup, and the app-level
 [data integrity](#data-integrity) guarantees. The
 [Component Diagram](#component-diagram) shows how the pieces connect.
@@ -946,7 +947,8 @@ token and every refresh carry the same authority as the static token.
 - **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
   drops any code not yet redeemed. A code is redeemable only by the client
   it was issued to. Only a consent approved with the server's auth token
-  creates a code, so expired codes stay until a restart.
+  creates a code, so codes cannot pile up from unauthenticated requests; no
+  sweep runs, and expired codes stay until a restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
   checks per-token revocation and the client's grant-revocation cutoff
   (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
@@ -1347,7 +1349,7 @@ Docker hardening, and durability seatbelts above.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
-- **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
+- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
   append/delete must read inside the lock. `withExclusiveFileLock`

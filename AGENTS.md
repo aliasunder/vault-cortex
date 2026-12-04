@@ -1334,9 +1334,9 @@ rules follow from each doc's readers:
   goes stale when the first is edited. Windows setup lives in
   `deploy/local/`, and the README links there. The Configuration table
   in `deploy/local/README.md` and the one in `deploy/remote/README.md`
-  are each the full settings reference for that setup; the README's
-  table keeps only the required settings and the switches most installs
-  change. Deliberate copies stay: registry descriptions, the generated
+  are each the full settings reference for that setup; the env var
+  checklist's step 3 says which rows the root README keeps. Deliberate
+  copies stay: registry descriptions, the generated
   DOCKERHUB.md, each doc's env var table, the clause the first rule
   keeps beside a protection, an opt-out stated in its feature's section
   and the recovery path beside a destructive-outcome claim.

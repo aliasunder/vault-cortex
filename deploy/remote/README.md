@@ -23,10 +23,11 @@ everything on that volume, as **Single persistent volume** under
 ## Prerequisites
 
 - A VPS or cloud server from any provider ([AWS Lightsail](https://aws.amazon.com/lightsail/), DigitalOcean, Hetzner) with [Docker](https://docs.docker.com/engine/install/)
-  installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`). 2 GiB of
-  memory handles semantic search for a typical vault, 4 GiB adds headroom for
-  larger vaults, and keyword-only search (`EMBEDDING_ENABLED=false`) fits in
-  less
+  installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`)
+- Memory:
+  - 2 GiB handles semantic search for a typical vault
+  - 4 GiB adds headroom for larger vaults
+  - keyword-only search (`EMBEDDING_ENABLED=false`) fits in less
 - An [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD/mo)
 - A domain name or public IP address for your server
 
@@ -135,7 +136,7 @@ there it restarts and performs this first sync.
 
 On a brand-new setup with the default two-way sync, a first sync that can't
 complete stops the server instead of starting it with an incomplete vault,
-and Docker retries automatically. On later boots a catch-up sync runs before the server starts.
+and Docker retries automatically.
 
 **docker run (no Compose):** The command the CLI runs for you, spelled out —
 for when you have neither Node.js nor Compose, invoke a different runtime
@@ -425,7 +426,7 @@ docker ps
 ```
 
 Log files pause at `LOG_MAX_DAILY_MB` (25 MB per day by default), while the
-container log continues. If `file_logging_stopped` appears, free disk space
+container log continues. If `file_logging_stopped` appears in the container log (`docker logs`), free disk space
 or fix folder access, then [restart the container](#restart) to resume file logging.
 
 ## Updating
@@ -680,8 +681,8 @@ your `.env` to hide them and leave file content out of search, or
 `DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but
 turn off writing and deleting them.
 
-By default, CSV, JSON, TXT, HTML and script files sync only with devices that
-have **Sync all other types** turned on in Obsidian's Settings → Sync, so the
+Obsidian syncs CSV, JSON, TXT, HTML and script files only to devices that
+have **Sync all other types** turned on in Settings → Sync, so the
 ones an agent writes reach only those devices (see `SYNC_FILE_TYPES` under
 [Configuration](#configuration)).
 
@@ -737,13 +738,17 @@ location and the Tasks plugin's format apply on the next call once they
 sync to the server, so no restart is needed. That includes turning on
 **Core plugin settings** syncing after the server is already running.
 
-If **New file location** in Obsidian's Daily notes options is empty, Obsidian puts
-daily notes where **Default location for new notes** says, a setting stored
-in `.obsidian/app.json`. The server reads that file once **Main settings** is
-turned on under Vault configuration sync; until then it looks in the vault
-root. **Same folder as current file** also means the vault root, as it does
-in Obsidian for daily notes. If you can't sync Main settings, set
-`DAILY_NOTES_FOLDER`, as described below.
+The folder the server looks in depends on those settings:
+
+| Obsidian's settings                                                                                      | Folder the server uses                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `daily-notes.json` has not reached the server                                                            | `Daily Notes`                                                                                                                                                                 |
+| **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links), read from `.obsidian/app.json` once **Main settings** is turned on under Vault configuration sync |
+| **New file location** is empty and **Main settings** has not synced yet                                  | The vault root                                                                                                                                                                |
+| **New file location** is empty and **Default location for new notes** is **Same folder as current file** | The vault root, as in Obsidian                                                                                                                                                |
+| **New file location** names a folder                                                                     | That folder                                                                                                                                                                   |
+
+If you can't sync Main settings, set `DAILY_NOTES_FOLDER`, as described below.
 
 The `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave daily notes
 out in two places: the vault root, and the **Default location for new notes**
