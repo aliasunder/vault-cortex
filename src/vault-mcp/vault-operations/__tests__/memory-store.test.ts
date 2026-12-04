@@ -4547,6 +4547,15 @@ describe("memory names judged by the file they open", () => {
     expect(readFile).not.toHaveBeenCalledWith(join(vault, "About Me", "alias-of-secret.md"), "utf8")
   })
 
+  it("getMemoryEntries refuses a name that opens a hidden file before reading", async () => {
+    await createHiddenAlias()
+
+    await expect(
+      getMemoryEntries({ vaultPath: vault, file: "alias-of-secret" }, logger),
+    ).rejects.toThrow(hiddenAliasError)
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "About Me", "alias-of-secret.md"), "utf8")
+  })
+
   it("updateMemory refuses a name that opens a hidden file and writes nothing", async () => {
     await createHiddenAlias()
 
@@ -4589,14 +4598,22 @@ describe("memory names judged by the file they open", () => {
     expect(readFile).not.toHaveBeenCalledWith(join(vault, "About Me", "alias-of-secret.md"), "utf8")
   })
 
-  it("wraps a walk that matches no listed name as a memory read failure", async () => {
+  it("wraps a walk that matches no listed name as a memory read failure and logs the walk's error", async () => {
     await writeFile(join(vault, "Elsewhere.md"), "elsewhere", "utf8")
     stubLstatAliases(
       new Map([[join(vault, "About Me", "alias-of-elsewhere.md"), join(vault, "Elsewhere.md")]]),
     )
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => warnSpy.mockRestore())
 
     await expect(
       getMemory({ vaultPath: vault, file: "alias-of-elsewhere" }, logger),
     ).rejects.toThrow(new Error('cannot read memory file "About Me/alias-of-elsewhere.md"'))
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith("cannot read memory file", {
+      file: "alias-of-elsewhere.md",
+      error:
+        '[Error]: ENOENT: "About Me/alias-of-elsewhere.md" matches no name its folder lists; use the spelling a listing returns',
+    })
   })
 })

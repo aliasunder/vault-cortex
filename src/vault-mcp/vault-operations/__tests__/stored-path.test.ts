@@ -1,5 +1,5 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { link, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, link, lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -8,7 +8,7 @@ import { join } from "node:path"
 vi.mock("node:fs/promises", { spy: true })
 import { readStoredPath, readVisibleStoredPath } from "../stored-path.js"
 import type { EntryIdentity } from "../stored-path.js"
-import { assertNotMarkdownNote } from "../vault-filesystem.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
   stubFolderListing,
   stubLstatAliases,
@@ -61,7 +61,37 @@ describe("readStoredPath", () => {
       fullPath: join(vault, "projects/Plan.md"),
     })
 
-    expect(storedPath.names).toEqual(["Projects", "Plan.md"])
+    expect(storedPath).toEqual({
+      names: ["Projects", "Plan.md"],
+      identities: [
+        await readIdentity(join(vault, "Projects")),
+        await readIdentity(join(vault, "Projects/Plan.md")),
+      ],
+    })
+  })
+
+  it("returns a case variant's listed name before another hard link to the same entry", async () => {
+    const vault = await createVault({ "Notes/Plan.md": "plan" })
+    const notesFolder = join(vault, "Notes")
+    // The other link, listed first, is not a note. The note check judges a
+    // case variant of a note as that note only when the case-equal name is
+    // compared first.
+    await link(join(notesFolder, "Plan.md"), join(notesFolder, "plan-data.txt"))
+    stubFolderListing({ folderPath: notesFolder, listedNames: ["plan-data.txt", "Plan.md"] })
+    stubLstatAliases(new Map([[join(notesFolder, "plan.md"), join(notesFolder, "Plan.md")]]))
+
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(notesFolder, "plan.md"),
+    })
+
+    expect(storedPath).toEqual({
+      names: ["Notes", "Plan.md"],
+      identities: [
+        await readIdentity(notesFolder),
+        await readIdentity(join(notesFolder, "Plan.md")),
+      ],
+    })
   })
 
   it("keeps the requested names from the first segment that does not exist", async () => {
@@ -120,7 +150,38 @@ describe("readStoredPath", () => {
       fullPath: join(notesFolder, "unlisted-alias"),
     })
 
-    expect(storedPath.names).toEqual(["Notes", "note.md"])
+    expect(storedPath).toEqual({
+      names: ["Notes", "note.md"],
+      identities: [
+        await readIdentity(notesFolder),
+        await readIdentity(join(notesFolder, "note.md")),
+      ],
+    })
+  })
+
+  it("returns the visible name, not a hidden temp name listed first, for an alias of a note", async () => {
+    const vault = await createVault({ "Notes/note.md": "note" })
+    const notesFolder = join(vault, "Notes")
+    // A save's temp file is linked to its target until the rename; here it is
+    // listed ahead of the note it shares an entry with. The file tools' note
+    // check reads these names, and the temp name does not end in .md.
+    const tempName = ".123e4567-e89b-12d3-a456-426614174000.tmp"
+    await link(join(notesFolder, "note.md"), join(notesFolder, tempName))
+    stubFolderListing({ folderPath: notesFolder, listedNames: [tempName, "note.md"] })
+    stubLstatAliases(new Map([[join(notesFolder, "unlisted-alias"), join(notesFolder, "note.md")]]))
+
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(notesFolder, "unlisted-alias"),
+    })
+
+    expect(storedPath).toEqual({
+      names: ["Notes", "note.md"],
+      identities: [
+        await readIdentity(notesFolder),
+        await readIdentity(join(notesFolder, "note.md")),
+      ],
+    })
   })
 
   it("refuses an unlisted spelling whose entry no listed name carries", async () => {
@@ -147,7 +208,14 @@ describe("readStoredPath", () => {
       fullPath: join(vault, "Projects/Plan.md"),
     })
 
-    expect(storedPath.names).toEqual(["Projects", "Plan.md"])
+    // readIdentity reads through the stub too, so both identities carry inode 0
+    expect(storedPath).toEqual({
+      names: ["Projects", "Plan.md"],
+      identities: [
+        await readIdentity(join(vault, "Projects")),
+        await readIdentity(join(vault, "Projects/Plan.md")),
+      ],
+    })
   })
 
   it("refuses a case variant on a mount that reports inode 0", async () => {
@@ -193,33 +261,60 @@ describe("readVisibleStoredPath", () => {
       fullPath: join(notesFolder, "unlisted-alias"),
     })
 
-    expect(storedPath.names).toEqual(["Notes", "note.md"])
+    expect(storedPath).toEqual({
+      names: ["Notes", "note.md"],
+      identities: [
+        await readIdentity(notesFolder),
+        await readIdentity(join(notesFolder, "note.md")),
+      ],
+    })
+  })
+})
+
+// A walk that cannot read an entry must refuse the path. Returning the
+// spelling as sent would let the hidden, protected and note checks judge a
+// name that may open another entry.
+describe("readStoredPath when the filesystem refuses a read", () => {
+  /** A vault holding `Locked/note.md`, with the `Locked` folder's permissions
+   *  set to `mode` until the test ends. */
+  const createLockedVault = async (
+    mode: number,
+  ): Promise<{ vault: string; lockedFolder: string; notePath: string }> => {
+    const vault = await createVault({ "Locked/note.md": "note" })
+    const lockedFolder = join(vault, "Locked")
+    // onTestFinished runs its callbacks in reverse order, so the permissions
+    // are restored before createVault's removal needs them
+    onTestFinished(() => chmod(lockedFolder, 0o755))
+    await chmod(lockedFolder, mode)
+    return { vault, lockedFolder, notePath: join(lockedFolder, "note.md") }
+  }
+
+  /** The error Node raises when a permission check refuses `syscall`. */
+  const permissionDenied = (params: { syscall: string; path: string }): Error => {
+    const { syscall, path } = params
+    return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
+      errno: -13,
+      code: "EACCES",
+      syscall,
+      path,
+    })
+  }
+
+  it.skipIf(runsAsRoot)("fails closed when an entry's identity cannot be read", async () => {
+    // Without search permission on the folder, lstat of its note fails
+    const { vault, notePath } = await createLockedVault(0o000)
+
+    await expect(readStoredPath({ vaultPath: vault, fullPath: notePath })).rejects.toThrow(
+      permissionDenied({ syscall: "lstat", path: notePath }),
+    )
   })
 
-  it("names the visible note, not a hidden temp name listed first, so the .md check refuses", async () => {
-    const vault = await createVault({ "Notes/note.md": "note" })
-    const notesFolder = join(vault, "Notes")
-    // A save's temp file is linked to its target until the rename; here it is
-    // listed ahead of the note it shares an entry with
-    const tempName = ".123e4567-e89b-12d3-a456-426614174000.tmp"
-    await link(join(notesFolder, "note.md"), join(notesFolder, tempName))
-    stubFolderListing({ folderPath: notesFolder, listedNames: [tempName, "note.md"] })
-    stubLstatAliases(new Map([[join(notesFolder, "unlisted-alias"), join(notesFolder, "note.md")]]))
+  it.skipIf(runsAsRoot)("fails closed when a folder on the path cannot be listed", async () => {
+    // Search permission alone lets lstat reach the note but refuses the listing
+    const { vault, lockedFolder, notePath } = await createLockedVault(0o100)
 
-    const storedPath = await readVisibleStoredPath({
-      vaultPath: vault,
-      fullPath: join(notesFolder, "unlisted-alias"),
-    })
-
-    const checkStoredName = (): void => {
-      assertNotMarkdownNote({
-        resolvedPath: storedPath.names.join("/"),
-        path: "Notes/unlisted-alias",
-      })
-    }
-
-    expect(checkStoredName).toThrow(
-      new Error('not a file: "Notes/unlisted-alias" is a markdown note'),
+    await expect(readStoredPath({ vaultPath: vault, fullPath: notePath })).rejects.toThrow(
+      permissionDenied({ syscall: "scandir", path: lockedFolder }),
     )
   })
 })
