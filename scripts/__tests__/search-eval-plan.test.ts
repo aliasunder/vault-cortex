@@ -6,8 +6,8 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
-  passingRankFor,
-  rankMeetsCeiling,
+  maxRankFor,
+  rankWithinMaxRank,
   rankOfFirstExpected,
   resolveEvalRunPlan,
 } from "../search-eval-plan.js"
@@ -731,10 +731,10 @@ describe("rankOfFirstExpected", () => {
   })
 })
 
-describe("passingRankFor", () => {
+describe("maxRankFor", () => {
   it("returns 3 for a query that sets no max_rank", () => {
     const query: JudgmentQuery = { id: "q1", class: "recall", query: "x", expected_any: ["a.md"] }
-    expect(passingRankFor(query)).toBe(3)
+    expect(maxRankFor(query)).toBe(3)
   })
 
   it("returns the query's own max_rank", () => {
@@ -745,12 +745,12 @@ describe("passingRankFor", () => {
       expected_any: ["a.md"],
       max_rank: 1,
     }
-    expect(passingRankFor(query)).toBe(1)
+    expect(maxRankFor(query)).toBe(1)
   })
 })
 
-describe("rankMeetsCeiling", () => {
-  const queryWithCeiling = (maxRank: number | undefined): JudgmentQuery => ({
+describe("rankWithinMaxRank", () => {
+  const queryWithMaxRank = (maxRank: number | undefined): JudgmentQuery => ({
     id: "q1",
     class: "recall",
     query: "x",
@@ -759,15 +759,15 @@ describe("rankMeetsCeiling", () => {
   })
 
   it.each([
-    { label: "rank 2 against ceiling 1", rank: 2, maxRank: 1, passes: false },
-    { label: "rank 1 against ceiling 1", rank: 1, maxRank: 1, passes: true },
-    { label: "rank 3 against ceiling 2", rank: 3, maxRank: 2, passes: false },
-    { label: "rank 3 against the default ceiling", rank: 3, maxRank: undefined, passes: true },
-    { label: "rank 4 against the default ceiling", rank: 4, maxRank: undefined, passes: false },
-    { label: "a miss against the default ceiling", rank: null, maxRank: undefined, passes: false },
+    { label: "rank 2 against max rank 1", rank: 2, maxRank: 1, passes: false },
+    { label: "rank 1 against max rank 1", rank: 1, maxRank: 1, passes: true },
+    { label: "rank 3 against max rank 2", rank: 3, maxRank: 2, passes: false },
+    { label: "rank 3 against the default max rank", rank: 3, maxRank: undefined, passes: true },
+    { label: "rank 4 against the default max rank", rank: 4, maxRank: undefined, passes: false },
+    { label: "a miss against the default max rank", rank: null, maxRank: undefined, passes: false },
   ])("decides $label", ({ rank, maxRank, passes }) => {
-    const passingRank = passingRankFor(queryWithCeiling(maxRank))
-    expect(rankMeetsCeiling({ rank, passingRank })).toBe(passes)
+    const queryMaxRank = maxRankFor(queryWithMaxRank(maxRank))
+    expect(rankWithinMaxRank({ rank, maxRank: queryMaxRank })).toBe(passes)
   })
 })
 

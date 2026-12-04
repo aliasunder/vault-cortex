@@ -3,7 +3,7 @@ name: Embedding Tests
 # Runs npm run test:embedding, which boots the server with the real embedding
 # model and reranker and checks search ranks over a synthetic vault. It runs
 # before every release (manual_release.yml calls it), on demand, and on pull
-# requests that change the tier itself. Search-code pull requests do not run
+# requests that change the paths below. Search-code pull requests do not run
 # it, so run it on their branch before merging.
 on:
   workflow_dispatch:
@@ -14,8 +14,9 @@ on:
       - "vitest.embedding.config.ts"
       - ".github/workflows/embedding_tests.yml"
 
-# No concurrency group: a release holds deploy-prod while it calls this
-# workflow, and a dispatch on the same ref must never cancel a release's gate.
+# This workflow sets no concurrency group, because a group keyed on the ref
+# would also cover manual_release.yml's call and let a dispatch on main cancel
+# a release's gate.
 
 permissions:
   contents: read
@@ -36,14 +37,19 @@ jobs:
         # Without this, onnxruntime-node's postinstall downloads CUDA binaries on linux/x64
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      # The models load from the Hugging Face Hub's main revision with no pin,
-      # so a cached copy can be older than what a fresh install downloads.
-      # Bump the key's v1 (or delete the cache) to fetch the current weights.
+      # - The models load from the Hugging Face Hub's main revision with no
+      #   pin, so a cached copy can be older than what a fresh install
+      #   downloads. Bump the key's v1 (or delete the cache) to fetch the
+      #   current weights.
+      # - The key hashes embedder.ts and reranker.ts because they name the
+      #   models, so switching a model starts a fresh cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/embedding-models
           key: embedding-models-v1-${{ hashFiles('src/vault-mcp/search/embedder.ts', 'src/vault-mcp/search/reranker.ts') }}
       - name: Embedding tests
         run: npm run test:embedding
+        # src/__tests__/embedding/hybrid-search.test.ts loads the models from
+        # this folder.
         env:
           EMBEDDING_TEST_MODEL_CACHE: ${{ runner.temp }}/embedding-models

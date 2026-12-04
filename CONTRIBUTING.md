@@ -90,19 +90,22 @@ set `EMBEDDING_TEST_MODEL_CACHE` to use another folder.
 `npm test` skips these tests, and pull-request CI runs them only for a PR
 that changes the tests themselves. Every release runs them before it tags,
 so run them before merging a change to `src/vault-mcp/search/`,
-`scripts/search-eval-plan.ts` or the integration test harness, or a bump of
-`@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+`scripts/search-eval-plan.ts` or the integration test harness that boots
+their server, or a bump of `@huggingface/transformers`, `sqlite-vec` or
+`better-sqlite3`.
 
-A failing query prints its rank, its ceiling and the top results. For its
-rank at every limit, run the search eval over the same fixtures:
+A failing query prints its rank, the rank it needed (its `max_rank` in
+`judgment.json`, or 3) and the top results. To see every query's rank at
+every limit, run the search eval over the same fixtures; the `--json-out`
+file lists them:
 
 ```bash
 npm run eval:search -- --judgment src/__tests__/embedding/fixtures/judgment.json --work-dir <dir> --json-out <file>
 ```
 
-`--work-dir` holds the eval's vault copy, index and its own model
-download; without it, the eval replaces the snapshot of any eval you ran
-in its default folder.
+`--work-dir` keeps this run's vault copy, index and model download in a
+folder of its own. Without it, the run uses the eval's default folder and
+replaces the vault copy an earlier eval left there.
 
 ## Development Modes
 

@@ -1240,9 +1240,9 @@ or `embedding_tests.yml`, so run them before merging a change to
 `@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
 
 Ranking queries live in `fixtures/judgment.json`, in the schema the search
-eval (`npm run eval:search`) reads. A query's first expected result must
-rank in the top 3, or within the query's `max_rank` when it sets one, at
-limits 20, 5 and 3. Never quote a judgment query in a fixture note: a note
+eval (`npm run eval:search`) reads. At each of the limits 20, 5 and 3, a
+query's first expected result must rank no lower than the query's
+`max_rank`, which defaults to 3. Never quote a judgment query in a fixture note: a note
 holding the query's exact words ranks high on keywords whatever the
 vectors do.
 

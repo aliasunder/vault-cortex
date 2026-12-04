@@ -1,6 +1,6 @@
 /** The embedding tier: boots the real server with the embedding model and the
  *  reranker over a synthetic vault, then checks that each search ranks its
- *  expected note within the query's ceiling. Run it with
+ *  expected note within the query's max rank. Run it with
  *  `npm run test:embedding`; `npm test` excludes it. */
 
 import { readFileSync } from "node:fs"
@@ -15,9 +15,9 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
-  passingRankFor,
-  rankMeetsCeiling,
+  maxRankFor,
   rankOfFirstExpected,
+  rankWithinMaxRank,
 } from "../../../scripts/search-eval-plan.js"
 import type { EvalSearchProblem, JudgmentQuery } from "../../../scripts/search-eval-plan.js"
 import {
@@ -283,9 +283,9 @@ describe("hybrid search with the embedding model and the reranker", () => {
       assertHealthyEvalResult({ queryId: judgmentQuery.id, searchResult: response, problems })
 
       const rank = rankOfFirstExpected(response.results, judgmentQuery)
-      const passingRank = passingRankFor(judgmentQuery)
-      const diagnosis = `rank ${String(rank)}, ceiling ${passingRank}, top results: ${topPaths(response).join(", ")}`
-      expect(rankMeetsCeiling({ rank, passingRank }), diagnosis).toBe(true)
+      const maxRank = maxRankFor(judgmentQuery)
+      const diagnosis = `rank ${String(rank)}, max rank ${maxRank}, top results: ${topPaths(response).join(", ")}`
+      expect(rankWithinMaxRank({ rank, maxRank }), diagnosis).toBe(true)
 
       if (judgmentQuery.class === "precision") {
         const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
