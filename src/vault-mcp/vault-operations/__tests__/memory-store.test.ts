@@ -21,6 +21,7 @@ import { parseNote, UnkeepableOpeningBlockError } from "../../obsidian-markdown/
 import { createMemoryStore } from "../memory-store.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
+import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 vi.mock("node:fs/promises", { spy: true })
 
 const createBlockedMemoryReads = async (vaultPath: string) => {
@@ -4516,4 +4517,86 @@ describe("updateMemory with a long new section name", () => {
     },
     CHILD_DEADLINE_MS + 5_000,
   )
+})
+
+describe("memory names judged by the file they open", () => {
+  // "alias-of-secret.md" is a name the memory folder does not list, whose
+  // lstat the stub answers with a hidden memory file's identity, as a mount
+  // that opens one file under two names would. Nothing exists at it for any
+  // other call.
+  const HIDDEN_CONTENT = "# Hidden\n\n## Notes (newest first)\n- **2026-05-05**: hidden entry\n"
+  const hiddenAliasError = new Error(
+    'memory file must not start with a dot: "alias-of-secret" would be a hidden file',
+  )
+
+  const createHiddenAlias = async (): Promise<void> => {
+    await writeFile(join(vault, "About Me", ".secret.md"), HIDDEN_CONTENT, "utf8")
+    stubLstatAliases(
+      new Map([
+        [join(vault, "About Me", "alias-of-secret.md"), join(vault, "About Me", ".secret.md")],
+      ]),
+    )
+  }
+
+  it("getMemory refuses a name that opens a hidden file before reading", async () => {
+    await createHiddenAlias()
+
+    await expect(getMemory({ vaultPath: vault, file: "alias-of-secret" }, logger)).rejects.toThrow(
+      hiddenAliasError,
+    )
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "About Me", "alias-of-secret.md"), "utf8")
+  })
+
+  it("updateMemory refuses a name that opens a hidden file and writes nothing", async () => {
+    await createHiddenAlias()
+
+    await expect(
+      updateMemory(
+        {
+          vaultPath: vault,
+          file: "alias-of-secret",
+          section: "Notes (newest first)",
+          entry: "new entry",
+          date: "2026-05-08",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError)
+    expect((await readdir(join(vault, "About Me"))).toSorted()).toEqual([
+      ".secret.md",
+      "Opinions.md",
+      "Principles.md",
+    ])
+    expect(await readFile(join(vault, "About Me", ".secret.md"), "utf8")).toBe(HIDDEN_CONTENT)
+  })
+
+  it("deleteMemory refuses a name that opens a hidden file and leaves it", async () => {
+    await createHiddenAlias()
+
+    await expect(
+      deleteMemory(
+        {
+          vaultPath: vault,
+          file: "alias-of-secret",
+          section: "Notes (newest first)",
+          date: "2026-05-05",
+          entry: "hidden entry",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError)
+    expect(await readFile(join(vault, "About Me", ".secret.md"), "utf8")).toBe(HIDDEN_CONTENT)
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "About Me", "alias-of-secret.md"), "utf8")
+  })
+
+  it("wraps a walk that matches no listed name as a memory read failure", async () => {
+    await writeFile(join(vault, "Elsewhere.md"), "elsewhere", "utf8")
+    stubLstatAliases(
+      new Map([[join(vault, "About Me", "alias-of-elsewhere.md"), join(vault, "Elsewhere.md")]]),
+    )
+
+    await expect(
+      getMemory({ vaultPath: vault, file: "alias-of-elsewhere" }, logger),
+    ).rejects.toThrow(new Error('cannot read memory file "About Me/alias-of-elsewhere.md"'))
+  })
 })

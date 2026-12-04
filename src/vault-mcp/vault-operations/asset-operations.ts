@@ -10,6 +10,7 @@ import {
   resolveStoredPath,
   vaultFs,
 } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { buildTextResult, requestsLineWindow, describePdfOpenFailure } from "./asset-text.js"
 import type { AssetTextResult } from "./asset-text.js"
 import type { PdfExtractor } from "./pdf-extractor.js"
@@ -318,12 +319,20 @@ const readAssetContent = async (
   // file.
   const path = toForwardSlashes(params.path)
 
-  // The kind comes from the file the read opens, as readAsset's extension
-  // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
   // resolveStoredPath refuses an over-long path before resolving it, because
   // collapsing dot segments in a crafted path costs time that grows with the
   // square of its length.
-  const fileKind = getFileKind(resolveStoredPath(params.vaultPath, path))
+  const fullPath = resolveStoredPath(params.vaultPath, path)
+
+  // Both branches below read the file, so the entry the path opens is judged
+  // first: a mount can open a hidden entry, or a note, under a spelling that
+  // reads as neither.
+  const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  assertNotMarkdownNote({ resolvedPath: storedPath.names.join("/"), path })
+
+  // The kind comes from the file the read opens, as readAsset's extension
+  // does, so "papers/report.pdf/." reads as a PDF, not an extensionless file.
+  const fileKind = getFileKind(fullPath)
   const isPdfTextRead = fileKind === "pdf" && !raw
 
   if (isPdfTextRead) return params.pdfExtractor.readText({ path, startLine, limit }, logger)
@@ -442,6 +451,35 @@ const saveNewFile = async (
   }
 }
 
+/** Matches a name ending in ".md", in any letter case, followed by any run of
+ *  dots and spaces. FAT and exFAT drives drop a new name's trailing dots, so
+ *  creating a file with such a name stores a note. */
+const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
+
+/** Refuses a write whose path opens a hidden entry or a note, judged by the
+ *  names the entries are stored under, and a new file whose name a FAT or
+ *  exFAT drive would store as a note. A byte-exact filesystem would keep such
+ *  a name as given, so a file literally named that way is refused there too. */
+const assertStoredPathWritable = async (params: {
+  vaultPath: string
+  fullPath: string
+  path: string
+}): Promise<void> => {
+  const { path } = params
+  const { names, identities } = await readVisibleStoredPath(params)
+  const storedNames = names.join("/")
+
+  // Lowercased, as writeAssetContent's spelling check is
+  assertNotMarkdownNote({ resolvedPath: storedNames.toLowerCase(), path })
+
+  const finalNameExists = identities.length === names.length
+
+  if (finalNameExists || !SAVED_AS_NOTE_NAME_RE.test(storedNames)) return
+  throw new Error(
+    `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+  )
+}
+
 /**
  * Creates a non-markdown text file, or with `overwrite` replaces one, saving
  * `content` encoded as UTF-8. Refuses, before touching the vault:
@@ -449,7 +487,8 @@ const saveNewFile = async (
  * - content with a control character other than tab, LF or CR;
  * - `.canvas`, `.json` or `.base` content that would break its format.
  *
- * Inside the write lock it creates any missing parent folders, then refuses:
+ * Inside the write lock it refuses what assertStoredPathWritable refuses,
+ * creates any missing parent folders, then refuses:
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file of the html, script or other kind holding a NUL byte in
@@ -484,6 +523,7 @@ const writeAssetContent = async (
   assertTextFileSyntax({ path: fullPath, content })
 
   await withExclusiveFileLock(fullPath, async () => {
+    await assertStoredPathWritable({ vaultPath: params.vaultPath, fullPath, path })
     await mkdir(dirname(fullPath), { recursive: true })
 
     const existingStats = await statOrNull(fullPath)

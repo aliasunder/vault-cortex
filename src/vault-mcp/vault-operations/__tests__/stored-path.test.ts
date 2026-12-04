@@ -92,6 +92,21 @@ describe("readStoredPath", () => {
     })
   })
 
+  it("keeps the requested names from a name longer than the filesystem stores", async () => {
+    const vault = await createVault({ "Projects/Plan.md": "plan" })
+    const longName = `${"a".repeat(300)}.md`
+
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, "Projects", longName),
+    })
+
+    expect(storedPath).toEqual({
+      names: ["Projects", longName],
+      identities: [await readIdentity(join(vault, "Projects"))],
+    })
+  })
+
   it("skips a listed name that disappears before its identity is read", async () => {
     const vault = await createVault({ "Notes/note.md": "note" })
     const notesFolder = join(vault, "Notes")
@@ -196,16 +211,20 @@ describe("readVisibleStoredPath", () => {
       fullPath: join(notesFolder, "unlisted-alias"),
     })
 
-    expect(() =>
+    const checkStoredName = (): void => {
       assertNotMarkdownNote({
         resolvedPath: storedPath.names.join("/"),
         path: "Notes/unlisted-alias",
-      }),
-    ).toThrow(new Error('not a file: "Notes/unlisted-alias" is a markdown note'))
+      })
+    }
+
+    expect(checkStoredName).toThrow(
+      new Error('not a file: "Notes/unlisted-alias" is a markdown note'),
+    )
   })
 
   it("allows a note whose name holds an emoji joined by a zero-width joiner", async () => {
-    const emojiName = "\u{1F469}‍\u{1F4BB} notes.md"
+    const emojiName = `\u{1F469}${String.fromCodePoint(0x200d)}\u{1F4BB} notes.md`
     const vault = await createVault({ [`Notes/${emojiName}`]: "note" })
 
     const storedPath = await readVisibleStoredPath({

@@ -2235,10 +2235,15 @@ describe("deleteNote — trash behavior", () => {
     onTestFinished(() => warnSpy.mockRestore())
     const recordTrashEntry = vi.fn()
     const clearStaleTrashEntry = vi.fn()
-    // The delete path's only lstat call is the identity read on the landed file.
-    vi.mocked(lstat).mockImplementationOnce(async () => {
-      throw new Error("EIO: injected lstat failure")
+    // Only the identity read on the landed file fails; the path walk before
+    // the delete reads the note's own path.
+    const landedPath = join(vault, ".trash", "noident.md")
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      if (String(path) === landedPath) throw new Error("EIO: injected lstat failure")
+      return actualFs.lstat(path, options)
     })
+    onTestFinished(() => vi.mocked(lstat).mockRestore())
 
     const result = await deleteNote(
       {
@@ -4676,5 +4681,187 @@ describe("hidden paths", () => {
     await writeFile(join(vault, "notes", "version.2", "file.md"), "# V2\n", "utf8")
     const note = await readNote({ vaultPath: vault, path: "notes/version.2/file.md" }, logger)
     expect(note).toBe("# V2\n")
+  })
+})
+
+describe("guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with another entry's identity, as a mount that opens one entry under two
+  // spellings would. Nothing exists at an alias for any other call, so an
+  // operation the guard fails to stop ends in a different error.
+  const createAliasedFixtures = async (): Promise<void> => {
+    await mkdir(join(vault, ".trash"), { recursive: true })
+    await writeFile(join(vault, ".trash", "secret.md"), "# Secret\n", "utf8")
+    await mkdir(join(vault, ".obsidian"), { recursive: true })
+    await writeFile(join(vault, ".obsidian", "app.json"), "{}", "utf8")
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    await writeFile(join(vault, "About Me", "keep.txt"), "keep", "utf8")
+    await mkdir(join(vault, "Open"), { recursive: true })
+    await writeFile(join(vault, "Open", "note.md"), "note", "utf8")
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        [join(vault, "alias-of-obsidian"), join(vault, ".obsidian")],
+        [join(vault, "alias-of-about-me"), join(vault, "About Me")],
+        [join(vault, "Open", "alias-of-note"), join(vault, "Open", "note.md")],
+      ]),
+    )
+  }
+
+  const hiddenAliasError = (path: string): Error => {
+    return new Error(`hidden path blocked: "${path}" targets a hidden file or folder`)
+  }
+
+  const deleteOptions = (path: string) => {
+    return {
+      vaultPath: vault,
+      path,
+      protectedPaths: ["About Me"],
+      pruneEmptyFolders: false,
+      trashOption: "none" as const,
+    }
+  }
+
+  it("readNote refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNote({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteOutline refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteOutline({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteSection refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteSection(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", heading: "Secret" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteProperties({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("writeNote refuses an alias of a hidden folder and creates nothing", async () => {
+    await createAliasedFixtures()
+    const entriesBefore = await readdir(vault)
+
+    await expect(
+      writeNote({ vaultPath: vault, path: "alias-of-trash/new.md", body: "# New\n" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/new.md"))
+    expect(await readdir(vault)).toEqual(entriesBefore)
+  })
+
+  it("updateProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      updateProperties(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", properties: { a: 1 } },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("replaceProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      replaceProperties(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", properties: { a: 1 } },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("listNotes refuses an alias of a hidden folder before listing it", async () => {
+    await createAliasedFixtures()
+
+    await expect(listNotes({ vaultPath: vault, folder: "alias-of-trash" }, logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash"),
+    )
+    expect(readdir).not.toHaveBeenCalledWith(join(vault, "alias-of-trash"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+  })
+
+  it("listAssets refuses an alias of a hidden folder before listing it", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      listAssets({ vaultPath: vault, folder: "alias-of-obsidian" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian"))
+    expect(readdir).not.toHaveBeenCalledWith(join(vault, "alias-of-obsidian"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+  })
+
+  it("deleteNote refuses an alias of a hidden folder and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteNote(deleteOptions("alias-of-trash/secret.md"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash/secret.md"),
+    )
+    expect(await readFile(join(vault, ".trash", "secret.md"), "utf8")).toBe("# Secret\n")
+  })
+
+  it("deleteAsset refuses an alias of a hidden folder and leaves the file", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("alias-of-obsidian/app.json"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-obsidian/app.json"),
+    )
+    expect(await readFile(join(vault, ".obsidian", "app.json"), "utf8")).toBe("{}")
+  })
+
+  it("deleteNote refuses an alias of a protected folder and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteNote(deleteOptions("alias-of-about-me/keep.md"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
+    )
+    expect(await readFile(join(vault, "About Me", "keep.md"), "utf8")).toBe("keep")
+  })
+
+  it("deleteAsset refuses an alias of a protected folder and leaves the file", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("alias-of-about-me/keep.txt"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.txt"'),
+    )
+    expect(await readFile(join(vault, "About Me", "keep.txt"), "utf8")).toBe("keep")
+  })
+
+  it("deleteAsset refuses an alias of a note and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("Open/alias-of-note"), logger)).rejects.toThrow(
+      new Error('not a file: "Open/alias-of-note" is a markdown note'),
+    )
+    expect(await readFile(join(vault, "Open", "note.md"), "utf8")).toBe("note")
   })
 })

@@ -24,14 +24,22 @@ export type StoredPath = Readonly<{
   identities: readonly EntryIdentity[]
 }>
 
-/** The entry's identity, or null when nothing is there (ENOENT) or a folder in
- *  the path is a file (ENOTDIR). Any other error propagates. */
+/** The errors that mean no entry can be at a path: nothing is there (ENOENT),
+ *  a folder in the path is a file (ENOTDIR), or a name is longer than the
+ *  filesystem stores (ENAMETOOLONG). The operation the walk guards then fails
+ *  on the same path with its own error. */
+const NO_ENTRY_ERROR_CODES = ["ENOENT", "ENOTDIR", "ENAMETOOLONG"] as const
+
+/** The entry's identity, or null when no entry can be at the path. Any other
+ *  error propagates. */
 export const readIdentityOrNull = async (path: string): Promise<EntryIdentity | null> => {
   try {
     const stats = await lstat(path, { bigint: true })
     return { dev: stats.dev, ino: stats.ino }
   } catch (error) {
-    if (isErrnoException(error, "ENOENT") || isErrnoException(error, "ENOTDIR")) return null
+    const namesNoEntry = NO_ENTRY_ERROR_CODES.some((code) => isErrnoException(error, code))
+
+    if (namesNoEntry) return null
     throw error
   }
 }

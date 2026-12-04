@@ -22,6 +22,7 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { fileExists, statOrNull } from "../../../utils/fs.js"
+import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import type { Logger } from "../../../logger.js"
 
 // The modules are spy-wrapped so single tests can shape the aliased-path
@@ -4753,4 +4754,68 @@ describe("moveNote memory on a long backlinking file the index has not read", ()
     },
     60_000,
   )
+})
+
+describe("moveNote — guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with a guarded folder's identity, as a mount that opens one folder under
+  // two spellings would. Nothing exists at an alias for any other call.
+  const setupAliasedVault = async () => {
+    const vaultSetup = setupVault()
+    const { vault, writeFixture } = vaultSetup
+    await writeFixture(".trash/secret.md", "secret\n")
+    await writeFixture("About Me/keep.md", "keep\n")
+    await writeFixture("Open/note.md", "note\n")
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        [join(vault, "alias-of-about-me"), join(vault, "About Me")],
+      ]),
+    )
+    return vaultSetup
+  }
+
+  it("refuses a source that is an alias of a hidden folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "alias-of-trash/secret.md", newPath: "Open/moved.md" }),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "alias-of-trash/secret.md" targets a hidden file or folder'),
+    )
+    expect(await noteExists(".trash/secret.md")).toBe(true)
+    expect(await noteExists("Open/moved.md")).toBe(false)
+  })
+
+  it("refuses a destination that is an alias of a hidden folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "Open/note.md", newPath: "alias-of-trash/moved.md" }),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "alias-of-trash/moved.md" targets a hidden file or folder'),
+    )
+    expect(await noteExists("Open/note.md")).toBe(true)
+    expect(await noteExists(".trash/moved.md")).toBe(false)
+  })
+
+  it("refuses a source that is an alias of a protected folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "alias-of-about-me/keep.md", newPath: "Open/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move protected path "alias-of-about-me/keep.md"'))
+    expect(await noteExists("About Me/keep.md")).toBe(true)
+    expect(await noteExists("Open/moved.md")).toBe(false)
+  })
+
+  it("refuses a destination that is an alias of a protected folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "Open/note.md", newPath: "alias-of-about-me/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move into protected path "alias-of-about-me/moved.md"'))
+    expect(await noteExists("Open/note.md")).toBe(true)
+    expect(await noteExists("About Me/moved.md")).toBe(false)
+  })
 })

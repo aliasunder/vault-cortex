@@ -10,6 +10,7 @@ import {
   stringifyNote,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { readFileOrNull } from "../../utils/fs.js"
@@ -337,14 +338,18 @@ const resolveNotePath = ({ vaultPath, path }: { vaultPath: string; path: string 
 }
 
 /** Reads the note's raw content; a missing note surfaces as "note not found"
- *  with the vault-relative path the caller passed. */
+ *  with the vault-relative path the caller passed. A path that opens a hidden
+ *  entry is refused before the read. */
 const readNoteContent = async ({
+  vaultPath,
   fullPath,
   path,
 }: {
+  vaultPath: string
   fullPath: string
   path: string
 }): Promise<string> => {
+  await readVisibleStoredPath({ vaultPath, fullPath })
   const fileContent = await readFileOrNull(fullPath)
 
   if (fileContent === null) {
@@ -1686,7 +1691,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readNoteContent({ fullPath, path })
+    const fileContent = await readNoteContent({ vaultPath, fullPath, path })
     const parsed = parseNoteForRewrite(fileContent)
     const bodyLines = splitIntoLines(parsed.content)
     const headings = parseHeadings(bodyLines)
@@ -2447,7 +2452,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readNoteContent({ fullPath, path })
+    const fileContent = await readNoteContent({ vaultPath, fullPath, path })
     const parsed = parseNoteForRewrite(fileContent)
     const bodyLines = splitIntoLines(parsed.content)
     const headings = parseHeadings(bodyLines)

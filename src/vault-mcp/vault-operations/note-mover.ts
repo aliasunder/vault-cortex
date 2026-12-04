@@ -40,11 +40,13 @@ import {
   resolveStoredPath,
   resolveSafePath,
   resolveVaultRelativePath,
+  isInsideProtectedFolderEntry,
   isProtectedPath,
   atomicWriteFile,
   atomicWriteFileExclusive,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
@@ -728,6 +730,42 @@ const namesSameFileOnDisk = async (params: {
   return statsA !== null && statsB !== null && isSameFile(statsA, statsB)
 }
 
+/** Refuses a move whose source or destination opens a hidden entry or one
+ *  inside a protected folder, judged by the entries the paths open. moveNote's
+ *  checks on the canonical spellings run first; a mount can open a guarded
+ *  entry under a spelling they pass. The errors quote the canonical paths. */
+const assertMoveOpensNoGuardedEntry = async (params: {
+  vaultPath: string
+  oldFullPath: string
+  canonicalOldPath: string
+  newFullPath: string
+  newPath: string
+  protectedPaths: readonly string[]
+}): Promise<void> => {
+  const { vaultPath, protectedPaths } = params
+  const oldStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.oldFullPath })
+  const newStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.newFullPath })
+  const sourceIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: oldStoredPath,
+    protectedPaths,
+  })
+
+  if (sourceIsProtected) {
+    throw new Error(`cannot move protected path "${params.canonicalOldPath}"`)
+  }
+
+  const destinationIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: newStoredPath,
+    protectedPaths,
+  })
+
+  if (destinationIsProtected) {
+    throw new Error(`cannot move into protected path "${params.newPath}"`)
+  }
+}
+
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
 const REWRITE_CONCURRENCY = 10
 
@@ -1068,6 +1106,15 @@ const moveNote = async (
     const lockResult:
       { retry: true; additionalSources: string[] } | { retry: false; result: MoveResult } =
       await withExclusiveMultiFileLock(lockPaths, async () => {
+        await assertMoveOpensNoGuardedEntry({
+          vaultPath,
+          oldFullPath,
+          canonicalOldPath,
+          newFullPath,
+          newPath,
+          protectedPaths,
+        })
+
         // ── Filesystem verification: catch backlinks the index missed ──
         const knownPaths = new Set([
           newPath,

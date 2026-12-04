@@ -7,6 +7,7 @@ import {
   splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { readFileOrNull } from "../../utils/fs.js"
@@ -159,6 +160,7 @@ const readNoteForPatch = async (
 }> => {
   assertPathHasExtension(path, ".md")
   const fullPath = resolveSafePath(vaultPath, path)
+  await readVisibleStoredPath({ vaultPath, fullPath })
   const fileContent = await readFileOrNull(fullPath)
 
   if (fileContent === null) {

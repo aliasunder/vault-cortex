@@ -13,6 +13,7 @@ import {
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile } from "./vault-filesystem.js"
+import { readStoredPath } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -622,11 +623,33 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   ): Promise<string | null> => {
     const filePath = memoryFilePath(params.vaultPath, params.file)
     const filename = `${params.file}.md`
+    const cannotReadMemoryFile = (error: unknown): Error => {
+      logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
+      return new Error(`cannot read memory file "${memoryDir}/${filename}"`, { cause: error })
+    }
+
+    // memoryFilePath refuses a dot-prefixed name as sent; a mount can also
+    // open a hidden file under a name without the dot, so the name the file
+    // is stored under is checked too. Only the file's own name is the
+    // caller's; MEMORY_DIR is the server's setting.
+    const storedPath = await (async () => {
+      try {
+        return await readStoredPath({ vaultPath: params.vaultPath, fullPath: filePath })
+      } catch (error) {
+        throw cannotReadMemoryFile(error)
+      }
+    })()
+
+    if (storedPath.names.at(-1)?.startsWith(".")) {
+      throw new Error(
+        `memory file must not start with a dot: "${params.file}" would be a hidden file`,
+      )
+    }
+
     try {
       return await readFileOrNull(filePath)
     } catch (error) {
-      logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
-      throw new Error(`cannot read memory file "${memoryDir}/${filename}"`, { cause: error })
+      throw cannotReadMemoryFile(error)
     }
   }
 
