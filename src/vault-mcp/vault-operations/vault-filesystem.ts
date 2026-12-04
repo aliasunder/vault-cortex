@@ -158,34 +158,37 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
-const foldForProtectedCheck = (path: string): string => {
-  const segments = toPlainSpaces(caseFoldPath(path)).split("/")
-  return segments.map((segment) => segment.trim()).join("/")
+const foldNamesForProtectedCheck = (path: string): string[] => {
+  const names = toPlainSpaces(caseFoldPath(path)).split("/")
+  return names.map((name) => name.trim()).filter(Boolean)
 }
 
 /** True when the path sits under one of the protected folders (memory, daily
- *  notes).
- *  - The comparison is case-folded, so a case-aliased spelling can't slip past
- *    the guard on a case-insensitive filesystem (macOS/Windows bind mounts).
+ *  notes). Both sides are folded the same way, name by name:
+ *  - Letter case is folded, so a case-aliased spelling can't slip past the
+ *    guard on a case-insensitive filesystem (macOS/Windows bind mounts).
  *  - No-break spaces compare as plain spaces, and whitespace at either end of
  *    each name is ignored. The env readers trim their settings and every
  *    reader returns plain spaces, as Obsidian names folders, so a folder whose
  *    stored name holds either still matches its setting. A sibling whose name
  *    differs from a protected folder's only in that whitespace is protected too.
- *  - A setting's name that folds to nothing (only whitespace) is dropped, so a
- *    daily-notes.json folder written as `Journal/ ` protects `Journal`.
- *  - Both sides must already be in toNormalizedPosixPath's spelling, with no
- *    trailing slash: the path from resolveVaultRelativePath, the folders from
- *    vaultFolderName (config.ts) and normalizeFolderSetting (daily-notes.ts).
- *    A vault-root entry ("" or ".") then protects nothing. */
+ *  - A name left empty (only whitespace) is dropped, so a daily-notes.json
+ *    folder written as `Journal/ ` protects `Journal`, and a setting made only
+ *    of whitespace protects nothing, as a blank setting does.
+ *  Both sides must already be in toNormalizedPosixPath's spelling: the path
+ *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
+ *  and normalizeFolderSetting (daily-notes.ts). A vault-root entry ("" or ".")
+ *  then protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
-  const foldedPath = foldForProtectedCheck(params.path)
+  const pathNames = foldNamesForProtectedCheck(params.path)
   const isUnderFolder = (folder: string): boolean => {
-    const folderNames = foldForProtectedCheck(folder).split("/").filter(Boolean)
-    return foldedPath.startsWith(`${folderNames.join("/")}/`)
+    const folderNames = foldNamesForProtectedCheck(folder)
+    const isDeeperThanFolder = pathNames.length > folderNames.length
+    const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+    return folderNames.length > 0 && isDeeperThanFolder && startsWithFolder
   }
   return params.protectedPaths.some(isUnderFolder)
 }

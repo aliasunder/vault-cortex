@@ -1300,6 +1300,13 @@ describe("deleteNote", () => {
       storedFolder: "Journal",
       protectedFolder: " Journal ",
     },
+    {
+      // daily-notes.json keeps " /Journal"; the folder stored under that
+      // spelling (a "Journal" inside a folder named " ") stays protected.
+      label: "a whitespace-only name before it, set and stored the same",
+      storedFolder: " /Journal",
+      protectedFolder: " /Journal",
+    },
   ])("protects a folder when $label", async ({ storedFolder, protectedFolder }) => {
     await mkdir(join(vault, storedFolder), { recursive: true })
     await writeFile(join(vault, storedFolder, "keep.md"), "protected", "utf8")
