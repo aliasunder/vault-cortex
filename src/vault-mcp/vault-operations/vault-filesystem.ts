@@ -45,10 +45,9 @@ import { assertNoControlCharacters } from "../../utils/assert-no-control-charact
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
-import { toPlainSpaces } from "../obsidian-markdown/plain-spaces.js"
+import { toNormalizedPosixPath, toPlainSpaces } from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
-import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import type { Logger } from "../../logger.js"
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
@@ -196,7 +195,7 @@ const ROOT_OR_ABOVE_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
  *    is only whitespace still counts as inside its folder.
  *  Both sides must already be in toNormalizedPosixPath's spelling: the path
  *  from resolveVaultRelativePath, the folders from vaultFolderName (config.ts)
- *  and normalizeFolderSetting (daily-notes.ts). A vault-root entry ("" or ".")
+ *  and normalizeFolderSetting (vault-paths.ts). A vault-root entry ("" or ".")
  *  or one above the root ("../Journal") protects nothing. */
 export const isProtectedPath = (params: {
   path: string

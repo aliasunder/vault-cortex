@@ -4,10 +4,13 @@ import { z } from "zod"
 import envVar from "env-var"
 import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
-import { toPlainSpaces } from "./obsidian-markdown/plain-spaces.js"
+import {
+  toForwardSlashes,
+  toNormalizedPosixPath,
+  toPlainSpaces,
+} from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
-import { toForwardSlashes, toNormalizedPosixPath } from "../utils/to-normalized-posix-path.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 

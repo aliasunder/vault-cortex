@@ -56,7 +56,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { fileExists, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
+import { toNormalizedPosixPath } from "../obsidian-markdown/vault-paths.js"
 import type { Logger } from "../../logger.js"
 
 // ── Types ───────────────────────────────────────────────────────

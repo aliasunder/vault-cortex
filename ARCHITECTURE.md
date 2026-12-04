@@ -1564,12 +1564,13 @@ Docker hardening, and durability seatbelts above.
   `resolveSafePath()`, PDF text reads, and memory updates and deletes;
   memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
-  validation reads `\` as `/`, then rejects absolute paths (`\etc` among
-  them), traversal (`..`), and blank names before they reach any file
-  operation. It stores the folder in the spelling the protected-path check
-  compares against, with `./`, `//` and `/./` collapsed by
-  `toNormalizedPosixPath` and no-break spaces turned into plain spaces, as
-  Obsidian names folders.
+  validation of the folder settings, before they reach any file operation.
+  - It reads `\` as `/`, then rejects absolute paths (`\etc` among them),
+    traversal (`..`) and blank names.
+  - It stores each folder in the spelling the protected-path check
+    compares: `./`, `//` and `/./` collapse, and no-break spaces become
+    plain spaces, as Obsidian names folders. These spelling rules live in
+    `obsidian-markdown/vault-paths.ts`.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading
@@ -1583,9 +1584,10 @@ Docker hardening, and durability seatbelts above.
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
     daily folder setting adds none.
   - The canonical vault-relative path is compared against folder settings
-    that are canonical as well (`vaultFolderName`, `normalizeFolderSetting`),
-    so a folder configured as `./About Me` protects `About Me`. Both sides
-    are folded the same way first:
+    that are canonical as well (`vaultFolderName` for the environment
+    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    `daily-notes.json`), so a folder configured as `./About Me` protects
+    `About Me`. Both sides are folded the same way first:
     - letter case, so a case-variant path on a case-insensitive filesystem
       is refused too;
     - no-break spaces, which read as plain spaces;
