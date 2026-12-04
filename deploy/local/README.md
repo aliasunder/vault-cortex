@@ -243,8 +243,8 @@ The server runs these startup tasks on every boot:
 4. Apply the changes the watcher held, so search reflects notes added, edited
    or deleted while the server started.
 
-Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for both setup methods:
+Restarting the container re-runs this flow. The command is the same for both
+setup methods:
 
 ```bash
 docker restart vault-cortex

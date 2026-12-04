@@ -10,10 +10,8 @@ the Obsidian Sync process and the MCP server, supervised together so both
 restart automatically
 ([how the container is put together →](../../ARCHITECTURE.md#container-startup)).
 
-The CLI, the Compose file and the spelled-out `docker run` command below all
-produce the same container, with the same restart policy, log rotation and
-health check, except that the `docker run` command publishes port 8000 on
-every address of the server whatever `.env` says. Podman or any OCI-compatible container runtime works in place of
+The CLI, the Compose file and the spelled-out `docker run` commands below all
+set the same restart policy, log rotation and health check. Podman or any OCI-compatible container runtime works in place of
 Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
@@ -176,15 +174,18 @@ the vault, the search index and its models, Obsidian Sync state, and log files u
 directory
 ([how the paths are laid out →](../../ARCHITECTURE.md#single-volume-layout)).
 
-The CLI's `init` always creates the three-volume layout, so single-volume
-mode is set up with `docker run` or through a hosting platform. The same
-`.env` file works. The command sets `LOG_DIR` with its own `-e` flag,
-because the `.env.example` value, `/data/logs`, falls outside the volume, so
-a `LOG_DIR` in `.env` has no effect here. The
-command's `-p 8000:8000` publishes on every address, so `BIND_ADDRESS` in
-`.env` has no effect here. For a server behind a tunnel or reverse proxy,
-pass `-p 127.0.0.1:8000:8000` instead. On a plain Docker host the complete
-command is:
+Single-volume mode is set up with `docker run` or through a hosting platform,
+with the same `.env` file, and three things differ from the three-volume
+command:
+
+- the CLI's `init` cannot create this layout;
+- the command sets `LOG_DIR` with its own `-e` flag, because the
+  `.env.example` value, `/data/logs`, falls outside the volume, so a `LOG_DIR`
+  in `.env` has no effect here;
+- its `-p 8000:8000` publishes on every address and ignores `BIND_ADDRESS`,
+  so behind a tunnel or reverse proxy pass `-p 127.0.0.1:8000:8000` instead.
+
+On a plain Docker host the complete command is:
 
 ```bash
 docker run -d --name vault-cortex \
@@ -475,8 +476,8 @@ On every boot, a catch-up sync runs before the server starts. The server then ru
 4. Apply the changes the watcher held, so search reflects notes added, edited
    or deleted while the server started.
 
-Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for every setup method:
+Restarting the container re-runs this flow. The command is the same for every
+setup method:
 
 ```bash
 # Sync and the MCP server both restart; the startup steps re-run cleanly:

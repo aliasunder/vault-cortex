@@ -384,8 +384,6 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 
 `vault_get_daily_note` and the daily-review prompt find your daily notes using the folder and filename date format set in Obsidian's Daily notes options; in remote mode, turn on Obsidian Settings → Sync → **Vault configuration sync** on each device so those settings reach the server. The [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections cover the Periodic Notes plugin and the `DAILY_NOTES_FOLDER` and `DAILY_NOTES_FORMAT` overrides.
 
-The `PROTECTED_PATHS` default leaves daily notes unprotected in two places, because protecting the folder would protect every other note in it: the vault root, and the **Default location for new notes** folder when Daily notes' **New file location** is empty.
-
 ---
 
 ## Data Integrity
@@ -399,7 +397,7 @@ Vault Cortex writes to personal notes — the file safety layer is built to prev
 - **Path traversal blocked** — every path is resolved, then prefix-checked against the vault folder, so `../` can't climb out of it.
 - **Hidden paths are off-limits** — hidden files and folders (`.obsidian/`, `.trash/`) never appear in listings or search and can't be targeted, matching Obsidian, so plugin configs and their API keys stay out of reach unless a visible symlink in the vault leads to them.
 - **Deletes are recoverable by default** — without Obsidian Sync, the default "Deleted files" setting keeps a note or file the agent deletes restorable from the vault's `.trash/` folder for `TRASH_RETENTION_DAYS`; with Sync a delete is permanent on every device, and recovery is Sync's version history ([Files → Delete](#files) has both cases).
-- **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. The default does not protect daily notes kept in the vault root or in the **Default location for new notes** folder, as [Daily notes](#daily-notes) explains.
+- **Protected folders** — notes and files in `PROTECTED_PATHS`, by default the memory folder and the daily notes folder, can't be deleted, and no note moves out of or into them. The default does not protect daily notes kept in the vault root or in the **Default location for new notes** folder, because protecting that folder would protect every other note in it (the [local](./deploy/local/README.md#daily-notes) and [remote](./deploy/remote/README.md#daily-notes) guides' Daily notes sections explain).
 - **Read-only mode** — `READONLY_MODE=true` hides every tool that changes the vault, so a connected client can read and search but never change a note or file.
 - **Injection prevention** — search queries are parameterized and FTS5-sanitized, and vault content in prompts is wrapped as data with closing-tag escaping to prevent tag-breakout injection.
 - **Container hardening** — a non-root user, a PID 1 init, a digest-pinned base image and no Node.js package managers in the runtime image.

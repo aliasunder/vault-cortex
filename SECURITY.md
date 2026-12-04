@@ -17,9 +17,7 @@ notes below describe what the maintainer uses.
   front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
-  page on a boot that has no Sync token or keeps failing to log in with
-  the saved one (see
-  [Setup mode](#setup-mode-remote-image))
+  page in setup mode (see [Setup mode](#setup-mode-remote-image))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked by
@@ -347,8 +345,7 @@ Sync token, or when it keeps failing to log in with the token saved on the
 volume. There the owner signs in to Obsidian from the browser instead of
 running `get-sync-token` on their own computer. Besides `/setup` and
 `/healthz`, every path redirects a browser to `/setup` and answers any
-other client with 503. A boot that logs in to Obsidian never serves the
-sign-in form. The page has these protections:
+other client with 503. The page has these protections:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the

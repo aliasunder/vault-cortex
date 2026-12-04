@@ -76,7 +76,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file and renames it into place, and a note move or a new file from `vault_write_file` hard-links the staged file to its destination, which fails if a file already exists there, so Obsidian Sync and the watcher see old content or new content, never a partial file. Under `WINDOWS_MODE`, where the bind mount has no hard links, those two create an empty file at the destination first and rename over it, so only a newly created file can be seen empty, for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath` before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
@@ -1288,16 +1288,16 @@ the MCP server as PID 1's only child.
 ### Docker runtime hardening
 
 [SECURITY.md → Container hardening](./SECURITY.md#container-hardening) owns
-the list of the runtime image's measures and what each prevents: a
-multi-stage build, a digest-pinned base, non-root processes, a PID 1 init
-that forwards SIGTERM so SQLite's WAL closes cleanly, package-manager
-removal, build-time Debian security fixes, and graceful shutdown. The
-`Dockerfile`'s header comment carries the build-time reasons (why trixie, why
-Debian over Alpine, why the bindings run during the build). The remote
-setups' Compose files and `docker run` commands rotate the container log
-(`max-size: 10m`, `max-file: 3`) to prevent disk exhaustion. The
-proxy-trust settings that give the rate limiters a client IP behind a proxy
-are covered under **Rate limiting** in [Auth](#auth-oauth-21--defense-in-depth).
+the list of the runtime image's measures and what each prevents. This
+document adds three facts of its own:
+
+- The `Dockerfile`'s header comment carries the build-time reasons (why
+  trixie, why Debian over Alpine, why the bindings run during the build).
+- The remote setups' Compose files and `docker run` commands rotate the
+  container log (`max-size: 10m`, `max-file: 3`) to prevent disk exhaustion.
+- The proxy-trust settings that give the rate limiters a client IP behind a
+  proxy are covered under **Rate limiting** in
+  [Auth](#auth-oauth-21--defense-in-depth).
 
 ### Durability
 
@@ -1345,7 +1345,8 @@ Docker hardening, and durability seatbelts above.
   `vault_move_note`'s destination and on a new file from `vault_write_file`.
   Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
   links, it reserves the target with a `'wx'` create, then renames the
-  staged temp file over that empty placeholder.
+  staged temp file over that empty placeholder, so only a newly created
+  file can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
