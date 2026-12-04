@@ -50,6 +50,8 @@ import type { TrashOption } from "./trash-config.js"
 import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
 import { toForwardSlashes, toNormalizedPosixPath } from "../../utils/to-normalized-posix-path.js"
 import {
+  assertVisibleStoredPath,
+  hiddenPathBlockedMessage,
   isSameEntry,
   readIdentityOrNull,
   readStoredPath,
@@ -124,7 +126,7 @@ export const resolveStoredPath = (vaultPath: string, storedPath: string): string
   }
 
   if (hasHiddenPathSegment(pathFromVaultRoot)) {
-    throw new Error(`hidden path blocked: "${storedPath}" targets a hidden file or folder`)
+    throw new Error(hiddenPathBlockedMessage(storedPath))
   }
 
   return resolvedPath
@@ -246,11 +248,21 @@ export const isProtectedPath = (params: {
   return params.protectedPaths.some(isUnderFolder)
 }
 
+/** A folder setting with whitespace at either end of each name removed and
+ *  whitespace-only names dropped: the folder isProtectedPath matches a
+ *  setting such as `Journal/ ` to. */
+const toTrimmedFolderSetting = (folder: string): string => {
+  const trimmedNames = folder.split("/").map((name) => name.trim())
+  return trimmedNames.filter(Boolean).join("/")
+}
+
 /** True when a folder on the stored path is the entry a protected folder
  *  setting opens, compared by device and inode. isProtectedPath compares
  *  names, and a mount can open one folder under names its fold keeps apart,
  *  so delete and move run both checks.
  *  - Only the stored path's folders count, never its final segment.
+ *  - Each setting is looked up as written and as toTrimmedFolderSetting
+ *    spells it, because isProtectedPath ignores that whitespace.
  *  - A setting at the vault root or above is skipped, as isProtectedPath
  *    skips it, and so is a protected folder that does not exist.
  *  - Both sides come from lstat, so a symlinked folder is compared as the
@@ -267,7 +279,12 @@ export const isInsideProtectedFolderEntry = async (params: {
   if (existingFolderIdentities.length === 0) return false
 
   const vaultRoot = resolve(params.vaultPath)
-  const protectedFolders = params.protectedPaths.filter((folder) => !namesRootOrAbove(folder))
+  const settingSpellings = params.protectedPaths.flatMap((folder) => {
+    return [folder, toTrimmedFolderSetting(folder)]
+  })
+  const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
+    return !namesRootOrAbove(folder)
+  })
   const protectedIdentitiesOrNull = await Promise.all(
     protectedFolders.map((folder) => readIdentityOrNull(join(vaultRoot, folder))),
   )
@@ -497,7 +514,7 @@ const readNote = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const content = await readFileOrNull(fullPath)
 
   if (content === null) {
@@ -530,7 +547,7 @@ const readNoteOutline = async (
 ): Promise<NoteOutline> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const [content, fileStats] = await Promise.all([readFileOrNull(fullPath), statOrNull(fullPath)])
 
   if (content === null || fileStats === null) {
@@ -598,7 +615,7 @@ const readNoteSection = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const content = await readFileOrNull(fullPath)
 
   if (content === null) {
@@ -628,7 +645,7 @@ const readNoteProperties = async (
 ): Promise<Record<string, unknown>> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const content = await readFileOrNull(fullPath)
 
   if (content === null) {
@@ -654,7 +671,7 @@ const writeNote = async (
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
     // The walk runs before mkdir, so a refused path creates no folders
-    await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     await mkdir(dirname(fullPath), { recursive: true })
 
     const existing = await readFileOrNull(fullPath)
@@ -696,7 +713,7 @@ const updateProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     const existing = await readFileOrNull(fullPath)
 
     if (existing === null) {
@@ -729,7 +746,7 @@ const replaceProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     const existing = await readFileOrNull(fullPath)
 
     if (existing === null) {
@@ -1152,7 +1169,7 @@ const listVaultFilePaths = async (
   // filter at the end drops hidden ones, so only the folder the caller named
   // is walked.
   if (params.folder) {
-    await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
   }
 
   const allEntries = await readdirOrNull(searchRoot)

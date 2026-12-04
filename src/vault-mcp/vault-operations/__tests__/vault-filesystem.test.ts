@@ -1731,6 +1731,23 @@ describe("isInsideProtectedFolderEntry", () => {
     expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
   })
 
+  it("matches an alias of a protected folder whose setting ends in a whitespace-only name", async () => {
+    await createProtectedFixtures()
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+    const storedPath = await readStoredPath({
+      vaultPath: vault,
+      fullPath: join(vault, "alias-of-about-me", "keep.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["About Me/ "],
+    })
+
+    expect(isProtected).toBe(true)
+  })
+
   it("does not match a path in a folder that is not protected", async () => {
     await createProtectedFixtures()
 

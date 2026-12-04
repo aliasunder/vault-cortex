@@ -10,7 +10,7 @@ import {
   stringifyNote,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile } from "./vault-filesystem.js"
-import { readVisibleStoredPath } from "./stored-path.js"
+import { assertVisibleStoredPath } from "./stored-path.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { readFileOrNull } from "../../utils/fs.js"
@@ -349,7 +349,7 @@ const readNoteContent = async ({
   fullPath: string
   path: string
 }): Promise<string> => {
-  await readVisibleStoredPath({ vaultPath, fullPath })
+  await assertVisibleStoredPath({ vaultPath, fullPath })
   const fileContent = await readFileOrNull(fullPath)
 
   if (fileContent === null) {

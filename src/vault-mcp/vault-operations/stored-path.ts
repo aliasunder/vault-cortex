@@ -137,8 +137,14 @@ export const readStoredPath = async (params: {
   return { names: storedNames, identities }
 }
 
-/** Runs readStoredPath and refuses the path when a stored name is hidden. The
- *  refusal is the error resolveStoredPath gives a hidden spelling. */
+/** The refusal for a path that names a hidden entry, by its spelling
+ *  (resolveStoredPath) or by its stored names (readVisibleStoredPath), so
+ *  both refuse with the one message the path tools document. */
+export const hiddenPathBlockedMessage = (quotedPath: string): string => {
+  return `hidden path blocked: "${quotedPath}" targets a hidden file or folder`
+}
+
+/** Runs readStoredPath and refuses the path when a stored name is hidden. */
 export const readVisibleStoredPath = async (params: {
   vaultPath: string
   fullPath: string
@@ -146,8 +152,16 @@ export const readVisibleStoredPath = async (params: {
   const storedPath = await readStoredPath(params)
 
   if (hasHiddenPathSegment(storedPath.names.join("/"))) {
-    const quotedPath = toQuotedPath(params)
-    throw new Error(`hidden path blocked: "${quotedPath}" targets a hidden file or folder`)
+    throw new Error(hiddenPathBlockedMessage(toQuotedPath(params)))
   }
   return storedPath
+}
+
+/** Refuses the path when a stored name is hidden, for a caller that needs the
+ *  refusal but not the names. */
+export const assertVisibleStoredPath = async (params: {
+  vaultPath: string
+  fullPath: string
+}): Promise<void> => {
+  await readVisibleStoredPath(params)
 }
