@@ -96,6 +96,8 @@ export const isHtmlOrScriptTooLargeToRead = (params: {
   return isHtmlOrScript && params.fileBytes > MAX_INDEXED_HTML_OR_SCRIPT_BYTES
 }
 
+// ── Search row text ─────────────────────────────────────────────
+
 /** Which reader fills a non-markdown file's search row:
  *  - canvas, text and htmlOrScript read the file's text with readSearchRowText;
  *  - pdf leaves the read to the PDF extractor;
@@ -157,115 +159,6 @@ export const readSearchRowText = async (params: {
     }
     case "htmlOrScript":
       return await readHtmlOrScriptText({ absolutePath, fileBytes: params.fileBytes })
-  }
-}
-
-// ── Startup rebuild reads ───────────────────────────────────────
-
-/** A file the rebuild listed, by its vault-relative and absolute paths. */
-type RebuildFilePaths = { relativePath: string; absolutePath: string }
-
-/** A file's size and modified time, as the rebuild statted them. */
-type RebuildFileStat = { relativePath: string; modifiedAtMs: number; sizeBytes: number }
-
-/** A file's text, with the size and modified time the rebuild statted as it read it. */
-type RebuildFileContent = RebuildFileStat & { content: string }
-
-/** A file whose text the rebuild reads, with the reader for its kind. */
-type RebuildFileToRead = { file: RebuildFilePaths; searchRowReader: SearchRowTextReader }
-
-/** Stats a file for the rebuild, or returns null for a file that vanished after the listing (a
- *  sync race) or failed to stat. Either way, the file's own watcher event indexes it. */
-const readRebuildFileStat = async (
-  file: RebuildFilePaths,
-  logger: Logger,
-): Promise<RebuildFileStat | null> => {
-  try {
-    const fileStat = await statOrNull(file.absolutePath)
-
-    if (!fileStat) return null
-    return {
-      relativePath: file.relativePath,
-      modifiedAtMs: fileStat.mtimeMs,
-      sizeBytes: fileStat.size,
-    }
-  } catch (error) {
-    logger.warn("skipped unstattable file during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Reads a canvas, text file, HTML page or script for the rebuild with readSearchRowText. A file
- *  whose stat or read fails is skipped with a warning and gets no search row. */
-const readRebuildFileText = async (
-  fileToRead: RebuildFileToRead,
-  logger: Logger,
-): Promise<
-  | { status: "text"; file: RebuildFileContent }
-  | { status: "name-only"; file: RebuildFileStat }
-  | null
-> => {
-  const { file, searchRowReader } = fileToRead
-
-  // Decoding throws on text longer than V8's string limit, so it shares the read's try, and one
-  // such file is skipped rather than failing the rebuild.
-  try {
-    const fileStat = await stat(file.absolutePath)
-    const searchRowText = await readSearchRowText({
-      absolutePath: file.absolutePath,
-      fileBytes: fileStat.size,
-      searchRowReader,
-    })
-    const rebuildFileStat = {
-      relativePath: file.relativePath,
-      modifiedAtMs: fileStat.mtimeMs,
-      sizeBytes: fileStat.size,
-    }
-
-    if (searchRowText.status === "text") {
-      return { status: "text", file: { ...rebuildFileStat, content: searchRowText.text } }
-    }
-
-    logger.debug("indexed a file by its name only", {
-      path: file.relativePath,
-      reason: searchRowText.reason,
-    })
-    return { status: "name-only", file: rebuildFileStat }
-  } catch (error) {
-    logger.warn("skipped unreadable file during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Reads a note whole for the rebuild. A note whose stat or read fails is skipped with a warning. */
-const readRebuildNote = async (
-  file: RebuildFilePaths,
-  logger: Logger,
-): Promise<RebuildFileContent | null> => {
-  try {
-    const [content, fileStat] = await Promise.all([
-      readFile(file.absolutePath, "utf8"),
-      stat(file.absolutePath),
-    ])
-
-    return {
-      relativePath: file.relativePath,
-      content,
-      modifiedAtMs: fileStat.mtimeMs,
-      sizeBytes: fileStat.size,
-    }
-  } catch (error) {
-    logger.warn("skipped unreadable note during rebuild", {
-      path: file.relativePath,
-      error: describeError(error),
-    })
-    return null
   }
 }
 
@@ -674,6 +567,8 @@ const resolveNoteTitle = (params: {
   return isString(frontmatter.title) ? frontmatter.title : basename(notePath, ".md")
 }
 
+// ── File content statements ─────────────────────────────────────
+
 /** The statements over the file_content tables, which exist only while file tools are on. Each
  *  file_content_fts row has its file_content row's rowid, as the comment above upsertNotesStmt
  *  explains. */
@@ -736,6 +631,102 @@ const prepareFileContentStatements = (db: Database.Database) => {
         bytes: number
       }
     >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?"),
+  }
+}
+
+// ── Startup rebuild reads ───────────────────────────────────────
+
+/** A file the rebuild listed, by its vault-relative and absolute paths. */
+type RebuildFilePaths = { relativePath: string; absolutePath: string }
+
+/** A file's size and modified time, as the rebuild statted them. */
+type RebuildFileStat = { relativePath: string; modifiedAtMs: number; sizeBytes: number }
+
+/** A file's text, with the size and modified time the rebuild statted as it read it. */
+type RebuildFileContent = RebuildFileStat & { content: string }
+
+/** A file whose text the rebuild reads, with the reader for its kind. */
+type RebuildFileToRead = { file: RebuildFilePaths; searchRowReader: SearchRowTextReader }
+
+/** Stats a file for the rebuild, or returns null for a file that vanished after the listing (a
+ *  sync race) or failed to stat. Either way, the file's own watcher event indexes it. */
+const readRebuildFileStat = async (
+  file: RebuildFilePaths,
+  logger: Logger,
+): Promise<RebuildFileStat | null> => {
+  try {
+    const fileStat = await statOrNull(file.absolutePath)
+
+    if (!fileStat) return null
+    return {
+      relativePath: file.relativePath,
+      modifiedAtMs: fileStat.mtimeMs,
+      sizeBytes: fileStat.size,
+    }
+  } catch (error) {
+    logger.warn("skipped unstattable file during rebuild", {
+      path: file.relativePath,
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
+/** Reads a canvas, text file, HTML page or script for the rebuild with readSearchRowText, with
+ *  the size and modified time statted as it read. A file whose stat or read fails is skipped with
+ *  a warning and gets no search row. */
+const readRebuildFileText = async (
+  fileToRead: RebuildFileToRead,
+  logger: Logger,
+): Promise<{ fileStat: RebuildFileStat; searchRowText: SearchRowText } | null> => {
+  const { file, searchRowReader } = fileToRead
+
+  // Decoding throws on text longer than V8's string limit, so it shares the read's try, and one
+  // such file is skipped rather than failing the rebuild.
+  try {
+    const { mtimeMs, size } = await stat(file.absolutePath)
+    const searchRowText = await readSearchRowText({
+      absolutePath: file.absolutePath,
+      fileBytes: size,
+      searchRowReader,
+    })
+
+    return {
+      fileStat: { relativePath: file.relativePath, modifiedAtMs: mtimeMs, sizeBytes: size },
+      searchRowText,
+    }
+  } catch (error) {
+    logger.warn("skipped unreadable file during rebuild", {
+      path: file.relativePath,
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
+/** Reads a note whole for the rebuild. A note whose stat or read fails is skipped with a warning. */
+const readRebuildNote = async (
+  file: RebuildFilePaths,
+  logger: Logger,
+): Promise<RebuildFileContent | null> => {
+  try {
+    const [content, fileStat] = await Promise.all([
+      readFile(file.absolutePath, "utf8"),
+      stat(file.absolutePath),
+    ])
+
+    return {
+      relativePath: file.relativePath,
+      content,
+      modifiedAtMs: fileStat.mtimeMs,
+      sizeBytes: fileStat.size,
+    }
+  } catch (error) {
+    logger.warn("skipped unreadable note during rebuild", {
+      path: file.relativePath,
+      error: describeError(error),
+    })
+    return null
   }
 }
 
@@ -2812,20 +2803,37 @@ export const createSearchIndex = (
           return null
       }
     }
-    const filesToRead = files.map(toFileToRead).filter((fileToRead) => fileToRead !== null)
 
+    const filesToRead = files.map(toFileToRead).filter((fileToRead) => fileToRead !== null)
     const fileTextResults = await mapWithConcurrency({
       items: filesToRead,
       concurrency: INDEXING_FILE_READ_CONCURRENCY,
       mapper: (fileToRead) => readRebuildFileText(fileToRead, logger),
     })
-    const fileTexts = fileTextResults.filter((fileText) => fileText !== null)
-    const fileContents = fileTexts
-      .filter((fileText) => fileText.status === "text")
-      .map((fileText) => fileText.file)
-    const filesWithoutText = fileTexts
-      .filter((fileText) => fileText.status === "name-only")
-      .map((fileText) => fileText.file)
+
+    // A file whose text search keeps gets a content row, and a page or script whose text it does
+    // not keep gets a name-only row.
+    const fileContents: RebuildFileContent[] = []
+    const filesWithoutText: RebuildFileStat[] = []
+
+    for (const fileText of fileTextResults) {
+      if (!fileText) continue
+
+      const { fileStat, searchRowText } = fileText
+
+      switch (searchRowText.status) {
+        case "text":
+          fileContents.push({ ...fileStat, content: searchRowText.text })
+          break
+        case "name-only":
+          logger.debug("indexed a file by its name only", {
+            path: fileStat.relativePath,
+            reason: searchRowText.reason,
+          })
+          filesWithoutText.push(fileStat)
+          break
+      }
+    }
 
     return {
       nonMarkdownFileStats,
@@ -2970,6 +2978,30 @@ export const createSearchIndex = (
     // The non-PDF file versions this rebuild wrote, for the background embedding pass
     const fileVersionsForEmbedding = new Map<string, symbol>()
 
+    /** Writes one file's row and returns its source version, or undefined when the write failed.
+     *  The failure is logged, so one malformed file never stops the rebuild. */
+    const upsertRebuildFileContent = (
+      file: RebuildFileStat,
+      content: string,
+    ): symbol | undefined => {
+      try {
+        return upsertFileContent(
+          {
+            filePath: file.relativePath,
+            rawContent: content,
+            fileStat: { mtimeMs: file.modifiedAtMs, size: file.sizeBytes },
+          },
+          logger,
+        )
+      } catch (error) {
+        logger.warn("skipped malformed file during rebuild", {
+          path: file.relativePath,
+          error: describeError(error),
+        })
+        return undefined
+      }
+    }
+
     // If this transaction rolls back, the catch clears the source versions its upserts
     // recorded, so no embed runs against rows the rollback removed.
     try {
@@ -3068,44 +3100,27 @@ export const createSearchIndex = (
           }
         }
 
+        // Canvas content is indexed with its links, and text, HTML and script content for
+        // search only. upsertFileContent deletes old canvas links before inserting, so canvas
+        // links append cleanly after the note link pass.
+        for (const file of fileContents) {
+          const sourceVersion = upsertRebuildFileContent(file, file.content)
+
+          if (sourceVersion) fileVersionsForEmbedding.set(file.relativePath, sourceVersion)
+        }
+
         // Each PDF awaiting text gets a file-name row now, which is a file_content row with
         // empty text.
         // - Search finds the PDF by name from this write on, and keyword search finds its text
         //   again once the PDF pass publishes it.
         // - Its chunks and vectors are kept, so semantic search answers from them meanwhile, and
         //   the pass re-embeds only chunks whose text changed.
-        const pdfFileNameRows = pdfsAwaitingText.map((pdf) => ({ ...pdf, content: "" }))
+        // - Embedding its empty text would replace those chunks, so the PDF pass embeds the PDF
+        //   once it publishes the text.
+        for (const pdf of pdfsAwaitingText) {
+          const sourceVersion = upsertRebuildFileContent(pdf, "")
 
-        // Canvas content is indexed with its links, and PDF, text, HTML and
-        // script content for search only. upsertFileContent deletes old canvas
-        // links before inserting, so canvas links append cleanly after the note link pass.
-        const allFileContents = [...fileContents, ...pdfFileNameRows]
-
-        for (const fileEntry of allFileContents) {
-          try {
-            const isPdf = getFileKind(fileEntry.relativePath) === "pdf"
-            const sourceVersion = upsertFileContent(
-              {
-                filePath: fileEntry.relativePath,
-                rawContent: fileEntry.content,
-                fileStat: {
-                  mtimeMs: fileEntry.modifiedAtMs,
-                  size: fileEntry.sizeBytes,
-                },
-              },
-              logger,
-            )
-
-            // Embedding a PDF's empty text would replace its kept chunks, so the PDF
-            // pass embeds a PDF once it publishes the text.
-            if (isPdf) pdfFileNameRowVersions.set(fileEntry.relativePath, sourceVersion)
-            else fileVersionsForEmbedding.set(fileEntry.relativePath, sourceVersion)
-          } catch (error) {
-            logger.warn("skipped malformed file during rebuild", {
-              path: fileEntry.relativePath,
-              error: describeError(error),
-            })
-          }
+          if (sourceVersion) pdfFileNameRowVersions.set(pdf.relativePath, sourceVersion)
         }
 
         // A file indexed by its name only also loses any chunks an earlier rebuild
@@ -3454,8 +3469,10 @@ export const createSearchIndex = (
       // embedding waits while a tool call or prompt runs, so embedding inside
       // this loop would also hold back the next PDF's keyword text.
       const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
+
       for (const file of pdfsAwaitingText) {
         const fileNameRowVersion = pdfFileNameRowVersions.get(file.relativePath)
+
         // A file-name row whose write failed has no version. The live watcher writing or
         // removing the same path replaces its version, and that change wins over this pass; the
         // check runs again after each await.
@@ -3465,11 +3482,13 @@ export const createSearchIndex = (
         }
 
         if (!fileNameRowIsCurrent()) continue
+
         const extraction = await extractPdfTextForIndex(file)
 
         // No await separates this check from the removals below, so a newer watcher write
         // keeps its own chunks and vectors.
         if (!fileNameRowIsCurrent()) continue
+
         switch (extraction.status) {
           // Only shutdown's cancellation gets past the check above, because the watcher replaces
           // the PDF's row before it supersedes a request. The next boot reuses the kept vectors.
@@ -3483,7 +3502,8 @@ export const createSearchIndex = (
           case "extracted": {
             const publishedVersion = publishPdfText(file, extraction.result.text)
 
-            // A failed write leaves the name-only row, as a failed extraction does.
+            // A failed write leaves the file-name row, so its kept chunks go, as after a
+            // failed extraction.
             if (!publishedVersion) {
               removeUnpublishedPdfChunksAndVectors(file)
               continue

@@ -298,7 +298,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     /** Gives the file a search row holding its name only, which drops the content, chunks and
      *  vectors of any earlier version. Its new source version drops any embed still queued for
      *  them, so nothing stale answers. */
-    const indexChangedFileByName = (): ChangeIndexResult => {
+    const indexChangedFileByNameOnly = (): ChangeIndexResult => {
       search.upsertFileNameOnly(
         { filePath: relativePath, fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size } },
         logger,
@@ -310,12 +310,13 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
      *  which is after the server listens. Its completion includes the embedding, so a held PDF
      *  counts as done only with its vectors. */
     const indexChangedPdf = async (): Promise<ChangeIndexResult> => {
-      indexChangedFileByName()
+      indexChangedFileByNameOnly()
 
-      // Over the byte cap, the PDF keeps its name row and gets no text or vectors.
+      // Over the byte cap, the PDF keeps its name-only row and gets no text or vectors.
       const tooLargeToExtract = fileStat.size > maxFileBytes
 
       if (tooLargeToExtract) return { status: "file-indexed" }
+
       // coalesce: a newer change to this PDF replaces this request while it is still queued, so
       // the extractor answers "cancelled", which is this watcher's "superseded".
       const extraction = await pdfExtractor.extractForIndex(
@@ -325,6 +326,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
       if (extraction.status === "cancelled") return { status: "superseded" }
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
+
       // Awaited, unlike other files' text, so a held PDF counts as done only with its vectors.
       await publishFileContent(extraction.result.text)
       return { status: "file-indexed" }
@@ -348,7 +350,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
           path: relativePath,
           reason: searchRowText.reason,
         })
-        return indexChangedFileByName()
+        return indexChangedFileByNameOnly()
       }
 
       // Neither the live handler nor the startup batch waits on file-content model work.
@@ -370,7 +372,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         // Nothing is awaited between the stat's token check and this write, so it cannot be
         // superseded.
         case "nameOnly":
-          return indexChangedFileByName()
+          return indexChangedFileByNameOnly()
       }
     }
 
@@ -382,7 +384,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (indexed.status === "superseded") return indexed
       } catch (error) {
-        // A changed PDF keeps its current file-name row on either a resource
+        // A changed PDF keeps its current name-only row on either a resource
         // failure or a transient failure; its obsolete content was replaced above.
         // Other file kinds retain their prior content on transient failures.
         // describeErrorForLog keeps the cause, which carries the child's own reason.
