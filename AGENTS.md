@@ -1309,20 +1309,21 @@ rules follow from each doc's readers:
 - **Every passage answers a question its doc's readers ask.** A passage
   written for another doc's reader moves to that doc: how a mechanism
   works (RRF's rank constant, blend weights, chunk prefixes, temp-file
-  naming) goes to ARCHITECTURE.md. So does a failure state a claim
-  leaves out (a file the server cannot open, a canvas whose JSON does
-  not parse): the README names the kinds of file or action a feature
-  covers, and a finding that asks it to list a failure state
-  ARCHITECTURE.md records is answered by pointing there. A passage no
-  doc's reader asks for is cut. But a doc that names a protection
-  against data loss or attack (atomic writes, the per-file mutex) still
-  says in a clause how that protection works ("stages to a temp file,
-  then renames").
+  naming) goes to ARCHITECTURE.md. A passage no doc's reader asks for
+  is cut. But a doc that names a protection against data loss or attack
+  (atomic writes, the per-file mutex) still says in a clause how that
+  protection works ("stages to a temp file, then renames").
 - **In the README, the `deploy/` guides and cli/README.md, features
   are stated as what the Obsidian user can do**, in their vocabulary
   ("complete a task," "move between lanes," "filter by due date"), never
   in the code's internal terms ("mutate," "atomic write cycle,"
   "composable mutations"); every other doc keeps its engineering terms.
+  A feature claim names the kinds of file or action it covers and states
+  the conditions a working file meets in normal use (its size, its
+  encoding, a scanned PDF). It leaves out failure states on damaged or
+  unreadable input (a file the server cannot open, a canvas whose JSON
+  does not parse), which ARCHITECTURE.md records; a finding that asks
+  for one is answered by pointing there.
 - **In the README and SECURITY.md, sentences about how the project is
   built use the standard names** for the techniques it chose and the
   hazards it guards against (FTS5, RRF, cross-encoder, per-file mutex,
@@ -1361,7 +1362,9 @@ match their siblings' length and shape.
   the variant genuinely differs.
 - Factual claims match the implementation — capability lists and
   data-flow descriptions are verified against the code; conditional
-  capabilities are stated conditionally.
+  capabilities are stated conditionally (failure states on damaged or
+  unreadable input stay in ARCHITECTURE.md, as the reader rules above
+  say).
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
   for every first mention, a bare protocol name, or a broad capability
