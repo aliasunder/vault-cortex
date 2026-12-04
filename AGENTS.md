@@ -447,7 +447,8 @@ log would produce N lines during a vault rebuild (one per note), it's
   them (`describeErrorRelativeTo`), so a wrapper passes the Node error as
   `cause` and never copies its message into its own. Errors the server
   throws itself keep their text, since they can quote the caller's input
-  (a refused absolute path comes back as sent).
+  (a refused absolute path comes back as the caller wrote it, with `/`
+  separators).
 - `/healthz` needs no sign-in, so never add deployment settings or host
   details to its response. The full server returns `{ ok: true }`, and
   setup mode adds `mode: "setup"` so the setup page can tell when the full
