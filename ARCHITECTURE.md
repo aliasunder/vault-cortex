@@ -1563,10 +1563,11 @@ Docker hardening, and durability seatbelts above.
   `resolveSafePath()`, PDF text reads, and memory updates and deletes;
   memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
-  validation rejects absolute paths, traversal (`..`), and blank names
-  before they reach any file operation, then stores the folder in one
-  spelling (`\` read as `/`; `./`, `//` and `/./` collapsed by
-  `toNormalizedPosixPath`), the spelling the protected-path check compares against.
+  validation reads `\` as `/`, then rejects absolute paths (`\etc` among
+  them), traversal (`..`), and blank names before they reach any file
+  operation. It stores the folder in the spelling the protected-path check
+  compares against, with `./`, `//` and `/./` collapsed by
+  `toNormalizedPosixPath`.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and leading
