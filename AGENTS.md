@@ -1460,12 +1460,14 @@ pattern:
    `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
    in `environment:`
 3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
-   `deploy/remote/`) — document the var in that folder's `.env.example`
-   with a comment and its default, then add its row to the Configuration
-   table in that folder's `README.md`. A required var or a switch most
-   installs change also gets a row in the root `README.md`'s Configuration table.
-   Step 4 syncs from the `.env.example` files; no drift test checks the
-   table rows.
+   `deploy/remote/`):
+   - document the var in that folder's `.env.example` with a comment and
+     its default; these files are the source of truth for optional var
+     documentation, and step 4 syncs from them
+   - add its row to the Configuration table in that folder's `README.md`;
+     no drift test checks the table rows
+   - a required var or a switch most installs change also gets a row in
+     the root `README.md`'s Configuration table
 4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
    step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
    `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
