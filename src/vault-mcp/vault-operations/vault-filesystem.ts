@@ -57,7 +57,6 @@ import {
   hiddenPathBlockedMessage,
   isSameEntry,
   readIdentityOrNull,
-  readStoredPath,
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
@@ -1179,9 +1178,11 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
   assertNotMarkdownNote({ resolvedPath: canonicalPath.toLowerCase(), path: params.path })
 
   // A mount can open a note under a spelling that does not end in ".md", so
-  // the name the entry is stored under is checked too.
+  // the name the entry is stored under is checked too. The hidden check runs
+  // first, as on every other path, so a spelling that opens a note in a
+  // hidden folder is refused as hidden without saying a note is there.
   const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
-  const storedPath = await readStoredPath({ rootPath: params.vaultPath, fullPath })
+  const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   assertNotMarkdownNote({
     resolvedPath: storedPath.names.join("/").toLowerCase(),
     path: params.path,

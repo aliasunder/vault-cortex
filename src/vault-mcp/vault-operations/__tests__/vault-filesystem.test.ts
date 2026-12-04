@@ -5007,6 +5007,25 @@ describe("guards on the entry a path opens", () => {
     expect(await readFile(join(vault, "About Me", "keep.txt"), "utf8")).toBe("keep")
   })
 
+  it("deleteAsset refuses a spelling of a note in a hidden folder as hidden, not as a note", async () => {
+    await mkdir(join(vault, ".trash"), { recursive: true })
+    await writeFile(join(vault, ".trash", "secret.md"), "# Secret\n", "utf8")
+    // The spelling ends in neither ".md" nor a hidden name, so only the stored
+    // names show that it opens a note inside a hidden folder.
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        // The walk looks each later segment up under the stored folder name
+        [join(vault, ".trash", "secret-note"), join(vault, ".trash", "secret.md")],
+      ]),
+    )
+
+    await expect(deleteAsset(deleteOptions("alias-of-trash/secret-note"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash/secret-note"),
+    )
+    expect(await readFile(join(vault, ".trash", "secret.md"), "utf8")).toBe("# Secret\n")
+  })
+
   it("deleteAsset refuses an alias of a note and leaves the note", async () => {
     await createAliasedFixtures()
 
