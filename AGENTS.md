@@ -1338,8 +1338,19 @@ rules follow from each doc's readers:
   checklist's step 3 says which rows the root README keeps. Deliberate
   copies stay: registry descriptions, the generated
   DOCKERHUB.md, each doc's env var table, the clause the first rule
-  keeps beside a protection, an opt-out stated in its feature's section
-  and the recovery path beside a destructive-outcome claim.
+  keeps beside a protection, an opt-out stated in its feature's section,
+  the recovery path beside a destructive-outcome claim, and the README
+  Development section's quick path (the dev commands and the MCP
+  Inspector block) beside CONTRIBUTING.md's full setup.
+- **Moving a section's settings to a deploy guide leaves the section
+  stating what the reader can do.** A feature section cut to one
+  sentence and a link answers no reader's question; the capability
+  bullets stay and the pointer follows them.
+- **A table of contents lists every feature section the reader looks
+  for by name and every phrase the front door sells** (daily notes,
+  one-click deploy). Matching labels to headings never drops an entry:
+  a section folded into another keeps its entry, pointing at the
+  heading that now holds it.
 - **Before calling a doc done, walk the entire document start to finish
   as each reader it serves.** Line-level fact-checking cannot validate a
   doc; each sentence can be true while the doc as a whole misleads.
@@ -1376,7 +1387,9 @@ match their siblings' length and shape.
 - Pair a destructive-outcome claim with its actual recovery path at
   the same point in the doc.
 - Mechanism language is earned — "caches", "batches", "switches
-  automatically" only when the code implements that mechanism.
+  automatically" only when the code implements that mechanism. A credit
+  line's idiom ("powered by", "inspired by") in Acknowledgments is not a
+  mechanism claim and is never rewritten into which process runs what.
 - Corrections leave no residue — fixing an over-claim states the
   current design directly, never a walk-back parenthetical explaining
   what "actually" handles it; in inventory-style sections, one
