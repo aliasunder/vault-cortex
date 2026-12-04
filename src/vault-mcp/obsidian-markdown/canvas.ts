@@ -1,4 +1,5 @@
 import { posix } from "node:path"
+import { isRecord } from "../../utils/is-record.js"
 import { stripLeadingBom } from "./frontmatter.js"
 import { links } from "./links.js"
 
@@ -62,10 +63,6 @@ type RankedNode = CanvasNode & Readonly<{ idRank: number }>
 
 /** An edge with the ranks of its two endpoint ids (rankCanvasIds). */
 type RankedEdge = CanvasEdge & Readonly<{ fromRank: number; toRank: number }>
-
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 const optionalString = (value: unknown): string | undefined => {
   return typeof value === "string" ? value : undefined

@@ -165,8 +165,10 @@ export default defineConfig(
   // are erased at compile time. Tests are exempt (they may compose layers to
   // build fixtures).
   {
-    // obsidian-markdown/ is a leaf layer of pure parsers: no I/O, no SDKs, no
-    // runtime imports of other internal modules.
+    // obsidian-markdown/ is a layer of pure parsers: no I/O, no SDKs, and no
+    // runtime imports of other internal modules except the pure utils/
+    // helpers the group below re-allows one by one. Naming each helper keeps
+    // an I/O helper such as utils/fs.ts out of reach.
     files: ["src/vault-mcp/obsidian-markdown/**/*.ts"],
     ignores: ["**/__tests__/**", "**/*.test.ts"],
     rules: {
@@ -182,11 +184,13 @@ export default defineConfig(
                 "**/oauth/**",
                 "**/setup/**",
                 "**/utils/**",
+                // A pure utils/ helper is re-allowed only when a parser needs it.
+                "!**/utils/is-record.js",
                 "**/logger.js",
               ],
               allowTypeImports: true,
               message:
-                "obsidian-markdown/ is a leaf layer — no runtime imports of other internal modules (AGENTS.md → Module layering)",
+                "obsidian-markdown/ imports no other internal module at runtime, except the pure utils/ helpers this rule re-allows (AGENTS.md → Module layering)",
             },
             {
               group: [
