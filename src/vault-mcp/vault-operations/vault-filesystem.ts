@@ -477,6 +477,27 @@ export const atomicWriteFileExclusive = async (
   }
 }
 
+/** A missing note surfaces as "note not found" with the vault-relative path
+ *  the caller passed. A path that opens a hidden entry is refused before the
+ *  read. A caller that writes holds the note's write lock. */
+export const readExistingNote = async ({
+  vaultPath,
+  fullPath,
+  path,
+}: {
+  vaultPath: string
+  fullPath: string
+  path: string
+}): Promise<string> => {
+  await assertVisibleStoredPath({ vaultPath, fullPath })
+  const content = await readFileOrNull(fullPath)
+
+  if (content === null) {
+    throw new Error(`note not found: "${path}"`)
+  }
+  return content
+}
+
 /** Parses a note an overwrite will merge into. A refused properties block
  *  becomes an OverwriteBlockedError. The tool layer answers it with repair
  *  steps that skip moving the block's text into the body, since the
@@ -514,12 +535,11 @@ const readNote = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   logger.info("read note", { path: params.path })
   return content
 }
@@ -615,12 +635,11 @@ const readNoteSection = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   // A section read returns no properties, so the block is split off without being read
   const lines = splitIntoLines(splitPropertiesBlock(content).body)
   const headings = parseHeadings(lines)
@@ -645,12 +664,11 @@ const readNoteProperties = async (
 ): Promise<Record<string, unknown>> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   logger.info("read note properties", { path: params.path })
   return parseNote(content).data
 }
@@ -713,12 +731,11 @@ const updateProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    const existing = await readFileOrNull(fullPath)
-
-    if (existing === null) {
-      throw new Error(`note not found: "${params.path}"`)
-    }
+    const existing = await readExistingNote({
+      vaultPath: params.vaultPath,
+      fullPath,
+      path: params.path,
+    })
     const parsed = parseNoteForRewrite(existing)
     const mergedProperties = mergeFrontmatter(parsed.data, params.properties)
     const serialized = stringifyNote(parsed.content, mergedProperties)
@@ -746,12 +763,11 @@ const replaceProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    const existing = await readFileOrNull(fullPath)
-
-    if (existing === null) {
-      throw new Error(`note not found: "${params.path}"`)
-    }
+    const existing = await readExistingNote({
+      vaultPath: params.vaultPath,
+      fullPath,
+      path: params.path,
+    })
     const serialized = replacePropertiesBlock(existing, params.properties)
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
     logger.info("replaced properties", {

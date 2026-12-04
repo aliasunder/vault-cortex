@@ -9,11 +9,9 @@ import {
   parseNoteForRewrite,
   stringifyNote,
 } from "../obsidian-markdown/frontmatter.js"
-import { resolveSafePath, atomicWriteFile } from "./vault-filesystem.js"
-import { assertVisibleStoredPath } from "./stored-path.js"
+import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
-import { readFileOrNull } from "../../utils/fs.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
   formatHeadingList,
@@ -335,27 +333,6 @@ const BLOCK_ID_RE = new RegExp(`^${tasks.BLOCK_ID_CHARACTER_CLASS}+$`)
 const resolveNotePath = ({ vaultPath, path }: { vaultPath: string; path: string }): string => {
   assertPathHasExtension(path, ".md")
   return resolveSafePath(vaultPath, path)
-}
-
-/** Reads the note's raw content; a missing note surfaces as "note not found"
- *  with the vault-relative path the caller passed. A path that opens a hidden
- *  entry is refused before the read. Callers hold the note's write lock. */
-const readNoteContent = async ({
-  vaultPath,
-  fullPath,
-  path,
-}: {
-  vaultPath: string
-  fullPath: string
-  path: string
-}): Promise<string> => {
-  await assertVisibleStoredPath({ vaultPath, fullPath })
-  const fileContent = await readFileOrNull(fullPath)
-
-  if (fileContent === null) {
-    throw new Error(`note not found: "${path}"`)
-  }
-  return fileContent
 }
 
 /** Collects contiguous sub-items below a task line — lines with deeper
@@ -1691,7 +1668,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readNoteContent({ vaultPath, fullPath, path })
+    const fileContent = await readExistingNote({ vaultPath, fullPath, path })
     const parsed = parseNoteForRewrite(fileContent)
     const bodyLines = splitIntoLines(parsed.content)
     const headings = parseHeadings(bodyLines)
@@ -2452,7 +2429,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readNoteContent({ vaultPath, fullPath, path })
+    const fileContent = await readExistingNote({ vaultPath, fullPath, path })
     const parsed = parseNoteForRewrite(fileContent)
     const bodyLines = splitIntoLines(parsed.content)
     const headings = parseHeadings(bodyLines)
