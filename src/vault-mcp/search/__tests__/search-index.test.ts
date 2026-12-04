@@ -5539,7 +5539,7 @@ describe("rebuildFromVault filesystem failures", () => {
 
     expect(rebuilt.count).toBe(1)
     expect(prefixReadSpy).toHaveBeenCalledWith({ path: filePath, maxBytes: 102_400 })
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable text file during rebuild", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file during rebuild", {
       path: "broken.txt",
       error: "[Error]: controlled read failure",
     })
@@ -5552,12 +5552,20 @@ describe("rebuildFromVault filesystem failures", () => {
   })
 
   it.each([
-    { fileName: "broken.md", sourceKind: "note" },
-    { fileName: "broken.canvas", sourceKind: "canvas file" },
-    { fileName: "broken.pdf", sourceKind: "PDF" },
+    {
+      fileName: "broken.md",
+      sourceKind: "note",
+      warning: "skipped unreadable note during rebuild",
+    },
+    {
+      fileName: "broken.canvas",
+      sourceKind: "canvas file",
+      warning: "skipped unreadable file during rebuild",
+    },
+    { fileName: "broken.pdf", sourceKind: "PDF", warning: "PDF content pass could not index file" },
   ])(
     "warns and skips an unreadable $sourceKind while indexing healthy files",
-    async ({ fileName, sourceKind }) => {
+    async ({ fileName, warning }) => {
       const { vaultPath, search } = await createRebuildVault()
       const filePath = join(vaultPath, fileName)
       await writeFile(filePath, "brokenquartz")
@@ -5585,12 +5593,10 @@ describe("rebuildFromVault filesystem failures", () => {
 
       expect(rebuilt.count).toBe(1)
       expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".pdf") ? [] : ["utf8"]))
-      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-        sourceKind === "PDF"
-          ? "PDF content pass could not index file"
-          : `skipped unreadable ${sourceKind} during rebuild`,
-        { path: fileName, error: "[Error]: controlled read failure" },
-      )
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
+        path: fileName,
+        error: "[Error]: controlled read failure",
+      })
       expect(
         (await search.hybridSearch({ query: "healthyamber" }, logger)).results.map(
           (entry) => entry.path,
@@ -13614,6 +13620,33 @@ describe("text formats in a rebuild", () => {
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath, expect.anything())
+  })
+})
+
+describe("getSearchRowReader", () => {
+  it.each([
+    { label: "a canvas with file tools off", filePath: "board.canvas", expected: "canvas" },
+    { label: "a text file with file tools off", filePath: "notes.txt", expected: null },
+    { label: "a PDF with file tools off", filePath: "paper.pdf", expected: null },
+    { label: "an image with file tools off", filePath: "photo.png", expected: null },
+  ])("routes $label to $expected", ({ filePath, expected }) => {
+    const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: false })
+
+    expect(search.getSearchRowReader(filePath)).toBe(expected)
+  })
+
+  it.each([
+    { label: "a canvas", filePath: "board.canvas", expected: "canvas" },
+    { label: "a text file", filePath: "notes.txt", expected: "text" },
+    { label: "an HTML page", filePath: "page.html", expected: "htmlOrScript" },
+    { label: "a script", filePath: "tool.py", expected: "htmlOrScript" },
+    { label: "a PDF", filePath: "paper.pdf", expected: "pdf" },
+    { label: "an image", filePath: "photo.png", expected: "nameOnly" },
+    { label: "a file of an unmapped extension", filePath: "clip.mp4", expected: "nameOnly" },
+  ])("routes $label to $expected with file tools on", ({ filePath, expected }) => {
+    const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+
+    expect(search.getSearchRowReader(filePath)).toBe(expected)
   })
 })
 
