@@ -1330,6 +1330,12 @@ rules follow from each doc's readers:
   ("complete a task," "move between lanes," "filter by due date"), never
   in the code's internal terms ("mutate," "atomic write cycle,"
   "composable mutations"); every other doc keeps its engineering terms.
+  A feature claim names the kinds of file or action it covers and states
+  the conditions a working file meets in normal use (its size, its
+  encoding, a scanned PDF). A finding that asks it to add a failure
+  state on damaged or unreadable input (a file the server cannot open, a
+  canvas whose JSON does not parse) is answered by pointing to
+  ARCHITECTURE.md, which records them.
 - **In the README and SECURITY.md, sentences about how the project is
   built use the standard names** for the techniques it chose and the
   hazards it guards against (FTS5, RRF, cross-encoder, per-file mutex,
@@ -1368,7 +1374,8 @@ match their siblings' length and shape.
   the variant genuinely differs.
 - Factual claims match the implementation — capability lists and
   data-flow descriptions are verified against the code; conditional
-  capabilities are stated conditionally.
+  capabilities are stated conditionally (the reader rule on feature
+  claims above covers failure states).
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
   for every first mention, a bare protocol name, or a broad capability

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3] — 2026-12-04
+
+### Features
+
+- **search:** Find every vault file by the words in its name (#861)
+- **files:** Filter vault_list_files by a glob (#860)
+
 ## [1.2.2] — 2026-12-02
 
 ### Bug Fixes

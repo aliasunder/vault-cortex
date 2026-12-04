@@ -1097,6 +1097,123 @@ describe("buildAssetListing", () => {
     })
     expect(elapsedMs).toBeLessThan(1_000)
   })
+
+  describe("with a glob", () => {
+    /** A vault whose files test the glob, the extension filter and the folder
+     *  each on its own: a .jpg the extension filter drops, a .png the glob
+     *  drops, a nested file "*" stops at, and a match outside the folder. */
+    const makeGlobVault = async (): Promise<string> => {
+      const vaultPath = await makeTempVault()
+      const filePaths = [
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/Pasted image 3.jpg",
+        "attachments/diagram.png",
+        "attachments/sub/Pasted image 4.png",
+        "other/Pasted image 5.png",
+      ]
+      for (const filePath of filePaths) {
+        await mkdir(join(vaultPath, dirname(filePath)), { recursive: true })
+        await writeFile(join(vaultPath, filePath), "1234")
+      }
+      return vaultPath
+    }
+
+    it("keeps files matching both the extensions and the glob, and counts only those", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        {
+          vaultPath,
+          folder: "attachments",
+          extensions: [".png"],
+          glob: "Pasted image *",
+          limit: 1,
+        },
+        logger,
+      )
+
+      expect(listing).toEqual({
+        assets: [{ path: "attachments/Pasted image 1.png", extension: ".png", bytes: 4 }],
+        extensionCounts: { ".png": 2 },
+        total: 2,
+        truncated: true,
+      })
+    })
+
+    it("matches the glob against the same paths when the folder is spelled with a trailing slash or ./", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listPaths = async (folder: string): Promise<string[]> => {
+        const listing = await assetOperations.buildAssetListing(
+          { vaultPath, folder, glob: "Pasted image *", limit: 10 },
+          logger,
+        )
+        return listing.assets.map((asset) => asset.path)
+      }
+
+      const expectedPaths = [
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/Pasted image 3.jpg",
+      ]
+      expect(await listPaths("attachments")).toEqual(expectedPaths)
+      expect(await listPaths("attachments/")).toEqual(expectedPaths)
+      expect(await listPaths("./attachments")).toEqual(expectedPaths)
+    })
+
+    it("matches the glob against vault-relative paths when no folder is given", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        { vaultPath, glob: "**/Pasted image *.png", limit: 10 },
+        logger,
+      )
+
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/sub/Pasted image 4.png",
+        "other/Pasted image 5.png",
+      ])
+    })
+
+    it("keeps a single-star glob within one folder level", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        { vaultPath, folder: "attachments", glob: "*.png", limit: 10 },
+        logger,
+      )
+
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/diagram.png",
+      ])
+    })
+
+    it("matches case-sensitively, so a lowercase glob finds nothing", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listPaths = async (glob: string): Promise<string[]> => {
+        const listing = await assetOperations.buildAssetListing(
+          { vaultPath, folder: "attachments", glob, limit: 10 },
+          logger,
+        )
+        return listing.assets.map((asset) => asset.path)
+      }
+
+      expect(await listPaths("pasted image *")).toEqual([])
+      // The same glob in the files' own case matches, so the empty result
+      // above comes from the case difference alone
+      expect(await listPaths("Pasted image *")).toEqual([
+        "attachments/Pasted image 1.png",
+        "attachments/Pasted image 2.png",
+        "attachments/Pasted image 3.jpg",
+      ])
+    })
+  })
 })
 
 // ── writeAssetContent ─────────────────────────────────────────────
