@@ -139,6 +139,33 @@ const describeOutputRefusal = (
 
 const FIXED_UUID = "123e4567-e89b-12d3-a456-426614174000"
 
+/** The error Node's fs raises, with every field it sets, so `rejects.toEqual`
+ *  compares the whole error. errno is negative, as libuv reports it, and has
+ *  the same value on Linux and macOS for the codes used here. */
+const nodeFsError = (params: {
+  message: string
+  errno: number
+  code: string
+  syscall: string
+  path: string
+  dest?: string
+}): Error => {
+  const { message, ...fields } = params
+  return Object.assign(new Error(message), fields)
+}
+
+/** The EEXIST that link() raises when the staged temp file's target exists. */
+const linkTargetExistsError = (params: { tmpPath: string; target: string }): Error => {
+  return nodeFsError({
+    message: `EEXIST: file already exists, link '${params.tmpPath}' -> '${params.target}'`,
+    errno: -17,
+    code: "EEXIST",
+    syscall: "link",
+    path: params.tmpPath,
+    dest: params.target,
+  })
+}
+
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
 const NAME_ONE_BYTE_UNDER_LIMIT = `${"n".repeat(251)}.md`
 
@@ -270,12 +297,11 @@ describe("atomicWriteFileExclusive", () => {
   it("throws EEXIST and leaves existing content untouched when the target exists", async () => {
     const target = join(vault, "taken.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     // The no-clobber guard must not have modified the existing file.
     expect(await readFile(target, "utf8")).toBe("original\n")
   })
@@ -288,11 +314,11 @@ describe("atomicWriteFileExclusive", () => {
   it("leaves no .tmp staging file behind when the target already exists", async () => {
     const target = join(vault, "exists.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "body\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     expect(await readdir(vault)).toEqual(["exists.md"])
   })
 
@@ -310,9 +336,7 @@ describe("atomicWriteFileExclusive", () => {
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("failed to remove temp file", {
@@ -363,7 +387,15 @@ describe("atomicWriteFileExclusive", () => {
           },
           logger,
         ),
-      ).rejects.toMatchObject({ code: "EEXIST" })
+      ).rejects.toEqual(
+        nodeFsError({
+          message: `EEXIST: file already exists, open '${target}'`,
+          errno: -17,
+          code: "EEXIST",
+          syscall: "open",
+          path: target,
+        }),
+      )
       // The no-clobber guard must not have modified the existing file.
       expect(await readFile(target, "utf8")).toBe("original\n")
     })
@@ -1329,7 +1361,6 @@ describe("deleteNote", () => {
   })
 
   describe("empty-folder prune", () => {
-    /** True when a folder still exists in the vault — used to assert pruning. */
     const folderExists = async (path: string): Promise<boolean> => {
       try {
         await stat(join(vault, path))
@@ -1339,8 +1370,8 @@ describe("deleteNote", () => {
       }
     }
 
-    const deleteWithPrune = (path: string) =>
-      deleteNote(
+    const deleteWithPrune = (path: string) => {
+      return deleteNote(
         {
           vaultPath: vault,
           path,
@@ -1350,6 +1381,7 @@ describe("deleteNote", () => {
         },
         logger,
       )
+    }
 
     it("leaves the parent folder in place when prune is off (Obsidian default)", async () => {
       await mkdir(join(vault, "Folder"))
@@ -1840,16 +1872,18 @@ describe("readTrashFileState", () => {
   })
 
   it("rejects with lstat's ENOENT when nothing is at the path", async () => {
-    // The sweep reads the error code to tell a missing file from a failed
-    // read. A partial match, because the error also carries a stack trace.
+    // The sweep reads the error code to tell a missing file from a failed read.
     const absentPath = join(vault, "absent.md")
 
-    await expect(readTrashFileState(absentPath)).rejects.toMatchObject({
-      message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
-      code: "ENOENT",
-      syscall: "lstat",
-      path: absentPath,
-    })
+    await expect(readTrashFileState(absentPath)).rejects.toEqual(
+      nodeFsError({
+        message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
+        errno: -2,
+        code: "ENOENT",
+        syscall: "lstat",
+        path: absentPath,
+      }),
+    )
   })
 })
 
@@ -3526,14 +3560,13 @@ describe("write size logging", () => {
       logger,
     )
 
-    // The merge ran and logged its own line, so the absence below is not a no-op
+    // The merge's own line is the only info line, so no replace line was logged
+    expect(infoSpy).toHaveBeenCalledTimes(1)
     expect(infoSpy).toHaveBeenCalledWith("updated properties", {
       path: "p.md",
       beforeBytes: 29,
       afterBytes: 44,
     })
-    // Any payload under this message would be wrong, so the match is deliberately open
-    expect(infoSpy).not.toHaveBeenCalledWith("replaced properties", expect.anything())
   })
 })
 
