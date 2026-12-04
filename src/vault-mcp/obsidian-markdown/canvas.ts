@@ -271,9 +271,9 @@ const edgeLineName = (node: CanvasNode): string => {
     .toArray()
     .join("")
   const cutIndex = codePointPrefix.length
-  const nameFitsLimit = cutIndex === name.length
+  const nameFitsCodePointLimit = cutIndex === name.length
 
-  if (nameFitsLimit) return name
+  if (nameFitsCodePointLimit) return name
 
   // Whether the cut splits a grapheme depends on the text before it and the
   // one code point after it, at most two UTF-16 units.
@@ -281,6 +281,9 @@ const edgeLineName = (node: CanvasNode): string => {
 
   // cutIndex is inside the segmented text, so a segment always contains it.
   if (!graphemeAtCut) throw new Error(`no grapheme contains index ${cutIndex}`)
+
+  // The grapheme at the cut starts at cutIndex when the cut falls between two
+  // graphemes, and before it when the cut splits one, which is then dropped.
   return `${name.slice(0, graphemeAtCut.index)}…`
 }
 
@@ -321,27 +324,6 @@ const renderFlatNode = (node: CanvasNode): string => {
   return renderNode(node)
 }
 
-/** Groups a list by a key function, preserving each bucket's insertion order. */
-const groupBy = <Key, Item>(
-  items: readonly Item[],
-  keyOf: (item: Item) => Key,
-): Map<Key, Item[]> => {
-  // Plain loop with bucket mutation: building a multi-bucket Map immutably
-  // would re-spread every bucket per item for no readability gain.
-  const buckets = new Map<Key, Item[]>()
-  for (const item of items) {
-    const key = keyOf(item)
-    const bucket = buckets.get(key)
-
-    if (bucket) {
-      bucket.push(item)
-      continue
-    }
-    buckets.set(key, [item])
-  }
-  return buckets
-}
-
 /** The node sections with group nesting: ungrouped content first, then each
  *  top-level group's heading, its content and its child groups, depth first,
  *  all in reading order. Every node appears once, even when IDs repeat,
@@ -353,8 +335,8 @@ const renderNestedNodes = ({
   contentNodes: readonly RankedNode[]
   groups: readonly RankedNode[]
 }): string[] => {
-  const membersByGroup = groupBy(contentNodes, (node) => smallestContainingGroup(node, groups))
-  const childGroupsByParent = groupBy(groups, (group) => smallestContainingGroup(group, groups))
+  const membersByGroup = Map.groupBy(contentNodes, (node) => smallestContainingGroup(node, groups))
+  const childGroupsByParent = Map.groupBy(groups, (group) => smallestContainingGroup(group, groups))
   const ungroupedNodes = membersByGroup.get(undefined) ?? []
   const topLevelGroups = childGroupsByParent.get(undefined) ?? []
   const sections = ungroupedNodes.map(renderNode)
@@ -429,18 +411,18 @@ export const linearizeCanvas = (canvasJson: string): string => {
     nodes: rawNodes.map(parseNode).filter((node) => node !== null),
     edges: rawEdges.map(parseEdge).filter((edge) => edge !== null),
   })
-  const nodes = ranked.nodes.toSorted(byReadingOrder)
+  const nodesInReadingOrder = ranked.nodes.toSorted(byReadingOrder)
   const { edges } = ranked
 
-  const groups = nodes.filter((node) => node.type === "group")
-  const contentNodes = nodes.filter((node) => node.type !== "group")
+  const groups = nodesInReadingOrder.filter((node) => node.type === "group")
+  const contentNodes = nodesInReadingOrder.filter((node) => node.type !== "group")
   const keepNesting = canNestCanvasGroups({
     contentNodes: contentNodes.length,
     groups: groups.length,
   })
   const nodeSections = keepNesting
     ? renderNestedNodes({ contentNodes, groups })
-    : nodes.map(renderFlatNode)
+    : nodesInReadingOrder.map(renderFlatNode)
 
   // Each node's name is worked out once, because an edge list can name the
   // same node on every line and a text card's name scans its whole text:
@@ -451,7 +433,7 @@ export const linearizeCanvas = (canvasJson: string): string => {
   //   array instead of a hash table keyed by index.
   // - A later node with a repeated ID replaces the earlier one's entry.
   const edgeNameByRank = Array.from<string | undefined>({ length: ranked.rankCount })
-  for (const node of nodes) {
+  for (const node of nodesInReadingOrder) {
     edgeNameByRank[node.idRank] = edgeLineName(node)
   }
   const edgeEndpointName = (endpoint: { rank: number; id: string }): string => {
@@ -465,10 +447,10 @@ export const linearizeCanvas = (canvasJson: string): string => {
     return `${fromName} → ${toName}${label}`
   })
 
-  const nodeWord = nodes.length === 1 ? "node" : "nodes"
+  const nodeWord = nodesInReadingOrder.length === 1 ? "node" : "nodes"
   const edgeWord = edges.length === 1 ? "edge" : "edges"
   const sections = [
-    `# Canvas: ${nodes.length} ${nodeWord}, ${edges.length} ${edgeWord}`,
+    `# Canvas: ${nodesInReadingOrder.length} ${nodeWord}, ${edges.length} ${edgeWord}`,
     ...nodeSections,
     ...(edgeLines.length > 0 ? [["## Connections", ...edgeLines].join("\n\n")] : []),
   ]

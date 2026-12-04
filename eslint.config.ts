@@ -183,12 +183,13 @@ export default defineConfig(
                 "**/mcp-core/**",
                 "**/oauth/**",
                 "**/setup/**",
+                "**/logger.js",
                 "**/utils/**",
-                // A pure utils/ helper is re-allowed only when a parser needs it.
+                // A "!" pattern re-allows what an earlier pattern bans, so each
+                // pure helper a parser needs is listed after "**/utils/**".
                 "!**/utils/batched-text.js",
                 "!**/utils/compare-utf8-bytes.js",
                 "!**/utils/is-record.js",
-                "**/logger.js",
               ],
               allowTypeImports: true,
               message:
