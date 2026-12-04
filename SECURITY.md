@@ -65,9 +65,9 @@ mechanism-level detail.
   vault-relative, so a spelling anchored at the filesystem root
   (`/vault/Note.md`) throws before any filesystem access
 - `resolveSafePath()` resolves then prefix-checks every path a client
-  sends, and `resolveStoredPath()` every name read from the vault (a
-  listing, the search index, a link scan) — `../../etc/passwd` throws before
-  any filesystem access
+  sends, and `resolveStoredPath()` applies the same checks to a name a tool
+  or the PDF indexer takes from a listing, the search index or a link scan —
+  `../../etc/passwd` throws before any filesystem access
 - A path longer than any Linux filesystem accepts (more than 4,095 bytes)
   is refused before path resolution or a write lock sees it — a note, file
   or folder path, and the memory file name of a memory write
