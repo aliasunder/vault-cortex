@@ -1613,9 +1613,9 @@ Docker hardening, and durability seatbelts above.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
   like `../../outside` cannot escape the memory directory — and hidden
-  names, which would create hidden files (memory paths are built via
-  `join`, bypassing `resolveSafePath`'s hidden-path guard). A name whose
-  stored name is hidden gets the same refusal (see Stored-entry checks).
+  names (memory paths are built via `join`, bypassing `resolveSafePath`'s
+  hidden-path guard). A name whose stored name is hidden gets the same
+  refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
   block deleting notes and files in, moving notes out of, and moving notes
   into the configured folders:

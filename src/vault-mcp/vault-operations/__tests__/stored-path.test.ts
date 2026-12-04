@@ -39,7 +39,7 @@ describe("readStoredPath", () => {
     const vault = await createVault({ "Projects/Plan.md": "plan" })
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "Projects/Plan.md"),
     })
 
@@ -57,7 +57,7 @@ describe("readStoredPath", () => {
     stubLstatAliases(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "projects/Plan.md"),
     })
 
@@ -81,7 +81,7 @@ describe("readStoredPath", () => {
     stubLstatAliases(new Map([[join(notesFolder, "plan.md"), join(notesFolder, "Plan.md")]]))
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(notesFolder, "plan.md"),
     })
 
@@ -98,7 +98,7 @@ describe("readStoredPath", () => {
     const vault = await createVault({ "Projects/Plan.md": "plan" })
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "Projects/Missing/new.md"),
     })
 
@@ -112,7 +112,7 @@ describe("readStoredPath", () => {
     const vault = await createVault({ "Plan.md": "plan" })
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "Plan.md/child.md"),
     })
 
@@ -127,7 +127,7 @@ describe("readStoredPath", () => {
     const longName = `${"a".repeat(300)}.md`
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "Projects", longName),
     })
 
@@ -146,7 +146,7 @@ describe("readStoredPath", () => {
     stubLstatAliases(new Map([[join(notesFolder, "unlisted-alias"), join(notesFolder, "note.md")]]))
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(notesFolder, "unlisted-alias"),
     })
 
@@ -171,7 +171,7 @@ describe("readStoredPath", () => {
     stubLstatAliases(new Map([[join(notesFolder, "unlisted-alias"), join(notesFolder, "note.md")]]))
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(notesFolder, "unlisted-alias"),
     })
 
@@ -191,7 +191,7 @@ describe("readStoredPath", () => {
     )
 
     await expect(
-      readStoredPath({ vaultPath: vault, fullPath: join(vault, "Notes/unlisted-alias") }),
+      readStoredPath({ rootPath: vault, fullPath: join(vault, "Notes/unlisted-alias") }),
     ).rejects.toThrow(
       new Error(
         'ENOENT: "Notes/unlisted-alias" matches no name its folder lists; use the spelling a listing returns',
@@ -204,7 +204,7 @@ describe("readStoredPath", () => {
     stubZeroInodes()
 
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "Projects/Plan.md"),
     })
 
@@ -223,7 +223,7 @@ describe("readStoredPath", () => {
     stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
 
     await expect(
-      readStoredPath({ vaultPath: vault, fullPath: join(vault, "projects/Plan.md") }),
+      readStoredPath({ rootPath: vault, fullPath: join(vault, "projects/Plan.md") }),
     ).rejects.toThrow(
       new Error(
         'ENOENT: "projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
@@ -304,7 +304,7 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     // Without search permission on the folder, lstat of its note fails
     const { vault, notePath } = await createLockedVault(0o000)
 
-    await expect(readStoredPath({ vaultPath: vault, fullPath: notePath })).rejects.toThrow(
+    await expect(readStoredPath({ rootPath: vault, fullPath: notePath })).rejects.toThrow(
       permissionDenied({ syscall: "lstat", path: notePath }),
     )
   })
@@ -313,7 +313,7 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     // Search permission alone lets lstat reach the note but refuses the listing
     const { vault, lockedFolder, notePath } = await createLockedVault(0o100)
 
-    await expect(readStoredPath({ vaultPath: vault, fullPath: notePath })).rejects.toThrow(
+    await expect(readStoredPath({ rootPath: vault, fullPath: notePath })).rejects.toThrow(
       permissionDenied({ syscall: "scandir", path: lockedFolder }),
     )
   })

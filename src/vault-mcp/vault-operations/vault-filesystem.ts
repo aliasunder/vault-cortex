@@ -99,7 +99,7 @@ const assertPathCanBeResolved = (notePath: string): void => {
  *  - paths longer than any filesystem accepts;
  *  - paths holding a NUL character, which no file name can hold;
  *  - traversal, and the vault root itself, which names no entry;
- *  - hidden paths (a hidden name in any segment, which Obsidian ignores),
+ *  - hidden paths (a hidden name in any segment; Obsidian ignores dot-prefixed names),
  *    checked on the resolved relative path so "./" and "../" normalize first,
  *    and before any fs access so no existence leaks.
  *  Internal ".obsidian/" config readers deliberately bypass this via direct
@@ -249,17 +249,18 @@ export const isProtectedPath = (params: {
 }
 
 /** A folder name with whitespace at either end removed, unless the trimmed
- *  name is "." or "..": join would read that as a step up or in place rather
- *  than as a folder name, so such a name keeps its written spelling. */
+ *  name is a dot segment ("." or ".."): join would read it as the current or
+ *  parent folder rather than as a folder name, so such a name keeps its
+ *  written spelling. */
 const toTrimmedFolderName = (name: string): string => {
   const trimmedName = name.trim()
-  const makesPathStep = trimmedName === "." || trimmedName === ".."
-  return makesPathStep ? name : trimmedName
+  const trimsToDotSegment = trimmedName === "." || trimmedName === ".."
+  return trimsToDotSegment ? name : trimmedName
 }
 
 /** A folder setting with each name trimmed (toTrimmedFolderName) and
- *  whitespace-only names dropped: the folder isProtectedPath matches a
- *  setting such as `Journal/ ` to. */
+ *  whitespace-only names dropped. isProtectedPath matches a setting such as
+ *  `Journal/ ` to the folder this returns, `Journal`. */
 const toTrimmedFolderSetting = (folder: string): string => {
   return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
 }
@@ -270,7 +271,7 @@ const toTrimmedFolderSetting = (folder: string): string => {
  *  so delete and move run both checks.
  *  - Only the stored path's folders count, never its final segment.
  *  - Each setting is looked up as written and as toTrimmedFolderSetting
- *    spells it, because isProtectedPath ignores that whitespace.
+ *    spells it, because isProtectedPath matches both spellings to one folder.
  *  - A setting at the vault root or above is skipped, as isProtectedPath
  *    skips it, and so is a protected folder that does not exist.
  *  - Both sides come from lstat, so a symlinked folder is compared as the
@@ -1163,7 +1164,7 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
   // A mount can open a note under a spelling that does not end in ".md", so
   // the name the entry is stored under is checked too.
   const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
-  const storedPath = await readStoredPath({ vaultPath: params.vaultPath, fullPath })
+  const storedPath = await readStoredPath({ rootPath: params.vaultPath, fullPath })
   assertNotMarkdownNote({
     resolvedPath: storedPath.names.join("/").toLowerCase(),
     path: params.path,

@@ -1714,7 +1714,7 @@ describe("isInsideProtectedFolderEntry", () => {
 
   const isInsideAboutMe = async (relativePath: string): Promise<boolean> => {
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, relativePath),
     })
     return isInsideProtectedFolderEntry({
@@ -1735,7 +1735,7 @@ describe("isInsideProtectedFolderEntry", () => {
     await createProtectedFixtures()
     stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "alias-of-about-me", "keep.md"),
     })
 
@@ -1751,7 +1751,7 @@ describe("isInsideProtectedFolderEntry", () => {
   it("does not match the vault's own folder through a setting whose first name trims to a step in place", async () => {
     await createProtectedFixtures()
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "About Me", "keep.md"),
     })
     // isProtectedPath protects only the About Me inside a folder named " ."
@@ -1780,7 +1780,7 @@ describe("isInsideProtectedFolderEntry", () => {
       await mkdir(join(vault, unrelatedFolder), { recursive: true })
       await writeFile(join(vault, unrelatedFolder, "plan.md"), "plan", "utf8")
       const storedPath = await readStoredPath({
-        vaultPath: vault,
+        rootPath: vault,
         fullPath: join(vault, unrelatedFolder, "plan.md"),
       })
       const settings = [[setting], [unrelatedFolder]]
@@ -1803,7 +1803,7 @@ describe("isInsideProtectedFolderEntry", () => {
       new Map([[join(vault, "alias-of-journal"), join(vault, "Archive", " ..", "Journal")]]),
     )
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "alias-of-journal", "plan.md"),
     })
 
@@ -1824,7 +1824,7 @@ describe("isInsideProtectedFolderEntry", () => {
       new Map([[join(vault, "alias-of-sub"), join(vault, "Archive", " ..", "Journal", "Sub")]]),
     )
     const storedPath = await readStoredPath({
-      vaultPath: vault,
+      rootPath: vault,
       fullPath: join(vault, "alias-of-sub", "plan.md"),
     })
 

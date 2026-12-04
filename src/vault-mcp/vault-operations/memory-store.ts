@@ -449,9 +449,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   // from a caller's name goes through this one check:
   // - a separator would let a name like "../../outside" escape the memory
   //   directory (and the vault);
-  // - a hidden name would create a hidden file, invisible in Obsidian
-  //   and left out of listings and the index (memory paths are joined
-  //   directly, so resolveSafePath's hidden-path guard never sees them);
+  // - a hidden name would create a hidden file, left out of listings and the
+  //   index (Obsidian also ignores dot-prefixed names); memory paths are
+  //   joined directly, so resolveSafePath's hidden-path guard never sees them;
   // - a name ending in .md, in any letter case, already carries the
   //   extension and would get a second one, creating "Opinions.md.md" beside
   //   "Opinions.md".
@@ -639,8 +639,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     const filename = `${params.file}.md`
     const readStoredFileName = async (): Promise<string | undefined> => {
       try {
+        // The caller sends only the file's name; MEMORY_DIR, the server's
+        // setting, names the folders, so the walk starts at the memory folder
+        // and lists no folder above it.
         const { names } = await readStoredPath({
-          vaultPath: join(params.vaultPath, memoryDir),
+          rootPath: join(params.vaultPath, memoryDir),
           fullPath: filePath,
         })
         return names.at(-1)
@@ -650,11 +653,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       }
     }
 
-    // memoryFilePath refuses a hidden name as sent; a mount can also
-    // open a hidden file under a visible name, so the name the file is stored
-    // under is checked too. Only the file's name is checked, because the
-    // caller sends it; MEMORY_DIR, the server's setting, names the folders, so
-    // the walk starts at the memory folder and lists no folder above it.
+    // memoryFilePath refuses a hidden name as sent, and a mount can also open
+    // a hidden file under a visible name, so the name the file is stored under
+    // is checked too.
     const storedFileName = await readStoredFileName()
 
     if (storedFileName && isHiddenName(storedFileName)) {

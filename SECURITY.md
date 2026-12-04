@@ -91,8 +91,7 @@ mechanism-level detail.
   folder configured as
   `./About Me` or `Area\Journal` protects `About Me` or `Area/Journal`
 - Memory file names reject `/` and `\` — prevents `../../outside`-style
-  escapes from the memory directory — and hidden names, which would
-  create hidden files
+  escapes from the memory directory — and hidden names
 - The trash retention sweep deletes only files it previously recorded,
   and only inside `.trash/`. It skips with a warning, instead of
   following to a live note:
@@ -106,9 +105,8 @@ mechanism-level detail.
 - `resolveSafePath()` also rejects any path with a segment whose first
   visible character is a dot (`.obsidian/`, `.trash/`, dotfiles) before
   filesystem access — every read, write, move, and delete refuses hidden
-  paths, matching Obsidian,
-  which ignores them entirely. This also keeps any third-party API keys
-  community plugins store in `.obsidian/plugins/*/data.json` out of a
+  paths; Obsidian ignores dot-prefixed names entirely. The refusal also
+  keeps any third-party API keys community plugins store in `.obsidian/plugins/*/data.json` out of a
   compromised MCP token's reach — relevant in the default remote
   configuration, where `SYNC_CONFIGS` syncs community plugin settings to
   the server whenever the desktop pushes them.
