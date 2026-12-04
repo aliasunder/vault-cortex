@@ -32,7 +32,7 @@ import {
 import { atomicWriteFile } from "../../vault-operations/vault-filesystem.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
-import { hybridSearchPaths } from "./helpers/hybrid-search-paths.js"
+import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
 import type { BodyTagParser } from "../body-tag-parser.js"
 
 // Auto-spy chokidar: spy: true keeps the real implementation, so the
@@ -2399,14 +2399,6 @@ describe("file watcher — obsolete events and embedding queues", () => {
       await realFileEmbed(params, requestLogger)
       settledEmbeds.push(params.filePath)
     })
-    const keywordPaths = (phrase: string): string[] => {
-      return database
-        .prepare<[string], { path: string }>(
-          "SELECT path FROM file_content_fts WHERE file_content_fts MATCH ? ORDER BY path",
-        )
-        .all(`"${phrase}"`)
-        .map((row) => row.path)
-    }
     const storedChunkPaths = () => {
       return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
     }
@@ -2417,7 +2409,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
     await fire("add", "control.txt")
     await vi.waitFor(() => expect(settledEmbeds.toSorted()).toEqual(["control.txt", "report.py"]))
 
-    expect(keywordPaths("get user name")).toEqual(["report.py"])
+    expect(fileKeywordPaths(database, "get user name")).toEqual(["report.py"])
     expect(storedChunkPaths()).toEqual([{ file_path: "control.txt" }])
 
     await writeFile(join(testVault, "report.py"), "def get_order_total():\n    pass\n", "utf8")
@@ -2426,14 +2418,14 @@ describe("file watcher — obsolete events and embedding queues", () => {
       expect(settledEmbeds.toSorted()).toEqual(["control.txt", "report.py", "report.py"])
     })
 
-    expect(keywordPaths("get order total")).toEqual(["report.py"])
-    expect(keywordPaths("get user name")).toEqual([])
+    expect(fileKeywordPaths(database, "get order total")).toEqual(["report.py"])
+    expect(fileKeywordPaths(database, "get user name")).toEqual([])
     expect(storedChunkPaths()).toEqual([{ file_path: "control.txt" }])
 
     await unlink(join(testVault, "report.py"))
     await fire("unlink", "report.py")
 
-    expect(keywordPaths("get order total")).toEqual([])
+    expect(fileKeywordPaths(database, "get order total")).toEqual([])
     expect(database.prepare("SELECT path FROM file_content").all()).toEqual([
       { path: "control.txt" },
     ])

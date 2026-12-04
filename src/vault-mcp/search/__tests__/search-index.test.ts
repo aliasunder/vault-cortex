@@ -27,7 +27,7 @@ import {
   createInProcessPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
-import { hybridSearchPaths } from "./helpers/hybrid-search-paths.js"
+import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
@@ -13110,16 +13110,6 @@ describe("scripts", () => {
     return { fileIndex, database, vaultPath }
   }
 
-  /** The paths whose indexed text matches the phrase, by keyword alone. */
-  const keywordPaths = (database: Database.Database, phrase: string): string[] => {
-    return database
-      .prepare<[string], { path: string }>(
-        "SELECT path FROM file_content_fts WHERE file_content_fts MATCH ? ORDER BY path",
-      )
-      .all(`"${phrase}"`)
-      .map((row) => row.path)
-  }
-
   it("finds .py, .sh and .ps1 scripts by keyword after a rebuild with embedding off", async () => {
     const { fileIndex } = await rebuildVaultOf({ files: SCRIPT_FILES })
     const queries = ["get_user_name", "restart_service_now", "copy_backup_files"]
@@ -13151,7 +13141,7 @@ describe("scripts", () => {
       "copy backup files",
       "plain text control",
     ]
-    const findByKeyword = (phrase: string) => keywordPaths(database, phrase)
+    const findByKeyword = (phrase: string) => fileKeywordPaths(database, phrase)
 
     expect(phrases.map(findByKeyword)).toEqual([
       ["report.py"],
@@ -13205,7 +13195,7 @@ describe("scripts", () => {
     expect(
       database.prepare("SELECT content FROM file_content WHERE path = ?").get("marked.py"),
     ).toEqual({ content: `${String.fromCodePoint(0xfeff)}markedopal = 1\n` })
-    expect(keywordPaths(database, "markedopal")).toEqual(["marked.py"])
+    expect(fileKeywordPaths(database, "markedopal")).toEqual(["marked.py"])
   })
 
   it("indexes a script holding a NUL byte by its name only, leaving its text out of search", async () => {
@@ -13225,8 +13215,8 @@ describe("scripts", () => {
       { path: "binary.py", title: "binary", content: "" },
       { path: "plain.py", title: "plain", content: "plainscriptword = 1\n" },
     ])
-    expect(keywordPaths(database, "nulscriptword")).toEqual([])
-    expect(keywordPaths(database, "binary")).toEqual(["binary.py"])
+    expect(fileKeywordPaths(database, "nulscriptword")).toEqual([])
+    expect(fileKeywordPaths(database, "binary")).toEqual(["binary.py"])
   })
 })
 
@@ -13250,10 +13240,12 @@ describe("files indexed by name only", () => {
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
     const vaultPath = join(dir, "vault")
     await mkdir(vaultPath)
+
     const writeVaultFile = async (file: { path: string; content: string | Buffer }) => {
       await mkdir(dirname(join(vaultPath, file.path)), { recursive: true })
       await writeFile(join(vaultPath, file.path), file.content)
     }
+
     for (const file of params.files) {
       await writeVaultFile(file)
     }
@@ -13262,6 +13254,7 @@ describe("files indexed by name only", () => {
     const fileIndex = createSearchIndex(databasePath, params.embedder, undefined, {
       fileToolsEnabled: params.fileToolsEnabled ?? true,
     })
+
     const rebuild = async (): Promise<void> => {
       const rebuilt = await fileIndex.rebuildFromVault(
         {
@@ -13275,6 +13268,7 @@ describe("files indexed by name only", () => {
       await rebuilt.embedding
       await rebuilt.pdfPass
     }
+
     await rebuild()
 
     const database = new Database(databasePath, { readonly: true })
@@ -13282,9 +13276,21 @@ describe("files indexed by name only", () => {
     onTestFinished(() => {
       database.close()
     })
-    const searchPaths = (query: string) => hybridSearchPaths(fileIndex, query)
 
-    return { fileIndex, database, databasePath, rebuild, writeVaultFile, searchPaths }
+    const searchPaths = (query: string) => hybridSearchPaths(fileIndex, query)
+    const storedChunkPaths = () => {
+      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
+    }
+
+    return {
+      fileIndex,
+      database,
+      databasePath,
+      rebuild,
+      writeVaultFile,
+      searchPaths,
+      storedChunkPaths,
+    }
   }
 
   /** Makes every write of the given path to file_content fail. SQLite allows no
@@ -13320,6 +13326,7 @@ describe("files indexed by name only", () => {
     const storedVectorCount = () => {
       return database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
     }
+
     expect(storedChunkCount()).toEqual({ count: 1 })
     expect(storedVectorCount()).toEqual({ count: 1 })
 
@@ -13446,13 +13453,12 @@ describe("files indexed by name only", () => {
   })
 
   it("removes a page's chunks when a later rebuild finds it no longer UTF-8 text", async () => {
-    const { database, rebuild, writeVaultFile, searchPaths } = await createVaultIndex({
-      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
-      embedder: createConstantEmbedder(),
-    })
-    const storedChunkPaths = () => {
-      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
-    }
+    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+      await createVaultIndex({
+        files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+        embedder: createConstantEmbedder(),
+      })
+
     expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
 
     await writeVaultFile({ path: "page.html", content: NUL_PAGE })
@@ -13466,13 +13472,12 @@ describe("files indexed by name only", () => {
   })
 
   it("removes a page's chunks when a later rebuild finds it over 16 MiB", async () => {
-    const { database, rebuild, writeVaultFile, searchPaths } = await createVaultIndex({
-      files: [{ path: "page.html", content: "<p>firstjade</p>" }],
-      embedder: createConstantEmbedder(),
-    })
-    const storedChunkPaths = () => {
-      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
-    }
+    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+      await createVaultIndex({
+        files: [{ path: "page.html", content: "<p>firstjade</p>" }],
+        embedder: createConstantEmbedder(),
+      })
+
     expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
 
     const oversizedPage = "<p>firstjade</p>".repeat(Math.ceil((16 * 1024 * 1024) / 16) + 1)
