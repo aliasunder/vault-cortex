@@ -15,13 +15,19 @@ import type { DisplacedLeadingContent } from "../../vault-operations/vault-patch
 import { pageTextByLines } from "../../obsidian-markdown/lines.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { formatDeleteResult, formatTextWindow, toolInputErrorResult } from "./tool-helpers.js"
+import {
+  formatDeleteResult,
+  formatTextWindow,
+  MAX_GLOB_LENGTH,
+  toolInputErrorResult,
+} from "./tool-helpers.js"
 import {
   BLANK_LINES_NEVER_DOUBLE_CLAUSE,
   CONCURRENT_WRITE_RETRY_ERROR_ENTRY,
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   EDIT_SAVE_RULES_SENTENCE,
   FILESYSTEM_ERROR_ENTRY,
+  GLOB_TIMEOUT_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   NOTE_END_BLANK_LINES_SENTENCE,
@@ -42,11 +48,6 @@ const EMPTY_HEADING_ERROR_ENTRY =
   '- "heading cannot be empty" — heading is whitespace only; pass the heading\'s text'
 const AMBIGUOUS_SPAN_ANCHOR_ERROR_ENTRY =
   '- "ambiguous start anchor …" / "ambiguous end anchor …" — the anchor matches multiple lines; use a longer fragment or set first_match: true'
-
-// picomatch throws its own SyntaxError on a pattern over 65,536 characters, so
-// the glob schema stops a long pattern before the matcher runs. Real patterns
-// are a few dozen characters.
-const MAX_GLOB_LENGTH = 1024
 
 /** The Errors entry of a tool whose write lock refused the call, when the caller
  *  re-reads the note before retrying because the other write may have changed it. */
@@ -379,7 +380,7 @@ Behavior: A nonexistent folder or no glob matches returns an empty array, not an
 
 Errors:
 - "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — use a vault-relative folder outside hidden folders, or omit folder to list the whole vault.
-- "glob matching timed out" — use fewer wildcards within one folder level, or narrow the glob with folder; when the glob is already simple, retry.
+${GLOB_TIMEOUT_ERROR_ENTRY}
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md", "Projects/plan.md"]).`,

@@ -6,6 +6,7 @@ import {
   atomicWriteFile,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
+  filterVaultPathsByGlob,
   resolveSafePath,
   vaultFs,
 } from "./vault-filesystem.js"
@@ -45,11 +46,11 @@ import type { Logger } from "../../logger.js"
  * - `writeAssetContent` creates or replaces one text file, refusing images,
  *   PDFs, malformed `.canvas`/`.json`/`.base` content, and an existing file
  *   the read side treats as binary.
- * - `buildAssetListing` browses many: extension-filtered, counted per
- *   extension over the full filtered set, and capped to a statted slice.
+ * - `buildAssetListing` browses many: extension- and glob-filtered, counted
+ *   per extension over the full filtered set, and capped to a statted slice.
  *   There is no pagination — `limit` caps the returned entries, and
  *   counts/total over the full set tell the caller to narrow with
- *   folder/extensions when the cap is hit.
+ *   folder, extensions or glob when the cap is hit.
  *
  * The tool layer maps results to MCP content blocks / wire JSON.
  */
@@ -534,16 +535,17 @@ type AssetListing = Readonly<{
 }>
 
 /**
- * Lists a folder's (or the vault's) assets: extension-filtered, counted per
- * extension over the full filtered set, and capped to `limit` entries with
- * byte sizes statted for the returned slice only — entries beyond the cap
- * are never statted.
+ * Lists a folder's (or the vault's) assets: extension- and glob-filtered,
+ * counted per extension over the full filtered set, and capped to `limit`
+ * entries with byte sizes statted for the returned slice only — entries
+ * beyond the cap are never statted.
  */
 const buildAssetListing = async (
   params: {
     vaultPath: string
     folder?: string | undefined
     extensions?: readonly string[] | undefined
+    glob?: string | undefined
     limit: number
   },
   logger: Logger,
@@ -555,9 +557,23 @@ const buildAssetListing = async (
   const extensionFilter = params.extensions
     ? new Set(params.extensions.map(normalizeExtension))
     : undefined
-  const filteredPaths = extensionFilter
+  const extensionMatchedPaths = extensionFilter
     ? assetPaths.filter((assetPath) => extensionFilter.has(getListingExtension(assetPath)))
     : assetPaths
+
+  // The extension filter runs first because it is cheap and shrinks the path
+  // list a call holds in memory while it waits for a free glob worker
+  const filteredPaths = params.glob
+    ? await filterVaultPathsByGlob(
+        {
+          vaultPath: params.vaultPath,
+          folder: params.folder,
+          glob: params.glob,
+          paths: extensionMatchedPaths,
+        },
+        logger,
+      )
+    : extensionMatchedPaths
 
   // Counted in place, because a fold that copies the counts for each file
   // costs files × distinct extensions, and dated backups or rotated logs

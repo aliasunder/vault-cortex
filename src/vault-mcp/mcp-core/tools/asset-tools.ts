@@ -10,13 +10,14 @@ import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { formatDeleteResult, formatTextWindow } from "./tool-helpers.js"
+import { formatDeleteResult, formatTextWindow, MAX_GLOB_LENGTH } from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   describeDailyNotesConfigErrorEntry,
   describeProtectedPaths,
   FILESYSTEM_ERROR_ENTRY,
   formatExtensionsOfKind,
+  GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
   PATH_SAFETY_ERROR_ENTRY,
   SEARCHED_FILE_KINDS_TEXT,
@@ -106,7 +107,7 @@ export const registerAssetTools = ({
   ].every(isToolEnabled)
   const imageExtensions = formatExtensionsOfKind("image")
   const listFilesContrastSentence = noteDiscoveryToolsServed
-    ? ` vault_list_notes and vault_search_by_folder cover only markdown notes, and beyond notes vault_search indexes only ${SEARCHED_FILE_KINDS_TEXT}, so this is the discovery surface for everything else.`
+    ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
   registerTool(
@@ -121,7 +122,7 @@ Example: vault_read_file({ path: "exports/data.json" }) — the file content as 
 Example: vault_read_file({ path: "exports/big.csv", limit: 500 }) — the first 500 lines
 Example: vault_read_file({ path: "papers/research.pdf" }) — structured text with title, headings, and links
 
-When to use: whenever a note references a file you need to actually see or read — an embedded diagram, a linked canvas, data file, or PDF.${whenToolEnabledText("vault_get_outgoing_links", " Find the files a note links to (with byte sizes) via vault_get_outgoing_links.")}${whenToolEnabledText("vault_list_files", " Browse a folder's files via vault_list_files.")}${whenToolEnabledText("vault_search", ` vault_search also indexes the content of ${SEARCHED_FILE_KINDS_TEXT}, but not images or other files.`)}${whenToolEnabledText("vault_read_note", " For .md notes use vault_read_note.")} To check a large file's line count before reading it whole, request start_line: 1 with limit: 1 — one line plus the total.
+When to use: whenever a note references a file you need to actually see or read — an embedded diagram, a linked canvas, data file, or PDF.${whenToolEnabledText("vault_get_outgoing_links", " Find the files a note links to (with byte sizes) via vault_get_outgoing_links.")}${whenToolEnabledText("vault_list_files", " Browse a folder's files via vault_list_files.")}${whenToolEnabledText("vault_search", ` vault_search finds files by name and also indexes the content of ${SEARCHED_FILE_KINDS_TEXT}.`)}${whenToolEnabledText("vault_read_note", " For .md notes use vault_read_note.")} To check a large file's line count before reading it whole, request start_line: 1 with limit: 1 — one line plus the total.
 
 Parameters:
 - raw: true switches a canvas or PDF to its other form. A canvas returns its exact JSON source (geometry, ids, colors) instead of the outline. A PDF returns each page rendered as an image instead of extracted text, showing layout, diagrams, tables, and formatting; only the first ${config.maxPdfRenderPages} pages are rendered, and later pages are readable only as text, without raw.
@@ -424,13 +425,18 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
 Example: vault_list_files({})
 Example: vault_list_files({ folder: "attachments" })
 Example: vault_list_files({ extensions: [".png", ".jpg"], limit: 20 })
+Example: vault_list_files({ folder: "attachments", glob: "Pasted image *.png" })
 
 When to use: discovering what files exist${whenToolEnabledText("vault_read_file", " before reading them with vault_read_file")}.${listFilesContrastSentence}${whenToolEnabledText("vault_get_outgoing_links", " For the files one specific note links to, prefer vault_get_outgoing_links.")}
+
+Parameters:
+- glob matches each file's path inside folder (its vault-relative path when folder is omitted), case-sensitively. * stays within one folder level and ** spans any depth.
 
 Behavior: A visible folder containing no files — or one that doesn't exist, or a path that names a file — returns an empty listing, not an error. Use the folder's exact letter case; a different case can find nothing. Hidden (dot-prefixed) files and folders, .obsidian/ among them, never appear.
 
 Errors:
 - "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — the folder is absolute, escapes the vault, names the vault root itself (e.g. "."), or is hidden like ".obsidian"; use a vault-relative folder outside hidden folders, and omit folder to list the whole vault.
+${GLOB_TIMEOUT_ERROR_ENTRY}
 ${LISTING_FILESYSTEM_ERROR_ENTRY}.
 
 Returns: JSON with files (array of { path, extension, bytes }, sorted by path; extension is "(none)" for a file without one), extension_counts (counts keyed by extension, e.g. { ".png": 3 }, over the full filtered set), total (full filtered count), and truncated (true when total exceeds limit).${whenToolEnabledText(
@@ -452,6 +458,12 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .describe(
             'Only include these extensions, case-insensitive, leading dot optional (e.g. [".png", "jpg"]).',
           ),
+        glob: z
+          .string()
+          .min(1)
+          .max(MAX_GLOB_LENGTH)
+          .optional()
+          .describe('Glob pattern for file paths (e.g. "**/*diagram*").'),
         limit: z
           .number()
           .int()
@@ -461,17 +473,17 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .describe("Max entries returned (default 50)."),
       },
     },
-    async ({ folder, extensions, limit }, extra) => {
+    async ({ folder, extensions, glob, limit }, extra) => {
       const reqLogger = sessionLogger.child({
         requestId: extra.requestId,
         tool: TOOL_NAMES.VAULT_LIST_FILES,
       })
-      reqLogger.info("tool_call", { folder, extensions, limit })
+      reqLogger.info("tool_call", { folder, extensions, glob, limit })
       return safeHandler(
         reqLogger,
         async () => {
           const listing = await assetOperations.buildAssetListing(
-            { vaultPath, folder, extensions, limit },
+            { vaultPath, folder, extensions, glob, limit },
             reqLogger,
           )
           return {
