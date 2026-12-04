@@ -1253,7 +1253,7 @@ const readAsset = async (
     return {
       buffer,
       bytes: buffer.length,
-      extension: posix.extname(params.path).toLowerCase(),
+      extension: posix.extname(fullPath).toLowerCase(),
     }
   } finally {
     await fileHandle.close()

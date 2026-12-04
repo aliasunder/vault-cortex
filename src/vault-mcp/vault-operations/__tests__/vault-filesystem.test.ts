@@ -4370,6 +4370,15 @@ describe("readAsset", () => {
     expect(asset.extension).toBe(".png")
   })
 
+  it("reports the extension of the file read, not of a trailing dot segment", async () => {
+    const bytes = Buffer.from([0x89, 0x50])
+    await writeFile(join(vault, "photo.PNG"), bytes)
+
+    await expect(
+      readAsset({ vaultPath: vault, path: "photo.PNG/.", maxBytes: 1024 }, logger),
+    ).resolves.toEqual({ buffer: bytes, bytes: 2, extension: ".png" })
+  })
+
   it("rejects a .md path as not a file", async () => {
     await writeFile(join(vault, "note.md"), "# note", "utf8")
     await expect(
