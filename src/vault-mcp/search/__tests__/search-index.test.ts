@@ -10,11 +10,7 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
-import {
-  createSearchIndex,
-  CONTENT_INDEXED_FILE_KINDS,
-  isHtmlOrScriptTooLargeToRead,
-} from "../search-index.js"
+import { createSearchIndex, isHtmlOrScriptTooLargeToRead } from "../search-index.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
@@ -31,6 +27,7 @@ import {
   createInProcessPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
@@ -5543,7 +5540,7 @@ describe("rebuildFromVault filesystem failures", () => {
 
     expect(rebuilt.count).toBe(1)
     expect(prefixReadSpy).toHaveBeenCalledWith({ path: filePath, maxBytes: 102_400 })
-    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable text file during rebuild", {
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("skipped unreadable file during rebuild", {
       path: "broken.txt",
       error: "[Error]: controlled read failure",
     })
@@ -5556,12 +5553,20 @@ describe("rebuildFromVault filesystem failures", () => {
   })
 
   it.each([
-    { fileName: "broken.md", sourceKind: "note" },
-    { fileName: "broken.canvas", sourceKind: "canvas file" },
-    { fileName: "broken.pdf", sourceKind: "PDF" },
+    {
+      fileName: "broken.md",
+      sourceKind: "note",
+      warning: "skipped unreadable note during rebuild",
+    },
+    {
+      fileName: "broken.canvas",
+      sourceKind: "canvas file",
+      warning: "skipped unreadable file during rebuild",
+    },
+    { fileName: "broken.pdf", sourceKind: "PDF", warning: "PDF content pass could not index file" },
   ])(
     "warns and skips an unreadable $sourceKind while indexing healthy files",
-    async ({ fileName, sourceKind }) => {
+    async ({ fileName, warning }) => {
       const { vaultPath, search } = await createRebuildVault()
       const filePath = join(vaultPath, fileName)
       await writeFile(filePath, "brokenquartz")
@@ -5589,12 +5594,10 @@ describe("rebuildFromVault filesystem failures", () => {
 
       expect(rebuilt.count).toBe(1)
       expect(readSpy).toHaveBeenCalledWith(filePath, ...(fileName.endsWith(".pdf") ? [] : ["utf8"]))
-      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
-        sourceKind === "PDF"
-          ? "PDF content pass could not index file"
-          : `skipped unreadable ${sourceKind} during rebuild`,
-        { path: fileName, error: "[Error]: controlled read failure" },
-      )
+      expect(warnSpy).toHaveBeenCalledExactlyOnceWith(warning, {
+        path: fileName,
+        error: "[Error]: controlled read failure",
+      })
       expect(
         (await search.hybridSearch({ query: "healthyamber" }, logger)).results.map(
           (entry) => entry.path,
@@ -5684,13 +5687,9 @@ describe("rebuildFromVault filesystem failures", () => {
       path: "huge.html",
       error: "[Error]: controlled decode failure",
     })
-    const searchPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-    expect(await searchPaths("plainopal")).toEqual(["plain.html"])
-    expect(await searchPaths("brokenquartz")).toEqual([])
-    expect(await searchPaths("healthyamber")).toEqual(["healthy.md"])
+    expect(await hybridSearchPaths(search, "plainopal")).toEqual(["plain.html"])
+    expect(await hybridSearchPaths(search, "brokenquartz")).toEqual([])
+    expect(await hybridSearchPaths(search, "healthyamber")).toEqual(["healthy.md"])
   })
 
   it("contains a rebuild PDF extraction failure and indexes its next valid extraction", async () => {
@@ -10861,14 +10860,6 @@ Shared datefilter content for mtime boundary tests.
   })
 })
 
-// ── File content indexing constants ──────────────────────────
-
-describe("CONTENT_INDEXED_FILE_KINDS", () => {
-  it("indexes the content of PDF, text and HTML files and scripts", () => {
-    expect([...CONTENT_INDEXED_FILE_KINDS].toSorted()).toEqual(["html", "pdf", "script", "text"])
-  })
-})
-
 // ── Canvas file content + link graph ──────────────────────────
 
 describe("canvas note catalog reuse", () => {
@@ -12690,11 +12681,6 @@ describe("canvas file content and links", () => {
           logger,
         )
       }
-      const searchPaths = async (query: string): Promise<string[]> => {
-        const { results } = await fileIndex.hybridSearch({ query }, logger)
-        return results.map((result) => result.path)
-      }
-
       // The third version catches an FTS row left behind by the second, which
       // a single update cannot show.
       upsertText("logs/a.log", "amberwick lantern")
@@ -12702,10 +12688,10 @@ describe("canvas file content and links", () => {
       upsertText("logs/a.log", "slatebrook harbor")
       upsertText("logs/a.log", "thistledown quarry")
 
-      expect(await searchPaths("amberwick")).toEqual([])
-      expect(await searchPaths("slatebrook")).toEqual([])
-      expect(await searchPaths("thistledown")).toEqual(["logs/a.log"])
-      expect(await searchPaths("copperfen")).toEqual(["logs/b.log"])
+      expect(await hybridSearchPaths(fileIndex, "amberwick")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "slatebrook")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "thistledown")).toEqual(["logs/a.log"])
+      expect(await hybridSearchPaths(fileIndex, "copperfen")).toEqual(["logs/b.log"])
     })
 
     it("removeFileContent leaves other files' text searchable", async () => {
@@ -12745,11 +12731,6 @@ describe("canvas file content and links", () => {
           logger,
         )
       }
-      const searchPaths = async (query: string): Promise<string[]> => {
-        const { results } = await fileIndex.hybridSearch({ query }, logger)
-        return results.map((result) => result.path)
-      }
-
       // b.log holds a later row id, so the re-added a.log takes a new one
       // instead of reusing the removed row's id
       upsertText("logs/a.log", "amberwick lantern")
@@ -12757,9 +12738,9 @@ describe("canvas file content and links", () => {
       fileIndex.removeFileContent({ filePath: "logs/a.log" }, logger)
       upsertText("logs/a.log", "slatebrook harbor")
 
-      expect(await searchPaths("amberwick")).toEqual([])
-      expect(await searchPaths("slatebrook")).toEqual(["logs/a.log"])
-      expect(await searchPaths("copperfen")).toEqual(["logs/b.log"])
+      expect(await hybridSearchPaths(fileIndex, "amberwick")).toEqual([])
+      expect(await hybridSearchPaths(fileIndex, "slatebrook")).toEqual(["logs/a.log"])
+      expect(await hybridSearchPaths(fileIndex, "copperfen")).toEqual(["logs/b.log"])
     })
   })
 
@@ -13003,11 +12984,7 @@ describe("HTML pages", () => {
     search: SearchIndex,
     queries: readonly string[],
   ): Promise<string[][]> => {
-    const findPaths = async (query: string): Promise<string[]> => {
-      const { results } = await search.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-    return Promise.all(queries.map(findPaths))
+    return Promise.all(queries.map((query) => hybridSearchPaths(search, query)))
   }
 
   it("finds an .html or .htm page by its visible text, never by its script", async () => {
@@ -13133,30 +13110,14 @@ describe("scripts", () => {
     return { fileIndex, database, vaultPath }
   }
 
-  /** The paths whose indexed text matches the phrase, by keyword alone. */
-  const keywordPaths = (database: Database.Database, phrase: string): string[] => {
-    return database
-      .prepare<[string], { path: string }>(
-        "SELECT path FROM file_content_fts WHERE file_content_fts MATCH ? ORDER BY path",
-      )
-      .all(`"${phrase}"`)
-      .map((row) => row.path)
-  }
-
   it("finds .py, .sh and .ps1 scripts by keyword after a rebuild with embedding off", async () => {
     const { fileIndex } = await rebuildVaultOf({ files: SCRIPT_FILES })
     const queries = ["get_user_name", "restart_service_now", "copy_backup_files"]
+    const queryPaths = await Promise.all(
+      queries.map((query) => hybridSearchPaths(fileIndex, query)),
+    )
 
-    const searchFor = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
-
-    expect(await Promise.all(queries.map(searchFor))).toEqual([
-      ["report.py"],
-      ["deploy.sh"],
-      ["Backup.ps1"],
-    ])
+    expect(queryPaths).toEqual([["report.py"], ["deploy.sh"], ["Backup.ps1"]])
   })
 
   it("embeds a text file but no script after a rebuild with embedding on, while both stay found by keyword", async () => {
@@ -13180,7 +13141,7 @@ describe("scripts", () => {
       "copy backup files",
       "plain text control",
     ]
-    const findByKeyword = (phrase: string) => keywordPaths(database, phrase)
+    const findByKeyword = (phrase: string) => fileKeywordPaths(database, phrase)
 
     expect(phrases.map(findByKeyword)).toEqual([
       ["report.py"],
@@ -13208,13 +13169,9 @@ describe("scripts", () => {
       files: [{ path: "giganticscript.py", content: `buriedjasper = 1\n${filler}` }],
     })
     const scriptPath = join(vaultPath, "giganticscript.py")
-    const searchPaths = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
-    expect(await searchPaths("giganticscript")).toEqual(["giganticscript.py"])
-    expect(await searchPaths("buriedjasper")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "giganticscript")).toEqual(["giganticscript.py"])
+    expect(await hybridSearchPaths(fileIndex, "buriedjasper")).toEqual([])
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath, expect.anything())
@@ -13238,10 +13195,10 @@ describe("scripts", () => {
     expect(
       database.prepare("SELECT content FROM file_content WHERE path = ?").get("marked.py"),
     ).toEqual({ content: `${String.fromCodePoint(0xfeff)}markedopal = 1\n` })
-    expect(keywordPaths(database, "markedopal")).toEqual(["marked.py"])
+    expect(fileKeywordPaths(database, "markedopal")).toEqual(["marked.py"])
   })
 
-  it("leaves a script holding a NUL byte out of search", async () => {
+  it("indexes a script holding a NUL byte by its name only, leaving its text out of search", async () => {
     const { database } = await rebuildVaultOf({
       files: [
         {
@@ -13252,8 +13209,356 @@ describe("scripts", () => {
       ],
     })
 
-    expect(database.prepare("SELECT path FROM file_content ORDER BY path").all()).toEqual([
-      { path: "plain.py" },
+    expect(
+      database.prepare("SELECT path, title, content FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "binary.py", title: "binary", content: "" },
+      { path: "plain.py", title: "plain", content: "plainscriptword = 1\n" },
+    ])
+    expect(fileKeywordPaths(database, "nulscriptword")).toEqual([])
+    expect(fileKeywordPaths(database, "binary")).toEqual(["binary.py"])
+  })
+})
+
+describe("files indexed by name only", () => {
+  const constantVector = new Float32Array(384).fill(0.1)
+  const createConstantEmbedder = () => {
+    return {
+      embedText: vi.fn().mockResolvedValue(constantVector),
+      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => constantVector)),
+    }
+  }
+
+  /** An index over a temporary vault, with a read-only handle on its database
+   *  and a rebuild function that waits for the embedding and PDF passes. */
+  const createVaultIndex = async (params: {
+    files: ReadonlyArray<{ path: string; content: string | Buffer }>
+    embedder?: Parameters<typeof createSearchIndex>[1]
+    fileToolsEnabled?: boolean
+  }) => {
+    const dir = await mkdtemp(join(tmpdir(), "name-only-index-"))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const vaultPath = join(dir, "vault")
+    await mkdir(vaultPath)
+
+    const writeVaultFile = async (file: { path: string; content: string | Buffer }) => {
+      await mkdir(dirname(join(vaultPath, file.path)), { recursive: true })
+      await writeFile(join(vaultPath, file.path), file.content)
+    }
+
+    for (const file of params.files) {
+      await writeVaultFile(file)
+    }
+
+    const databasePath = join(dir, "index.db")
+    const fileIndex = createSearchIndex(databasePath, params.embedder, undefined, {
+      fileToolsEnabled: params.fileToolsEnabled ?? true,
+    })
+
+    const rebuild = async (): Promise<void> => {
+      const rebuilt = await fileIndex.rebuildFromVault(
+        {
+          vaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: createInProcessPdfExtractor(vaultPath),
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      )
+      await rebuilt.embedding
+      await rebuilt.pdfPass
+    }
+
+    await rebuild()
+
+    const database = new Database(databasePath, { readonly: true })
+    sqliteVec.load(database)
+    onTestFinished(() => {
+      database.close()
+    })
+
+    const searchPaths = (query: string) => hybridSearchPaths(fileIndex, query)
+    const storedChunkPaths = () => {
+      return database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()
+    }
+
+    return {
+      fileIndex,
+      database,
+      databasePath,
+      rebuild,
+      writeVaultFile,
+      searchPaths,
+      storedChunkPaths,
+    }
+  }
+
+  /** Makes every write of the given path to file_content fail. SQLite allows no
+   *  bound parameters in a trigger, so the path is written into its SQL. */
+  const rejectFileContentWrites = (params: { databasePath: string; filePath: string }): void => {
+    const writableDatabase = new Database(params.databasePath)
+    onTestFinished(() => {
+      writableDatabase.close()
+    })
+    writableDatabase.exec(`
+      CREATE TRIGGER reject_file_content BEFORE INSERT ON file_content
+      WHEN NEW.path = '${params.filePath}'
+      BEGIN
+        SELECT RAISE(ABORT, 'controlled name-only failure');
+      END;
+    `)
+  }
+
+  const NUL_PAGE = Buffer.concat([
+    Buffer.from("<p>nulgarnet"),
+    Buffer.from([0]),
+    Buffer.from("</p>"),
+  ])
+
+  it("writes a name-only row that removes the file's chunks and vectors", async () => {
+    const { fileIndex, database } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    const storedChunkCount = () => {
+      return database.prepare("SELECT COUNT(*) AS count FROM file_content_chunks").get()
+    }
+    const storedVectorCount = () => {
+      return database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()
+    }
+
+    expect(storedChunkCount()).toEqual({ count: 1 })
+    expect(storedVectorCount()).toEqual({ count: 1 })
+
+    fileIndex.upsertFileNameOnly(
+      { filePath: "page.html", fileStat: { mtimeMs: 1_700_000_000_000, size: 42 } },
+      logger,
+    )
+
+    expect(
+      database.prepare("SELECT path, title, content, folder, mtime, bytes FROM file_content").all(),
+    ).toEqual([
+      {
+        path: "page.html",
+        title: "page",
+        content: "",
+        folder: "",
+        mtime: 1_700_000_000_000,
+        bytes: 42,
+      },
+    ])
+    expect(storedChunkCount()).toEqual({ count: 0 })
+    expect(storedVectorCount()).toEqual({ count: 0 })
+  })
+
+  it("keeps a file's content, chunks and vectors when its name-only write fails", async () => {
+    const { fileIndex, database, databasePath } = await createVaultIndex({
+      files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+      embedder: createConstantEmbedder(),
+    })
+    rejectFileContentWrites({ databasePath, filePath: "page.html" })
+
+    expect(() => {
+      fileIndex.upsertFileNameOnly(
+        { filePath: "page.html", fileStat: { mtimeMs: 1_700_000_000_000, size: 42 } },
+        logger,
+      )
+    }).toThrow(
+      new Database.SqliteError("controlled name-only failure", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "firstgarnet" },
+    ])
+    expect(database.prepare("SELECT file_path FROM file_content_chunks").all()).toEqual([
+      { file_path: "page.html" },
+    ])
+    expect(database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()).toEqual({
+      count: 1,
+    })
+  })
+
+  it("gives every visible file a row after a rebuild, finding each by a word in its name", async () => {
+    const { database, searchPaths } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "Pasted image 20240101120000.png", content: "png" },
+        { path: "report.docx", content: "docx" },
+        { path: "build.ts", content: "export const builderword = 1\n" },
+        { path: "LICENSE", content: "licenseword\n" },
+        {
+          path: "tool.py",
+          content: Buffer.concat([Buffer.from("toolword = 1\n"), Buffer.from([0])]),
+        },
+        { path: "page.html", content: NUL_PAGE },
+        { path: "notes.txt", content: "plain text control\n" },
+        { path: ".obsidian/hiddenshot.png", content: "png" },
+      ],
+    })
+
+    expect(
+      database.prepare("SELECT path, title, content FROM file_content ORDER BY path").all(),
+    ).toEqual([
+      { path: "LICENSE", title: "LICENSE", content: "" },
+      {
+        path: "Pasted image 20240101120000.png",
+        title: "Pasted image 20240101120000",
+        content: "",
+      },
+      { path: "build.ts", title: "build", content: "" },
+      { path: "consent-page.png", title: "consent-page", content: "" },
+      { path: "notes.txt", title: "notes", content: "plain text control\n" },
+      { path: "page.html", title: "page", content: "" },
+      { path: "report.docx", title: "report", content: "" },
+      { path: "tool.py", title: "tool", content: "" },
+    ])
+    const queries = ["consent page", "pasted image", "report", "build", "license", "tool", "page"]
+    expect(await Promise.all(queries.map(searchPaths))).toEqual([
+      ["consent-page.png"],
+      ["Pasted image 20240101120000.png"],
+      ["report.docx"],
+      ["build.ts"],
+      ["LICENSE"],
+      ["tool.py"],
+      // consent-page.png's name holds the word "page" too
+      ["page.html", "consent-page.png"],
+    ])
+    // A name-only row holds no text, so its file's contents never match
+    const contentQueries = ["builderword", "licenseword", "toolword", "nulgarnet"]
+    expect(await Promise.all(contentQueries.map(searchPaths))).toEqual([[], [], [], []])
+    // Every query term must be in the name: one more term, or a content word
+    // beside a name word, finds nothing
+    expect(
+      await Promise.all(["consent page screenshot", "build builderword"].map(searchPaths)),
+    ).toEqual([[], []])
+    // A file inside a hidden folder gets no row, so its name never matches either
+    expect(await searchPaths("hiddenshot")).toEqual([])
+  })
+
+  it("embeds a content-bearing file but no name-only file after a rebuild", async () => {
+    const embedder = createConstantEmbedder()
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "page.html", content: NUL_PAGE },
+        { path: "big.html", content: `<p>buriedcobalt</p>${"<p>f</p>".repeat(2_100_000)}` },
+        { path: "notes.txt", content: "plain text control\n" },
+      ],
+      embedder,
+    })
+
+    expect(database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()).toEqual([
+      { file_path: "notes.txt" },
+    ])
+    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
+  })
+
+  it("removes a page's chunks when a later rebuild finds it no longer UTF-8 text", async () => {
+    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+      await createVaultIndex({
+        files: [{ path: "page.html", content: "<p>firstgarnet</p>" }],
+        embedder: createConstantEmbedder(),
+      })
+
+    expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
+
+    await writeVaultFile({ path: "page.html", content: NUL_PAGE })
+    await rebuild()
+
+    expect(storedChunkPaths()).toEqual([])
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "" },
+    ])
+    expect(await searchPaths("firstgarnet")).toEqual([])
+  })
+
+  it("removes a page's chunks when a later rebuild finds it over 16 MiB", async () => {
+    const { database, rebuild, writeVaultFile, searchPaths, storedChunkPaths } =
+      await createVaultIndex({
+        files: [{ path: "page.html", content: "<p>firstjade</p>" }],
+        embedder: createConstantEmbedder(),
+      })
+
+    expect(storedChunkPaths()).toEqual([{ file_path: "page.html" }])
+
+    const oversizedPage = "<p>firstjade</p>".repeat(Math.ceil((16 * 1024 * 1024) / 16) + 1)
+    await writeVaultFile({ path: "page.html", content: oversizedPage })
+    await rebuild()
+
+    expect(storedChunkPaths()).toEqual([])
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "page.html", content: "" },
+    ])
+    expect(await searchPaths("firstjade")).toEqual([])
+  })
+
+  it("logs a file whose name-only write fails during a rebuild and indexes the others", async () => {
+    const { database, databasePath, rebuild, writeVaultFile } = await createVaultIndex({
+      files: [],
+    })
+    rejectFileContentWrites({ databasePath, filePath: "broken-shot.png" })
+    await writeVaultFile({ path: "broken-shot.png", content: "png" })
+    await writeVaultFile({ path: "kept-shot.png", content: "png" })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    await rebuild()
+
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      "skipped file that failed to index by name during rebuild",
+      { path: "broken-shot.png", error: "[SqliteError]: controlled name-only failure" },
+    )
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "kept-shot.png", content: "" },
+    ])
+  })
+
+  it.each([
+    {
+      label: "schedules a PDF for text extraction with file tools on",
+      fileToolsEnabled: true,
+      scheduledFiles: 1,
+    },
+    {
+      label: "schedules no PDF for text extraction with file tools off",
+      fileToolsEnabled: false,
+      scheduledFiles: 0,
+    },
+  ])("$label", async ({ fileToolsEnabled, scheduledFiles }) => {
+    const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+    onTestFinished(() => infoSpy.mockRestore())
+
+    // The bytes are not a PDF, so a scheduled extraction fails and nothing is published
+    await createVaultIndex({
+      files: [{ path: "report.pdf", content: "not a pdf" }],
+      fileToolsEnabled,
+    })
+
+    expect(infoSpy).toHaveBeenCalledWith("PDF content pass complete", {
+      scheduledFiles,
+      publishedFiles: 0,
+      durationMs: expect.any(Number),
+    })
+  })
+
+  it("writes no name rows with file tools off, while canvas links stay", async () => {
+    const canvas = JSON.stringify({
+      nodes: [{ id: "a", type: "file", file: "notes.md", x: 0, y: 0, width: 1, height: 1 }],
+      edges: [],
+    })
+    const { database } = await createVaultIndex({
+      files: [
+        { path: "consent-page.png", content: "png" },
+        { path: "board.canvas", content: canvas },
+        { path: "notes.md", content: "# Notes\n" },
+      ],
+      fileToolsEnabled: false,
+    })
+
+    expect(
+      database.prepare("SELECT name FROM sqlite_master WHERE name = 'file_content'").all(),
+    ).toEqual([])
+    expect(database.prepare("SELECT source, target FROM links").all()).toEqual([
+      { source: "board.canvas", target: "notes.md" },
     ])
   })
 })
@@ -13277,13 +13582,9 @@ describe("text formats in a rebuild", () => {
       },
       logger,
     )
-    const searchPaths = async (query: string) => {
-      const { results } = await fileIndex.hybridSearch({ query }, logger)
-      return results.map((result) => result.path)
-    }
 
-    expect(await searchPaths("openingtopaz")).toEqual(["prefixread.log"])
-    expect(await searchPaths("closingtopaz")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "closingtopaz")).toEqual([])
     expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledWith({
       path: logPath,
       maxBytes: 102_400,
@@ -13291,6 +13592,33 @@ describe("text formats in a rebuild", () => {
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath, expect.anything())
+  })
+})
+
+describe("getSearchRowReader", () => {
+  it.each([
+    { label: "a canvas with file tools off", filePath: "board.canvas", expected: "canvas" },
+    { label: "a text file with file tools off", filePath: "notes.txt", expected: null },
+    { label: "a PDF with file tools off", filePath: "paper.pdf", expected: null },
+    { label: "an image with file tools off", filePath: "photo.png", expected: null },
+  ])("routes $label to $expected", ({ filePath, expected }) => {
+    const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: false })
+
+    expect(search.getSearchRowReader(filePath)).toBe(expected)
+  })
+
+  it.each([
+    { label: "a canvas", filePath: "board.canvas", expected: "canvas" },
+    { label: "a text file", filePath: "notes.txt", expected: "text" },
+    { label: "an HTML page", filePath: "page.html", expected: "htmlOrScript" },
+    { label: "a script", filePath: "tool.py", expected: "htmlOrScript" },
+    { label: "a PDF", filePath: "paper.pdf", expected: "pdf" },
+    { label: "an image", filePath: "photo.png", expected: "nameOnly" },
+    { label: "a file of an unmapped extension", filePath: "clip.mp4", expected: "nameOnly" },
+  ])("routes $label to $expected with file tools on", ({ filePath, expected }) => {
+    const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+
+    expect(search.getSearchRowReader(filePath)).toBe(expected)
   })
 })
 

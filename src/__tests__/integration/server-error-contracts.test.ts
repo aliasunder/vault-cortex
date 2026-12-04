@@ -2697,6 +2697,31 @@ describe("glob matching deadline", () => {
       isError: true,
     })
   })
+
+  it("vault_list_files stops a glob still matching after 2 seconds, and the server answers meanwhile", async () => {
+    // The same pattern against a file name of the same shape outlasts the
+    // limit; the name has no "b", so the glob never matches it
+    const slowFilePath = join(serverVaultPath, `${"a".repeat(160)}.png`)
+    await writeFile(slowFilePath, "not an image")
+    onTestFinished(() => rm(slowFilePath))
+
+    const pendingResult = callTool({
+      client,
+      name: "vault_list_files",
+      args: { glob: "**/*a*a*a*a*a*b.png" },
+    })
+    // Gives the call time to reach the matcher before the health check
+    await delay(200)
+    const healthResponse = await fetch(`http://127.0.0.1:${serverPort}/healthz`, {
+      signal: AbortSignal.timeout(1_000),
+    })
+
+    expect(healthResponse.status).toBe(200)
+    expect(await pendingResult).toEqual({
+      content: [{ type: "text", text: "[Error]: glob matching timed out after 2000 ms" }],
+      isError: true,
+    })
+  })
 })
 
 // ── Unknown parameters ───────────────────────────────────────

@@ -308,9 +308,10 @@ const tryRerank = async (params: {
         if (fileChunkRow) return fileChunkRow.chunk_text
       }
 
-      // Fall back to the snippet — truncated, but better than nothing when
-      // chunks aren't yet indexed during background embedding startup
-      return result.snippet
+      // Fall back to the snippet, which is truncated but better than nothing while
+      // background embedding has not reached the result. A row with no text, such as
+      // a file indexed by its name only, has an empty snippet and is scored on its title.
+      return result.snippet || result.title
     }
 
     const documentTexts = params.mergedResults.map((result) => {
