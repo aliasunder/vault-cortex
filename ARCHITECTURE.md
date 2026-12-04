@@ -64,7 +64,7 @@ The constraints that shaped every decision below:
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
 - **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction runs in a managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
-- **Secure by default** — the client-facing endpoint uses HTTPS and requires OAuth 2.1 or a bearer token (see [Auth](#auth-oauth-21--defense-in-depth)).
+- **Secure by default** — every client-facing endpoint requires OAuth 2.1 or a bearer token, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
 
 ## Architecture Invariants
