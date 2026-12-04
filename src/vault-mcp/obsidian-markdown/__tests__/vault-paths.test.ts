@@ -25,7 +25,8 @@ describe("toCanonicalVaultPath", () => {
     { label: "a .. that leaves the start", input: "Area/../../x", expected: "../x" },
     { label: "an absolute path", input: "/etc/x", expected: "/etc/x" },
     { label: "an empty path", input: "", expected: "." },
-  ])("spells $label one way", ({ input, expected }) => {
+    { label: "a trailing slash", input: "Journal/", expected: "Journal/" },
+  ])("spells $label as $expected", ({ input, expected }) => {
     expect(toCanonicalVaultPath(input)).toBe(expected)
   })
 })
@@ -35,9 +36,12 @@ describe("toPlainSpaces", () => {
     { label: "a no-break space", input: "Journal\u00A0Log", expected: "Journal Log" },
     { label: "a narrow no-break space", input: "Journal\u202FLog", expected: "Journal Log" },
     { label: "every no-break space", input: "\u00A0A\u202FB\u00A0", expected: " A B " },
-    { label: "a name with none", input: "Journal Log", expected: "Journal Log" },
   ])("turns $label into plain spaces", ({ input, expected }) => {
     expect(toPlainSpaces(input)).toBe(expected)
+  })
+
+  it("leaves a name without no-break spaces as it is", () => {
+    expect(toPlainSpaces("Journal Log")).toBe("Journal Log")
   })
 
   it("leaves other space characters as they are", () => {
@@ -58,6 +62,7 @@ describe("normalizeFolderSetting", () => {
     { label: "a /./ segment", setting: "Area/./Journal", expected: "Area/Journal" },
     { label: "a .. that a folder cancels", setting: "Area/../Journal", expected: "Journal" },
     { label: "a .. with no folder to cancel", setting: "../Journal", expected: "../Journal" },
+    { label: "a leading slash before ..", setting: "/../Journal", expected: "../Journal" },
     { label: "no-break spaces", setting: "Daily\u00A0Notes\u202FLog", expected: "Daily Notes Log" },
     { label: "a decomposed letter", setting: "Cafe\u0301", expected: "Caf\u00E9" },
   ])("normalizes $label", ({ setting, expected }) => {

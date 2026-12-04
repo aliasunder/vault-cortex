@@ -291,9 +291,9 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
+- **Folder from `DAILY_NOTES_FOLDER`:** a value made only of slashes or backslashes (`/`, `\`, `//`), or one that collapses to `.` (`.`, `./`), is the vault root; any other value is validated as a vault folder name
 - **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized
 - **File folder `.` and `..` segments:** the server resolves them, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root. A `..` with no folder before it stays (`../Journal` names a folder outside the vault), so such a setting protects no vault folder and daily-note reads refuse it
-- **Folder from `DAILY_NOTES_FOLDER`:** a value made only of slashes or backslashes (`/`, `\`, `//`), or one that collapses to `.` (`.`, `./`), is the vault root; any other value is validated as a vault folder name
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -426,7 +426,7 @@ Link queries use a `links` table populated during indexing:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
    - bytes that are not UTF-8
 
-The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case, which turns a caller's `\` into `/` before it routes. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same traversal + hidden-path guards as notes, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). `readAsset` runs those guards through `resolveStoredPath`, because the PDF child process also calls it with names read from the vault. The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
+The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case, which turns a caller's `\` into `/` before it routes. Beneath it, every read goes through `vaultFs.readAsset`, which applies `resolveStoredPath`'s traversal and hidden-path checks (see [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
 
 `vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module:
 
@@ -1558,7 +1558,8 @@ Docker hardening, and durability seatbelts above.
     guard via direct `readFile`.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
-  backlink scans and sources, folder pruning, and `readAsset`, which serves
+  backlink scans and sources, a move's source in its listed spelling, folder
+  pruning, and `readAsset`, which serves
   PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
   caller's `\` as `/`. PDF indexing calls `readAsset` directly, so the
   stored-entry checks below do not walk it.

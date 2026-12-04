@@ -25,10 +25,10 @@ notes below describe what the maintainer uses.
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
   for every read and write, under any spelling the filesystem opens. Notes
-  and files in protected folders (`PROTECTED_PATHS`) can't be deleted, notes
-  there can't be moved, no note can be moved into one, and
-  `READONLY_MODE=true` removes every vault-writing tool from the server
-  entirely
+  and files in protected folders (`PROTECTED_PATHS`) can't be deleted under
+  any spelling the filesystem opens, notes there can't be moved, no note can
+  be moved into one, and `READONLY_MODE=true` removes every vault-writing
+  tool from the server entirely
 - **Docker image** — two targets from one Dockerfile: `local` (`:latest`,
   tini + MCP server) and `remote` (`:remote`, s6-overlay supervising
   obsidian-sync + MCP server in a single container, sharing a `/vault`
@@ -66,9 +66,9 @@ mechanism-level detail.
   vault-relative, so a spelling anchored at the filesystem root
   (`/vault/Note.md`) throws before any filesystem access
 - `resolveSafePath()` resolves then prefix-checks every path a client
-  sends, and `resolveStoredPath()` every name read from the vault (a
-  listing, the search index, a link scan) — `../../etc/passwd` throws before
-  any filesystem access
+  sends, and `resolveStoredPath()` applies the same checks to a name a tool
+  or the PDF indexer takes from a listing, the search index or a link scan —
+  `../../etc/passwd` throws before any filesystem access
 - A path longer than any Linux filesystem accepts (more than 4,095 bytes)
   is refused before path resolution or a write lock sees it — a note, file
   or folder path, and the memory file name of a memory write
@@ -79,18 +79,18 @@ mechanism-level detail.
   comparison — an aliased spelling (`\` separators,
   `X/../Protected/file.md`, or a case variant on a case-insensitive
   filesystem) cannot evade the guard
+- Delete and move also judge the folders a path opens, as the filesystem
+  stores them, so a spelling the filesystem matches to a protected folder is
+  refused even where the case-folded comparison keeps the names apart
 - Protected folders are compared in one canonical spelling, whether an
   environment variable or `.obsidian/daily-notes.json` sets them, so a
   folder configured as `./About Me` or `Area\Journal` protects `About Me`
   or `Area/Journal`. Separators, `.` segments, repeated slashes, no-break
-  spaces and whitespace at either end of a name all fold to that spelling
-- Delete and move also judge the folders a path opens, as the filesystem
-  stores them, so a spelling the filesystem matches to a protected folder is
-  refused even where the case-folded comparison keeps the names apart
-- `vaultFolderName` Zod schema rejects `..`, absolute paths, and blank
-  names at config parse time
-- Memory file names reject `/` and `\` — prevents `../../outside`-style
-  escapes from the memory directory — and hidden names
+  spaces and whitespace at either end of a name all fold to that spelling.
+  The `vaultFolderName` Zod schema rejects `..`, absolute paths and blank
+  names in the environment settings at config parse time
+- Memory file names reject `/`, `\` and hidden names; the separators would
+  allow `../../outside`-style escapes from the memory directory
 - The trash retention sweep deletes only files it previously recorded,
   and only inside `.trash/`. It skips with a warning, instead of
   following to a live note:
@@ -142,8 +142,8 @@ mechanism-level detail.
   `DISABLED_TOOLS=vault_delete_file` removes the tool.
 - The path checks judge a symlink as the link itself, never by what it
   points to. Reads follow a visible symlink, and writes and deletes
-  follow a visible folder symlink, even into `.obsidian/` or outside the
-  vault. Creating a symlink requires direct filesystem access — no tool can
+  follow a visible folder symlink, even into `.obsidian/`, into a protected
+  folder or outside the vault. Creating a symlink requires direct filesystem access — no tool can
   create one, and anyone with that access can already read and write those
   files.
 
@@ -156,6 +156,9 @@ mechanism-level detail.
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
+- The file tools refuse a markdown note, judged by the name it is stored
+  under as well as the spelling sent, so disabling a note tool also keeps
+  notes out of the file tools' reach.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or

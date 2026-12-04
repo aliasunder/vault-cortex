@@ -93,7 +93,7 @@ src/
   __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, batched-text
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax, batched-text
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
@@ -855,10 +855,12 @@ the description and each parameter's Zod `.describe()` text.
    the registry and enforces the enabled-tool gate. Write the
    description and input schema to the rules in "MCP tool definitions"
    above.
-3. **Path guards** — if the tool opens a path the caller sends, its
-   data-layer function runs `readVisibleStoredPath` (`stored-path.ts`) on
-   the `resolveSafePath` result before its first read or write, inside the
-   write lock for a write. A file tool also runs `assertNotMarkdownNote` on
+3. **Path guards** — if the tool opens a path the caller sends, resolve it
+   as "MCP path conventions" below says, then judge its stored names before
+   the first read or write, inside the write lock for a write:
+   `readExistingNote` for a note read, otherwise `readVisibleStoredPath`
+   (`stored-path.ts`), or `assertVisibleStoredPath` when the names aren't
+   needed. A file tool also runs `assertNotMarkdownNote` on
    the stored names, and a delete or move runs `isInsideProtectedFolderEntry`.
    Add a test that gives a second spelling the entry's identity
    (`vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
