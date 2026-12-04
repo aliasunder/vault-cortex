@@ -178,11 +178,11 @@ directory
 Single-volume mode is set up with `docker run` or through a hosting platform,
 using the same `.env` file. Three things to know:
 
-- the CLI's `init` cannot create this layout;
-- the command sets `LOG_DIR` with its own `-e` flag, because the
+- The CLI's `init` cannot create this layout.
+- The command sets `LOG_DIR` with its own `-e` flag, because the
   `.env.example` value, `/data/logs`, falls outside the volume, so a `LOG_DIR`
-  in `.env` has no effect here;
-- as with the three-volume command, this command's `-p 8000:8000` publishes
+  in `.env` has no effect here.
+- As with the three-volume command, this command's `-p 8000:8000` publishes
   on every address and ignores `BIND_ADDRESS`, so behind a tunnel or reverse
   proxy pass `-p 127.0.0.1:8000:8000` instead.
 
@@ -705,12 +705,15 @@ or another setting has already hidden.
 
 A delete skips the vault's trash, and with the default
 `SYNC_MODE=bidirectional` it syncs to your other devices like a delete made
-in Obsidian. To recover a
-deleted note or file that Sync uploaded, use Obsidian Sync's version history
-(Settings → Sync → Deleted files). It keeps a deleted note for 1 month on
-Sync Standard and 12 months on Sync Plus, and a deleted attachment for two
-weeks on either plan. Under `SYNC_MODE=pull-only` nothing uploads, so a
-deleted note or file comes back at the next restart.
+in Obsidian. To recover a deleted note or file that Sync uploaded, use
+Obsidian Sync's version history (Settings → Sync → Deleted files). It keeps a
+deleted note for 1 month on Sync Standard and 12 months on Sync Plus, and a
+deleted attachment for two weeks on either plan.
+
+In the other two modes nothing uploads, so a deleted note or file comes back:
+
+- under `SYNC_MODE=pull-only`, at the next restart;
+- under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
 
 ## Daily notes
 
