@@ -426,7 +426,7 @@ Link queries use a `links` table populated during indexing:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
    - bytes that are not UTF-8
 
-The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same `resolveSafePath` traversal + hidden-path guards as notes, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
+The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case, which turns a caller's `\` into `/` before it routes. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same traversal + hidden-path guards as notes (through `resolveListedPath`, because PDF indexing also reads names from the vault), rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
 
 `vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module:
 
@@ -1536,21 +1536,34 @@ Docker hardening, and durability seatbelts above.
 #### Path traversal + boundary enforcement
 
 - **`resolveSafePath()`** (`vault-filesystem.ts`): `resolve()` +
-  prefix check. Every vault-relative path passes through it before any
-  filesystem access. Throws on absolute paths (`/vault/Note.md` — vault
-  paths are always vault-relative, and an absolute spelling would tie
-  behavior to the deployment's mount point), on traversal
-  (`../../etc/passwd`), on a NUL character (Node's file calls would reject
-  it with a bare `TypeError`), and on hidden paths — any dot-prefixed
-  segment (`.obsidian/x`, `.trash/y.md`), checked on the resolved
-  relative path so `a/../.obsidian/x` is caught while `notes/./plan.md`
-  passes. The predicate
-  (`utils/has-hidden-path-segment.ts`) is shared with the listing
-  filter, file watcher, and index rebuild — one definition of "hidden",
-  every layer ("one rule, every layer", like `assertPathHasExtension`).
-  The internal `.obsidian/` config readers (`daily-notes.ts`,
-  `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
-  guard via direct `readFile`.
+  prefix check. Every vault-relative path a caller sends passes through it
+  before any filesystem access.
+  - It first reads each `\` as `/`, as Obsidian does, so every tool names
+    the same file for one path, and the checks see `a\.obsidian\x` as
+    hidden and `\etc\x` as absolute.
+  - It throws on absolute paths (`/vault/Note.md` — vault paths are always
+    vault-relative, and an absolute spelling would tie behavior to the
+    deployment's mount point), on traversal (`../../etc/passwd`), on a NUL
+    character (Node's file calls would reject it with a bare `TypeError`),
+    and on hidden paths — any dot-prefixed segment (`.obsidian/x`,
+    `.trash/y.md`), checked on the resolved relative path so
+    `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
+  - The hidden-path predicate (`utils/has-hidden-path-segment.ts`) is
+    shared with the listing filter, file watcher, and index rebuild — one
+    definition of "hidden", every layer ("one rule, every layer", like
+    `assertPathHasExtension`).
+  - The internal `.obsidian/` config readers (`daily-notes.ts`,
+    `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
+    guard via direct `readFile`.
+- **`resolveListedPath()`** (`vault-filesystem.ts`): the same checks with
+  `\` kept as a character, for names read from the vault: listing stats,
+  backlink scans and sources, PDF indexing through `readAsset`, and folder
+  pruning.
+  - Linux stores `\` inside a name, so converting a stray name such as
+    `a\..\..\x.png` would fail a whole listing page or a move with a
+    traversal error.
+  - A caller cannot name such a file, because its `\` reads as a
+    separator; the file stays listed and searchable.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault

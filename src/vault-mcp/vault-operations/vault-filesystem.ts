@@ -95,11 +95,11 @@ const assertPathCanBeResolved = (notePath: string): void => {
  *    any fs access so no existence leaks.
  *  Internal ".obsidian/" config readers deliberately bypass this via direct
  *  readFile. */
-export const resolveListedPath = (vaultPath: string, notePath: string): string => {
-  assertPathCanBeResolved(notePath)
+export const resolveListedPath = (vaultPath: string, listedPath: string): string => {
+  assertPathCanBeResolved(listedPath)
 
   const vaultRoot = resolve(vaultPath)
-  const resolvedPath = resolve(vaultRoot, notePath)
+  const resolvedPath = resolve(vaultRoot, listedPath)
   const pathFromVaultRoot = relative(vaultRoot, resolvedPath)
   const escapesVault =
     pathFromVaultRoot === ".." ||
@@ -109,15 +109,15 @@ export const resolveListedPath = (vaultPath: string, notePath: string): string =
     isAbsolute(pathFromVaultRoot)
 
   if (escapesVault) {
-    throw new Error(`path traversal blocked: "${notePath}" escapes vault root`)
+    throw new Error(`path traversal blocked: "${listedPath}" escapes vault root`)
   }
 
   if (resolvedPath === vaultRoot) {
-    throw new Error(`path traversal blocked: "${notePath}" resolves to the vault root`)
+    throw new Error(`path traversal blocked: "${listedPath}" resolves to the vault root`)
   }
 
   if (hasHiddenPathSegment(pathFromVaultRoot)) {
-    throw new Error(`hidden path blocked: "${notePath}" targets a hidden file or folder`)
+    throw new Error(`hidden path blocked: "${listedPath}" targets a hidden file or folder`)
   }
 
   return resolvedPath

@@ -959,6 +959,14 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write and delete tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
+- **A `\` in an input that opens a file is a folder separator,** as
+  Obsidian reads it: `resolveSafePath` turns it into `/` before any check,
+  so `Projects\Plan.md` names `Projects/Plan.md` for every tool. A new tool
+  that opens a caller's path resolves it with `resolveSafePath`. Names read
+  from the vault (a listing, the search index, a link scan) go through
+  `resolveListedPath`, which keeps `\` as a character of the name. Index
+  lookups that open nothing (backlinks, outgoing links, the task-list path,
+  search folder filters) match the path as sent.
 
 ### Test conventions
 
