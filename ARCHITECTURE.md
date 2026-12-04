@@ -1560,7 +1560,8 @@ Docker hardening, and durability seatbelts above.
   `\` kept as a character, for names read from the vault: listing stats,
   backlink scans and sources, folder pruning, and `readAsset`, which serves
   PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
-  caller's `\` as `/`.
+  caller's `\` as `/`. PDF indexing calls `readAsset` directly, so the
+  stored-entry checks below do not walk it.
   - Linux stores `\` inside a name, so converting a stray name such as
     `a\..\..\x.png` would fail a whole listing page or a move with a
     traversal error.
@@ -1587,12 +1588,6 @@ Docker hardening, and durability seatbelts above.
     reports inode 0, which matches nothing. A failed listing propagates.
   - It costs one folder listing per existing segment; the identity scan
     runs only for a spelling the folder does not list.
-  - It runs in the note reads and writes, `readNoteForPatch` (the patch
-    tools), `readNoteContent` (the task tools), folder listings,
-    `readAssetContent` (ahead of its PDF branch; PDF indexing calls
-    `readAsset` directly and is not walked), `writeAssetContent`, deletes,
-    both sides of a move, and `readMemoryFileOrNull` (every memory read and
-    write by name).
   - The file tools also refuse a stored name that is a note, and
     `writeAssetContent` refuses a new name that FAT and exFAT drives would
     store as a note.
