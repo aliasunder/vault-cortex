@@ -25,6 +25,7 @@
  *  is safe to use outside the loop. */
 
 import { DateTime } from "luxon"
+import { isRecord } from "../../utils/is-record.js"
 import { advanceComment, advanceFence, type OpenFence, splitIntoLines } from "./lines.js"
 import { parseHeadings, type HeadingInfo } from "./headings.js"
 import { findBodyStartLine, splitPropertiesBlock } from "./frontmatter.js"
@@ -2406,8 +2407,8 @@ const parseKanbanCardInsertionMethod = (
   try {
     const parsed: unknown = JSON.parse(jsonLines.join("\n"))
 
-    if (typeof parsed !== "object" || parsed === null) return undefined
-    if (!("new-card-insertion-method" in parsed)) return undefined
+    if (!isRecord(parsed)) return undefined
+
     const method = parsed["new-card-insertion-method"]
 
     if (method === "prepend") return "prepend"

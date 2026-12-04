@@ -93,7 +93,7 @@ src/
   __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, batched-text
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
@@ -106,8 +106,8 @@ src/
 
 ### Module layering
 
-The `vault-mcp/` tree is organized in dependency layers — leaf layers
-(`obsidian-markdown/` parsers, plus `src/utils/`) → I/O and use-cases
+The `vault-mcp/` tree is organized in dependency layers — the leaf layer
+`src/utils/` → `obsidian-markdown/` parsers → I/O and use-cases
 (`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`)
 → wiring (`server.ts`).
 A module's folder is decided by **what it depends on**, not just its topic:
@@ -119,7 +119,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   profile, not the syntax family: `canvas.ts` parses JSON
   ([JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/)),
   but its text nodes and its linearized output are markdown, and it's the same
-  pure leaf layer — Obsidian format parsers belong here regardless of whether
+  pure parser layer — Obsidian format parsers belong here regardless of whether
   the format is markdown, JSON, or YAML. `lines.ts` is the single home of the
   [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
   fence state machine (`advanceFence`) — every function that walks lines
@@ -215,8 +215,11 @@ A module's folder is decided by **what it depends on**, not just its topic:
 
 Three rules keep this honest:
 
-- **Dependency direction.** `obsidian-markdown/` and `utils/` depend on nothing
-  internal (leaf layers); `vault-operations/` and `search/` depend on those;
+- **Dependency direction.** `utils/` depends on nothing internal (the leaf
+  layer). `obsidian-markdown/` imports only the pure `utils/` helpers its lint
+  block re-allows by name, never an I/O helper such as `utils/fs.ts`;
+  re-allow another pure helper when a parser needs it, rather than copying
+  it. `vault-operations/` and `search/` depend on those;
   `mcp-core/` and the top-level wiring depend on everything. A _search_ module
   importing a _parser_ should read as "uses the shared parser," never as reaching
   sideways into `vault-operations/`.
