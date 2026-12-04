@@ -187,6 +187,7 @@ export default defineConfig(
                 "**/utils/**",
                 // A "!" pattern re-allows what an earlier pattern bans, so each
                 // pure helper a parser needs is listed after "**/utils/**".
+                "!**/utils/assert-path-within-max-length.js",
                 "!**/utils/batched-text.js",
                 "!**/utils/compare-utf8-bytes.js",
                 "!**/utils/is-record.js",

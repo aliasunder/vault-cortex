@@ -10,6 +10,7 @@
 import { Buffer } from "node:buffer"
 import { posix } from "node:path"
 import parseEntities from "parse-entities"
+import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
 import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { classifyLines } from "./lines.js"
@@ -1276,11 +1277,6 @@ const splitMarkdownLink = (linkText: string): MarkdownLinkParts | null => {
 }
 
 // ── Link-target limits ──────────────────────────────────────────
-
-/** Linux's PATH_MAX is 4,096 bytes and counts the terminating NUL, so no file
- *  path is longer than this. It must match MAX_PATH_BYTES in
- *  utils/assert-path-within-max-length.ts, which keeps that constant private. */
-const MAX_PATH_BYTES = 4095
 
 /** The longest link Obsidian writes from the current file, 10,236 bytes. Such
  *  a link climbs at most one "../" per folder of the linking note, and a note

@@ -427,8 +427,9 @@ export const linearizeCanvas = (canvasJson: string): string => {
   // Each node's name is worked out once, because an edge list can name the
   // same node on every line and a text card's name scans its whole text:
   // - The names sit in an array indexed by rank, not a Map. V8 hashes integer
-  //   Map keys with a fixed function, so a canvas could pick ids whose ranks
-  //   share one bucket and make each lookup of those ranks walk it.
+  //   Map keys with a fixed function, and edge endpoint ids that sort between
+  //   a canvas's node ids decide which ranks its nodes get, so a canvas could
+  //   give its nodes ranks that share one bucket and make each lookup walk it.
   // - The array is filled to its full length first, so V8 keeps it a plain
   //   array instead of a hash table keyed by index.
   // - A later node with a repeated ID replaces the earlier one's entry.
