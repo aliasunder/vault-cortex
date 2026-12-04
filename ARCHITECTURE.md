@@ -1589,9 +1589,11 @@ Docker hardening, and durability seatbelts above.
   - It costs one folder listing per existing segment; the identity scan
     runs only for a spelling the folder does not list.
   - The file tools also refuse a stored name that is a note.
-    `writeAssetContent` also refuses a stored name that is an image or a
-    PDF, checks content against the stored name's format, and refuses a new
-    name that FAT and exFAT drives would store as a note.
+    `writeAssetContent` also judges the stored name's kind: it refuses an
+    image or a PDF, checks content against the name's format, and decides by
+    the name whether an existing file is checked for binary data before it
+    is replaced. It refuses a new name that FAT and exFAT drives would store
+    as a note.
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
