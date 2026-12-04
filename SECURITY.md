@@ -161,7 +161,7 @@ mechanism-level detail.
 - `atomicWriteFileExclusive()` creates the destination with `link()` on
   POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
   a Windows-drive bind mount has no hard links, it reserves the path with an
-  exclusive create and renames the staged file over it, so a file that lands
+  `O_EXCL` create and renames the staged file over it, so a file that lands
   between the reserve and the rename is replaced
 - `moveNote` reads and plans every rewrite before writing anything;
   existence checks run inside the lock so the vault state is stable
