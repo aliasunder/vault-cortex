@@ -4339,23 +4339,6 @@ describe("numeric property search", () => {
   })
 })
 
-describe("markdown path requirement", () => {
-  it("getBacklinks rejects a path without .md or .canvas extension", () => {
-    expect(() => index.getBacklinks({ path: "Projects/Plan" }, logger)).toThrow(
-      /^path must end in "\.md" or "\.canvas" \(received "Projects\/Plan"\)$/,
-    )
-  })
-
-  it("getOutgoingLinks rejects a path without .md or .canvas extension", () => {
-    expect(() => {
-      index.getOutgoingLinks(
-        { path: "Projects/Plan", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-        logger,
-      )
-    }).toThrow(/^path must end in "\.md" or "\.canvas" \(received "Projects\/Plan"\)$/)
-  })
-})
-
 describe("rebuildFromVault deferred PDF content", () => {
   const createPdfRebuildFixture = async () => {
     const directory = await mkdtemp(join(tmpdir(), "pdf-rebuild-state-"))

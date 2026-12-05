@@ -10,7 +10,7 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parentPort, workerData } from "node:worker_threads"
-import { noteMover } from "../../note-mover.js"
+import { mover } from "../../mover.js"
 import { logger } from "../../../../logger.js"
 
 const FILE_LENGTH = 10_000_000
@@ -56,7 +56,7 @@ writeFileSync(join(vaultPath, "Target.md"), "# Target\n")
 writeFileSync(join(vaultPath, backlinkingFile.path), backlinkingFile.content)
 
 port.on("message", async () => {
-  const result = await noteMover.moveNote(
+  const result = await mover.moveNote(
     {
       vaultPath,
       oldPath: "Target.md",

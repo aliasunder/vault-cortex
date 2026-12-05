@@ -7,7 +7,7 @@ import {
   resolveVaultRelativePath,
   TRASH_NAME_SUFFIX_LIMIT,
 } from "../../vault-operations/vault-filesystem.js"
-import { noteMover } from "../../vault-operations/note-mover.js"
+import { mover } from "../../vault-operations/mover.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
@@ -1326,7 +1326,7 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
             vaultFs.listAssets({ vaultPath }, reqLogger),
             resolveEffectiveProtectedPaths({ config, vaultPath }, reqLogger),
           ])
-          return noteMover.moveNote(
+          return mover.moveNote(
             {
               vaultPath,
               oldPath: normalizedOldPath,

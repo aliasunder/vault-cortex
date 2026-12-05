@@ -121,7 +121,8 @@ mechanism-level detail.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder — there `vault_list_files` lists it like any
   other vault file, `vault_read_file` refuses it only because a SQLite
-  file holds binary data, and `vault_delete_file` can delete it.
+  file holds binary data, `vault_delete_file` can delete it, and
+  `vault_move_file` can move it.
 - `vault_read_file` returns any visible non-markdown file whose bytes are
   UTF-8 text, whatever its extension, so a credential kept in a visible vault
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
@@ -141,6 +142,11 @@ mechanism-level detail.
   vault's "Deleted files" setting; under Obsidian Sync the delete is
   permanent. Files in the protected folders are refused, as notes are.
   `DISABLED_TOOLS=vault_delete_file` removes the tool.
+- `vault_move_file` lets any signed-in client move or rename a visible
+  non-markdown file and rewrite the links to it in every note and canvas.
+  It never overwrites an existing destination, refuses the protected
+  folders both ways, and never reads the file's bytes as text.
+  `DISABLED_TOOLS=vault_move_file` removes the tool.
 - The path checks judge a symlink as the link itself, never by what it
   points to. Reads follow a visible symlink, and writes and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
@@ -157,10 +163,11 @@ mechanism-level detail.
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- `vault_write_file` and `vault_delete_file` refuse a markdown note in any
-  letter case, judged by the name it is stored under as well as the spelling
-  sent, so disabling `vault_write_note` or `vault_delete_note` also keeps
-  notes out of the file tools' reach. `vault_read_file` refuses only an
+- `vault_write_file`, `vault_delete_file` and `vault_move_file` refuse a
+  markdown note in any letter case, judged by the name it is stored under as
+  well as the spelling sent, so disabling `vault_write_note`,
+  `vault_delete_note` or `vault_move_note` also keeps notes out of the file
+  tools' reach. `vault_read_file` refuses only an
   exact `.md` name, so a file stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables

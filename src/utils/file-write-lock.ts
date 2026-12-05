@@ -11,7 +11,7 @@
  *    old_text for replace) was formed from an earlier read.
  *  - `withExclusiveMultiFileLock` — **fail-fast over a set of files.** Locks
  *    every path all-or-nothing: if any is busy, rejects without locking the
- *    rest. Used by note-mover, whose move rewrites the moved note plus every
+ *    rest. Used by the mover, whose move rewrites the moved note plus every
  *    backlink source in one operation.
  *
  *  The lock map is a module-level singleton — all importers in the same

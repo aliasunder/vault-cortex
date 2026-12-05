@@ -160,7 +160,7 @@ describe("default config", () => {
   })
 
   describe("surface", () => {
-    it("lists 35 tools", async () => {
+    it("lists 36 tools", async () => {
       const names = await toolNames(client)
       expect(names).toEqual([
         "vault_create_task",
@@ -182,6 +182,7 @@ describe("default config", () => {
         "vault_list_tags",
         "vault_list_tasks",
         "vault_memory_recall",
+        "vault_move_file",
         "vault_move_note",
         "vault_patch_note",
         "vault_read_file",
@@ -1582,6 +1583,60 @@ describe("default config", () => {
       await expect(fileExists(join(vaultPath, "Disposable"))).resolves.toBe(false)
     })
 
+    it("vault_move_file — renames a written canvas into a subfolder and rewrites the note that links it", async () => {
+      const folder = "Movable"
+      onTestFinished(() => rm(join(vaultPath, folder), { recursive: true, force: true }))
+      await callTool({
+        client,
+        name: "vault_write_file",
+        args: { path: `${folder}/board.canvas`, content: '{"nodes":[],"edges":[]}' },
+      })
+      await callTool({
+        client,
+        name: "vault_write_note",
+        args: {
+          path: `${folder}/Hub.md`,
+          body: `Path [[${folder}/board.canvas]] and markdown [board](board.canvas).`,
+        },
+      })
+
+      const moved = await callTool({
+        client,
+        name: "vault_move_file",
+        args: { old_path: `${folder}/board.canvas`, new_path: `${folder}/sub/roadmap.canvas` },
+      })
+      const hubAfter = await callTool({
+        client,
+        name: "vault_read_note",
+        args: { path: `${folder}/Hub.md` },
+      })
+      const movedFile = await callTool({
+        client,
+        name: "vault_read_file",
+        args: { path: `${folder}/sub/roadmap.canvas`, raw: true },
+      })
+      const oldPath = await callTool({
+        client,
+        name: "vault_read_file",
+        args: { path: `${folder}/board.canvas` },
+      })
+
+      expect(JSON.parse(textContent(moved))).toEqual({
+        moved_to: `${folder}/sub/roadmap.canvas`,
+        links_updated: 2,
+        updated_notes: [`${folder}/Hub.md`],
+        pruned_empty_folders: 0,
+      })
+      expect(textContent(hubAfter)).toBe(
+        `Path [[${folder}/sub/roadmap.canvas]] and markdown [board](sub/roadmap.canvas).\n`,
+      )
+      expect(textContent(movedFile)).toBe('{"nodes":[],"edges":[]}')
+      expect(oldPath).toEqual({
+        content: [{ type: "text", text: `[Error]: file not found: "${folder}/board.canvas"` }],
+        isError: true,
+      })
+    })
+
     it("vault_read_file — text with line paging", async () => {
       const result = await callTool({
         client,
@@ -2036,6 +2091,7 @@ describe("READONLY_MODE=true", () => {
     expect(names).not.toContain("vault_update_task")
     expect(names).not.toContain("vault_write_file")
     expect(names).not.toContain("vault_delete_file")
+    expect(names).not.toContain("vault_move_file")
     expect(names).toContain("vault_search")
   })
 
@@ -2105,9 +2161,9 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     }
   })
 
-  it("lists 32 tools with expected survivors", async () => {
+  it("lists 33 tools with expected survivors", async () => {
     const names = await toolNames(client)
-    expect(names).toHaveLength(32)
+    expect(names).toHaveLength(33)
     expect(names).not.toContain("vault_delete_note")
     expect(names).not.toContain("vault_move_note")
     expect(names).not.toContain("vault_delete_memory")
@@ -2165,9 +2221,9 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
     }
   })
 
-  it("lists 34 tools", async () => {
+  it("lists 35 tools", async () => {
     const names = await toolNames(client)
-    expect(names).toHaveLength(34)
+    expect(names).toHaveLength(35)
     expect(names).not.toContain("vault_update_memory")
     expect(names).toContain("vault_get_memory")
   })
@@ -2201,9 +2257,9 @@ describe("MEMORY_ENABLED=false", () => {
     }
   })
 
-  it("lists 30 tools — no memory group", async () => {
+  it("lists 31 tools — no memory group", async () => {
     const names = await toolNames(client)
-    expect(names).toHaveLength(30)
+    expect(names).toHaveLength(31)
     expect(names).not.toContain("vault_get_memory")
     expect(names).not.toContain("vault_list_memory_files")
     expect(names).not.toContain("vault_memory_recall")
@@ -2247,6 +2303,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     expect(names).not.toContain("vault_list_files")
     expect(names).not.toContain("vault_write_file")
     expect(names).not.toContain("vault_delete_file")
+    expect(names).not.toContain("vault_move_file")
     expect(names).toContain("vault_read_note")
   })
 
