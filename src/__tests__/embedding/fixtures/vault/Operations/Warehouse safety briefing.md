@@ -1,0 +1,5 @@
+---
+type: note
+---
+
+Every new starter gets a safety briefing on their first morning. It covers fire exits, assembly points, the first aid room and how to report a near miss. High visibility vests are worn everywhere past the yellow line. Pedestrian walkways are marked in green and must be kept clear. Racking is inspected monthly, and any bent upright is taped off until it is replaced. Spillages are cleaned at once, with the spill kit kept beside the charging area because battery acid needs special handling. Lifting more than twenty kilos alone is not allowed. The briefing ends with a walk round the site, including the cold store, where nobody works for more than an hour at a time. Night workers get an extra briefing on lone working and the check in calls. The shift manager keeps a rota of trained first aiders so that one is on site at all times. Visitors sign in at reception and are escorted everywhere. Fire drills happen twice a year, once during the day and once at night, and the results are posted on the notice board.

@@ -6,6 +6,8 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
+  maxRankFor,
+  rankWithinMaxRank,
   rankOfFirstExpected,
   resolveEvalRunPlan,
 } from "../search-eval-plan.js"
@@ -222,6 +224,56 @@ describe("judgmentFileSchema", () => {
       ],
     }
     expect(judgmentFileSchema.parse(judgment)).toEqual(judgment)
+  })
+
+  it("preserves a query's max_rank and adds none to a query without one", () => {
+    const judgment = {
+      ...baseJudgment,
+      queries: [
+        { id: "board", class: "recall", query: "board", expected_any: ["a.md"], max_rank: 1 },
+        { id: "plain", class: "recall", query: "plain", expected_any: ["b.md"] },
+      ],
+    }
+    expect(judgmentFileSchema.parse(judgment)).toEqual(judgment)
+  })
+
+  it("rejects a max_rank below 1", () => {
+    const parsed = judgmentFileSchema.safeParse({
+      ...baseJudgment,
+      queries: [{ id: "q1", class: "recall", query: "text", expected_any: ["a.md"], max_rank: 0 }],
+    })
+
+    if (parsed.success) throw new Error("expected judgment validation to fail")
+    expect(parsed.error.issues).toEqual([
+      {
+        origin: "number",
+        code: "too_small",
+        minimum: 1,
+        inclusive: true,
+        path: ["queries", 0, "max_rank"],
+        message: "Too small: expected number to be >=1",
+      },
+    ])
+  })
+
+  it("rejects a max_rank that is not a whole number", () => {
+    const parsed = judgmentFileSchema.safeParse({
+      ...baseJudgment,
+      queries: [
+        { id: "q1", class: "recall", query: "text", expected_any: ["a.md"], max_rank: 2.5 },
+      ],
+    })
+
+    if (parsed.success) throw new Error("expected judgment validation to fail")
+    expect(parsed.error.issues).toEqual([
+      {
+        expected: "int",
+        format: "safeint",
+        code: "invalid_type",
+        path: ["queries", 0, "max_rank"],
+        message: "Invalid input: expected int, received number",
+      },
+    ])
   })
 
   const filteredQuery = {
@@ -618,17 +670,17 @@ describe("assertHealthyEvalResult", () => {
   )
 
   it("rejects a nonempty FTS fallback even for a singleton", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: { results: [firstResult], search_mode: "fts", reranked: false },
         problems: [],
-      }),
-    ).toThrow(new Error("query q1 ran search_mode=fts — expected hybrid for nonempty results"))
+      })
+    }).toThrow(new Error("query q1 ran search_mode=fts — expected hybrid for nonempty results"))
   })
 
   it("rejects multiple results that bypassed reranking without logging a problem", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: {
@@ -637,22 +689,22 @@ describe("assertHealthyEvalResult", () => {
           reranked: false,
         },
         problems: [],
-      }),
-    ).toThrow(new Error("query q1 ran reranked=false — expected reranking for multiple results"))
+      })
+    }).toThrow(new Error("query q1 ran reranked=false — expected reranking for multiple results"))
   })
 
   it("rejects a warning even when an empty result needs no reranking", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: { results: [], search_mode: "fts", reranked: false },
         problems: [{ level: "warn", message: "reranker returned no scores" }],
-      }),
-    ).toThrow(new Error("query q1 logged problem(s): [warn] reranker returned no scores"))
+      })
+    }).toThrow(new Error("query q1 logged problem(s): [warn] reranker returned no scores"))
   })
 
   it("rejects a logged failure even when results report a healthy pipeline", () => {
-    expect(() =>
+    expect(() => {
       assertHealthyEvalResult({
         queryId: "q1",
         searchResult: {
@@ -661,8 +713,8 @@ describe("assertHealthyEvalResult", () => {
           reranked: true,
         },
         problems: [{ level: "error", message: "reranker inference failed" }],
-      }),
-    ).toThrow(new Error("query q1 logged problem(s): [error] reranker inference failed"))
+      })
+    }).toThrow(new Error("query q1 logged problem(s): [error] reranker inference failed"))
   })
 })
 
@@ -705,6 +757,46 @@ describe("rankOfFirstExpected", () => {
     }
     const results = [searchResultAt("Docs/guide.txt", "file")]
     expect(rankOfFirstExpected(results, expectedExactly)).toBe(1)
+  })
+})
+
+describe("maxRankFor", () => {
+  it("returns 3 for a query that sets no max_rank", () => {
+    const query: JudgmentQuery = { id: "q1", class: "recall", query: "x", expected_any: ["a.md"] }
+    expect(maxRankFor(query)).toBe(3)
+  })
+
+  it("returns the query's own max_rank", () => {
+    const query: JudgmentQuery = {
+      id: "q1",
+      class: "recall",
+      query: "x",
+      expected_any: ["a.md"],
+      max_rank: 1,
+    }
+    expect(maxRankFor(query)).toBe(1)
+  })
+})
+
+describe("rankWithinMaxRank", () => {
+  const queryWithMaxRank = (maxRank: number | undefined): JudgmentQuery => ({
+    id: "q1",
+    class: "recall",
+    query: "x",
+    expected_any: ["a.md"],
+    ...(maxRank ? { max_rank: maxRank } : {}),
+  })
+
+  it.each([
+    { label: "rank 2 against max rank 1", rank: 2, maxRank: 1, passes: false },
+    { label: "rank 1 against max rank 1", rank: 1, maxRank: 1, passes: true },
+    { label: "rank 3 against max rank 2", rank: 3, maxRank: 2, passes: false },
+    { label: "rank 3 against the default max rank", rank: 3, maxRank: undefined, passes: true },
+    { label: "rank 4 against the default max rank", rank: 4, maxRank: undefined, passes: false },
+    { label: "a miss against the default max rank", rank: null, maxRank: undefined, passes: false },
+  ])("decides $label", ({ rank, maxRank, passes }) => {
+    const queryMaxRank = maxRankFor(queryWithMaxRank(maxRank))
+    expect(rankWithinMaxRank({ rank, maxRank: queryMaxRank })).toBe(passes)
   })
 })
 

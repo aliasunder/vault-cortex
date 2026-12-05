@@ -1,0 +1,1 @@
+Scanned bus timetable. The number 12 leaves the market square every half hour until seven in the evening, then hourly.

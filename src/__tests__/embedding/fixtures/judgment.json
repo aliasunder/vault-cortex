@@ -1,0 +1,33 @@
+{
+  "vault_path": "src/__tests__/embedding/fixtures/vault",
+  "exclude_paths": [],
+  "exclude_prefixes": [],
+  "queries": [
+    {
+      "id": "board-named-project",
+      "class": "recall",
+      "query": "which lanes are on the willow ferry board",
+      "expected_any": ["Projects/willow-ferry/Board.md"],
+      "max_rank": 1
+    },
+    {
+      "id": "long-note-child-table",
+      "class": "recall",
+      "query": "how frequently to descale clogged misting nozzles and swap the filter",
+      "expected_any": ["Handbooks/Greenhouse Operations.md"]
+    },
+    {
+      "id": "file-weight",
+      "class": "precision",
+      "query": "battery charging rota for the night shift",
+      "expected_any": ["Operations/Night shift battery rota.md"]
+    },
+    {
+      "id": "alias",
+      "class": "recall",
+      "query": "who is Sparrow",
+      "expected_any": ["People/Avery Quinn.md"],
+      "max_rank": 2
+    }
+  ]
+}
