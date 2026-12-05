@@ -12,11 +12,15 @@ import {
 } from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { mover } from "../../vault-operations/mover.js"
-import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
-import { formatDeleteResult, formatTextWindow, MAX_GLOB_LENGTH } from "./tool-helpers.js"
+import {
+  formatDeleteResult,
+  formatTextWindow,
+  MAX_GLOB_LENGTH,
+  readMoveInputs,
+} from "./tool-helpers.js"
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   describeDailyNotesConfigErrorEntry,
@@ -510,27 +514,12 @@ Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated
           // fails before the index lookup and the vault listings run.
           resolveVaultRelativePath({ vaultPath, notePath: newPath })
 
-          // The index stores links under the listed spelling, so an old_path
-          // in another letter case finds no backlinks here. moveFile's
-          // filesystem scan finds them after it switches to that spelling.
-          const backlinks = search.getBacklinks({ path: canonicalOldPath }, reqLogger)
-          const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
-            vaultFs.listNotes({ vaultPath }, reqLogger),
-            vaultFs.listAssets({ vaultPath }, reqLogger),
-            resolveEffectiveProtectedPaths({ config, vaultPath }, reqLogger),
-          ])
+          const moveInputs = await readMoveInputs(
+            { vaultPath, search, config, canonicalOldPath },
+            reqLogger,
+          )
           return mover.moveFile(
-            {
-              vaultPath,
-              oldPath,
-              newPath,
-              protectedPaths,
-              backlinkSources: backlinks.map((backlink) => backlink.path),
-              allNotePaths,
-              allAssetPaths,
-              pruneEmptyFolders,
-              windowsBindMount: config.windowsBindMount,
-            },
+            { vaultPath, oldPath, newPath, ...moveInputs, pruneEmptyFolders },
             reqLogger,
           )
         },

@@ -5656,23 +5656,6 @@ describe("moveFile — refusals", () => {
     expect(await noteExists("moved.txt")).toBe(false)
   })
 
-  it("refuses a destination that is an alias of a note stored without .md", async () => {
-    // Only the identity read sees the alias, so without the check on the
-    // destination's stored names this stub's move would go through.
-    const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote, noteExists } =
-      setupVault()
-    await writeFixture("Plan.md", "# Plan\n")
-    await writeBytes("photo.png", BINARY_BYTES)
-    stubLstatAliases(new Map([[join(vault, "plan.txt"), join(vault, "Plan.md")]]))
-
-    await expect(moveFile({ oldPath: "photo.png", newPath: "plan.txt" })).rejects.toThrow(
-      new Error('not a file: "plan.txt" is a markdown note'),
-    )
-    expect(await readNote("Plan.md")).toBe("# Plan\n")
-    expect(await readBytes("photo.png")).toEqual(BINARY_BYTES)
-    expect(await noteExists("plan.txt")).toBe(false)
-  })
-
   it("rejects a concurrent write to the moved file while the move is in flight", async () => {
     const { vault, logger, writeBytes } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)

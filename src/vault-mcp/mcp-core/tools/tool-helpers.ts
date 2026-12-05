@@ -16,6 +16,8 @@ import type { ToolAvailability } from "../tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
 import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
+import { vaultFs } from "../../vault-operations/vault-filesystem.js"
+import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
   UnkeepableOpeningBlockError,
@@ -70,6 +72,40 @@ export type ToolRegistrationContext = ToolAvailability &
     logger: Logger
     config: VaultConfig
   }
+
+/** The vault-wide inputs both move tools hand the mover, read once per call:
+ *  the backlink sources the index holds for the canonical path, both path
+ *  lists, the protected folders and the Windows-mode switch. The index stores
+ *  links under the listed spelling, so a path in another letter case finds no
+ *  backlinks here; the mover's filesystem scan finds them after it switches
+ *  to that spelling. */
+export const readMoveInputs = async (
+  params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
+    canonicalOldPath: string
+  },
+  logger: Logger,
+): Promise<{
+  protectedPaths: readonly string[]
+  backlinkSources: string[]
+  allNotePaths: string[]
+  allAssetPaths: string[]
+  windowsBindMount: boolean
+}> => {
+  const { vaultPath, search, config, canonicalOldPath } = params
+  const backlinks = search.getBacklinks({ path: canonicalOldPath }, logger)
+  const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
+    vaultFs.listNotes({ vaultPath }, logger),
+    vaultFs.listAssets({ vaultPath }, logger),
+    resolveEffectiveProtectedPaths({ config, vaultPath }, logger),
+  ])
+  return {
+    protectedPaths,
+    backlinkSources: backlinks.map((backlink) => backlink.path),
+    allNotePaths,
+    allAssetPaths,
+    windowsBindMount: config.windowsBindMount,
+  }
+}
 
 // Five frontmatter keys are promoted to top-level fields on NoteMetadata and
 // so are stripped from additional_properties, which would otherwise repeat

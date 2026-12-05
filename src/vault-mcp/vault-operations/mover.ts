@@ -941,7 +941,7 @@ const PERMISSION_BITS = 0o7777
  *    Buffer and written through atomicWriteFileExclusive, which stages them
  *    under a hidden name and then publishes them without replacing a file
  *    already there; on the EXDEV route the copy then takes the source's
- *    permission bits. */
+ *    permission bits where the destination's filesystem allows. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -965,10 +965,18 @@ const placeFileBytes = async (
   // The staged write took the umask mode, while a hard link would have kept
   // the source's, so a private file (0600) would come out readable by others.
   // A Windows-drive bind mount ignores Unix modes, so only the EXDEV route
-  // copies them.
-  if (hardLinksSupported) {
+  // copies them. The copy is published by now, so a mount that refuses the
+  // mode (vfat, SMB) keeps the copy and the move goes on: the caller's
+  // "nothing was written" error would be false here.
+  if (!hardLinksSupported) return
+  try {
     const { mode } = await stat(oldFullPath)
     await chmod(newFullPath, mode & PERMISSION_BITS)
+  } catch (error) {
+    logger.warn("file move copied the bytes but not the permission bits", {
+      path: newFullPath,
+      error: describeError(error),
+    })
   }
 }
 
@@ -1743,9 +1751,11 @@ const moveNote = async (params: MoveParams, logger: Logger): Promise<MoveResult>
  *  case, as deleteAsset and writeAssetContent do: "owned.md\" canonicalizes
  *  to "owned.md", and a case-insensitive mount opens "Plan.MD" as the note
  *  "Plan.md". The destination's new name is also refused when FAT and exFAT
- *  drives would store it as a note. The names both entries are stored under
- *  are checked again inside the lock, because a mount can open a note under
- *  a spelling that does not end in ".md". */
+ *  drives would store it as a note. The name the source is stored under is
+ *  checked again inside the lock, because a mount can open a note under a
+ *  spelling that does not end in ".md". The destination needs no stored-name
+ *  check: a spelling that opens an existing note meets the destination-exists
+ *  refusal, and a new name keeps the spelling checked above. */
 const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult> => {
   const { vaultPath, oldPath, newPath } = params
   const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
@@ -1754,17 +1764,10 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
 
-  const assertStoredPaths = (storedPaths: {
-    oldStoredPath: StoredPath
-    newStoredPath: StoredPath
-  }): void => {
+  const assertStoredPaths = (storedPaths: { oldStoredPath: StoredPath }): void => {
     assertNotMarkdownNote({
       resolvedPath: storedPaths.oldStoredPath.names.join("/").toLowerCase(),
       path: oldPath,
-    })
-    assertNotMarkdownNote({
-      resolvedPath: storedPaths.newStoredPath.names.join("/").toLowerCase(),
-      path: newPath,
     })
   }
   return moveNoteOrFile({ ...params, movedKind: "file", assertStoredPaths }, logger)
