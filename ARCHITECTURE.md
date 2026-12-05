@@ -44,7 +44,7 @@ this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs, and data files, each in the form most useful to an agent, with text formats writable and any file deletable. Independent opt-outs — either can be disabled without affecting anything else. A third switch cuts across the groups: `READONLY_MODE` hides every vault-writing tool while leaving all reads, search, and indexing untouched. A fourth, `DISABLED_TOOLS`, subtracts individually named tools for finer control.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, moving and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs, and data files, each in the form most useful to an agent, with text formats writable and any file movable and deletable. Independent opt-outs — either can be disabled without affecting anything else. A third switch cuts across the groups: `READONLY_MODE` hides every vault-writing tool while leaving all reads, search, and indexing untouched. A fourth, `DISABLED_TOOLS`, subtracts individually named tools for finer control.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -227,12 +227,14 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 To remove a single entry from a memory file, use `vault_delete_memory`.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file; both wrap one core in `vault-operations/mover.ts`, which takes the kind being moved (see [Files](#files) for what differs for a file):
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. Both call `vault-operations/mover.ts` (`mover.moveNote` and `mover.moveFile`), whose two wrappers share one core, `moveNoteOrFile`, that takes the kind being moved (see [Files](#files) for what differs for a file):
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps each link's extension state: a link that carried the old extension gets the new one, and a stem-form link stays a stem
-- **One stored entry per spelling:** a case-only rename is one only when both spellings open one directory entry (the same `lstat` identity and one stored pathname, so a symlink or a second hard link is not a case pair), and a source or destination folder whose stored spelling differs from the one sent beyond letter case is refused, so the rewritten links always name the path the filesystem lists
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it
+- **Stored spellings:** the rewritten links always name the path the filesystem lists (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
+  - a case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the file takes the ordinary move and its destination check;
+  - a source, or an existing destination folder, whose stored spelling differs from the one sent beyond letter case is refused
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 
@@ -444,11 +446,11 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
 
-`vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, the file-side wrapper of the core `vault_move_note` uses (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
+`vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, which shares the `moveNoteOrFile` core with `vault_move_note`'s `mover.moveNote` (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
 
-- **The bytes are never decoded.** The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared since the collision check, and unlinks the old name last. Where a hard link is impossible (a Windows-drive bind mount, or a destination on another filesystem), the bytes are read as a `Buffer` and written through the same exclusive writer notes use, so they are staged under a hidden name and published the way every exclusive write is; on a Windows mount that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes. A moved file's own content is never edited, a canvas's own text-card links and self file card included.
-- **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file keeps the links that resolve to the note.
-- **The `.md` boundary is checked twice,** as the delete's is: on the canonical paths in any letter case before the lock, and on the names both entries are stored under inside it. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused as the write refuses it.
+- **The bytes are never decoded.** The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. Where a hard link is impossible (a Windows-drive bind mount, or a destination on another filesystem, where `link` fails with `EXDEV`), the bytes are read as a `Buffer` and written through the same exclusive writer notes use, so they are staged under a hidden name and published the way every exclusive write is; on a Windows mount that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes. A moved file's own content is never edited, a canvas's own text-card links and self file card included.
+- **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
+- **The `.md` boundary is checked twice,** as `vault_delete_file`'s is: on the canonical paths in any letter case before the lock, and on the names both entries are stored under inside it. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused, as `vault_write_file` refuses it.
 - **Backlinks come from the index for any target.** The index stores a resolved target for every link, files included, so the move handler reads a file's backlinks with the same query the note move uses; the two link tools keep their note-or-canvas path check at the handler.
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
@@ -1639,8 +1641,8 @@ Docker hardening, and durability seatbelts above.
   hidden-path guard). A name whose stored name is hidden gets the same
   refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
-  block deleting notes and files in, moving notes out of, and moving notes
-  into the configured folders:
+  block deleting notes and files in, moving notes and files out of, and
+  moving notes and files into the configured folders:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
@@ -1715,9 +1717,9 @@ Docker hardening, and durability seatbelts above.
   coded remedy. A read of a file name longer than the filesystem allows
   surfaces under this message, not as `ENAMETOOLONG`.
 - **In-lock existence checks**: `deleteCanonicalPath` (behind `deleteNote` and
-  `deleteAsset`) and `moveNote` check existence inside the lock, so a missing
-  note or file returns the "not found" error the tools document instead of
-  Node's ENOENT text.
+  `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
+  check existence inside the lock, so a missing note or file returns the
+  "not found" error the tools document instead of Node's ENOENT text.
 - **Graceful shutdown** (`server.ts`): SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.

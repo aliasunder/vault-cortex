@@ -25,8 +25,8 @@ notes below describe what the maintainer uses.
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
   for every read and write. Notes and files in protected folders
-  (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved, and no
-  note can be moved into one. The hidden-path and protected-folder checks
+  (`PROTECTED_PATHS`) can't be deleted or moved, and no note or file can be
+  moved into one. The hidden-path and protected-folder checks
   both judge a path under any spelling the filesystem opens.
   `READONLY_MODE=true` removes every vault-writing tool from the server
   entirely
@@ -182,7 +182,7 @@ mechanism-level detail.
   reserve + rename fallback when hard links are unavailable (Windows-drive
   Docker bind mounts), to atomically create the destination — no
   check-then-write window
-- `moveNote` reads and plans every rewrite before writing anything;
+- `moveNote` and `moveFile` read and plan every rewrite before writing anything;
   existence checks run inside the lock so the vault state is stable
   during the entire read-plan-write span
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
