@@ -136,7 +136,7 @@ const OPTIONAL_SETTINGS: OptionalSetting[] = [
     name: "FILE_TOOLS_ENABLED",
     label: "File tools",
     question:
-      "Enable file tools (read images and PDFs, read and write other non-Markdown files, and delete any of them)?",
+      "Enable file tools (read images and PDFs, read and write other non-Markdown files, and move or delete any of them)?",
   },
   {
     kind: "toggle",

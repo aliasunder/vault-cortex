@@ -367,9 +367,9 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 ## File Tools
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
-`vault_list_files`) are enabled by default. Set `FILE_TOOLS_ENABLED=false` in
-your `.env` to hide them, or `DISABLED_TOOLS=vault_write_file,vault_delete_file`
-to keep reading files but turn off writing and deleting them.
+`vault_move_file`, `vault_list_files`) are enabled by default. Set `FILE_TOOLS_ENABLED=false` in
+your `.env` to hide them, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file`
+to keep reading files but turn off writing, deleting and moving them.
 
 ## Read-only mode
 

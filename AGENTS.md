@@ -959,13 +959,12 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   (`src/utils/assert-path-has-extension.ts`) enforces it in the data-layer
   function each tool routes through. Folder, glob and memory-file (`file`)
   inputs are exempt. **Backlinks/outgoing_links accept `.md` or `.canvas`**
-  (`assertPathHasExtension(path, [".md", ".canvas"])`), and so does
-  **`vault_move_note`'s `old_path`** at the handler boundary, because the
-  handler runs a backlinks lookup before the data-layer `.md`-only check.
+  (`assertLinkQueryPath` in their handlers); the index queries underneath
+  take any target, which is how `vault_move_file` reads a file's backlinks.
 - **`vault_read_file` is the deliberate inverse.** Its `path` names any
   non-markdown file and **must not** end in `.md` (matched exactly, so a
-  `.MD` file reads as text; `vault_write_file` and `vault_delete_file` refuse
-  `.md` in any letter case);
+  `.MD` file reads as text; `vault_write_file`, `vault_delete_file` and
+  `vault_move_file` refuse `.md` in any letter case);
   `vaultFs.readAsset` rejects notes so the `.md` boundary stays one rule with
   two sides (notes → `vault_read_note`, everything else → `vault_read_file`,
   and the same split for the write and delete tools). Error
