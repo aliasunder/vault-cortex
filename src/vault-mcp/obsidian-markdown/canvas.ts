@@ -30,7 +30,7 @@ import { links } from "./links.js"
  * missing their required fields are skipped rather than thrown.
  *
  * The module also extracts and rewrites the links a canvas holds, for the
- * search index and the note mover. Obsidian calls nodes "cards": a text card
+ * search index and the mover. Obsidian calls nodes "cards": a text card
  * is a `text` node, and a file card is a `file` node.
  */
 
