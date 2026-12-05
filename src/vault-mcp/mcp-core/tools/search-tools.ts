@@ -11,6 +11,7 @@ import {
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
 } from "../../search/search-index.js"
 import { SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
+import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
 import {
   describeNoteMetadataResult,
@@ -724,7 +725,10 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
       reqLogger.info("tool_call", { path })
       return safeHandler(
         reqLogger,
-        async () => search.getBacklinks({ path }, reqLogger),
+        async () => {
+          assertLinkQueryPath(path)
+          return search.getBacklinks({ path }, reqLogger)
+        },
         (backlinks) => {
           reqLogger.info("tool_result", { resultCount: backlinks.length })
           return JSON.stringify({ path, backlinks, count: backlinks.length })
@@ -781,6 +785,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
       return safeHandler(
         reqLogger,
         async () => {
+          assertLinkQueryPath(path)
           // Read on every call, so a Daily Notes folder changed in Obsidian
           // applies without a restart
           const dailyNotesConfig = await readDailyNotesConfig(

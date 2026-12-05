@@ -1515,10 +1515,12 @@ export const searchByProperty = (
 
 // ── Link queries ───────────────────────────────────────────────
 
-/** A link query takes a note, whose ".md" must be lowercase, or a canvas in
+/** The link tools take a note, whose ".md" must be lowercase, or a canvas in
  *  any letter case. A canvas returns before the check, so ".canvas" is in
- *  the list only so that the refusal names both accepted extensions. */
-const assertLinkQueryPath = (path: string): void => {
+ *  the list only so that the refusal names both accepted extensions. The
+ *  queries below take any target the index stores, so the tool handlers run
+ *  this check, and a move of a non-markdown file reads its backlinks without it. */
+export const assertLinkQueryPath = (path: string): void => {
   if (isCanvasPath(path)) return
   assertPathHasExtension(path, [".md", ".canvas"])
 }
@@ -1556,14 +1558,15 @@ const createDailyNoteForwardRefCheck = (params: {
 }
 
 /** Returns notes and files that link TO the given path (incoming links /
- *  backlinks). A canvas appears as a backlink source when a link typed in
- *  one of its text cards resolves to the path, or a file card names it. */
+ *  backlinks), for any path the index stores as a target: a note, a canvas, an
+ *  image or any other file. A canvas appears as a backlink source when a link
+ *  typed in one of its text cards resolves to the path, or a file card names
+ *  it. */
 export const getBacklinks = (
   context: SearchQueryContext,
   params: { path: string },
   logger: Logger,
 ): BacklinkEntry[] => {
-  assertLinkQueryPath(params.path)
   // A source holds one row per link text, and two texts can reach one target.
   const sql = `
     SELECT DISTINCT l.source as path,
@@ -1607,7 +1610,6 @@ export const getOutgoingLinks = (
   params: { path: string; dailyNotesFolder?: string | null; dailyNotesFormat: string },
   logger: Logger,
 ): OutgoingLinkEntry[] => {
-  assertLinkQueryPath(params.path)
   // Left-join against both notes and non_md_files to classify each link target:
   // notes → kind "note", non_md_files → kind "file", neither → broken (defaults to "note").
   // DISTINCT lists a target once when two link texts in the source reach it;
