@@ -439,21 +439,21 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     TOOL_NAMES.VAULT_MOVE_FILE,
     {
       title: "Move File",
-      description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links and file cards showing the file. The file's bytes are unchanged.
+      description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links and file cards showing the file.
 
-Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" }).
+Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" })
 Example: vault_move_file({ old_path: "Scratch/board.canvas", new_path: "Boards/Roadmap.canvas", prune_empty_folders: true })
 
 When to use: Renaming or moving an image, PDF, canvas, Base or other file while every note that links it keeps working.${moveNoteRouting}
 
 Parameters:
-- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. A rename in place prunes nothing.
+- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store.
 
 Behavior:
 - A link is rewritten only when leaving it would break it or keep the old letter case after a rename, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
 - The moved file's own content is never edited: a moved canvas's own text-card links and self file card stay as they were.
 - Protected paths can be neither moved nor moved into: ${protectedPathsText}.
-- Another writer (Obsidian Sync, Obsidian, a shell) can change a file between the checks and the move; the last action wins.
+- Another writer (Obsidian Sync, Obsidian, a shell) can change a file while the move runs; the last action wins.
 
 Errors:
 - "destination exists: …" — this tool never overwrites; pick a free new_path.
@@ -463,7 +463,7 @@ Errors:
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
-- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas that could not be read or saved, and how to fix it; nothing was written.
+- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure carries the repair steps for that note's properties block.
 - "move aborted: could not write to …" — new_path could not be created; ask the vault's owner to fix the folder or disk.
 - "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the step that finishes the move.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
@@ -471,7 +471,7 @@ ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 
 Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.
 
-Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders.`,
+Returns: JSON with moved_to (the file's new vault-relative path), links_updated (count of link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders (count of empty parent folders removed; 0 unless prune_empty_folders is true).`,
       inputSchema: {
         old_path: z
           .string()
