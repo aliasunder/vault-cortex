@@ -180,6 +180,26 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
+/** Matches a name ending in ".md", in any letter case, followed by any run of
+ *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
+const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
+
+/** Refuses a name a write or a move would create when FAT and exFAT drives
+ *  would store it as a note, even on a filesystem that would keep the name as
+ *  given. The caller passes an existing entry's stored names only when the
+ *  final name does not exist yet; an existing name was judged by
+ *  assertNotMarkdownNote. The message takes a filesystem error's form, which
+ *  the path tools' "another filesystem error" entry covers. */
+export const assertNewNameNotSavedAsNote = (params: {
+  storedNames: string
+  path: string
+}): void => {
+  if (!SAVED_AS_NOTE_NAME_RE.test(params.storedNames)) return
+  throw new Error(
+    `EINVAL: "${params.path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+  )
+}
+
 const foldNamesForProtectedCheck = (path: string): string[] => {
   const names = toPlainSpaces(caseFoldPath(path)).split("/")
   return names.map((name) => name.trim())
@@ -456,7 +476,8 @@ export const atomicWriteFile = async (
 export const atomicWriteFileExclusive = async (
   params: {
     filePath: string
-    content: string
+    /** A string is saved as UTF-8; a Buffer is saved byte for byte. */
+    content: string | Buffer
     hardLinksSupported?: boolean
   },
   logger: Logger,

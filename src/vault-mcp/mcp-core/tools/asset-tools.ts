@@ -1,12 +1,18 @@
-/** Asset tool registration — reading, writing, deleting and discovering non-markdown vault files. */
+/** Asset tool registration — reading, writing, deleting, moving and discovering non-markdown vault files. */
 
 import { z } from "zod"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
-import { vaultFs, TRASH_NAME_SUFFIX_LIMIT } from "../../vault-operations/vault-filesystem.js"
+import {
+  resolveVaultRelativePath,
+  vaultFs,
+  TRASH_NAME_SUFFIX_LIMIT,
+} from "../../vault-operations/vault-filesystem.js"
 import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
+import { mover } from "../../vault-operations/mover.js"
+import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
@@ -411,6 +417,129 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
             ...(trashLocation ? { trashLocation } : {}),
           })
           return formatDeleteResult({ path, prunedFolderCount, trashLocation })
+        },
+      )
+    },
+  )
+
+  // Each remedy names its tool only while that tool is served.
+  const moveFileNotFoundRemedy = isToolEnabled("vault_list_files")
+    ? "verify the path with vault_list_files"
+    : "check the path's spelling and letter case"
+  const moveNoteRouting = whenToolEnabledText(
+    "vault_move_note",
+    " For .md notes use vault_move_note; both tools rewrite the same link forms.",
+  )
+  const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
+    ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
+    : "ask the vault's owner to move it in Obsidian"
+
+  registerTool(
+    TOOL_NAMES.VAULT_MOVE_FILE,
+    {
+      title: "Move File",
+      description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links and file cards showing the file. The file's bytes are unchanged.
+
+Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" }) — file an attachment under a descriptive name.
+Example: vault_move_file({ old_path: "Scratch/board.canvas", new_path: "Boards/Roadmap.canvas", prune_empty_folders: true })
+
+When to use: Renaming or moving an image, PDF, canvas, Base or other file while every note that links it keeps working.${moveNoteRouting}
+
+Parameters:
+- prune_empty_folders keeps a folder that holds any file, even a hidden .DS_Store. A rename in place prunes nothing.
+
+Behavior:
+- A link is rewritten only when leaving it would break it or keep the old letter case after a rename, so a bare ![[photo.png]] that stays unambiguous after a folder move is left alone.
+- The moved file's own content is never edited: a moved canvas's own text-card links and self file card stay as they were.
+- Protected paths can be neither moved nor moved into: ${protectedPathsText}.
+- Another writer (Obsidian Sync, Obsidian, a shell) can change a file between the checks and the move; the last action wins.
+
+Errors:
+- "destination exists: …" — this tool never overwrites; pick a free new_path.
+- "file not found: …" — old_path names no file (a folder is not a file); ${moveFileNotFoundRemedy}.
+- "source and destination are the same path" — pass a different new_path.
+- "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
+- "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
+${PATH_SAFETY_ERROR_ENTRY}
+- "concurrent write in progress" — a write is in flight; retry the move.
+- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas that could not be read or saved, and how to fix it; nothing was written.
+- "move aborted: could not write to …" — new_path could not be created; ask the vault's owner to fix the folder or disk.
+- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the step that finishes the move.
+${FILESYSTEM_ERROR_ENTRY}; nothing was written.
+- "[SqliteError]: …" — the index failed, nothing was written; the message says what to do.
+
+Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…), link text, and whether it carries the extension.
+
+Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders.`,
+      inputSchema: {
+        old_path: z
+          .string()
+          .min(1)
+          .describe(
+            'Current vault-relative path of the file, with its extension (e.g. "Inbox/photo.jpg"). Must NOT end in ".md" in any letter case. Use the exact letter case.',
+          ),
+        new_path: z
+          .string()
+          .min(1)
+          .describe(
+            'Destination vault-relative path with its extension (e.g. "reference/photo.jpg"). Must NOT end in ".md" in any letter case; parent folders are created as needed.',
+          ),
+        prune_empty_folders: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("When true, also remove parent folders the move leaves empty. Default false."),
+      },
+    },
+    async (
+      { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
+      extra,
+    ) => {
+      const reqLogger = sessionLogger.child({
+        requestId: extra.requestId,
+        tool: TOOL_NAMES.VAULT_MOVE_FILE,
+      })
+      reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
+      return safeHandler(
+        reqLogger,
+        async () => {
+          // Canonicalize before the index lookup so an aliased input (e.g.
+          // "A/../photo.png") still finds its backlinks; absolute input throws
+          // here. moveFile canonicalizes the paths as sent itself, so its
+          // refusals quote them as the caller wrote them.
+          const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
+          resolveVaultRelativePath({ vaultPath, notePath: newPath })
+          // The index stores links under the listed spelling, so an old_path
+          // in another letter case finds no backlinks here. moveFile's
+          // filesystem scan finds them after it switches to that spelling.
+          const backlinks = search.getBacklinks({ path: canonicalOldPath }, reqLogger)
+          const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
+            vaultFs.listNotes({ vaultPath }, reqLogger),
+            vaultFs.listAssets({ vaultPath }, reqLogger),
+            resolveEffectiveProtectedPaths({ config, vaultPath }, reqLogger),
+          ])
+          return mover.moveFile(
+            {
+              vaultPath,
+              oldPath,
+              newPath,
+              protectedPaths,
+              backlinkSources: backlinks.map((backlink) => backlink.path),
+              allNotePaths,
+              allAssetPaths,
+              pruneEmptyFolders,
+              windowsBindMount: config.windowsBindMount,
+            },
+            reqLogger,
+          )
+        },
+        (result) => {
+          reqLogger.info("tool_result", {
+            outcome: "moved",
+            linksUpdated: result.links_updated,
+            prunedFolderCount: result.pruned_empty_folders,
+          })
+          return JSON.stringify(result)
         },
       )
     },

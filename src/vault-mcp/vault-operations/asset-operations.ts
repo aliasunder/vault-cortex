@@ -4,6 +4,7 @@ import { getMeta, renderPageAsImage } from "unpdf"
 import type { PDFDocumentProxy } from "unpdf/pdfjs"
 import {
   atomicWriteFile,
+  assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
   filterVaultPathsByGlob,
@@ -470,15 +471,11 @@ const saveNewFile = async (
   }
 }
 
-/** Matches a name ending in ".md", in any letter case, followed by any run of
- *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
-const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
-
 /** Refuses a write judged by the names the path's entries are stored under,
  *  as writeAssetContent judges the path's spelling before the lock: a note, an
  *  image or a PDF, or content that would break the stored file's format. Also
- *  refuses a new file whose name SAVED_AS_NOTE_NAME_RE matches, even on a
- *  filesystem that would keep such a name as given. */
+ *  refuses a new file whose name FAT and exFAT drives would store as a note,
+ *  even on a filesystem that would keep such a name as given. */
 const assertStoredPathWritable = (params: {
   storedPath: StoredPath
   path: string
@@ -500,13 +497,8 @@ const assertStoredPathWritable = (params: {
   // save creates.
   const finalNameExists = identities.length === names.length
 
-  if (finalNameExists || !SAVED_AS_NOTE_NAME_RE.test(storedNames)) return
-
-  // The message takes a filesystem error's form, which the path tools'
-  // "another filesystem error" entry covers
-  throw new Error(
-    `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
-  )
+  if (finalNameExists) return
+  assertNewNameNotSavedAsNote({ storedNames, path })
 }
 
 /**
