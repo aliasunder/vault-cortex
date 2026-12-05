@@ -2734,6 +2734,7 @@ describe("vault_move_file error contracts", () => {
       ),
     )
     await expect(readVaultFile("Scratch/linked.txt")).resolves.toBe("linked\n")
+    await expect(readVaultFile("Scratch/moved.txt")).rejects.toThrow("ENOENT")
   })
 
   it.skipIf(runsAsRoot)(
@@ -2788,6 +2789,7 @@ describe("vault_move_file error contracts", () => {
       '{"nodes":[],"edges":[]}',
     )
     await expect(readVaultFile(sourcePath)).resolves.toBe(sourceContent)
+    await expect(readVaultFile("Scratch/Moved Tagged Target.canvas")).rejects.toThrow("ENOENT")
   })
 
   it.skipIf(runsAsRoot)("names both copies when the original cannot be removed", async () => {
@@ -5278,12 +5280,12 @@ describe("a damaged index row carries the index remedy", () => {
       content: [{ type: "text", text: `[SqliteError]: no such table: links. ${INDEX_REMEDY}` }],
       isError: true,
     })
-    const movedAway = await callTool({
+    const sourceAfter = await callTool({
       client: ownClient,
       name: "vault_read_file",
       args: { path: "test-data.txt", start_line: 1, limit: 1 },
     })
-    expect(movedAway.isError).toBeUndefined()
+    expect(sourceAfter.isError).toBeUndefined()
   }, 30_000)
 
   it("vault_search_by_tag over a tags column that is not JSON returns the SQLite error with the remedy", async () => {

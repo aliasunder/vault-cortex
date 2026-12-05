@@ -12502,6 +12502,36 @@ describe("canvas file content and links", () => {
       const backlinks = fileIndex.getBacklinks({ path: "Diagrams/arch.canvas" }, logger)
       expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/overview.md"])
     })
+
+    it("getBacklinks returns the sources of a file that is neither a note nor a canvas", () => {
+      // The file move reads an image's backlinks through this query; the
+      // link tools refuse such a path in their handlers instead.
+      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/trip.md",
+          rawContent: "# Trip\n\n![[photo.png]]\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/other.md",
+          rawContent: "# Other\n\n![[map.png]]\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+      fileIndex.upsertNonMdFile("assets/photo.png", 500)
+      fileIndex.upsertNonMdFile("assets/map.png", 500)
+
+      const backlinks = fileIndex.getBacklinks({ path: "assets/photo.png" }, logger)
+
+      expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/trip.md"])
+    })
   })
 
   describe("non-canvas files", () => {

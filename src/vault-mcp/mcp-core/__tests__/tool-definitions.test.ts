@@ -3396,9 +3396,12 @@ describe("vault_move_file handler", () => {
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
     const search = stubSearchIndex({ getBacklinks })
-    const moveCall = registerWithConfig({}, { vaultPath: tempVault, search }).find(
-      ([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE,
-    )
+    // Windows mode and pruning are both off by default, so the test turns
+    // them on to see the handler pass each setting through
+    const moveCall = registerWithConfig(
+      { WINDOWS_MODE: "true" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
 
     if (!moveCall) throw new Error("vault_move_file was not registered")
     const [, , moveHandler] = moveCall
@@ -3407,7 +3410,7 @@ describe("vault_move_file handler", () => {
       {
         old_path: "assets/../assets/photo.png",
         new_path: "pictures/kyoto.png",
-        prune_empty_folders: false,
+        prune_empty_folders: true,
       },
       mockExtra,
     )
@@ -3425,8 +3428,8 @@ describe("vault_move_file handler", () => {
         backlinkSources: ["Hub.md"],
         allNotePaths: ["Hub.md"],
         allAssetPaths: ["assets/photo.png"],
-        pruneEmptyFolders: false,
-        windowsBindMount: false,
+        pruneEmptyFolders: true,
+        windowsBindMount: true,
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare

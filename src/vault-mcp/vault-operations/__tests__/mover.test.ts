@@ -4952,7 +4952,7 @@ describe("moveNote — guards on the entry a path opens", () => {
   })
 })
 
-// \u2500\u2500 moveFile \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+// ── moveFile ────────────────────────────────────────────────────
 
 /** Bytes no text decoder keeps: a NUL, an invalid UTF-8 sequence (0xff 0xfe),
  *  a lone continuation byte and a byte-order mark, between ASCII runs. */
@@ -4960,7 +4960,7 @@ const BINARY_BYTES = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0xff, 0xfe, 0x80, 0xef, 0xbb, 0xbf, 0x41, 0x42, 0x00,
 ])
 
-describe("moveFile \u2014 the moved file's bytes", () => {
+describe("moveFile — the moved file's bytes", () => {
   it.each([
     { label: "an image", path: "assets/photo.png", newPath: "pictures/photo.png" },
     { label: "a PDF", path: "papers/report.pdf", newPath: "archive/report.pdf" },
@@ -4972,7 +4972,7 @@ describe("moveFile \u2014 the moved file's bytes", () => {
     const result = await moveFile({ oldPath: path, newPath })
 
     expect(await noteExists(path)).toBe(false)
-    expect((await readBytes(newPath)).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes(newPath)).toEqual(BINARY_BYTES)
     expect(result).toEqual({
       moved_to: newPath,
       links_updated: 0,
@@ -4984,6 +4984,12 @@ describe("moveFile \u2014 the moved file's bytes", () => {
   it("copies the bytes unchanged on a Windows-drive bind mount, where a hard link is unavailable", async () => {
     const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
+    // Every hard link fails, as across the Docker Desktop bridge, so the move
+    // succeeds only when Windows mode keeps it off the link route.
+    vi.mocked(link).mockImplementation(async () => {
+      throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
 
     await moveFile({
       oldPath: "assets/photo.png",
@@ -4992,7 +4998,7 @@ describe("moveFile \u2014 the moved file's bytes", () => {
     })
 
     expect(await noteExists("assets/photo.png")).toBe(false)
-    expect((await readBytes("pictures/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
   it("copies the bytes unchanged when the destination is on another filesystem", async () => {
@@ -5013,7 +5019,7 @@ describe("moveFile \u2014 the moved file's bytes", () => {
     await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
 
     expect(await noteExists("assets/photo.png")).toBe(false)
-    expect((await readBytes("pictures/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
   it("moves a symlinked file as the link itself", async () => {
@@ -5025,11 +5031,11 @@ describe("moveFile \u2014 the moved file's bytes", () => {
 
     expect(await noteExists("assets/alias.png")).toBe(false)
     expect((await lstat(join(vault, "assets/moved.png"))).isSymbolicLink()).toBe(true)
-    expect((await readBytes("assets/real.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
 })
 
-describe("moveFile \u2014 link rewriting", () => {
+describe("moveFile — link rewriting", () => {
   it("rewrites an embed to a renamed image to its exact new text", async () => {
     const { writeBytes, writeFixture, moveFile, readNote, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
@@ -5064,7 +5070,12 @@ describe("moveFile \u2014 link rewriting", () => {
     })
 
     expect(await readNote("Hub.md")).toBe("Open [[roadmap]].\n")
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "Boards/roadmap.canvas",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("rewrites a markdown image link, keeping its text and extension", async () => {
@@ -5079,7 +5090,12 @@ describe("moveFile \u2014 link rewriting", () => {
     })
 
     expect(await readNote("Trip.md")).toBe("![Kyoto](assets/kyoto.png)\n")
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "assets/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Trip.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("rewrites a relative link from a subfolder in its relative form", async () => {
@@ -5094,7 +5110,12 @@ describe("moveFile \u2014 link rewriting", () => {
     })
 
     expect(await readNote("Notes/Trip.md")).toBe("See [[../kyoto.png]].\n")
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Notes/Trip.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("rewrites a wikilink inside a property", async () => {
@@ -5109,7 +5130,12 @@ describe("moveFile \u2014 link rewriting", () => {
     })
 
     expect(await readNote("Trip.md")).toBe('---\ncover: "[[kyoto.png]]"\n---\nBody\n')
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "assets/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Trip.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("rewrites a Canvas text-card link and points its file card at the new path", async () => {
@@ -5151,7 +5177,52 @@ describe("moveFile \u2014 link rewriting", () => {
     const result = await moveFile({ oldPath: "assets/photo.png", newPath: "assets/kyoto.png" })
 
     expect(await readNote("Unindexed.md")).toBe("![x](assets/kyoto.png) and [[kyoto]]\n")
-    expect(result.updated_notes).toEqual(["Unindexed.md"])
+    expect(result).toEqual({
+      moved_to: "assets/kyoto.png",
+      links_updated: 2,
+      updated_notes: ["Unindexed.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("finds an unindexed source that names the file only by its stem", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    // The text holds "photo" but never "photo.png", so the scan's name filter
+    // must try the stem to read this note at all.
+    await writeFixture("Unindexed.md", "Only [[photo]] here.\n")
+
+    const result = await moveFile({ oldPath: "assets/photo.png", newPath: "assets/kyoto.png" })
+
+    expect(await readNote("Unindexed.md")).toBe("Only [[kyoto]] here.\n")
+    expect(result).toEqual({
+      moved_to: "assets/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Unindexed.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("works under the file listing's spelling when old_path is a case alias of it", async () => {
+    // The identity read sends the lowercase spelling to the stored file, as a
+    // case-insensitive mount would, so the reconciliation runs on every host.
+    const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote, noteExists } =
+      setupVault()
+    await writeBytes("Assets/Photo.png", BINARY_BYTES)
+    await writeFixture("Hub.md", "![[Photo.png]]\n")
+    stubLstatAliases(new Map([[join(vault, "assets/photo.png"), join(vault, "Assets/Photo.png")]]))
+
+    const result = await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/kyoto.png" })
+
+    expect(result).toEqual({
+      moved_to: "pictures/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await noteExists("Assets/Photo.png")).toBe(false)
+    expect(await readBytes("pictures/kyoto.png")).toEqual(BINARY_BYTES)
+    expect(await readNote("Hub.md")).toBe("![[kyoto.png]]\n")
   })
 
   it("leaves a bare embed alone on a folder move and rewrites a path-form link in the same note", async () => {
@@ -5167,7 +5238,12 @@ describe("moveFile \u2014 link rewriting", () => {
 
     expect(await noteExists("pictures/photo.png")).toBe(true)
     expect(await readNote("Trip.md")).toBe("Bare ![[photo.png]] and path [[pictures/photo.png]].\n")
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "pictures/photo.png",
+      links_updated: 1,
+      updated_notes: ["Trip.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("leaves a link to a note named like the file alone", async () => {
@@ -5183,11 +5259,16 @@ describe("moveFile \u2014 link rewriting", () => {
     })
 
     expect(await readNote("Hub.md")).toBe("Note [[photo]], file ![[kyoto.png]].\n")
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "assets/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
   })
 })
 
-describe("moveFile \u2014 a rename that changes the extension", () => {
+describe("moveFile — a rename that changes the extension", () => {
   it("rewrites a markdown link and a wikilink to the new extension", async () => {
     const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
     await writeBytes("A/photo.png", BINARY_BYTES)
@@ -5200,7 +5281,12 @@ describe("moveFile \u2014 a rename that changes the extension", () => {
     })
 
     expect(await readNote("Hub.md")).toBe("![x](B/photo.jpg) and ![[photo.jpg]] and [[photo]]\n")
-    expect(result.links_updated).toBe(2)
+    expect(result).toEqual({
+      moved_to: "B/photo.jpg",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
   })
 
   it("keeps a markdown link reaching the file when a note takes the extensionless name", async () => {
@@ -5216,11 +5302,16 @@ describe("moveFile \u2014 a rename that changes the extension", () => {
     })
 
     expect(await readNote("Hub.md")).toBe("![x](B/photo.jpg) and ![[B/photo.jpg]]\n")
-    expect(result.links_updated).toBe(2)
+    expect(result).toEqual({
+      moved_to: "B/photo.jpg",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
   })
 })
 
-describe("moveFile \u2014 case-only renames", () => {
+describe("moveFile — case-only renames", () => {
   /** Makes the lowercase spelling open the stored file, as a case-insensitive
    *  mount does, so the move takes the case-only branch on every host. */
   const stubCaseInsensitiveMount = (vault: string, aliasPath: string, storedPath: string): void => {
@@ -5235,8 +5326,19 @@ describe("moveFile \u2014 case-only renames", () => {
     const result = await moveFile({ oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" })
 
     expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
-    expect((await readBytes("Assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
-    expect(result.moved_to).toBe("Assets/photo.png")
+    expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
+    expect(result).toEqual({
+      moved_to: "Assets/photo.png",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    // On this case-sensitive host a link and an unlink would leave the same
+    // listing, so the rename call is what shows the in-place branch ran.
+    const oldFullPath = join(vault, "Assets/Photo.PNG")
+    const newFullPath = join(vault, "Assets/photo.png")
+    expect(rename).toHaveBeenCalledWith(oldFullPath, newFullPath)
+    expect(link).not.toHaveBeenCalledWith(oldFullPath, newFullPath)
   })
 
   it("rewrites links written in the old case and leaves links already in the new case", async () => {
@@ -5257,7 +5359,45 @@ describe("moveFile \u2014 case-only renames", () => {
     expect(await readNote("Folder/Source.md")).toBe(
       "Old ![[photo.png]], path ![[Assets/photo.png]], relative [[../Assets/photo.png]], new ![[photo.png]].\n",
     )
-    expect(result.links_updated).toBe(2)
+    expect(result).toEqual({
+      moved_to: "Assets/photo.png",
+      links_updated: 2,
+      updated_notes: ["Folder/Source.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("names the already-renamed file when a backlink write fails after a case-only rename", async () => {
+    const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote } = setupVault()
+    await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
+    stubCaseInsensitiveMount(vault, "Assets/photo.png", "Assets/Photo.PNG")
+    await writeFixture("Hub.md", "![[Photo.PNG]]\n")
+    const hubFullPath = join(vault, "Hub.md")
+    vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
+      if (writeParams.filePath === hubFullPath) {
+        throw new Error("ENOSPC: no space left")
+      }
+      const actualVaultFilesystem =
+        await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
+      return actualVaultFilesystem.atomicWriteFile(writeParams, writeLogger)
+    })
+    onTestFinished(() => vi.mocked(atomicWriteFile).mockRestore())
+
+    await expect(
+      moveFile({
+        oldPath: "Assets/Photo.PNG",
+        newPath: "Assets/photo.png",
+        backlinkSources: ["Hub.md"],
+      }),
+    ).rejects.toThrow(
+      new Error(
+        'move incomplete: failed updating "Hub.md" (0/1 sources written). ' +
+          'The file was already renamed to "Assets/photo.png"; update the remaining links directly.',
+      ),
+    )
+    expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
+    expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
+    expect(await readNote("Hub.md")).toBe("![[Photo.PNG]]\n")
   })
 
   it("refuses to rename a symlink onto the file it points at", async () => {
@@ -5268,7 +5408,7 @@ describe("moveFile \u2014 case-only renames", () => {
     await expect(
       moveFile({ oldPath: "Assets/photo.png", newPath: "Assets/Photo.PNG" }),
     ).rejects.toThrow(new Error('destination exists: "Assets/Photo.PNG"'))
-    expect((await readBytes("Assets/Photo.PNG")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("Assets/Photo.PNG")).toEqual(BINARY_BYTES)
     expect((await lstat(join(vault, "Assets/photo.png"))).isSymbolicLink()).toBe(true)
   })
 
@@ -5281,11 +5421,11 @@ describe("moveFile \u2014 case-only renames", () => {
       moveFile({ oldPath: "Assets/photo.png", newPath: "Assets/Photo.PNG" }),
     ).rejects.toThrow(new Error('destination exists: "Assets/Photo.PNG"'))
     expect((await readdir(join(vault, "Assets"))).toSorted()).toEqual(["Photo.PNG", "photo.png"])
-    expect((await readBytes("Assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
   })
 })
 
-describe("moveFile \u2014 refusals", () => {
+describe("moveFile — refusals", () => {
   it.each([
     {
       label: "a lowercase .md source",
@@ -5376,7 +5516,7 @@ describe("moveFile \u2014 refusals", () => {
     await expect(moveFile({ oldPath: "a.png", newPath: "b.png" })).rejects.toThrow(
       new Error('destination exists: "b.png"'),
     )
-    expect((await readBytes("a.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("a.png")).toEqual(BINARY_BYTES)
     expect((await readBytes("b.png")).toString()).toBe("other")
   })
 
@@ -5481,6 +5621,23 @@ describe("moveFile \u2014 refusals", () => {
     expect(await noteExists("moved.txt")).toBe(false)
   })
 
+  it("refuses a destination that is an alias of a note stored without .md", async () => {
+    // Only the identity read sees the alias, so without the check on the
+    // destination's stored names this stub's move would go through.
+    const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote, noteExists } =
+      setupVault()
+    await writeFixture("Plan.md", "# Plan\n")
+    await writeBytes("photo.png", BINARY_BYTES)
+    stubLstatAliases(new Map([[join(vault, "plan.txt"), join(vault, "Plan.md")]]))
+
+    await expect(moveFile({ oldPath: "photo.png", newPath: "plan.txt" })).rejects.toThrow(
+      new Error('not a file: "plan.txt" is a markdown note'),
+    )
+    expect(await readNote("Plan.md")).toBe("# Plan\n")
+    expect(await readBytes("photo.png")).toEqual(BINARY_BYTES)
+    expect(await noteExists("plan.txt")).toBe(false)
+  })
+
   it("rejects a concurrent write to the moved file while the move is in flight", async () => {
     const { vault, logger, writeBytes } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
@@ -5516,7 +5673,7 @@ describe("moveFile \u2014 refusals", () => {
   })
 })
 
-describe("moveFile \u2014 failures during the commit", () => {
+describe("moveFile — failures during the commit", () => {
   it("aborts before any write when the destination cannot be created", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
@@ -5530,7 +5687,7 @@ describe("moveFile \u2014 failures during the commit", () => {
     ).rejects.toThrow(
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
-    expect((await readBytes("assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
     expect(await noteExists("pictures/photo.png")).toBe(false)
     expect(await readdir(join(vault, "pictures"))).toEqual([])
   })
@@ -5559,11 +5716,11 @@ describe("moveFile \u2014 failures during the commit", () => {
     ).rejects.toThrow(
       new Error(
         'move incomplete: failed updating "Hub.md" (0/1 sources written). ' +
-          'Original not deleted \u2014 delete "pictures/kyoto.png", then re-run to finish.',
+          'Original not deleted — delete "pictures/kyoto.png", then re-run to finish.',
       ),
     )
-    expect((await readBytes("assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
-    expect((await readBytes("pictures/kyoto.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+    expect(await readBytes("pictures/kyoto.png")).toEqual(BINARY_BYTES)
     expect(await readNote("Hub.md")).toBe("![[photo.png]]\n")
   })
 
@@ -5587,12 +5744,12 @@ describe("moveFile \u2014 failures during the commit", () => {
         'move incomplete: "pictures/photo.png" written but could not delete "assets/photo.png". Delete "assets/photo.png" manually to finish.',
       ),
     )
-    expect((await readBytes("assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
-    expect((await readBytes("pictures/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 })
 
-describe("moveFile \u2014 a Windows-drive bind mount's publication window", () => {
+describe("moveFile — a Windows-drive bind mount's publication window", () => {
   /** Replaces the destination with another writer's bytes right after the
    *  exclusive writer reserves the name, as Obsidian Sync landing the same
    *  path in that instant would. */
@@ -5612,7 +5769,8 @@ describe("moveFile \u2014 a Windows-drive bind mount's publication window", () =
   it("publishes the moved bytes over a writer that replaced the reservation", async () => {
     const { vault, writeBytes, readBytes, moveFile } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    await stubWriterAfterReservation(join(vault, "pictures/photo.png"))
+    const destinationFullPath = join(vault, "pictures/photo.png")
+    await stubWriterAfterReservation(destinationFullPath)
 
     await moveFile({
       oldPath: "assets/photo.png",
@@ -5620,7 +5778,10 @@ describe("moveFile \u2014 a Windows-drive bind mount's publication window", () =
       windowsBindMount: true,
     })
 
-    expect((await readBytes("pictures/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    // The stub replaces the destination on exactly this call, so the call
+    // shows the other writer's bytes were there before the publication.
+    expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
   it("removes whatever sits at the destination when the rename over the reservation fails", async () => {
@@ -5647,12 +5808,13 @@ describe("moveFile \u2014 a Windows-drive bind mount's publication window", () =
     ).rejects.toThrow(
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
+    expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(await noteExists("pictures/photo.png")).toBe(false)
-    expect((await readBytes("assets/photo.png")).equals(BINARY_BYTES)).toBe(true)
+    expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
   })
 })
 
-describe("moveFile \u2014 empty-folder prune", () => {
+describe("moveFile — empty-folder prune", () => {
   it("removes the emptied source folder on request and reports it", async () => {
     const { writeBytes, moveFile, folderExists } = setupVault()
     await writeBytes("Inbox/photo.png", BINARY_BYTES)
@@ -5664,6 +5826,11 @@ describe("moveFile \u2014 empty-folder prune", () => {
     })
 
     expect(await folderExists("Inbox")).toBe(false)
-    expect(result.pruned_empty_folders).toBe(1)
+    expect(result).toEqual({
+      moved_to: "pictures/photo.png",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 1,
+    })
   })
 })
