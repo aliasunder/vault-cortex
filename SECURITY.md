@@ -148,7 +148,7 @@ mechanism-level detail.
   folders both ways, and never reads the file's bytes as text.
   `DISABLED_TOOLS=vault_move_file` removes the tool.
 - The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes and deletes
+  points to. Reads follow a visible symlink, and writes, moves and deletes
   follow a visible folder symlink, even into `.obsidian/`, into a protected
   folder or outside the vault. Creating a symlink requires direct filesystem
   access — no tool can create one, and anyone with that access can already
@@ -182,9 +182,9 @@ mechanism-level detail.
   reserve + rename fallback when hard links are unavailable (Windows-drive
   Docker bind mounts), to atomically create the destination — no
   check-then-write window
-- `moveNote` and `moveFile` read and plan every rewrite before writing anything;
-  existence checks run inside the lock so the vault state is stable
-  during the entire read-plan-write span
+- `moveNote` and `moveFile` read and plan every rewrite before writing
+  anything; existence checks run inside the lock so the vault state is
+  stable during the entire read-plan-write span
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink

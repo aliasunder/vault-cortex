@@ -287,9 +287,9 @@ exists.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  **Function count is irrelevant** — `mover` is essentially a
-  single-operation module and still exports a namespace; "it only has one
-  function" is not the named-export test. Stateful ones use a
+  **Function count is irrelevant** — `mover` exposes two wrappers over one
+  core and still exports a namespace; "it only has one function" is not the
+  named-export test. Stateful ones use a
   **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.
 - **Parser, small-helper, and config-reader modules** — the
@@ -967,7 +967,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   `vault_move_file` refuse `.md` in any letter case);
   `vaultFs.readAsset` rejects notes so the `.md` boundary stays one rule with
   two sides (notes → `vault_read_note`, everything else → `vault_read_file`,
-  and the same split for the write and delete tools). Error
+  and the same split for the write, delete and move tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
 - **A `\` in an input that opens a file is a folder separator,** as

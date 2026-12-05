@@ -323,12 +323,13 @@ For each install:
 ## Windows (Docker Desktop)
 
 Vault Cortex runs in a Linux container, so on Windows it reaches your vault through
-Docker Desktop's WSL2 bridge. Two things need a non-default code path across that
-bridge: live re-indexing (the file watcher's native filesystem events don't cross it)
-and the atomic hard-link write that the move tools and `vault_write_file` use to
-create a file (hard links aren't supported there). **Setting `WINDOWS_MODE=true`
-handles both** — the watcher switches to polling and that write becomes
-rename-based — so a vault on a `C:\` drive works out of the box:
+Docker Desktop's WSL2 bridge. Two things break across that bridge unless you set
+`WINDOWS_MODE`: live re-indexing stops (the file watcher's native filesystem events
+don't cross it), and creating a file by the atomic hard-link write that
+`vault_move_note`, `vault_move_file` and `vault_write_file` use fails (hard links
+aren't supported there), so a move or a new file is refused with an error.
+**Setting `WINDOWS_MODE=true` handles both** — the watcher switches to polling and
+that write becomes rename-based — so a vault on a `C:\` drive works out of the box:
 
 ```bash
 # in .env
@@ -367,9 +368,10 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 ## File Tools
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
-`vault_move_file`, `vault_list_files`) are enabled by default. Set `FILE_TOOLS_ENABLED=false` in
-your `.env` to hide them, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file`
-to keep reading files but turn off writing, deleting and moving them.
+`vault_move_file`, `vault_list_files`) are enabled by default. Set
+`FILE_TOOLS_ENABLED=false` in your `.env` to hide them, or
+`DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep
+reading files but turn off writing, deleting and moving them.
 
 ## Read-only mode
 

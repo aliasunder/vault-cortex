@@ -279,7 +279,7 @@ See [ARCHITECTURE.md → Tasks](./ARCHITECTURE.md#tasks) for the indexing model,
 
 ## Files
 
-Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it — linked, sized, readable, movable, deletable, and for text formats writable, each in the form an agent can use:
+Your notes embed screenshots, reference architecture diagrams, and link out to canvases and data files — but to an agent reading markdown, `![[diagram.png]]` is just text. Vault Cortex treats files as part of the vault rather than clutter around it — linked, sized, readable, deletable, movable, and for text formats writable, each in the form an agent can use:
 
 - **Images** — the image itself, not the filename. Screenshots and diagrams are downscaled and recompressed server-side when they exceed what MCP clients accept, so even a phone session can look at a 5MB architecture diagram
 - **Canvases** — a [Canvas](https://help.obsidian.md/canvas) board arrives as a readable outline: its groups, each card's content in reading order, and the connections between them. Canvas content is full-text searchable, and both the links typed in its cards and the files placed on the board appear in the link graph — backlinks, outgoing links and orphans work just like note-to-note links. The exact JSON source is one flag away when full fidelity matters
@@ -294,7 +294,10 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
   - "Move to Obsidian trash" moves it to `.trash/` and keeps it there until you empty the folder
   - "Permanently delete" removes it for good
   - With Obsidian Sync (the remote image), the server skips the setting: the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
-- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Every wikilink, embed, markdown link, property link and Canvas card that pointed at it is rewritten to the new path, as when you rename a file in Obsidian; the file's bytes are untouched, a move onto an existing file is refused rather than overwriting it, and the protected folders (`PROTECTED_PATHS`) refuse moves out of or into them
+- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Every wikilink, embed, markdown link, property link and Canvas card that pointed at it still reaches it, as when you rename a file in Obsidian:
+  - the file's bytes are untouched
+  - a move onto an existing file is refused rather than overwriting it
+  - the protected folders (`PROTECTED_PATHS`) refuse moves out of or into them
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep reading files but turn off writing, deleting and moving them.
 
@@ -339,7 +342,7 @@ See [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) for the image pipeline,
 | **Files**       | `vault_read_file`            | Read a non-markdown file — images delivered as images, canvases as readable outlines                                         |
 |                 | `vault_write_file`           | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first                                   |
 |                 | `vault_delete_file`          | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
-|                 | `vault_move_file`            | Move or rename a non-markdown file, rewriting links and Canvas cards across the vault                                        |
+|                 | `vault_move_file`            | Move or rename a non-markdown file, rewriting links across the vault                                                         |
 |                 | `vault_list_files`           | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob             |
 | **Daily Notes** | `vault_get_daily_note`       | Today's (or any date's) daily note                                                                                           |
 
@@ -448,12 +451,12 @@ You can set one or both — a set value always wins over the config file. A valu
 
 Vault Cortex writes to personal notes — the file safety layer is built to prevent corruption, not just errors.
 
-- **Atomic writes** — every file write stages to a temp file, then renames. Readers never see a partial or 0-byte note. Exclusive creates use `link()` (POSIX no-clobber) to close the TOCTOU window on moves.
+- **Atomic writes** — every file write stages to a temp file, then renames. Readers never see a partial or 0-byte note. Exclusive creates use `link()` (POSIX no-clobber) to close the TOCTOU window on moves and new files.
 - **Per-file mutex** — concurrent MCP tool calls serialize or fail-fast per file. Moves lock the source, destination, and every backlink source as one unit.
 - **Body edits keep properties as written** — editing a note's body leaves its properties (the `---` block Obsidian shows as Properties) as they were, comments included.
 - **Property rewrites refuse what they can't keep** — `vault_update_properties`, a `vault_write_note` overwrite, the task tools and a move that changes a link inside the block rewrite the block: every property and value stays, YAML comments are dropped, and the formatting may change. A rewrite is refused, leaving the note unchanged, when the block is invalid YAML, is a list or a single value instead of `key: value` properties, or holds a value with an explicit tag such as `!!str`; the error says how to repair it.
 - **Notes with broken properties stay usable** — search treats a note whose properties are invalid YAML as having none, as Obsidian does. The note still shows in search and task lists, its body links still count as backlinks, and you can read, edit and move it with the block left as written. The server log flags it for repair.
-- **Path traversal blocked** — every path is resolved then prefix-checked. Protected-path deletion is refused after normalization. Memory file names reject separators at the boundary.
+- **Path traversal blocked** — every path is resolved then prefix-checked. Protected-path deletes and moves are refused after normalization. Memory file names reject separators at the boundary.
 - **Hidden paths are off-limits** — files and folders starting with a dot (`.obsidian/`, `.trash/`) never appear in listings or search, and any tool call that targets one directly is rejected, matching Obsidian. Plugin configs and their API keys stay out of reach.
 - **Without Obsidian Sync, deletes honor Obsidian's trash setting** — with "Deleted files" at Obsidian's default "Move to system trash" or at "Move to Obsidian trash", a deleted note or file moves to `.trash/` inside the vault instead of being removed (a container has no system trash; `.trash/` is Obsidian's own fallback for that). "Permanently delete" removes it for good.
 - **With Obsidian Sync, deletes are permanent** — the server skips the trash setting because `.trash/` never syncs; the delete reaches every device, and recovery is Sync's version history.

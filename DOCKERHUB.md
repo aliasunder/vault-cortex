@@ -98,7 +98,7 @@ See the [full Quick Start guide](https://github.com/aliasunder/vault-cortex#quic
 | **Files** | `vault_read_file` | Read a non-markdown file — images delivered as images, canvases as readable outlines |
 |  | `vault_write_file` | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first |
 |  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
-|  | `vault_move_file` | Move or rename a non-markdown file, rewriting links and Canvas cards across the vault |
+|  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
 | **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note |
 
