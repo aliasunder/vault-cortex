@@ -325,7 +325,7 @@ For each install:
 Vault Cortex runs in a Linux container, so on Windows it reaches your vault through
 Docker Desktop's WSL2 bridge. Two things need a non-default code path across that
 bridge: live re-indexing (the file watcher's native filesystem events don't cross it)
-and the atomic hard-link write that `vault_move_note` and `vault_write_file` use to
+and the atomic hard-link write that the move tools and `vault_write_file` use to
 create a file (hard links aren't supported there). **Setting `WINDOWS_MODE=true`
 handles both** — the watcher switches to polling and that write becomes
 rename-based — so a vault on a `C:\` drive works out of the box:
