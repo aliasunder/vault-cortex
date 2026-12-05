@@ -9,6 +9,9 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 
 const MODEL_NAME = "Xenova/bge-small-en-v1.5"
+// The Hub commit the model's files load from, so every install runs the same weights.
+// transformers.js still reads `main` to choose which files to fetch.
+const MODEL_REVISION = "ea104dacec62c0de699686887e3f920caeb4f3e3"
 
 /** MODEL_NAME's vector width; search-index.ts's vec0 tables declare it as `float[384]`. */
 export const EMBEDDING_DIMENSIONS = 384
@@ -37,6 +40,7 @@ export const createEmbedder = (logger: Logger) => {
         const startMs = performance.now()
         const { pipeline } = await import("@huggingface/transformers")
         const instance = await pipeline("feature-extraction", MODEL_NAME, {
+          revision: MODEL_REVISION,
           dtype: "q8",
           // Pin ONNX to 1 thread — bge-small-en-v1.5 Q8 is too small for
           // intra-op parallelism to offset thread dispatch overhead, and the
