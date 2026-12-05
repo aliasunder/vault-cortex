@@ -423,9 +423,6 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
   )
 
   // Each remedy names its tool only while that tool is served.
-  const moveFileNotFoundRemedy = isToolEnabled("vault_list_files")
-    ? "verify the path with vault_list_files"
-    : "check the path's spelling and letter case"
   const moveNoteRouting = whenToolEnabledText(
     "vault_move_note",
     " For .md notes use vault_move_note; both tools rewrite the same link forms.",
@@ -456,7 +453,7 @@ Behavior:
 
 Errors:
 - "destination exists: …" — this tool never overwrites; pick a free new_path.
-- "file not found: …" — old_path names no file (a folder is not a file); ${moveFileNotFoundRemedy}.
+- "file not found: …" — old_path names no file (a folder is not a file); ${fileNotFoundRemedy}.
 - "source and destination are the same path" — pass a different new_path.
 - "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
@@ -508,7 +505,11 @@ Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated
           // here. moveFile canonicalizes the paths as sent itself, so its
           // refusals quote them as the caller wrote them.
           const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
+
+          // Called only for its refusal, so an absolute or escaping new_path
+          // fails before the index lookup and the vault listings run.
           resolveVaultRelativePath({ vaultPath, notePath: newPath })
+
           // The index stores links under the listed spelling, so an old_path
           // in another letter case finds no backlinks here. moveFile's
           // filesystem scan finds them after it switches to that spelling.

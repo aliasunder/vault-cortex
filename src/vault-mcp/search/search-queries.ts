@@ -1597,9 +1597,10 @@ export const getBacklinks = (
 /** Returns notes and files that the given path links TO (outgoing links).
  *  Each entry carries a `kind` discriminator: "note" for .md targets,
  *  "file" for resolved non-markdown files (.canvas, .base, images, etc.),
- *  defaulting to "note" for unresolved (broken) links. Accepts both
- *  .md and .canvas paths. A canvas's outgoing links are the links typed in its
- *  text cards and the exact paths its file cards name.
+ *  defaulting to "note" for unresolved (broken) links. Its tool handler
+ *  limits the path to a note or a canvas (assertLinkQueryPath). A canvas's
+ *  outgoing links are the links typed in its text cards and the exact paths
+ *  its file cards name.
  *  A broken link to a daily note not yet created, as
  *  createDailyNoteForwardRefCheck defines it, is flagged
  *  daily_note_forward_ref. dailyNotesFolder is readDailyNotesConfig's

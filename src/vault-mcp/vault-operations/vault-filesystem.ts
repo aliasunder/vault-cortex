@@ -184,17 +184,19 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
  *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
 const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
 
-/** Refuses a name a write or a move would create when FAT and exFAT drives
- *  would store it as a note, even on a filesystem that would keep the name as
- *  given. The caller passes an existing entry's stored names only when the
- *  final name does not exist yet; an existing name was judged by
- *  assertNotMarkdownNote. The message takes a filesystem error's form, which
- *  the path tools' "another filesystem error" entry covers. */
+/** Refuses a path whose final name, once a write or a move creates it, FAT and
+ *  exFAT drives would store as a note: those drives drop trailing dots and
+ *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
+ *  filesystem that would keep the name as given.
+ *  - Call it only for a final name that does not exist yet; an existing name
+ *    is judged by assertNotMarkdownNote.
+ *  - The message takes a filesystem error's form, which the path tools'
+ *    "another filesystem error" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
-  storedNames: string
+  createdPath: string
   path: string
 }): void => {
-  if (!SAVED_AS_NOTE_NAME_RE.test(params.storedNames)) return
+  if (!SAVED_AS_NOTE_NAME_RE.test(params.createdPath)) return
   throw new Error(
     `EINVAL: "${params.path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
   )
@@ -485,7 +487,7 @@ export const atomicWriteFileExclusive = async (
   const tmpPath = tempSavePath(params.filePath)
   const hardLinksSupported = params.hardLinksSupported ?? true
   try {
-    await writeFile(tmpPath, params.content, "utf8")
+    await writeFile(tmpPath, params.content)
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)
@@ -1075,7 +1077,7 @@ const deleteCanonicalPath = async (
   const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
   // Locked so a concurrent write to the path (a note patch or replace, a file
   // overwrite) can't recreate it via its atomic-rename write after the unlink,
-  // and so a delete throws while a note move holds this path — the lock fails
+  // and so a delete throws while a move holds this path — the lock fails
   // fast, it never waits.
   return withExclusiveFileLock(fullPath, async () => {
     // The checks above read the path's spelling. A mount can open a hidden or
@@ -1090,7 +1092,7 @@ const deleteCanonicalPath = async (
 
     if (opensProtectedEntry) throw new Error(`cannot delete protected path "${canonicalPath}"`)
 
-    // The existence check runs inside the lock, mirroring moveNote, so a
+    // The existence check runs inside the lock, mirroring the mover, so a
     // missing entry fails with the "not found" error the tool documents
     // instead of Node's ENOENT text. Only a file is deletable: a folder or a
     // broken symlink at the path is reported as not found, as readNote and
@@ -1348,8 +1350,8 @@ const listNotes = async (
 }
 
 /** Lists non-.md files (assets — images, canvases, PDFs, …) under a folder
- *  (or the vault root). Same walk as listNotes, without its glob; moveNote
- *  resolves asset links inside a moved note against the vault-wide result. */
+ *  (or the vault root). Same walk as listNotes, without its glob; both move
+ *  tools resolve file links against the vault-wide result. */
 const listAssets = async (
   params: { vaultPath: string; folder?: string | undefined },
   logger: Logger,

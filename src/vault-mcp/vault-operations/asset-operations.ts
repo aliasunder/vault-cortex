@@ -498,7 +498,7 @@ const assertStoredPathWritable = (params: {
   const finalNameExists = identities.length === names.length
 
   if (finalNameExists) return
-  assertNewNameNotSavedAsNote({ storedNames, path })
+  assertNewNameNotSavedAsNote({ createdPath: storedNames, path })
 }
 
 /**
