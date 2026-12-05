@@ -40,7 +40,7 @@ const describeSystemErrorRemedy = (error: SystemError): string => {
       // Any other ENOTDIR or EEXIST means a folder in the path changed between
       // two steps of the call:
       // - reads treat ENOTDIR as no file (utils/fs.ts);
-      // - every exclusive create catches its EEXIST: note-mover.ts and
+      // - every exclusive create catches its EEXIST: mover.ts and
       //   saveNewFile in asset-operations.ts around atomicWriteFileExclusive,
       //   and claimTrashTarget in vault-filesystem.ts.
       return CHANGED_DURING_CALL_REMEDY

@@ -11,7 +11,7 @@ import {
 import { mkdtempSync } from "node:fs"
 import { basename, join, dirname } from "node:path"
 import { tmpdir } from "node:os"
-import { noteMover } from "../note-mover.js"
+import { mover } from "../mover.js"
 import { links } from "../../obsidian-markdown/links.js"
 import { vaultFs, atomicWriteFile } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
@@ -59,7 +59,7 @@ const createLoggerMock = (): Logger => {
  *  the test finishes — plus a per-test logger mock and helpers bound to them. Each
  *  test calls this for its own vault, so there is no shared mutable state. */
 const setupVault = () => {
-  const vault = mkdtempSync(join(tmpdir(), "note-mover-test-"))
+  const vault = mkdtempSync(join(tmpdir(), "mover-test-"))
   onTestFinished(() => rm(vault, { recursive: true, force: true }))
   const logger = createLoggerMock()
 
@@ -84,7 +84,7 @@ const setupVault = () => {
   const folderExists = (path: string): Promise<boolean> => noteExists(path)
 
   /** Moves a note, snapshotting the pre-move path lists the way the tool does.
-   *  Named params mirror noteMover.moveNote so call sites are self-describing;
+   *  Named params mirror mover.moveNote so call sites are self-describing;
    *  vault plumbing and the defaults (no backlink sources, no pruning, no
    *  Windows mode) are filled in here. */
   const moveNote = async (params: {
@@ -94,7 +94,7 @@ const setupVault = () => {
     pruneEmptyFolders?: boolean
     windowsBindMount?: boolean
   }) =>
-    noteMover.moveNote(
+    mover.moveNote(
       {
         vaultPath: vault,
         oldPath: params.oldPath,
@@ -4143,8 +4143,8 @@ describe("moveNote — concurrent write locking", () => {
     backlinkSources: string[]
     allNotePaths: string[]
     allAssetPaths?: string[]
-  }): ReturnType<typeof noteMover.moveNote> => {
-    const movePromise = noteMover.moveNote(
+  }): ReturnType<typeof mover.moveNote> => {
+    const movePromise = mover.moveNote(
       {
         vaultPath: params.vault,
         oldPath: params.oldPath,
@@ -4596,7 +4596,7 @@ describe("moveNote — filesystem backlink verification", () => {
     // Call moveNote directly with allNotePaths including "Ghost.md" — a path
     // that doesn't exist on disk. The filesystem scan will try to read it,
     // fail with ENOENT, log a warning, and skip it without aborting.
-    const result = await noteMover.moveNote(
+    const result = await mover.moveNote(
       {
         vaultPath: vault,
         oldPath: "Foo.md",
@@ -4734,7 +4734,7 @@ describe("moveNote — filesystem backlink verification", () => {
  * deadline's SIGKILL fails the test instead of hanging the suite.
  */
 const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
-  const noteMoverUrl = new URL("../note-mover.ts", import.meta.url).href
+  const moverUrl = new URL("../mover.ts", import.meta.url).href
   const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
 
   return runScriptInChild(
@@ -4742,13 +4742,13 @@ const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
       import { mkdtemp, rm } from "node:fs/promises";
       import { tmpdir } from "node:os";
       import { join } from "node:path";
-      import { noteMover } from ${JSON.stringify(noteMoverUrl)};
+      import { mover } from ${JSON.stringify(moverUrl)};
       import { logger } from ${JSON.stringify(loggerUrl)};
       const vaultPath = await mkdtemp(join(tmpdir(), "move-long-path-"));
       const paddedPath = "a".repeat(500000) + "/b/..".repeat(500000) + "/x.md";
       const paddedOld = ${JSON.stringify(paddedSide)} === "old path";
       try {
-        await noteMover.moveNote({
+        await mover.moveNote({
           vaultPath,
           oldPath: paddedOld ? paddedPath : "x.md",
           newPath: paddedOld ? "y.md" : paddedPath,

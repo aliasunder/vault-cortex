@@ -1425,6 +1425,6 @@ const moveNote = async (
   }
 }
 
-export const noteMover = {
+export const mover = {
   moveNote,
 }

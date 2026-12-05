@@ -95,7 +95,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax, batched-text
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
+    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
@@ -147,7 +147,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
     `task-format-config.ts` falls back to emoji.
 - **`vault-operations/`** — everything that reads/writes the vault.
   `vault-filesystem.ts` is the base I/O primitive (atomic writes, path-safety,
-  read/list/delete); `vault-patcher`, `note-mover`, `memory-store`, and
+  read/list/delete); `vault-patcher`, `mover`, `memory-store`, and
   `daily-notes` are use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
@@ -285,9 +285,9 @@ exists.
 - **Operation / data-layer modules** — anything that performs vault or index
   operations — export a **single namespace object** so call sites self-document
   which module an operation belongs to: `vaultFs.readNote(…)`,
-  `vaultPatcher.patchNote(…)`, `noteMover.moveNote(…)`,
+  `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  **Function count is irrelevant** — `noteMover` is essentially a
+  **Function count is irrelevant** — `mover` is essentially a
   single-operation module and still exports a namespace; "it only has one
   function" is not the named-export test. Stateful ones use a
   **factory-closure** returning that object (`createSearchIndex`,
@@ -392,7 +392,7 @@ root logger (src/logger.ts)
   `RequestHandlerExtra`) + `tool` name (from the shared `TOOL_NAMES`
   constant in `tool-registry.ts`)
 - Data-layer functions (`vault-filesystem`, `vault-patcher`,
-  `note-mover`, `memory-store`, `search-index`) take the logger as a
+  `mover`, `memory-store`, `search-index`) take the logger as a
   **required** second argument (two-arg pattern: `(params, logger)`)
 - Background modules (`file-watcher`) take the logger the same way,
   through their entry point. Startup wiring in `server.ts` has no

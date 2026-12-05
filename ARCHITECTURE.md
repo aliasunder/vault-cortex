@@ -1490,7 +1490,7 @@ Docker hardening, and durability seatbelts above.
   (fail-fast) rejects immediately if a write is in progress — used by
   patch/replace/write where callers work from stale state.
   `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all
-  locks in one synchronous tick — used by note-mover, which must lock the
+  locks in one synchronous tick — used by the mover, which must lock the
   source, destination, and every backlink source for the whole
   read-plan-write span. The trash move and the cleanup in
   `trash-sweeper.ts` share one serializing key for the whole `.trash/`
@@ -1520,7 +1520,7 @@ Docker hardening, and durability seatbelts above.
     `system`; a file that exists but cannot be read or parsed refuses the
     delete, because a `system` fallback could let the sweep remove a note
     the user set to keep.
-- **Verify-then-preflight-then-commit move** (`note-mover.ts`): under the
+- **Verify-then-preflight-then-commit move** (`mover.ts`): under the
   lock, `moveNote` first scans notes and Canvas files for backlinks the
   search index missed (closing a lag race). The scan skips a file it
   cannot read, or a Canvas file whose JSON it cannot parse, with a

@@ -690,7 +690,7 @@ const buildAssetListing = async (
 }
 
 /** The asset operations surface — one namespace for the grouped read/write/browse
- *  functionality, matching the folder's operation modules (noteMover,
+ *  functionality, matching the folder's operation modules (mover,
  *  vaultPatcher, taskMutations). */
 export const assetOperations = {
   readAssetContent,

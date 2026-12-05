@@ -121,7 +121,7 @@ const rawTagsIn = (reply: WorkerReply): string[] => {
 
 /**
  * The links a reply stores, links first, then embeds, each as `a.md#heading`:
- * the `obsidian` field of the rows in links.test.ts and note-mover.test.ts.
+ * the `obsidian` field of the rows in links.test.ts and mover.test.ts.
  */
 export const storedLinksIn = (reply: WorkerReply): string[] => {
   const entries = [...(reply?.links ?? []), ...(reply?.embeds ?? [])]

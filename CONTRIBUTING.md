@@ -444,17 +444,17 @@ Obsidian ships a new release:
 5. Re-record the link vectors, whose `obsidian` field holds the links
    Obsidian stored for each row's text:
    1. Put each row's text in a JSON array: `input` in `links.test.ts`,
-      `written` in `note-mover.test.ts`.
+      `written` in `mover.test.ts`.
    2. Run `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>` and copy
       each `storedLinks` answer into its row's `obsidian` field.
    3. Run
-      `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/links.test.ts src/vault-mcp/vault-operations/__tests__/note-mover.test.ts`.
+      `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/links.test.ts src/vault-mcp/vault-operations/__tests__/mover.test.ts`.
    4. Fix each failing row:
       - a `links.test.ts` row whose `expected` no longer follows from its
         `obsidian` answer: set `expected` to the targets that answer gives,
         then fix the scanner in `links.ts` until the row's extraction test
         passes;
-      - a `note-mover.test.ts` row where Obsidian no longer stores the moved
+      - a `mover.test.ts` row where Obsidian no longer stores the moved
         path for each written link: fix `encodeMarkdownDestination` in
         `links.ts`, then re-record the row's `written` text.
 
