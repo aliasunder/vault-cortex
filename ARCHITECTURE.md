@@ -231,10 +231,10 @@ To remove a single entry from a memory file, use `vault_delete_memory`.
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it while a spelling without one still reaches the file
 - **Stored spellings:** the rewritten links always name the path the filesystem lists (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
   - a case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the file takes the ordinary move and its destination check;
-  - a source, or an existing destination folder, whose stored spelling differs from the one sent beyond letter case is refused
+  - a source whose stored spelling differs from the one sent beyond letter case is refused, and so is an existing destination folder whose stored spelling differs in any way, letter case included
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 

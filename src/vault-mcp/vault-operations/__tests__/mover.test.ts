@@ -5564,6 +5564,18 @@ describe("moveFile — refusals", () => {
     expect(await noteExists("pictures/photo.png")).toBe(false)
   })
 
+  it("reports a missing source under an aliased folder as a file not found", async () => {
+    const { vault, writeBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    stubLstatAliases(new Map([[join(vault, "alias-of-assets"), join(vault, "assets")]]))
+
+    await expect(
+      moveFile({ oldPath: "alias-of-assets/missing.png", newPath: "pictures/missing.png" }),
+    ).rejects.toThrow(new Error('file not found: "alias-of-assets/missing.png"'))
+    expect(await noteExists("assets/photo.png")).toBe(true)
+    expect(await noteExists("pictures/missing.png")).toBe(false)
+  })
+
   it("refuses a destination folder stored under another name beyond the case fold", async () => {
     const { vault, writeBytes, moveFile, noteExists } = setupVault()
     await writeBytes("inbox/photo.png", BINARY_BYTES)

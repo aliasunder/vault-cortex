@@ -5,8 +5,8 @@
  *  except around Templater expressions, which only the indexer blanks:
  *  - the indexer skips a link inside one;
  *  - the rewriter rewrites a link inside one only in the moved note and in a
- *    note that also links to the moved note outside one, because its backlink scan reads
- *    links as the indexer does.
+ *    note that also links to the moved note or file outside one, because its
+ *    backlink scan reads links as the indexer does.
  *
  *  How it comes together — building blocks first, orchestrator last:
  *    1. Target classification — decides IF a link needs rewriting and what form
@@ -870,18 +870,18 @@ const readGuardedStoredPaths = async (params: {
   return { oldStoredPath, newStoredPath }
 }
 
-/** The refusal for a spelling that opens an entry stored under another name
- *  the case fold does not reach (a character the filesystem ignores in
- *  names, a trailing dot a mount drops). The message takes a filesystem
- *  error's form, which the path tools' "another filesystem error" entry
- *  covers. */
+/** The refusal for a spelling that opens an entry stored under another name:
+ *  a character the filesystem ignores in names, a trailing dot a mount drops,
+ *  or, for a destination folder, letter case as well. The message takes a
+ *  filesystem error's form, which the path tools' "another filesystem error"
+ *  entry covers. */
 const storedUnderAnotherNameMessage = (params: { path: string; storedPath: string }): string => {
   return `ENOENT: "${params.path}" is stored as "${params.storedPath}"; use the spelling a listing returns`
 }
 
-/** Refuses a move whose source, or whose destination's existing parent
- *  folders, are stored under names other than the ones the move works with.
- *  The path lists, the backlink scan and every rewritten link carry the
+/** Refuses a move whose existing source, or whose destination's existing
+ *  parent folders, are stored under names other than the ones the move works
+ *  with. The path lists, the backlink scan and every rewritten link carry the
  *  working spelling, so a source or a destination folder opened through an
  *  alias beyond the case fold would move the entry under its stored name
  *  while the links pointed at the alias. The destination's final name is the
@@ -894,9 +894,14 @@ const assertMoveWorksWithStoredSpellings = (params: {
   newPath: string
   newStoredPath: StoredPath
 }): void => {
-  const storedOldPath = params.oldStoredPath.names.join("/")
+  const { names: oldStoredNames, identities: oldStoredIdentities } = params.oldStoredPath
+  const storedOldPath = oldStoredNames.join("/")
+  // A missing source has no stored name, only the requested names past its
+  // last existing folder, so the not-found check reports it instead.
+  const sourceExists = oldStoredIdentities.length === oldStoredNames.length
+  const sourceStoredElsewhere = sourceExists && storedOldPath !== params.oldPath
 
-  if (storedOldPath !== params.oldPath) {
+  if (sourceStoredElsewhere) {
     throw new Error(
       storedUnderAnotherNameMessage({ path: params.canonicalOldPath, storedPath: storedOldPath }),
     )
@@ -1399,7 +1404,7 @@ const moveNoteOrFile = async (
     })
     // Dedupe by resolved path — duplicate or alias spellings of the same
     // file must not produce two rewrite plans (double writes, over-counted
-    // links_updated). The moved note is excluded by resolved path too, so an
+    // links_updated). The moved path is excluded by resolved path too, so an
     // alias of old_path can't slip in as a backlink source and receive a
     // wrong-context rewrite.
     const backlinkSourcesByFullPath = new Map(
