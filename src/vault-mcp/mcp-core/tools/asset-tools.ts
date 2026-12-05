@@ -425,7 +425,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
   // Each remedy names its tool only while that tool is served.
   const moveNoteRouting = whenToolEnabledText(
     "vault_move_note",
-    " For .md notes use vault_move_note; both tools rewrite the same link forms.",
+    " For .md notes use vault_move_note.",
   )
   const moveMarkdownNoteRemedy = isToolEnabled("vault_move_note")
     ? "move a note with vault_move_note, and ask the vault's owner to move a .MD file in Obsidian"
@@ -437,7 +437,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
       title: "Move File",
       description: `Move or rename a non-markdown file and rewrite every link to it across the vault, like Obsidian's rename: [[wikilinks]], ![[embeds]], [markdown](links.png), wikilinks in properties, and Canvas text-card links and file cards showing the file. The file's bytes are unchanged.
 
-Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" }) — file an attachment under a descriptive name.
+Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" }).
 Example: vault_move_file({ old_path: "Scratch/board.canvas", new_path: "Boards/Roadmap.canvas", prune_empty_folders: true })
 
 When to use: Renaming or moving an image, PDF, canvas, Base or other file while every note that links it keeps working.${moveNoteRouting}
@@ -465,7 +465,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 - "[SqliteError]: …" — the index failed, nothing was written; the message says what to do.
 
-Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…), link text, and whether it carries the extension.
+Obsidian syntax: Link rewrites keep each link's form — embed marker (!), heading anchor (#…), alias (|…) and link text; a link without the extension keeps that spelling while it still reaches the file.
 
 Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated_notes (sorted paths of the notes and Canvas files edited), and pruned_empty_folders.`,
       inputSchema: {
@@ -479,7 +479,7 @@ Returns: JSON with moved_to, links_updated (link occurrences rewritten), updated
           .string()
           .min(1)
           .describe(
-            'Destination vault-relative path with its extension (e.g. "reference/photo.jpg"). Must NOT end in ".md" in any letter case; parent folders are created as needed.',
+            'Destination vault-relative path with its extension (e.g. "reference/photo.jpg"). Must NOT end in ".md" in any letter case; parent folders are created as needed. Use the exact letter case of existing folders.',
           ),
         prune_empty_folders: z
           .boolean()

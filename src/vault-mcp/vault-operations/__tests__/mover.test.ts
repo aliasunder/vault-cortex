@@ -5576,7 +5576,7 @@ describe("moveFile — refusals", () => {
     expect(await noteExists("pictures/missing.png")).toBe(false)
   })
 
-  it("refuses a destination folder stored under another name beyond the case fold", async () => {
+  it("refuses a destination folder stored under another spelling, letter case included", async () => {
     const { vault, writeBytes, moveFile, noteExists } = setupVault()
     await writeBytes("inbox/photo.png", BINARY_BYTES)
     await writeBytes("assets/other.png", BINARY_BYTES)
