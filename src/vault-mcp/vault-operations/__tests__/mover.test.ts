@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import {
+  chmod,
   rm,
   writeFile,
   mkdir,
@@ -5020,6 +5021,28 @@ describe("moveFile — the moved file's bytes", () => {
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+  })
+
+  it("keeps the source's permission bits when the destination is on another filesystem", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
+    await writeBytes("assets/private.png", BINARY_BYTES)
+    await chmod(join(vault, "assets/private.png"), 0o600)
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(link).mockImplementation(async (existingPath, newPath) => {
+      if (existingPath === join(vault, "assets/private.png")) {
+        throw Object.assign(new Error("EXDEV: cross-device link not permitted"), {
+          code: "EXDEV",
+        })
+      }
+      return actualFsPromises.link(existingPath, newPath)
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+
+    await moveFile({ oldPath: "assets/private.png", newPath: "pictures/private.png" })
+
+    const movedMode = (await stat(join(vault, "pictures/private.png"))).mode & 0o777
+    expect(movedMode).toBe(0o600)
   })
 
   it("moves a symlinked file as the link itself", async () => {

@@ -26,7 +26,7 @@
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. */
 
-import { link, readFile, mkdir, rename, unlink } from "node:fs/promises"
+import { chmod, link, readFile, mkdir, rename, stat, unlink } from "node:fs/promises"
 import { dirname, posix } from "node:path"
 import {
   joinNoteKeepingBlock,
@@ -927,6 +927,10 @@ const assertMoveWorksWithStoredSpellings = (params: {
  *  links rewritten, or a file's bytes as they are. */
 type MovedContent = { kind: "note"; content: string; linksRewritten: number } | { kind: "file" }
 
+/** The permission bits of a stat mode (owner, group, other, plus the setuid,
+ *  setgid and sticky bits), without the file-type bits above them. */
+const PERMISSION_BITS = 0o7777
+
 /** Puts a file's bytes at the destination without decoding them.
  *  - A hard link names the same bytes under the new name and fails with
  *    EEXIST when the destination appeared since the destination check inside
@@ -936,7 +940,8 @@ type MovedContent = { kind: "note"; content: string; linksRewritten: number } | 
  *    destination on another filesystem, EXDEV), the bytes are read whole as a
  *    Buffer and written through atomicWriteFileExclusive, which stages them
  *    under a hidden name and then publishes them without replacing a file
- *    already there. */
+ *    already there; on the EXDEV route the copy then takes the source's
+ *    permission bits. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -956,6 +961,15 @@ const placeFileBytes = async (
     { filePath: newFullPath, content: bytes, hardLinksSupported },
     logger,
   )
+
+  // The staged write took the umask mode, while a hard link would have kept
+  // the source's, so a private file (0600) would come out readable by others.
+  // A Windows-drive bind mount ignores Unix modes, so only the EXDEV route
+  // copies them.
+  if (hardLinksSupported) {
+    const { mode } = await stat(oldFullPath)
+    await chmod(newFullPath, mode & PERMISSION_BITS)
+  }
 }
 
 /** Puts the moved note or file at its destination.
