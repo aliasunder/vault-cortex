@@ -772,6 +772,88 @@ const assertMoveOpensNoGuardedEntry = async (params: {
   }
 }
 
+/** Puts the moved note at its destination, with its links rewritten.
+ *  - A case-only rename: both spellings name one file, so rename changes the
+ *    casing atomically and the rewritten content (when any links changed)
+ *    overwrites in place. The exclusive write would collide with the source,
+ *    so this branch replaces it.
+ *  - Every other move: an exclusive write, so a destination that appeared
+ *    since the collision check is never replaced.
+ *  Throws the move's own errors; nothing is written when it throws before the
+ *  rename or the exclusive write lands. */
+const commitDestination = async (
+  params: {
+    oldFullPath: string
+    newFullPath: string
+    oldPath: string
+    newPath: string
+    movedContent: string
+    movedLinksRewritten: number
+    isCaseOnlyRename: boolean
+    hardLinksSupported: boolean
+  },
+  logger: Logger,
+): Promise<void> => {
+  const { oldFullPath, newFullPath, oldPath, newPath, movedContent } = params
+  await mkdir(dirname(newFullPath), { recursive: true })
+
+  if (!params.isCaseOnlyRename) {
+    try {
+      await atomicWriteFileExclusive(
+        {
+          filePath: newFullPath,
+          content: movedContent,
+          hardLinksSupported: params.hardLinksSupported,
+        },
+        logger,
+      )
+    } catch (error) {
+      if (isErrnoException(error, "EEXIST")) {
+        throw new Error(`destination exists: "${newPath}"`, {
+          cause: error,
+        })
+      }
+      logger.error("note move aborted: could not write the note to its new path", {
+        from: oldPath,
+        to: newPath,
+        error: describeError(error),
+      })
+      throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
+        cause: error,
+      })
+    }
+    return
+  }
+
+  try {
+    await rename(oldFullPath, newFullPath)
+  } catch (error) {
+    logger.error("note move aborted: could not rename the note's casing", {
+      from: oldPath,
+      to: newPath,
+      error: describeError(error),
+    })
+    throw new Error(`move aborted: could not rename to "${newPath}". Nothing was written.`, {
+      cause: error,
+    })
+  }
+
+  if (params.movedLinksRewritten === 0) return
+  try {
+    await atomicWriteFile({ filePath: newFullPath, content: movedContent }, logger)
+  } catch (error) {
+    logger.error("note move failed while rewriting the renamed note's links", {
+      from: oldPath,
+      to: newPath,
+      error: describeError(error),
+    })
+    throw new Error(
+      `move incomplete: renamed to "${newPath}" but its own links still use the old casing. Edit the note to update them.`,
+      { cause: error },
+    )
+  }
+}
+
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
 const REWRITE_CONCURRENCY = 10
 
@@ -1260,66 +1342,19 @@ const moveNote = async (
 
         // ── Commit: all reads succeeded — write destination, update sources, delete original last. ──
 
-        await mkdir(dirname(newFullPath), { recursive: true })
-        if (isCaseOnlyRename) {
-          // Both spellings name one file, so rename changes the casing
-          // atomically and the rewritten content (when any links changed)
-          // overwrites in place. The exclusive write would collide with the
-          // source, so this branch replaces it.
-          try {
-            await rename(oldFullPath, newFullPath)
-          } catch (error) {
-            logger.error("note move aborted: could not rename the note's casing", {
-              from: oldPath,
-              to: newPath,
-              error: describeError(error),
-            })
-            throw new Error(
-              `move aborted: could not rename to "${newPath}". Nothing was written.`,
-              { cause: error },
-            )
-          }
-          if (movedLinksRewritten > 0) {
-            try {
-              await atomicWriteFile({ filePath: newFullPath, content: movedContent }, logger)
-            } catch (error) {
-              logger.error("note move failed while rewriting the renamed note's links", {
-                from: oldPath,
-                to: newPath,
-                error: describeError(error),
-              })
-              throw new Error(
-                `move incomplete: renamed to "${newPath}" but its own links still use the old casing. Edit the note to update them.`,
-                { cause: error },
-              )
-            }
-          }
-        } else {
-          try {
-            await atomicWriteFileExclusive(
-              {
-                filePath: newFullPath,
-                content: movedContent,
-                hardLinksSupported: !params.windowsBindMount,
-              },
-              logger,
-            )
-          } catch (error) {
-            if (isErrnoException(error, "EEXIST")) {
-              throw new Error(`destination exists: "${newPath}"`, {
-                cause: error,
-              })
-            }
-            logger.error("note move aborted: could not write the note to its new path", {
-              from: oldPath,
-              to: newPath,
-              error: describeError(error),
-            })
-            throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
-              cause: error,
-            })
-          }
-        }
+        await commitDestination(
+          {
+            oldFullPath,
+            newFullPath,
+            oldPath,
+            newPath,
+            movedContent,
+            movedLinksRewritten,
+            isCaseOnlyRename,
+            hardLinksSupported: !params.windowsBindMount,
+          },
+          logger,
+        )
 
         // Mutable so a mid-commit failure can report how far the writes got.
         // Other writes may still be in flight when one fails, so the count it
