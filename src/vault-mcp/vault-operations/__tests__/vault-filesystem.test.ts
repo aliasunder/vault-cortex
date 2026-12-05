@@ -34,6 +34,7 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  atomicCopyFileExclusive,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -287,6 +288,56 @@ describe("tempSavePath", () => {
     vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     expect(tempSavePath(`/vault/${NAME_ONE_BYTE_UNDER_LIMIT}`)).toBe(`/vault/.${FIXED_UUID}.tmp`)
+  })
+})
+
+describe("atomicCopyFileExclusive", () => {
+  const copiedBytes = Buffer.from([0x89, 0x50, 0x00, 0xff, 0xfe, 0x0a])
+
+  it("copies the source's bytes to a new target path and leaves the source", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: true },
+      logger,
+    )
+
+    expect(await readFile(target)).toEqual(copiedBytes)
+    expect(await readFile(source)).toEqual(copiedBytes)
+    expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
+  })
+
+  it("throws EEXIST and leaves the existing target when it exists", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "taken.bin")
+    await writeFile(source, copiedBytes)
+    await writeFile(target, "kept\n", "utf8")
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+
+    await expect(
+      atomicCopyFileExclusive(
+        { sourcePath: source, filePath: target, hardLinksSupported: true },
+        logger,
+      ),
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
+    expect(await readFile(target, "utf8")).toBe("kept\n")
+    expect(await readdir(vault)).toEqual(["source.bin", "taken.bin"])
+  })
+
+  it("publishes through the reservation route when hard links are unavailable", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: false },
+      logger,
+    )
+
+    expect(await readFile(target)).toEqual(copiedBytes)
+    expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
   })
 })
 

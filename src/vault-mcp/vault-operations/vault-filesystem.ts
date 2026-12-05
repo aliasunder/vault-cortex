@@ -10,6 +10,8 @@ import {
   rm,
   rmdir,
 } from "node:fs/promises"
+import { createReadStream, createWriteStream } from "node:fs"
+import { pipeline } from "node:stream/promises"
 import { randomUUID } from "node:crypto"
 import { availableParallelism } from "node:os"
 import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from "node:path"
@@ -419,8 +421,9 @@ const removeLeftoverFile = async (
 }
 
 // Read, write and execute for owner, group and others. A save never copies the
-// setuid, setgid or sticky bits onto the file it writes.
-const PERMISSION_BITS = 0o777
+// setuid, setgid or sticky bits onto the file it writes, and neither does a
+// move's copy of a file's bytes.
+export const PERMISSION_BITS = 0o777
 
 /**
  * Stages content to a unique temp file, then renames over the target.
@@ -476,18 +479,57 @@ export const atomicWriteFile = async (
  * than `link`, so it works where hard links don't.
  */
 export const atomicWriteFileExclusive = async (
-  params: {
-    filePath: string
-    /** A string is saved as UTF-8; a Buffer is saved byte for byte. */
-    content: string | Buffer
-    hardLinksSupported?: boolean
-  },
+  params: { filePath: string; content: string; hardLinksSupported?: boolean },
   logger: Logger,
 ): Promise<void> => {
   const tmpPath = tempSavePath(params.filePath)
-  const hardLinksSupported = params.hardLinksSupported ?? true
+  await publishStagedFileExclusive(
+    {
+      tmpPath,
+      filePath: params.filePath,
+      hardLinksSupported: params.hardLinksSupported ?? true,
+      stage: () => writeFile(tmpPath, params.content, "utf8"),
+    },
+    logger,
+  )
+}
+
+/** Like {@link atomicWriteFileExclusive}, with another file's bytes as the
+ *  content: they are streamed into the staged temp file, so a file of any size
+ *  is copied without being held in memory or decoded. The copy takes the umask
+ *  mode; a caller that wants the source's mode sets it afterwards. */
+export const atomicCopyFileExclusive = async (
+  params: { sourcePath: string; filePath: string; hardLinksSupported: boolean },
+  logger: Logger,
+): Promise<void> => {
+  const tmpPath = tempSavePath(params.filePath)
+  await publishStagedFileExclusive(
+    {
+      tmpPath,
+      filePath: params.filePath,
+      hardLinksSupported: params.hardLinksSupported,
+      stage: () => pipeline(createReadStream(params.sourcePath), createWriteStream(tmpPath)),
+    },
+    logger,
+  )
+}
+
+/** Runs `stage` to fill `tmpPath`, then publishes it at `filePath` without
+ *  replacing a file already there: by `link` where hard links work, and by a
+ *  `'wx'` reservation plus `rename` where they do not. The temp name is always
+ *  removed afterwards. */
+const publishStagedFileExclusive = async (
+  params: {
+    tmpPath: string
+    filePath: string
+    hardLinksSupported: boolean
+    stage: () => Promise<void>
+  },
+  logger: Logger,
+): Promise<void> => {
+  const { tmpPath, hardLinksSupported } = params
   try {
-    await writeFile(tmpPath, params.content)
+    await params.stage()
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)

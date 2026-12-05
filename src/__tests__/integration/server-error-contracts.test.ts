@@ -2645,6 +2645,28 @@ describe("vault_move_file error contracts", () => {
     await expect(readFile(join(serverVaultPath, newPath), "utf8")).rejects.toThrow("ENOENT")
   })
 
+  it("refuses to carry a symlink with a relative target into another folder", async () => {
+    const linkPath = join(serverVaultPath, "Scratch", "linked-data.txt")
+    onTestFinished(() => rm(linkPath, { force: true }))
+    await mkdir(join(serverVaultPath, "Scratch"), { recursive: true })
+    await symlink("../test-data.txt", linkPath)
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/linked-data.txt", new_path: "linked-data.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: cannot move symlinked file "Scratch/linked-data.txt" to another folder: its link target is relative to that folder; rename it in place, or ask the vault\'s owner to move it',
+      ),
+    )
+    await expect(readFile(join(serverVaultPath, "linked-data.txt"), "utf8")).rejects.toThrow(
+      "ENOENT",
+    )
+  })
+
   it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
     const fileBefore = await readVaultFile("test-data.txt")
 

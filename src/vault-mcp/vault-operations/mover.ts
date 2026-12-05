@@ -26,7 +26,17 @@
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. */
 
-import { chmod, link, readFile, mkdir, rename, stat, unlink } from "node:fs/promises"
+import {
+  chmod,
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  rename,
+  stat,
+  unlink,
+} from "node:fs/promises"
 import { dirname, posix } from "node:path"
 import {
   joinNoteKeepingBlock,
@@ -47,6 +57,8 @@ import {
   assertNewNameNotSavedAsNote,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  atomicCopyFileExclusive,
+  PERMISSION_BITS,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import {
@@ -927,9 +939,29 @@ const assertMoveWorksWithStoredSpellings = (params: {
  *  links rewritten, or a file's bytes as they are. */
 type MovedContent = { kind: "note"; content: string; linksRewritten: number } | { kind: "file" }
 
-/** The permission bits of a stat mode (owner, group, other, plus the setuid,
- *  setgid and sticky bits), without the file-type bits above them. */
-const PERMISSION_BITS = 0o7777
+/** A symlink moves as the link, and a relative target is read from the
+ *  link's own folder, so carrying the link to another folder would point it
+ *  at a different file, one its creator never chose. A rename in place keeps
+ *  the folder, and an absolute target names one file from anywhere, so both
+ *  pass. A note never reaches this: its content is read and written as a
+ *  regular file. */
+const assertSymlinkKeepsItsTarget = async (params: {
+  oldFullPath: string
+  oldPath: string
+  newPath: string
+}): Promise<void> => {
+  const sourceStats = await lstat(params.oldFullPath)
+
+  if (!sourceStats.isSymbolicLink()) return
+
+  const linkTarget = await readlink(params.oldFullPath)
+  const staysInItsFolder = posix.dirname(params.oldPath) === posix.dirname(params.newPath)
+
+  if (posix.isAbsolute(linkTarget) || staysInItsFolder) return
+  throw new Error(
+    `cannot move symlinked file "${params.oldPath}" to another folder: its link target is relative to that folder; rename it in place, or ask the vault's owner to move it`,
+  )
+}
 
 /** Puts a file's bytes at the destination without decoding them.
  *  - A hard link names the same bytes under the new name and fails with
@@ -937,9 +969,9 @@ const PERMISSION_BITS = 0o7777
  *    the lock; on Linux, link on a symlink links the symlink itself, so a
  *    symlinked file moves as the link.
  *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), the bytes are read whole as a
- *    Buffer and written through atomicWriteFileExclusive, which stages them
- *    under a hidden name and then publishes them without replacing a file
+ *    destination on another filesystem, EXDEV), the bytes are streamed into
+ *    atomicCopyFileExclusive's staged temp name, so a file of any size moves
+ *    without being held in memory, and published without replacing a file
  *    already there; on the EXDEV route the copy then takes the source's
  *    permission bits where the destination's filesystem allows. */
 const placeFileBytes = async (
@@ -956,13 +988,12 @@ const placeFileBytes = async (
       if (!isErrnoException(error, "EXDEV")) throw error
     }
   }
-  const bytes = await readFile(oldFullPath)
-  await atomicWriteFileExclusive(
-    { filePath: newFullPath, content: bytes, hardLinksSupported },
+  await atomicCopyFileExclusive(
+    { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported },
     logger,
   )
 
-  // The staged write took the umask mode, while a hard link would have kept
+  // The staged copy took the umask mode, while a hard link would have kept
   // the source's, so a private file (0600) would come out readable by others.
   // A Windows-drive bind mount ignores Unix modes, so only the EXDEV route
   // copies them. The copy is published by now, so a mount that refuses the
@@ -1500,6 +1531,9 @@ const moveNoteOrFile = async (
 
         if (!sourceIsFile) {
           throw new Error(`${movedKind} not found: "${listedOldPath}"`)
+        }
+        if (movedKind === "file") {
+          await assertSymlinkKeepsItsTarget({ oldFullPath, oldPath: listedOldPath, newPath })
         }
         // A case-only rename's destination is the source itself, so the
         // collision check does not apply.

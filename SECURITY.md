@@ -152,7 +152,9 @@ mechanism-level detail.
   follow a visible folder symlink, even into `.obsidian/`, into a protected
   folder or outside the vault. Creating a symlink requires direct filesystem
   access — no tool can create one, and anyone with that access can already
-  read and write those files.
+  read and write those files. A file move carries a symlink as the link and
+  refuses to move one whose target is relative to its folder into another
+  folder, so a move never points a link at a file its creator did not choose.
 
 ### Read-only mode
 

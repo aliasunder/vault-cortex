@@ -5056,6 +5056,35 @@ describe("moveFile — the moved file's bytes", () => {
     expect((await lstat(join(vault, "assets/moved.png"))).isSymbolicLink()).toBe(true)
     expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
+
+  it("refuses to carry a symlink with a relative target into another folder", async () => {
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/real.png", BINARY_BYTES)
+    await symlink("real.png", join(vault, "assets/alias.png"))
+
+    await expect(
+      moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" }),
+    ).rejects.toThrow(
+      new Error(
+        'cannot move symlinked file "assets/alias.png" to another folder: its link target is relative to that folder; rename it in place, or ask the vault\'s owner to move it',
+      ),
+    )
+    expect((await lstat(join(vault, "assets/alias.png"))).isSymbolicLink()).toBe(true)
+    expect(await noteExists("pictures/alias.png")).toBe(false)
+    expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
+  })
+
+  it("carries a symlink with an absolute target into another folder as the link", async () => {
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/real.png", BINARY_BYTES)
+    await symlink(join(vault, "assets/real.png"), join(vault, "assets/alias.png"))
+
+    await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
+
+    expect(await noteExists("assets/alias.png")).toBe(false)
+    expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
+    expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
+  })
 })
 
 describe("moveFile — link rewriting", () => {
