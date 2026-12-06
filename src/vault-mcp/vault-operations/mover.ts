@@ -941,8 +941,9 @@ type MovedContent = { kind: "note"; content: string; linksRewritten: number } | 
 
 /** Refuses to carry a symlink with a relative target into another folder.
  *  - A symlink moves as the link, and a relative target is read from the
- *    link's own folder, so another folder would point the link at a
- *    different file, one its creator never chose.
+ *    link's own folder, so from another folder it would be read against a
+ *    folder its creator never chose. Every such move is refused, even one
+ *    whose target would happen to name the same file from both folders.
  *  - A rename in place keeps the folder, and an absolute target names one
  *    file from anywhere, so both pass.
  *  - A note never reaches this: its content is read and written as a
