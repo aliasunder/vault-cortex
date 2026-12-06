@@ -1057,6 +1057,28 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
     await expect(readFile(sourcePath, "utf8")).resolves.toBe(sourceContentBefore)
   })
 
+  it("vault_move_file to a path through a note names the note vault-relative", async () => {
+    const sourcePath = join(serverVaultPath, "test-data.txt")
+    const sourceContentBefore = await readFile(sourcePath, "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "Projects/alpha.md/test-data.txt" },
+    })
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: EEXIST: file already exists, mkdir 'Projects/alpha.md'. ${FOLDER_IS_FILE_REMEDY}`,
+        },
+      ],
+      isError: true,
+    })
+    // The move stopped before writing anything, so the file is unchanged
+    await expect(readFile(sourcePath, "utf8")).resolves.toBe(sourceContentBefore)
+  })
+
   it("vault_update_memory when a file sits where the memory folder belongs", async () => {
     const memoryFolder = join(serverVaultPath, "About Me")
     const movedAside = join(serverVaultPath, "About Me (moved aside)")
