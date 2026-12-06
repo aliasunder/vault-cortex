@@ -339,6 +339,27 @@ describe("atomicCopyFileExclusive", () => {
     expect(await readFile(target)).toEqual(copiedBytes)
     expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
   })
+
+  it("rejects and leaves no target or staged temp file when the source cannot be read", async () => {
+    const source = join(vault, "missing.bin")
+    const target = join(vault, "copy.bin")
+
+    await expect(
+      atomicCopyFileExclusive(
+        { sourcePath: source, filePath: target, hardLinksSupported: true },
+        logger,
+      ),
+    ).rejects.toEqual(
+      nodeFsError({
+        message: `ENOENT: no such file or directory, open '${source}'`,
+        errno: -2,
+        code: "ENOENT",
+        syscall: "open",
+        path: source,
+      }),
+    )
+    expect(await readdir(vault)).toEqual([])
+  })
 })
 
 describe("atomicWriteFileExclusive", () => {

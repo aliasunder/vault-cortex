@@ -4962,6 +4962,23 @@ const BINARY_BYTES = Buffer.from([
 ])
 
 describe("moveFile — the moved file's bytes", () => {
+  /** Fails the hard link from the source with EXDEV, as when the destination
+   *  sits on another filesystem; the copy's own link from its temp name, in
+   *  the destination folder, keeps working. */
+  const stubCrossFilesystemLink = async (sourceFullPath: string): Promise<void> => {
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(link).mockImplementation(async (existingPath, newPath) => {
+      if (existingPath === sourceFullPath) {
+        throw Object.assign(new Error("EXDEV: cross-device link not permitted"), {
+          code: "EXDEV",
+        })
+      }
+      return actualFsPromises.link(existingPath, newPath)
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+  }
+
   it.each([
     { label: "an image", path: "assets/photo.png", newPath: "pictures/photo.png" },
     { label: "a PDF", path: "papers/report.pdf", newPath: "archive/report.pdf" },
@@ -5005,17 +5022,7 @@ describe("moveFile — the moved file's bytes", () => {
   it("copies the bytes unchanged when the destination is on another filesystem", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    const actualFsPromises =
-      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-    vi.mocked(link).mockImplementation(async (existingPath, newPath) => {
-      if (existingPath === join(vault, "assets/photo.png")) {
-        throw Object.assign(new Error("EXDEV: cross-device link not permitted"), {
-          code: "EXDEV",
-        })
-      }
-      return actualFsPromises.link(existingPath, newPath)
-    })
-    onTestFinished(() => vi.mocked(link).mockRestore())
+    await stubCrossFilesystemLink(join(vault, "assets/photo.png"))
 
     await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
 
@@ -5026,23 +5033,76 @@ describe("moveFile — the moved file's bytes", () => {
   it("keeps the source's permission bits when the destination is on another filesystem", async () => {
     const { vault, writeBytes, moveFile } = setupVault()
     await writeBytes("assets/private.png", BINARY_BYTES)
-    await chmod(join(vault, "assets/private.png"), 0o600)
-    const actualFsPromises =
-      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-    vi.mocked(link).mockImplementation(async (existingPath, newPath) => {
-      if (existingPath === join(vault, "assets/private.png")) {
-        throw Object.assign(new Error("EXDEV: cross-device link not permitted"), {
-          code: "EXDEV",
-        })
-      }
-      return actualFsPromises.link(existingPath, newPath)
-    })
-    onTestFinished(() => vi.mocked(link).mockRestore())
+    // A new file's mode is 0o666 less the umask, so it never has an execute
+    // bit and a copy that skipped the chmod can't match 0o750 by chance.
+    await chmod(join(vault, "assets/private.png"), 0o750)
+    await stubCrossFilesystemLink(join(vault, "assets/private.png"))
 
     await moveFile({ oldPath: "assets/private.png", newPath: "pictures/private.png" })
 
-    const movedMode = (await stat(join(vault, "pictures/private.png"))).mode & 0o777
-    expect(movedMode).toBe(0o600)
+    const movedMode = (await stat(join(vault, "pictures/private.png"))).mode & 0o7777
+    expect(movedMode).toBe(0o750)
+  })
+
+  it("drops the setuid bit when it copies the source's permission bits", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
+    await writeBytes("assets/tool.bin", BINARY_BYTES)
+    await chmod(join(vault, "assets/tool.bin"), 0o4750)
+    await stubCrossFilesystemLink(join(vault, "assets/tool.bin"))
+
+    await moveFile({ oldPath: "assets/tool.bin", newPath: "pictures/tool.bin" })
+
+    const movedMode = (await stat(join(vault, "pictures/tool.bin"))).mode & 0o7777
+    expect(movedMode).toBe(0o750)
+  })
+
+  it("finishes the move and warns when the destination refuses the permission bits", async () => {
+    const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    await stubCrossFilesystemLink(join(vault, "assets/photo.png"))
+    // A vfat or SMB mount refuses Unix modes after the copy is published.
+    const chmodError = Object.assign(new Error("EPERM: operation not permitted, chmod"), {
+      code: "EPERM",
+    })
+    vi.mocked(chmod).mockRejectedValueOnce(chmodError)
+    onTestFinished(() => vi.mocked(chmod).mockRestore())
+
+    const result = await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
+
+    expect(result).toEqual({
+      moved_to: "pictures/photo.png",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await noteExists("assets/photo.png")).toBe(false)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+      "file move copied the bytes but not the permission bits",
+      {
+        path: join(vault, "pictures/photo.png"),
+        error: "[Error]: EPERM: operation not permitted, chmod",
+      },
+    )
+  })
+
+  it("leaves the copy's mode alone on a Windows-drive bind mount", async () => {
+    const { vault, writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    await chmod(join(vault, "assets/photo.png"), 0o750)
+
+    await moveFile({
+      oldPath: "assets/photo.png",
+      newPath: "pictures/photo.png",
+      windowsBindMount: true,
+    })
+
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(vi.mocked(chmod)).not.toHaveBeenCalledWith(
+      join(vault, "pictures/photo.png"),
+      expect.anything(),
+    )
   })
 
   it("moves a symlinked file as the link itself", async () => {
@@ -5058,7 +5118,7 @@ describe("moveFile — the moved file's bytes", () => {
   })
 
   it("refuses to carry a symlink with a relative target into another folder", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    const { vault, writeBytes, readBytes, moveFile } = setupVault()
     await writeBytes("assets/real.png", BINARY_BYTES)
     await symlink("real.png", join(vault, "assets/alias.png"))
 
@@ -5070,7 +5130,8 @@ describe("moveFile — the moved file's bytes", () => {
       ),
     )
     expect((await lstat(join(vault, "assets/alias.png"))).isSymbolicLink()).toBe(true)
-    expect(await noteExists("pictures/alias.png")).toBe(false)
+    // lstat, because a carried link would dangle and stat would miss it.
+    await expect(lstat(join(vault, "pictures/alias.png"))).rejects.toThrow("ENOENT")
     expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
 

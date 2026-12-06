@@ -3376,6 +3376,69 @@ describe("file tool handlers", () => {
   )
 })
 
+describe("vault_move_note handler", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  it("hands the move the canonical paths, their backlinks, both path lists and the settings", async () => {
+    const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-note-"))
+    onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
+    await mkdir(join(tempVault, "Projects"))
+    await writeFile(join(tempVault, "Projects", "Plan.md"), "# Plan\n", "utf8")
+    await writeFile(join(tempVault, "Hub.md"), "[[Plan]]\n", "utf8")
+    await writeFile(join(tempVault, "photo.png"), Buffer.from([0x89, 0x50]))
+    const moveResult = {
+      moved_to: "Archive/Plan.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    }
+    // The move is stubbed, so the test sees the inputs the handler resolves
+    const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const search = stubSearchIndex({ getBacklinks })
+    // Windows mode and pruning are both off by default, so the test turns
+    // them on to see the handler pass each setting through
+    const moveCall = registerWithConfig(
+      { WINDOWS_MODE: "true" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_NOTE)
+
+    if (!moveCall) throw new Error("vault_move_note was not registered")
+    const [, , moveHandler] = moveCall
+
+    const result = await moveHandler(
+      {
+        old_path: "Projects/../Projects/Plan.md",
+        new_path: "Archive/./Plan.md",
+        prune_empty_folders: true,
+      },
+      mockExtra,
+    )
+
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
+    expect(getBacklinks).toHaveBeenCalledTimes(1)
+    expect(getBacklinks).toHaveBeenCalledWith({ path: "Projects/Plan.md" }, expect.anything())
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: tempVault,
+        oldPath: "Projects/Plan.md",
+        newPath: "Archive/Plan.md",
+        protectedPaths: ["About Me", "Daily Notes"],
+        backlinkSources: ["Hub.md"],
+        allNotePaths: ["Hub.md", "Projects/Plan.md"],
+        allAssetPaths: ["photo.png"],
+        pruneEmptyFolders: true,
+        windowsBindMount: true,
+      },
+      // The handler builds its request logger inside the call, so the test
+      // cannot hold that object to compare
+      expect.anything(),
+    )
+  })
+})
+
 describe("vault_move_file handler", () => {
   const mockExtra = { requestId: "test-1", sessionId: "session-1" }
 

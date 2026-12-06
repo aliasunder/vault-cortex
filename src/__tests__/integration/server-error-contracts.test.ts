@@ -2,7 +2,7 @@
  *  verified over real HTTP transport against a real server. */
 
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
-import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
@@ -2647,7 +2647,9 @@ describe("vault_move_file error contracts", () => {
 
   it("refuses to carry a symlink with a relative target into another folder", async () => {
     const linkPath = join(serverVaultPath, "Scratch", "linked-data.txt")
+    const destinationPath = join(serverVaultPath, "linked-data.txt")
     onTestFinished(() => rm(linkPath, { force: true }))
+    onTestFinished(() => rm(destinationPath, { force: true }))
     await mkdir(join(serverVaultPath, "Scratch"), { recursive: true })
     await symlink("../test-data.txt", linkPath)
 
@@ -2662,9 +2664,9 @@ describe("vault_move_file error contracts", () => {
         '[Error]: cannot move symlinked file "Scratch/linked-data.txt" to another folder: its link target is relative to that folder; rename it in place, or ask the vault\'s owner to move it',
       ),
     )
-    await expect(readFile(join(serverVaultPath, "linked-data.txt"), "utf8")).rejects.toThrow(
-      "ENOENT",
-    )
+    // lstat, because a carried link would dangle and a read would miss it.
+    await expect(lstat(destinationPath)).rejects.toThrow("ENOENT")
+    expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
   })
 
   it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
