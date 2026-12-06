@@ -6,11 +6,7 @@ import ts from "typescript"
 import { describe, expect, it } from "vitest"
 import { tasks } from "../tasks.js"
 import { createScannerDocuments } from "./helpers/link-scanner-corpus.js"
-import {
-  CHILD_DEADLINE_MS,
-  CHILD_TEST_TIMEOUT_MS,
-  LINEAR_GROWTH_ALLOWANCE,
-} from "./helpers/linear-timing.js"
+import { CHILD_DEADLINE_MS, CHILD_TEST_TIMEOUT_MS } from "./helpers/linear-timing.js"
 
 /** Below this many milliseconds a median is mostly scheduling noise, so it sets no tighter growth bound. */
 const TIMING_FLOOR_MS = 25
@@ -198,12 +194,14 @@ describe("task recognizer compatibility", () => {
   }, 30_000)
 
   it(
-    "bounds deduplication with tens of thousands of trailing description tags",
+    "bounds deduplication of 50,000 to 200,000 trailing description tags",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -211,16 +209,13 @@ describe("task recognizer compatibility", () => {
           `
       import assert from 'node:assert/strict';
       import { tasks } from ${JSON.stringify(parserUrl)};
-      const sizes=[20000,40000,80000];
-      const medians=[];
-      for (const size of sizes) {
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
+      const sizes=[50000,100000,200000];
+      const medians=measureCpuMedians({sizes, prepareRun: size => {
         const taskLine='- [ ] '+'#a '.repeat(size)+'📅 2026-01-02';
-        const check=()=>assert.deepEqual(tasks.deduplicateDescriptionTags(taskLine),{taskLine,deduplicatedTags:[]});
-        check();
-        const samples=Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-        medians.push(samples[2]);
-      }
-      assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},'trailing tag deduplication scaled superlinearly '+medians);
+        return () => assert.deepEqual(tasks.deduplicateDescriptionTags(taskLine),{taskLine,deduplicatedTags:[]});
+      }});
+      assertLinearGrowth({label:'trailing tag deduplication', sizes, medians, floorMs:${TIMING_FLOOR_MS}});
       process.stdout.write(JSON.stringify({sizes,medians}));
     `,
         ],
@@ -228,7 +223,7 @@ describe("task recognizer compatibility", () => {
       )
 
       expect(JSON.parse(output)).toEqual({
-        sizes: [20000, 40000, 80000],
+        sizes: [50000, 100000, 200000],
         medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
       })
       process.stdout.write(`Trailing tag deduplication timings ${output}\n`)
@@ -400,9 +395,11 @@ describe("task recognizer compatibility", () => {
     "bounds task edits whose hashtags each pack hundreds of signifiers",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -410,24 +407,21 @@ describe("task recognizer compatibility", () => {
           `
         import assert from 'node:assert/strict';
         import { tasks } from ${JSON.stringify(parserUrl)};
+        import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
         const config = {taskFormat:'emoji',setDoneDate:true,setCancelledDate:true};
-        const sizes = [120,240,480];
-        const lineLengths = [];
-        const medians = [];
-        for (const size of sizes) {
-          const taskLine = '- [ ] ' + Array.from({length:size},()=> '#'+ '📅'.repeat(size+2)).join(' ');
-          lineLengths.push(taskLine.length);
-          const check = () => {
+        const sizes = [140,280,560];
+        const packedLine = size => '- [ ] ' + Array.from({length:size},()=> '#'+ '📅'.repeat(size+2)).join(' ');
+        const lineLengths = sizes.map(size => packedLine(size).length);
+        const medians = measureCpuMedians({sizes, rounds: 3, prepareRun: size => {
+          const taskLine = packedLine(size);
+          return () => {
             assert.equal(tasks.updateTaskLineTaskId({taskLine,taskId:'probe',config}),taskLine+' 🆔 probe');
             assert.deepEqual(tasks.diffTaskRoundTrip({taskLine,priorTaskLine:taskLine,submitted:{}}),[]);
           };
-          check();
-          const samples = Array.from({length:3},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-          medians.push(samples[1]);
-        }
+        }});
         // Size sets both the hashtag count and each hashtag's length, so the line grows with
         // the square of size and the growth bound follows the line's length instead.
-        assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(lineLengths.at(-1)/lineLengths[0])*${LINEAR_GROWTH_ALLOWANCE},'packed hashtag edits scaled superlinearly '+medians);
+        assertLinearGrowth({label:'packed hashtag edits', sizes: lineLengths, medians, floorMs:${TIMING_FLOOR_MS}});
         process.stdout.write(JSON.stringify({sizes,medians}));
         `,
         ],
@@ -435,7 +429,7 @@ describe("task recognizer compatibility", () => {
       )
 
       expect(JSON.parse(output)).toEqual({
-        sizes: [120, 240, 480],
+        sizes: [140, 280, 560],
         medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
       })
       process.stdout.write(`Packed hashtag edit timings ${output}\n`)
@@ -447,9 +441,11 @@ describe("task recognizer compatibility", () => {
     "bounds signifier-dense task edits and their growth in a child process",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -457,21 +453,18 @@ describe("task recognizer compatibility", () => {
           `
         import assert from 'node:assert/strict';
         import { tasks } from ${JSON.stringify(parserUrl)};
+        import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
         const config = {taskFormat:'emoji',setDoneDate:true,setCancelledDate:true};
-        const sizes = [1000,2000,4000,5000];
-        const medians = [];
-        for (const size of sizes) {
+        const sizes = [50000,100000,200000,250000];
+        const medians = measureCpuMedians({sizes, prepareRun: size => {
           const taskLine = '- [ ] ' + '⏫'.repeat(size);
           const expected = '- [ ] ' + '⏫'.repeat(size-21) + ' ' + '⏫'.repeat(21) + ' 🆔 probe';
-          const check = () => {
+          return () => {
             assert.equal(tasks.updateTaskLineTaskId({taskLine,taskId:'probe',config}), expected);
             assert.deepEqual(tasks.diffTaskRoundTrip({taskLine,priorTaskLine:taskLine,submitted:{}}), []);
           };
-          check();
-          const samples = Array.from({length:5}, () => {const start=performance.now();check();return performance.now()-start;}).toSorted((first,second)=>first-second);
-          medians.push(samples[2]);
-        }
-        assert.ok(medians.at(-1) <= Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE}, 'dense edits scaled superlinearly ' + medians);
+        }});
+        assertLinearGrowth({label:'dense edits', sizes, medians, floorMs:${TIMING_FLOOR_MS}});
         process.stdout.write(JSON.stringify({sizes,medians}));
       `,
         ],
@@ -480,7 +473,7 @@ describe("task recognizer compatibility", () => {
       const measurements: unknown = JSON.parse(output)
 
       expect(measurements).toEqual({
-        sizes: [1000, 2000, 4000, 5000],
+        sizes: [50_000, 100_000, 200_000, 250_000],
         medians: [expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number)],
       })
       process.stdout.write(`Task metadata edit timings ${output}\n`)
@@ -650,9 +643,11 @@ describe("task recognizer compatibility", () => {
     "bounds task, recurrence and Dataview adversaries in a child process",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -660,29 +655,26 @@ describe("task recognizer compatibility", () => {
           `
       import assert from 'node:assert/strict';
       import { tasks } from ${JSON.stringify(parserUrl)};
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
       const fixtures = [
-        { name: 'task-u2028', sizes: [10000,20000,40000], input: size => '- [ ]' + ' '.repeat(size) + '\\u2028x', rejected: true },
-        { name: 'task-u2029', sizes: [10000,20000,40000], input: size => '- [ ]' + ' '.repeat(size) + '\\u2029x', rejected: true },
-        { name: 'emoji-recurrence', sizes: [20000,40000,80000], input: size => '- [ ] x 🔁' + ' '.repeat(size) + '?', rejected: false },
-        { name: 'dataview-recurrence', sizes: [1000,2000,4000], input: size => '- [ ] x [repeat::' + ' '.repeat(size) + '?]', rejected: false },
-        { name: 'dataview-lookahead', sizes: [25000,50000,100000], input: size => '- [ ] ' + '('.repeat(size), rejected: false }
+        { name: 'task-u2028', sizes: [1200000,2400000,4800000], input: size => '- [ ]' + ' '.repeat(size) + '\\u2028x', rejected: true },
+        { name: 'task-u2029', sizes: [1200000,2400000,4800000], input: size => '- [ ]' + ' '.repeat(size) + '\\u2029x', rejected: true },
+        { name: 'emoji-recurrence', sizes: [600000,1200000,2400000], input: size => '- [ ] x 🔁' + ' '.repeat(size) + '?', rejected: false },
+        { name: 'dataview-recurrence', sizes: [150000,300000,600000], input: size => '- [ ] x [repeat::' + ' '.repeat(size) + '?]', rejected: false },
+        { name: 'dataview-lookahead', sizes: [2000000,4000000,8000000], input: size => '- [ ] ' + '('.repeat(size), rejected: false }
       ];
       const measurements = [];
       for (const fixture of fixtures) {
-        const medians = [];
-        for (const size of fixture.sizes) {
+        const medians = measureCpuMedians({sizes: fixture.sizes, prepareRun: size => {
           const input = fixture.input(size);
-          const check = () => {
+          return () => {
             const result = tasks.extractTasks(input);
             assert.deepEqual(result.map(task => task.description), fixture.rejected ? [] : [input.slice(6)]);
             assert.equal(tasks.describeTaskLine(input), fixture.rejected ? input : input.slice(6));
             assert.deepEqual(tasks.diffTaskRoundTrip({taskLine:input, priorTaskLine:input, submitted:{}}), []);
           };
-          check();
-          const samples = Array.from({length:5}, () => { const start=performance.now(); check(); return performance.now()-start; }).toSorted((first,second)=>first-second);
-          medians.push(samples[2]);
-        }
-        assert.ok(medians.at(-1) <= Math.max(${TIMING_FLOOR_MS},medians[0])*(fixture.sizes.at(-1)/fixture.sizes[0])*${LINEAR_GROWTH_ALLOWANCE}, fixture.name + ' scaled superlinearly ' + medians);
+        }});
+        assertLinearGrowth({label: fixture.name, sizes: fixture.sizes, medians, floorMs:${TIMING_FLOOR_MS}});
         measurements.push({name:fixture.name,sizes:fixture.sizes,medians});
       }
       process.stdout.write(JSON.stringify(measurements));
@@ -695,27 +687,27 @@ describe("task recognizer compatibility", () => {
       expect(measurements).toEqual([
         {
           name: "task-u2028",
-          sizes: [10_000, 20_000, 40_000],
+          sizes: [1_200_000, 2_400_000, 4_800_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
         {
           name: "task-u2029",
-          sizes: [10_000, 20_000, 40_000],
+          sizes: [1_200_000, 2_400_000, 4_800_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
         {
           name: "emoji-recurrence",
-          sizes: [20_000, 40_000, 80_000],
+          sizes: [600_000, 1_200_000, 2_400_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
         {
           name: "dataview-recurrence",
-          sizes: [1_000, 2_000, 4_000],
+          sizes: [150_000, 300_000, 600_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
         {
           name: "dataview-lookahead",
-          sizes: [25_000, 50_000, 100_000],
+          sizes: [2_000_000, 4_000_000, 8_000_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
       ])

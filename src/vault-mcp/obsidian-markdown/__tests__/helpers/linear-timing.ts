@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 /** How far a timing series may exceed linear growth before a test calls it superlinear, to allow for scheduling noise. */
 export const LINEAR_GROWTH_ALLOWANCE = 2
 
@@ -13,3 +15,74 @@ export const CHILD_TEST_TIMEOUT_MS = CHILD_DEADLINE_MS + 10_000
 
 /** Below this many milliseconds a timing is mostly scheduling noise, so it sets no tighter growth bound. */
 export const TIMING_FLOOR_MS = 10
+
+/** Five rounds give each size a median that one slow sample cannot move. */
+const DEFAULT_ROUNDS = 5
+
+/** Main-thread CPU milliseconds for one run. Wall time also counts the time
+ *  other processes and test workers hold the CPU. */
+const runCpuMs = (run: () => void): number => {
+  // Collect earlier runs' garbage so this run is not charged for it. This is a
+  // no-op unless the process runs with --expose-gc.
+  globalThis.gc?.()
+  const start = process.threadCpuUsage()
+  run()
+  const { user, system } = process.threadCpuUsage(start)
+  return (user + system) / 1000
+}
+
+const medianOf = (samples: readonly number[]): number => {
+  const median = samples.toSorted((first, second) => first - second)[Math.floor(samples.length / 2)]
+
+  if (median === undefined) throw new Error("no timing samples to take a median of")
+  return median
+}
+
+/**
+ * Median main-thread CPU milliseconds of each size's run, in the order of `sizes`.
+ * - `prepareRun` builds a size's input outside the timing and returns the run to time.
+ * - Every run is called once untimed first, so warm-up stays out of the samples.
+ * - Each round times every size once, so a busy spell slows every size alike.
+ * - Thread CPU time can read 0 for a run of a few milliseconds, so the smallest
+ *   size should take well over the growth check's floor.
+ */
+export const measureCpuMedians = (params: {
+  sizes: readonly number[]
+  prepareRun: (size: number) => () => void
+  rounds?: number
+}): number[] => {
+  const runs = params.sizes.map((size) => params.prepareRun(size))
+
+  for (const run of runs) run()
+  const samplesByRound = Array.from({ length: params.rounds ?? DEFAULT_ROUNDS }, () => {
+    return runs.map(runCpuMs)
+  })
+  return runs.map((_, sizeIndex) => {
+    return medianOf(samplesByRound.map((roundSamples) => roundSamples[sizeIndex] ?? Number.NaN))
+  })
+}
+
+/**
+ * Fails when the last median exceeds linear growth from the first by more than
+ * LINEAR_GROWTH_ALLOWANCE. A first median under `floorMs` is mostly noise, so
+ * the bound grows from the floor instead.
+ */
+export const assertLinearGrowth = (params: {
+  label: string
+  sizes: readonly number[]
+  medians: readonly number[]
+  floorMs: number
+}): void => {
+  const { label, sizes, medians, floorMs } = params
+  const [firstSize, firstMedian] = [sizes[0], medians[0]]
+  const [lastSize, lastMedian] = [sizes.at(-1), medians.at(-1)]
+
+  if (!firstSize || !lastSize || firstMedian === undefined || lastMedian === undefined) {
+    throw new Error(`${label} has no timing series to check`)
+  }
+  const boundMs = Math.max(floorMs, firstMedian) * (lastSize / firstSize) * LINEAR_GROWTH_ALLOWANCE
+  assert.ok(
+    lastMedian <= boundMs,
+    `${label} scaled superlinearly ${medians.join(",")} (bound ${boundMs.toFixed(2)} ms)`,
+  )
+}
