@@ -12,6 +12,7 @@ import {
   PathTooLongError,
 } from "../../../utils/assert-path-within-max-length.js"
 import {
+  assertLinearGrowth,
   CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
   LINEAR_GROWTH_ALLOWANCE,
@@ -77,7 +78,7 @@ describe("matchLinksInLine", () => {
       // The parent deadline interrupts synchronous parser stalls, including legacy regex regressions.
       const output = execFileSync(
         process.execPath,
-        ["--import", "tsx", fixturePath.pathname, variant],
+        ["--expose-gc", "--import", "tsx", fixturePath.pathname, variant],
         {
           encoding: "utf8",
           timeout: 30_000,
@@ -90,13 +91,12 @@ describe("matchLinksInLine", () => {
       expect(
         result.measurements.map((measurement: { bytes: number }) => measurement.bytes),
       ).toEqual(variant === "markdown" ? [20_016, 40_016, 80_016] : [20_009, 40_009, 80_009])
-      for (const [index, measurement] of result.measurements.entries()) {
-        // Ratios below 10 ms are noise; the ceiling still bounds those samples.
-        expect(measurement.median).toBeLessThan(1_000)
-        const previous = result.measurements[index - 1]
-
-        if (previous?.median > 10) expect(measurement.median / previous.median).toBeLessThan(3)
-      }
+      assertLinearGrowth({
+        label: variant,
+        sizes: result.measurements.map((measurement: { bytes: number }) => measurement.bytes),
+        medians: result.measurements.map((measurement: { median: number }) => measurement.median),
+        floorMs: TIMING_FLOOR_MS,
+      })
     },
     35_000,
   )
@@ -125,7 +125,7 @@ describe("matchLinksInLine", () => {
       const fixturePath = new URL("./helpers/link-scanner-adversary.ts", import.meta.url)
       const output = execFileSync(
         process.execPath,
-        ["--import", "tsx", fixturePath.pathname, family],
+        ["--expose-gc", "--import", "tsx", fixturePath.pathname, family],
         {
           encoding: "utf8",
           timeout: CHILD_DEADLINE_MS,
@@ -135,14 +135,12 @@ describe("matchLinksInLine", () => {
       const result = JSON.parse(output)
 
       expect(result.variant).toBe(family)
-      for (const [index, measurement] of result.measurements.entries()) {
-        expect(measurement.median).toBeLessThan(1_000)
-        const previous = result.measurements[index - 1]
-
-        if (previous?.median > TIMING_FLOOR_MS) {
-          expect(measurement.median / previous.median).toBeLessThan(3)
-        }
-      }
+      assertLinearGrowth({
+        label: family,
+        sizes: result.measurements.map((measurement: { bytes: number }) => measurement.bytes),
+        medians: result.measurements.map((measurement: { median: number }) => measurement.median),
+        floorMs: TIMING_FLOOR_MS,
+      })
     },
     CHILD_TEST_TIMEOUT_MS,
   )
