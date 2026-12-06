@@ -480,14 +480,16 @@ export const atomicWriteFile = async (
  * than `link`, so it works where hard links don't.
  */
 export const atomicWriteFileExclusive = async (
-  params: { filePath: string; content: string; hardLinksSupported?: boolean },
+  params: { filePath: string; content: string; hardLinksSupported?: boolean; mode?: number },
   logger: Logger,
 ): Promise<void> => {
   await publishStagedFileExclusive(
     {
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported ?? true,
-      stage: (tmpPath) => writeFile(tmpPath, params.content, "utf8"),
+      stage: (tmpPath) =>
+        writeFile(tmpPath, params.content, { encoding: "utf8", ...createMode(params.mode) }),
+      ...createMode(params.mode),
     },
     logger,
   )
@@ -495,18 +497,11 @@ export const atomicWriteFileExclusive = async (
 
 /** Like {@link atomicWriteFileExclusive}, with another file's bytes as the
  *  content: they are streamed into the staged temp file, so a file of any size
- *  is copied without being held in memory or decoded. With `mode`, the staged
- *  file is created with it and then set to it exactly, since the create loses
- *  the bits the umask strips, so the copy is published with that mode and no
- *  mode is ever set on the published name. A filesystem that refuses the mode
- *  (vfat, SMB) keeps the copy and logs a warning. Without `mode` the copy
- *  takes the umask mode. */
+ *  is copied without being held in memory or decoded. */
 export const atomicCopyFileExclusive = async (
   params: { sourcePath: string; filePath: string; hardLinksSupported: boolean; mode?: number },
   logger: Logger,
 ): Promise<void> => {
-  const { mode } = params
-  const createOptions = mode === undefined ? {} : { mode }
   await publishStagedFileExclusive(
     {
       filePath: params.filePath,
@@ -514,39 +509,60 @@ export const atomicCopyFileExclusive = async (
       stage: async (tmpPath) => {
         await pipeline(
           createReadStream(params.sourcePath),
-          createWriteStream(tmpPath, createOptions),
+          createWriteStream(tmpPath, createMode(params.mode)),
         )
-        if (mode === undefined) return
-        try {
-          await chmod(tmpPath, mode)
-        } catch (error) {
-          logger.warn("file move copied the bytes but not the permission bits", {
-            path: params.filePath,
-            error: describeError(error),
-          })
-        }
       },
+      ...createMode(params.mode),
     },
     logger,
   )
 }
 
+/** The create option for a mode a caller passed, and nothing for a mode it
+ *  left out, so the create takes the umask default. A mode of 0 is a mode. */
+const createMode = (mode: number | undefined): { mode?: number } => {
+  return mode === undefined ? {} : { mode }
+}
+
+/** A filesystem that refuses Unix modes (vfat, SMB) keeps the staged file
+ *  and logs a warning, because the write itself succeeded. */
+const setStagedMode = async (
+  params: { tmpPath: string; filePath: string; mode: number },
+  logger: Logger,
+): Promise<void> => {
+  try {
+    await chmod(params.tmpPath, params.mode)
+  } catch (error) {
+    logger.warn("the file was published without the source's permission bits", {
+      path: params.filePath,
+      error: describeError(error),
+    })
+  }
+}
+
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
  *  `filePath` without replacing a file already there: by `link` where hard
  *  links work, and by a `'wx'` reservation plus `rename` where they do not.
- *  The temp name is always removed afterwards. */
+ *  The temp name is always removed afterwards.
+ *  With `mode`, the staged file is set to it exactly before the publish, since
+ *  a create loses the bits the umask strips, so the file is published with
+ *  that mode and no mode is ever set on the published name; a filesystem that
+ *  refuses the mode (vfat, SMB) keeps the file and logs a warning. */
 const publishStagedFileExclusive = async (
   params: {
     filePath: string
     hardLinksSupported: boolean
     stage: (tmpPath: string) => Promise<void>
+    mode?: number
   },
   logger: Logger,
 ): Promise<void> => {
-  const { hardLinksSupported } = params
+  const { hardLinksSupported, mode } = params
   const tmpPath = tempSavePath(params.filePath)
   try {
     await params.stage(tmpPath)
+    if (mode !== undefined)
+      await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)

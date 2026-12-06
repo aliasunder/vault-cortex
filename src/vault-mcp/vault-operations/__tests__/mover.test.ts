@@ -210,6 +210,19 @@ describe("moveNote — file relocation", () => {
     })
   })
 
+  it("keeps the note's permission bits at its new path", async () => {
+    const { vault, writeFixture, moveNote } = setupVault()
+    await writeFixture("Private.md", "# Private\n")
+    // A new file's mode is 0o666 less the umask, so it never has an execute
+    // bit and a write that skipped the mode can't match 0o750 by chance.
+    await chmod(join(vault, "Private.md"), 0o750)
+
+    await moveNote({ oldPath: "Private.md", newPath: "Moved/Private.md" })
+
+    const movedMode = (await stat(join(vault, "Moved/Private.md"))).mode & 0o7777
+    expect(movedMode).toBe(0o750)
+  })
+
   it("moves a note to a name one byte under the filesystem's name limit", async () => {
     const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
     await writeFixture("Draft.md", "Body.\n")
@@ -5080,7 +5093,7 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
     expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
-      "file move copied the bytes but not the permission bits",
+      "the file was published without the source's permission bits",
       {
         path: join(vault, "pictures/photo.png"),
         error: "[Error]: EPERM: operation not permitted, chmod",
@@ -5106,10 +5119,7 @@ describe("moveFile — the moved file's bytes", () => {
     )
   })
 
-  // link() on a symlink links the symlink itself on Linux, where the server
-  // runs, and follows it on macOS, so the two hard-link symlink tests run on
-  // Linux only.
-  it.skipIf(process.platform !== "linux")("moves a symlinked file as the link itself", async () => {
+  it("moves a symlinked file as the link itself", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/real.png", BINARY_BYTES)
     await symlink("real.png", join(vault, "assets/alias.png"))
@@ -5139,20 +5149,17 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
 
-  it.skipIf(process.platform !== "linux")(
-    "carries a symlink with an absolute target into another folder as the link",
-    async () => {
-      const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
-      await writeBytes("assets/real.png", BINARY_BYTES)
-      await symlink(join(vault, "assets/real.png"), join(vault, "assets/alias.png"))
+  it("carries a symlink with an absolute target into another folder as the link", async () => {
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/real.png", BINARY_BYTES)
+    await symlink(join(vault, "assets/real.png"), join(vault, "assets/alias.png"))
 
-      await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
+    await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
 
-      expect(await noteExists("assets/alias.png")).toBe(false)
-      expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
-      expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
-    },
-  )
+    expect(await noteExists("assets/alias.png")).toBe(false)
+    expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
+    expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
+  })
 
   it("recreates a symlinked file as the link when the destination is on another filesystem", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()

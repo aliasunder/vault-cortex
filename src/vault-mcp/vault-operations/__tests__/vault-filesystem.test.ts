@@ -363,6 +363,17 @@ describe("atomicCopyFileExclusive", () => {
 })
 
 describe("atomicWriteFileExclusive", () => {
+  it("publishes the target with the mode it is given", async () => {
+    const target = join(vault, "private.md")
+
+    // 0o750 has an execute bit, which a create under any umask never grants,
+    // so a write that ignored the mode could not match it by chance.
+    await atomicWriteFileExclusive({ filePath: target, content: "secret\n", mode: 0o750 }, logger)
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o750)
+    expect(await readFile(target, "utf8")).toBe("secret\n")
+  })
+
   it("writes the exact content to a new target path", async () => {
     const target = join(vault, "created.md")
     await atomicWriteFileExclusive({ filePath: target, content: "fresh content\n" }, logger)

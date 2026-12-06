@@ -26,7 +26,17 @@
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. */
 
-import { link, lstat, mkdir, readFile, readlink, rename, symlink, unlink } from "node:fs/promises"
+import {
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  rename,
+  stat,
+  symlink,
+  unlink,
+} from "node:fs/promises"
 import { dirname, posix } from "node:path"
 import {
   joinNoteKeepingBlock,
@@ -956,35 +966,26 @@ const assertSymlinkKeepsItsTarget = async (params: {
 }
 
 /** Puts a file's bytes at the destination without decoding them.
+ *  - A symlink is recreated with the same target on every route: a hard link
+ *    of a symlink links the link itself on Linux but follows it on macOS, and
+ *    a copy would publish the target's bytes as a regular file. symlink fails
+ *    with EEXIST on a taken destination, as link does.
  *  - A hard link names the same bytes under the new name and fails with
  *    EEXIST when the destination appeared since the destination check inside
- *    the lock; on Linux, link on a symlink links the symlink itself, so a
- *    symlinked file moves as the link.
+ *    the lock.
  *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), a symlink is recreated with
- *    the same target, and atomicCopyFileExclusive streams any other file's
- *    bytes into a staged temp name, so a file of any size moves without being
- *    held in memory, then publishes it without replacing a file already
- *    there. On the EXDEV route the copy then takes the source's permission
- *    bits where the destination's filesystem allows. */
+ *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
+ *    streams the bytes into a staged temp name, so a file of any size moves
+ *    without being held in memory, then publishes it without replacing a file
+ *    already there. On the EXDEV route the copy carries the source's permission
+ *    bits, as the hard link would have, so a private file (0600) is never
+ *    readable by others at its new name; a Windows-drive bind mount ignores
+ *    Unix modes, so its copy takes the default. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
 ): Promise<void> => {
   const { oldFullPath, newFullPath, hardLinksSupported } = params
-
-  if (hardLinksSupported) {
-    try {
-      await link(oldFullPath, newFullPath)
-      return
-    } catch (error) {
-      if (!isErrnoException(error, "EXDEV")) throw error
-    }
-  }
-
-  // A copy reads through a symlink and would publish its target's bytes as a
-  // regular file. symlink fails with EEXIST on a taken destination, as link
-  // does.
   const sourceStats = await lstat(oldFullPath)
 
   if (sourceStats.isSymbolicLink()) {
@@ -995,25 +996,21 @@ const placeFileBytes = async (
     return
   }
 
-  // A Windows-drive bind mount ignores Unix modes, so its copy takes the
-  // default mode.
-  if (!hardLinksSupported) {
-    await atomicCopyFileExclusive(
-      { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported },
-      logger,
-    )
-    return
+  if (hardLinksSupported) {
+    try {
+      await link(oldFullPath, newFullPath)
+      return
+    } catch (error) {
+      if (!isErrnoException(error, "EXDEV")) throw error
+    }
   }
 
-  // A hard link would have kept the source's permission bits, so the copy
-  // takes them before it is published and a private file (0600) is never
-  // readable by others at its new name.
   await atomicCopyFileExclusive(
     {
       sourcePath: oldFullPath,
       filePath: newFullPath,
       hardLinksSupported,
-      mode: sourceStats.mode & PERMISSION_BITS,
+      ...(hardLinksSupported ? { mode: sourceStats.mode & PERMISSION_BITS } : {}),
     },
     logger,
   )
@@ -1061,8 +1058,17 @@ const commitDestination = async (
       if (moved.kind === "file") {
         await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
       } else {
+        // The note is written as new content, so it takes the source's
+        // permission bits itself; a Windows-drive bind mount ignores Unix
+        // modes, so there the write takes the default.
+        const sourceStats = await stat(oldFullPath)
         await atomicWriteFileExclusive(
-          { filePath: newFullPath, content: moved.content, hardLinksSupported },
+          {
+            filePath: newFullPath,
+            content: moved.content,
+            hardLinksSupported,
+            ...(hardLinksSupported ? { mode: sourceStats.mode & PERMISSION_BITS } : {}),
+          },
           logger,
         )
       }
