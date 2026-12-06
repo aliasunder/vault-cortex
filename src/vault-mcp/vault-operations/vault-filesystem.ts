@@ -487,8 +487,9 @@ export const atomicWriteFileExclusive = async (
     {
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported ?? true,
-      stage: (tmpPath) =>
-        writeFile(tmpPath, params.content, { encoding: "utf8", ...createMode(params.mode) }),
+      stage: async (tmpPath) => {
+        await writeFile(tmpPath, params.content, { encoding: "utf8", ...createMode(params.mode) })
+      },
       ...createMode(params.mode),
     },
     logger,
@@ -561,8 +562,9 @@ const publishStagedFileExclusive = async (
   const tmpPath = tempSavePath(params.filePath)
   try {
     await params.stage(tmpPath)
-    if (mode !== undefined)
+    if (mode !== undefined) {
       await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
+    }
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)
