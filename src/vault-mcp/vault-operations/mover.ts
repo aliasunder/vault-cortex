@@ -1058,9 +1058,9 @@ const commitDestination = async (
       if (moved.kind === "file") {
         await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
       } else {
-        // The note is written as new content, so it takes the source's
-        // permission bits itself (carriedMode); a Windows-drive bind mount
-        // ignores Unix modes, so there the write takes the default.
+        // The note is written as new content rather than linked, so it takes
+        // the mode carriedMode derives from the source's; a Windows-drive bind
+        // mount ignores Unix modes, so there the write takes the default.
         const sourceStats = await stat(oldFullPath)
         await atomicWriteFileExclusive(
           {

@@ -6,7 +6,7 @@ export const LINEAR_GROWTH_ALLOWANCE = 2
 /**
  * Stops a timing child that never finishes. The growth check is the speed
  * test, so this only has to outlast a slow CI runner: the slowest child, the
- * task-metadata grammar run, takes about 21 s on the Cloud VM, and CI runners
+ * task-metadata grammar run, takes about 21 s on a development VM, and CI runners
  * have taken about twice as long as a fast machine.
  */
 export const CHILD_DEADLINE_MS = 60_000
@@ -32,7 +32,7 @@ const runCpuMs = (run: () => void): number => {
   return (user + system) / 1000
 }
 
-const medianOf = (samples: readonly number[]): number => {
+const sampleMedian = (samples: readonly number[]): number => {
   const median = samples.toSorted((first, second) => first - second)[Math.floor(samples.length / 2)]
 
   if (median === undefined) throw new Error("no timing samples to take a median of")
@@ -52,15 +52,17 @@ export const measureCpuMedians = (params: {
   prepareRun: (size: number) => () => void
   rounds?: number
 }): number[] => {
-  const runs = params.sizes.map((size) => params.prepareRun(size))
+  const sizeRuns = params.sizes.map((size) => {
+    return { run: params.prepareRun(size), cpuSamples: new Array<number>() }
+  })
 
-  for (const run of runs) run()
-  const samplesByRound = Array.from({ length: params.rounds ?? DEFAULT_ROUNDS }, () => {
-    return runs.map(runCpuMs)
-  })
-  return runs.map((_, sizeIndex) => {
-    return medianOf(samplesByRound.map((roundSamples) => roundSamples[sizeIndex] ?? Number.NaN))
-  })
+  for (const { run } of sizeRuns) run()
+
+  const rounds = params.rounds ?? DEFAULT_ROUNDS
+  for (let round = 0; round < rounds; round += 1) {
+    for (const sizeRun of sizeRuns) sizeRun.cpuSamples.push(runCpuMs(sizeRun.run))
+  }
+  return sizeRuns.map(({ cpuSamples }) => sampleMedian(cpuSamples))
 }
 
 /**
@@ -75,8 +77,10 @@ export const assertLinearGrowth = (params: {
   floorMs: number
 }): void => {
   const { label, sizes, medians, floorMs } = params
-  const [firstSize, firstMedian] = [sizes[0], medians[0]]
-  const [lastSize, lastMedian] = [sizes.at(-1), medians.at(-1)]
+  const firstSize = sizes[0]
+  const firstMedian = medians[0]
+  const lastSize = sizes.at(-1)
+  const lastMedian = medians.at(-1)
 
   if (!firstSize || !lastSize || firstMedian === undefined || lastMedian === undefined) {
     throw new Error(`${label} has no timing series to check`)

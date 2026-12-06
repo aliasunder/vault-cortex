@@ -422,17 +422,18 @@ const removeLeftoverFile = async (
 }
 
 // Read, write and execute for owner, group and others. A save never copies the
-// setuid, setgid or sticky bits onto the file it writes, and neither does a
-// move's copy of a file's bytes.
-export const PERMISSION_BITS = 0o777
+// setuid, setgid or sticky bits onto the file it writes.
+const PERMISSION_BITS = 0o777
 
 /** The mode a moved note or copied file takes at its new name, from the
- *  source's: the owner's bits and the group's and others' read and execute
- *  bits, with owner read always on. Group and other write are never carried,
- *  because a new file never grants them and the new name can sit in a folder
- *  another group owns; owner read is always on because the server owns the
- *  new file and has to read it, where the source may have been readable to it
- *  through its group alone. */
+ *  source's mode:
+ *  - The owner's bits and the group's and others' read and execute bits carry
+ *    over.
+ *  - Group and other write never carry, because a new file never grants them
+ *    and the new name can sit in a folder another group owns.
+ *  - Owner read is always on, because the server owns the new file and has to
+ *    read it, where the source may have been readable to it through its group
+ *    alone. */
 export const carriedMode = (sourceMode: number): number => {
   return (sourceMode & 0o755) | 0o400
 }
@@ -499,9 +500,12 @@ export const atomicWriteFileExclusive = async (
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported ?? true,
       stage: async (tmpPath) => {
-        await writeFile(tmpPath, params.content, { encoding: "utf8", ...createMode(params.mode) })
+        await writeFile(tmpPath, params.content, {
+          encoding: "utf8",
+          ...modeCreateOption(params.mode),
+        })
       },
-      ...createMode(params.mode),
+      ...modeCreateOption(params.mode),
     },
     logger,
   )
@@ -521,10 +525,10 @@ export const atomicCopyFileExclusive = async (
       stage: async (tmpPath) => {
         await pipeline(
           createReadStream(params.sourcePath),
-          createWriteStream(tmpPath, createMode(params.mode)),
+          createWriteStream(tmpPath, modeCreateOption(params.mode)),
         )
       },
-      ...createMode(params.mode),
+      ...modeCreateOption(params.mode),
     },
     logger,
   )
@@ -532,7 +536,7 @@ export const atomicCopyFileExclusive = async (
 
 /** The create option for a mode a caller passed, and nothing for a mode it
  *  left out, so the create takes the umask default. A mode of 0 is a mode. */
-const createMode = (mode: number | undefined): { mode?: number } => {
+const modeCreateOption = (mode: number | undefined): { mode?: number } => {
   return mode === undefined ? {} : { mode }
 }
 
@@ -553,13 +557,16 @@ const setStagedMode = async (
 }
 
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
- *  `filePath` without replacing a file already there: by `link` where hard
- *  links work, and by a `'wx'` reservation plus `rename` where they do not.
- *  The temp name is always removed afterwards.
- *  With `mode`, the staged file is set to it exactly before the publish, since
- *  a create loses the bits the umask strips, so the file is published with
- *  that mode and no mode is ever set on the published name; a filesystem that
- *  refuses the mode (vfat, SMB) keeps the file and logs a warning. */
+ *  `filePath` without replacing a file already there.
+ *  - It publishes by `link` where hard links work, and by a `'wx'`
+ *    reservation plus `rename` where they do not.
+ *  - With `mode`, the staged file is set to exactly that mode before the
+ *    publish, because a create loses the bits the umask strips. No mode is
+ *    ever set on the published name.
+ *  - A caller that passes `mode` has `stage` create the temp name with it
+ *    too, so the temp file is never more open than `mode`, even before that
+ *    chmod.
+ *  - The temp name is always removed afterwards. */
 const publishStagedFileExclusive = async (
   params: {
     filePath: string
@@ -573,14 +580,17 @@ const publishStagedFileExclusive = async (
   const tmpPath = tempSavePath(params.filePath)
   try {
     await params.stage(tmpPath)
+
     if (mode !== undefined) {
       await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
     }
+
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)
       return
     }
+
     // No hard links on this filesystem. Reserve the target atomically
     // (O_EXCL) — it throws EEXIST if the target exists, with no separate
     // check, so there's no TOCTOU window in which a concurrent writer's file
