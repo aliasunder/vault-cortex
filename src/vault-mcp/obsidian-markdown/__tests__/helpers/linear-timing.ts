@@ -5,8 +5,9 @@ export const LINEAR_GROWTH_ALLOWANCE = 2
 
 /**
  * Stops a timing child that never finishes. The growth check is the speed
- * test, so this only has to outlast a slow CI runner: the slowest child takes
- * about 7 s on a fast laptop, and CI runners have taken over four times as long.
+ * test, so this only has to outlast a slow CI runner: the slowest child, the
+ * task-metadata grammar run, takes about 21 s on the Cloud VM, and CI runners
+ * have taken about twice as long as a fast machine.
  */
 export const CHILD_DEADLINE_MS = 60_000
 
