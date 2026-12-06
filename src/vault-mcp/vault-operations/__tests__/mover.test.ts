@@ -5168,6 +5168,36 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
 
+  // APFS refuses a name that is not valid UTF-8, so this runs on Linux only.
+  it.skipIf(process.platform !== "linux")(
+    "recreates a link whose target name is not valid UTF-8 with the same target bytes",
+    async () => {
+      const { vault, readBytes, moveFile, noteExists } = setupVault()
+      // Outside the vault, so the vault listing never meets the name.
+      const outsideFolder = mkdtempSync(join(tmpdir(), "mover-test-outside-"))
+      onTestFinished(() => rm(outsideFolder, { recursive: true, force: true }))
+      // A lone Latin-1 "é" (0xE9) is not valid UTF-8, so reading the link as a
+      // string would turn it into U+FFFD.
+      const targetPath = Buffer.concat([
+        Buffer.from(`${outsideFolder}/caf`),
+        Buffer.from([0xe9]),
+        Buffer.from(".png"),
+      ])
+      await writeFile(targetPath, BINARY_BYTES)
+      await mkdir(join(vault, "assets"), { recursive: true })
+      await symlink(targetPath, join(vault, "assets/alias.png"))
+      await stubCrossFilesystemLink(join(vault, "assets/alias.png"))
+
+      await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
+
+      expect(await noteExists("assets/alias.png")).toBe(false)
+      expect(await readlink(join(vault, "pictures/alias.png"), { encoding: "buffer" })).toEqual(
+        targetPath,
+      )
+      expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
+    },
+  )
+
   it("keeps a symlinked file a link on a Windows-drive bind mount", async () => {
     const { vault, writeBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/real.png", BINARY_BYTES)

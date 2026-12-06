@@ -998,7 +998,9 @@ const placeFileBytes = async (
   const sourceStats = await lstat(oldFullPath)
 
   if (sourceStats.isSymbolicLink()) {
-    const linkTarget = await readlink(oldFullPath)
+    // The target is read as bytes: a name that is not valid UTF-8 would decode
+    // to U+FFFD, and the new link would point at a different name.
+    const linkTarget = await readlink(oldFullPath, { encoding: "buffer" })
     await symlink(linkTarget, newFullPath)
     return
   }
