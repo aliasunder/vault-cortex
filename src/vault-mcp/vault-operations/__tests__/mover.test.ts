@@ -5523,6 +5523,27 @@ describe("moveFile — a rename that changes the extension", () => {
       pruned_empty_folders: 0,
     })
   })
+
+  it("writes the extension into a stem wikilink when a note takes the new stem", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("A/photo.png", BINARY_BYTES)
+    await writeFixture("B/photo.md", "# A note named photo\n")
+    await writeFixture("Hub.md", "[[A/photo]]\n")
+
+    const result = await moveFile({
+      oldPath: "A/photo.png",
+      newPath: "B/photo.jpg",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("[[B/photo.jpg]]\n")
+    expect(result).toEqual({
+      moved_to: "B/photo.jpg",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
 })
 
 describe("moveFile — case-only renames", () => {
@@ -5790,7 +5811,7 @@ describe("moveFile — refusals", () => {
     expect(await noteExists("pictures/missing.png")).toBe(false)
   })
 
-  it("refuses a destination folder stored under another spelling, letter case included", async () => {
+  it("refuses a destination folder stored under another spelling beyond the case fold", async () => {
     const { vault, writeBytes, moveFile, noteExists } = setupVault()
     await writeBytes("inbox/photo.png", BINARY_BYTES)
     await writeBytes("assets/other.png", BINARY_BYTES)
@@ -5801,6 +5822,23 @@ describe("moveFile — refusals", () => {
     ).rejects.toThrow(
       new Error(
         'ENOENT: "alias-of-assets/photo.png" is stored as "assets/photo.png"; use the spelling a listing returns',
+      ),
+    )
+    expect(await noteExists("inbox/photo.png")).toBe(true)
+    expect(await noteExists("assets/photo.png")).toBe(false)
+  })
+
+  it("refuses a destination folder stored under another letter case", async () => {
+    const { vault, writeBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("inbox/photo.png", BINARY_BYTES)
+    await writeBytes("assets/other.png", BINARY_BYTES)
+    stubLstatAliases(new Map([[join(vault, "Assets"), join(vault, "assets")]]))
+
+    await expect(
+      moveFile({ oldPath: "inbox/photo.png", newPath: "Assets/photo.png" }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "Assets/photo.png" is stored as "assets/photo.png"; use the spelling a listing returns',
       ),
     )
     expect(await noteExists("inbox/photo.png")).toBe(true)

@@ -323,7 +323,7 @@ describe("atomicCopyFileExclusive", () => {
 
     expect(await readFile(target)).toEqual(copiedBytes)
     expect(await readFile(source)).toEqual(copiedBytes)
-    expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
+    expect((await readdir(vault)).toSorted()).toEqual(["copy.bin", "source.bin"])
   })
 
   it("throws EEXIST and leaves the existing target when it exists", async () => {
@@ -340,7 +340,7 @@ describe("atomicCopyFileExclusive", () => {
       ),
     ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     expect(await readFile(target, "utf8")).toBe("kept\n")
-    expect(await readdir(vault)).toEqual(["source.bin", "taken.bin"])
+    expect((await readdir(vault)).toSorted()).toEqual(["source.bin", "taken.bin"])
   })
 
   it("publishes through the reservation route when hard links are unavailable", async () => {
@@ -354,7 +354,7 @@ describe("atomicCopyFileExclusive", () => {
     )
 
     expect(await readFile(target)).toEqual(copiedBytes)
-    expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
+    expect((await readdir(vault)).toSorted()).toEqual(["copy.bin", "source.bin"])
   })
 
   it("publishes the target with the exact mode it is given under a umask that strips it", async () => {
