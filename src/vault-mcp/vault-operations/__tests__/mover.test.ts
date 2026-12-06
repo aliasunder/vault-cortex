@@ -5086,7 +5086,7 @@ describe("moveFile — the moved file's bytes", () => {
     const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
     await stubCrossFilesystemLink(join(vault, "assets/photo.png"))
-    // A vfat or SMB mount refuses Unix modes after the copy is published.
+    // A vfat or SMB mount refuses Unix modes on the staged copy.
     const chmodError = Object.assign(new Error("EPERM: operation not permitted, chmod"), {
       code: "EPERM",
     })
@@ -5105,7 +5105,7 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
     expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
-      "the file was published without the source's permission bits",
+      "the filesystem refused the requested mode; the staged file keeps its create mode",
       {
         path: join(vault, "pictures/photo.png"),
         error: "[Error]: EPERM: operation not permitted, chmod",

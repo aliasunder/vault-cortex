@@ -549,10 +549,13 @@ const setStagedMode = async (
   try {
     await chmod(params.tmpPath, params.mode)
   } catch (error) {
-    logger.warn("the file was published without the source's permission bits", {
-      path: params.filePath,
-      error: describeError(error),
-    })
+    logger.warn(
+      "the filesystem refused the requested mode; the staged file keeps its create mode",
+      {
+        path: params.filePath,
+        error: describeError(error),
+      },
+    )
   }
 }
 
