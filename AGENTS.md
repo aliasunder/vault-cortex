@@ -287,8 +287,8 @@ exists.
   which module an operation belongs to: `vaultFs.readNote(…)`,
   `vaultPatcher.patchNote(…)`, `mover.moveNote(…)`,
   `assetOperations.readAssetContent(…)`.
-  **Function count is irrelevant** — `mover` exposes two wrappers over one
-  core and still exports a namespace; "it only has one function" is not the
+  **Function count is irrelevant** — `mover` exports a namespace though its
+  two wrappers share one core; "it only has one function" is not the
   named-export test. Stateful ones use a
   **factory-closure** returning that object (`createSearchIndex`,
   `createMemoryStore`), so prepared statements / caches live in the closure.

@@ -34,7 +34,6 @@ import {
   readFile,
   readlink,
   rename,
-  stat,
   symlink,
   unlink,
 } from "node:fs/promises"
@@ -1003,23 +1002,32 @@ const placeFileBytes = async (
     await symlink(linkTarget, newFullPath)
     return
   }
+
+  // A Windows-drive bind mount ignores Unix modes, so its copy takes the
+  // default mode.
+  if (!hardLinksSupported) {
+    await atomicCopyFileExclusive(
+      { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported },
+      logger,
+    )
+    return
+  }
+
+  // A hard link would have kept the source's permission bits, so the copy is
+  // staged with them and a private file (0600) is never published readable
+  // by others.
+  const sourceMode = sourceStats.mode & PERMISSION_BITS
   await atomicCopyFileExclusive(
-    { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported },
+    { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported, mode: sourceMode },
     logger,
   )
 
-  // The staged copy took the umask mode, while a hard link would have kept
-  // the source's, so a private file (0600) would come out readable by others.
-  // A Windows-drive bind mount ignores Unix modes, so only the EXDEV route
-  // copies them.
-  if (!hardLinksSupported) return
-
-  // The copy is published by now, so a mount that refuses the mode (vfat,
-  // SMB) keeps the copy and the move goes on: the caller's "nothing was
-  // written" error would be false here.
+  // The staged file lost the bits the umask strips, so chmod restores the
+  // exact mode. The copy is published by now, so a mount that refuses the
+  // mode (vfat, SMB) keeps the copy and the move goes on: the caller's
+  // "nothing was written" error would be false here.
   try {
-    const { mode } = await stat(oldFullPath)
-    await chmod(newFullPath, mode & PERMISSION_BITS)
+    await chmod(newFullPath, sourceMode)
   } catch (error) {
     logger.warn("file move copied the bytes but not the permission bits", {
       path: newFullPath,

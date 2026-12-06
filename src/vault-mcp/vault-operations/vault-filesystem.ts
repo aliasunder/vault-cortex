@@ -494,18 +494,25 @@ export const atomicWriteFileExclusive = async (
 
 /** Like {@link atomicWriteFileExclusive}, with another file's bytes as the
  *  content: they are streamed into the staged temp file, so a file of any size
- *  is copied without being held in memory or decoded. The copy takes the umask
- *  mode; a caller that wants the source's mode sets it afterwards. */
+ *  is copied without being held in memory or decoded. The staged file is
+ *  created with `mode` when given, so a private file is never published
+ *  readable by others; the umask still removes its own bits, which a caller
+ *  that wants the exact mode restores after the publish. Without `mode` the
+ *  copy takes the umask mode. */
 export const atomicCopyFileExclusive = async (
-  params: { sourcePath: string; filePath: string; hardLinksSupported: boolean },
+  params: { sourcePath: string; filePath: string; hardLinksSupported: boolean; mode?: number },
   logger: Logger,
 ): Promise<void> => {
+  const createOptions = params.mode === undefined ? {} : { mode: params.mode }
   await publishStagedFileExclusive(
     {
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported,
       stage: async (tmpPath) => {
-        await pipeline(createReadStream(params.sourcePath), createWriteStream(tmpPath))
+        await pipeline(
+          createReadStream(params.sourcePath),
+          createWriteStream(tmpPath, createOptions),
+        )
       },
     },
     logger,

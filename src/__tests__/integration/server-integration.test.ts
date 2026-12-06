@@ -135,7 +135,7 @@ const promptText = (result: Awaited<ReturnType<Client["getPrompt"]>>): string =>
     .join("\n")
 }
 
-// ── Default config (33 tools, 3 prompts) ──────────────────────
+// ── Default config (36 tools, 3 prompts) ──────────────────────
 
 describe("default config", () => {
   let client: Client
@@ -2139,7 +2139,7 @@ describe("READONLY_MODE=true", () => {
   })
 })
 
-// ── DISABLED_TOOLS (selective, 32 tools) ──────────────────────
+// ── DISABLED_TOOLS (selective, 33 tools) ──────────────────────
 
 describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory", () => {
   let client: Client
@@ -2235,7 +2235,7 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
-// ── MEMORY_ENABLED=false (29 tools, 2 prompts) ───────────────
+// ── MEMORY_ENABLED=false (31 tools, 2 prompts) ───────────────
 
 describe("MEMORY_ENABLED=false", () => {
   let client: Client

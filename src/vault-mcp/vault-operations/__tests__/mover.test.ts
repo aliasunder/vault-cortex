@@ -5106,7 +5106,10 @@ describe("moveFile — the moved file's bytes", () => {
     )
   })
 
-  it("moves a symlinked file as the link itself", async () => {
+  // link() on a symlink links the symlink itself on Linux, where the server
+  // runs, and follows it on macOS, so the two hard-link symlink tests run on
+  // Linux only.
+  it.skipIf(process.platform !== "linux")("moves a symlinked file as the link itself", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/real.png", BINARY_BYTES)
     await symlink("real.png", join(vault, "assets/alias.png"))
@@ -5136,17 +5139,20 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
   })
 
-  it("carries a symlink with an absolute target into another folder as the link", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
-    await writeBytes("assets/real.png", BINARY_BYTES)
-    await symlink(join(vault, "assets/real.png"), join(vault, "assets/alias.png"))
+  it.skipIf(process.platform !== "linux")(
+    "carries a symlink with an absolute target into another folder as the link",
+    async () => {
+      const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+      await writeBytes("assets/real.png", BINARY_BYTES)
+      await symlink(join(vault, "assets/real.png"), join(vault, "assets/alias.png"))
 
-    await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
+      await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
 
-    expect(await noteExists("assets/alias.png")).toBe(false)
-    expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
-    expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
-  })
+      expect(await noteExists("assets/alias.png")).toBe(false)
+      expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
+      expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
+    },
+  )
 
   it("recreates a symlinked file as the link when the destination is on another filesystem", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
