@@ -332,8 +332,8 @@ Docker Desktop's WSL2 bridge. Two things break across that bridge unless you set
   file with an error, because they create the file with an atomic hard-link write and
   the bridge doesn't support hard links.
 
-**Setting `WINDOWS_MODE=true` handles both** — the watcher switches to polling and
-that write becomes rename-based — so a vault on a `C:\` drive works out of the box:
+**Setting `WINDOWS_MODE=true` handles both.** The watcher switches to polling and
+that write becomes rename-based, so a vault on a `C:\` drive works out of the box:
 
 ```bash
 # in .env
