@@ -4155,6 +4155,21 @@ describe("moveNote — Windows mode (rename-based exclusive write)", () => {
     expect(await readNote(NAME_ONE_BYTE_UNDER_LIMIT)).toBe("content\n")
     expect(await readdir(vault)).toEqual([NAME_ONE_BYTE_UNDER_LIMIT])
   })
+
+  it("leaves the note's mode alone in Windows mode", async () => {
+    const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("Private.md", "# Private\n")
+    // The moved note takes the create mode the source was written with, which
+    // has no execute bit, so a write that carried the source's 0o750 can't match it.
+    const createMode = (await stat(join(vault, "Private.md"))).mode & 0o7777
+    await chmod(join(vault, "Private.md"), 0o750)
+
+    await moveNote({ oldPath: "Private.md", newPath: "Moved/Private.md", windowsBindMount: true })
+
+    expect(await noteExists("Private.md")).toBe(false)
+    expect(await readNote("Moved/Private.md")).toBe("# Private\n")
+    expect((await stat(join(vault, "Moved/Private.md"))).mode & 0o7777).toBe(createMode)
+  })
 })
 
 describe("moveNote — concurrent write locking", () => {
@@ -5114,8 +5129,11 @@ describe("moveFile — the moved file's bytes", () => {
   })
 
   it("leaves the copy's mode alone on a Windows-drive bind mount", async () => {
-    const { vault, writeBytes, readBytes, moveFile } = setupVault()
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
+    // The copy takes the create mode the source was written with, which has
+    // no execute bit, so a copy that carried the source's 0o750 can't match it.
+    const createMode = (await stat(join(vault, "assets/photo.png"))).mode & 0o7777
     await chmod(join(vault, "assets/photo.png"), 0o750)
 
     await moveFile({
@@ -5124,11 +5142,9 @@ describe("moveFile — the moved file's bytes", () => {
       windowsBindMount: true,
     })
 
+    expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
-    expect(vi.mocked(chmod)).not.toHaveBeenCalledWith(
-      join(vault, "pictures/photo.png"),
-      expect.anything(),
-    )
+    expect((await stat(join(vault, "pictures/photo.png"))).mode & 0o7777).toBe(createMode)
   })
 
   it("moves a symlinked file as the link itself", async () => {

@@ -357,6 +357,26 @@ describe("atomicCopyFileExclusive", () => {
     expect(await readdir(vault)).toEqual(["copy.bin", "source.bin"])
   })
 
+  it("publishes the target with the exact mode it is given under a umask that strips it", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+    // A 0o077 umask strips the group and other bits from the staged file's
+    // create, so the copy has 0o644 only when the staged file is set to it.
+    const previousUmask = process.umask(0o077)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: true, mode: 0o644 },
+      logger,
+    )
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o644)
+    expect(await readFile(target)).toEqual(copiedBytes)
+  })
+
   it("rejects and leaves no target or staged temp file when the source cannot be read", async () => {
     const source = join(vault, "missing.bin")
     const target = join(vault, "copy.bin")
@@ -389,6 +409,21 @@ describe("atomicWriteFileExclusive", () => {
 
     expect((await stat(target)).mode & 0o7777).toBe(0o750)
     expect(await readFile(target, "utf8")).toBe("secret\n")
+  })
+
+  it("publishes the target with the exact mode it is given under a umask that strips it", async () => {
+    const target = join(vault, "shared.md")
+    // A 0o077 umask strips the group and other bits from the staged file's
+    // create, so the file has 0o644 only when the staged file is set to it.
+    const previousUmask = process.umask(0o077)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+
+    await atomicWriteFileExclusive({ filePath: target, content: "shared\n", mode: 0o644 }, logger)
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o644)
+    expect(await readFile(target, "utf8")).toBe("shared\n")
   })
 
   it("writes the exact content to a new target path", async () => {
