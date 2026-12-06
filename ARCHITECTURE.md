@@ -227,7 +227,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 To remove a single entry from a memory file, use `vault_delete_memory`.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. Both call `vault-operations/mover.ts`: its two wrappers, `mover.moveNote` and `mover.moveFile`, share one core, `moveNoteOrFile`, that takes the kind being moved. [Files](#files) lists what differs for a file. The rewriting both share:
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. Both call `vault-operations/mover.ts`: its two wrappers, `mover.moveNote` and `mover.moveFile`, share one core, `moveNoteOrFile`, that takes the kind being moved. [Files](#files) lists what differs for a file. Both rewrite links the same way:
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
@@ -450,7 +450,7 @@ Past that boundary, a folder or a broken symlink at the path is reported as not 
 
 `vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, which shares the `moveNoteOrFile` core with `vault_move_note`'s `mover.moveNote` (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
 
-- **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. A symlink moves as the link, and one whose target is relative to its folder is refused a move to another folder, where that target would resolve elsewhere. Where a hard link is impossible, the bytes are streamed into the same exclusive writer's staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
+- **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. A symlink moves as the link, and one whose target is relative to its folder is refused a move to another folder, where that target would resolve elsewhere. Where a hard link is impossible, the bytes are streamed into a staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
   - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy keeps the source's permission bits where the destination's filesystem allows;
   - on a Windows-drive bind mount, that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes.
 - **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
@@ -1547,8 +1547,8 @@ Docker hardening, and durability seatbelts above.
   retries; if new ones still appear, it aborts with nothing written. The
   move then reads every affected file and computes every rewrite _before_
   touching anything. If any read fails, no file is mutated. Destination is
-  written first via exclusive create; source is deleted last — a failure at any step leaves both copies rather
-  than losing content.
+  written first via exclusive create; source is deleted last — a failure
+  at any step leaves both copies rather than losing content.
 - **Content-hash gating** (`search-index.ts`): SHA-256 per chunk. Only
   changed content re-embeds on both incremental updates and full rebuilds.
   Each chunk's hash is saved in the same transaction as its vector, so a
@@ -1729,8 +1729,9 @@ Docker hardening, and durability seatbelts above.
   interrupted mid-rename.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
   JSON up to 5 MB only after the token check, so a request without a valid
-  token is refused before its body is read. A malformed or oversized body gets its
-  4xx and a one-line warning; other failures answer 500 and log their stack.
+  token is refused before its body is read. A malformed or oversized body
+  gets its 4xx and a one-line warning; other failures answer 500 and log
+  their stack.
 - **Log size** (`src/logger.ts`): the logger caps every string it logs, so
   no request value can bloat a line, and stops writing a day's file at
   `LOG_MAX_DAILY_MB` until midnight.

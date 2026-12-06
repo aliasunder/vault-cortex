@@ -1,6 +1,6 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
- *  the safe-handler wrappers, and the text a handler returns per call
- *  (`format*`). Text that two or more tools render into their descriptions
+ *  the safe-handler wrappers, the vault-wide inputs both move tools read
+ *  (`readMoveInputs`), and the text a handler returns per call (`format*`). Text that two or more tools render into their descriptions
  *  lives in tool-description-text.ts. */
 
 import { z } from "zod"
@@ -17,6 +17,7 @@ import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/des
 import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
+import type { MoveParams } from "../../vault-operations/mover.js"
 import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
@@ -73,25 +74,23 @@ export type ToolRegistrationContext = ToolAvailability &
     config: VaultConfig
   }
 
-/** The vault-wide inputs both move tools hand the mover, read once per call:
- *  the backlink sources the index holds for the canonical path, both path
- *  lists, the protected folders and the Windows-mode switch. The index stores
- *  links under the listed spelling, so a path in another letter case finds no
- *  backlinks here; the mover's filesystem scan finds them after it switches
- *  to that spelling. */
+/** Reads the vault-wide inputs both move tools hand the mover, once per call. */
 export const readMoveInputs = async (
   params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
     canonicalOldPath: string
   },
   logger: Logger,
-): Promise<{
-  protectedPaths: readonly string[]
-  backlinkSources: string[]
-  allNotePaths: string[]
-  allAssetPaths: string[]
-  windowsBindMount: boolean
-}> => {
+): Promise<
+  Pick<
+    MoveParams,
+    "protectedPaths" | "backlinkSources" | "allNotePaths" | "allAssetPaths" | "windowsBindMount"
+  >
+> => {
   const { vaultPath, search, config, canonicalOldPath } = params
+
+  // The index stores links under the listed spelling, so a path in another
+  // letter case finds no backlinks here; the mover's filesystem scan finds
+  // them after it switches to that spelling.
   const backlinks = search.getBacklinks({ path: canonicalOldPath }, logger)
   const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
     vaultFs.listNotes({ vaultPath }, logger),

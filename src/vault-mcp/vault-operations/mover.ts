@@ -939,12 +939,14 @@ const assertMoveWorksWithStoredSpellings = (params: {
  *  links rewritten, or a file's bytes as they are. */
 type MovedContent = { kind: "note"; content: string; linksRewritten: number } | { kind: "file" }
 
-/** A symlink moves as the link, and a relative target is read from the
- *  link's own folder, so carrying the link to another folder would point it
- *  at a different file, one its creator never chose. A rename in place keeps
- *  the folder, and an absolute target names one file from anywhere, so both
- *  pass. A note never reaches this: its content is read and written as a
- *  regular file. */
+/** Refuses to carry a symlink with a relative target into another folder.
+ *  - A symlink moves as the link, and a relative target is read from the
+ *    link's own folder, so another folder would point the link at a
+ *    different file, one its creator never chose.
+ *  - A rename in place keeps the folder, and an absolute target names one
+ *    file from anywhere, so both pass.
+ *  - A note never reaches this: its content is read and written as a
+ *    regular file. */
 const assertSymlinkKeepsItsTarget = async (params: {
   oldFullPath: string
   oldPath: string
@@ -969,10 +971,10 @@ const assertSymlinkKeepsItsTarget = async (params: {
  *    the lock; on Linux, link on a symlink links the symlink itself, so a
  *    symlinked file moves as the link.
  *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), the bytes are streamed into
- *    atomicCopyFileExclusive's staged temp name, so a file of any size moves
- *    without being held in memory, and published without replacing a file
- *    already there; on the EXDEV route the copy then takes the source's
+ *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
+ *    streams the bytes into a staged temp name, so a file of any size moves
+ *    without being held in memory, then publishes it without replacing a
+ *    file already there. On the EXDEV route the copy then takes the source's
  *    permission bits where the destination's filesystem allows. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
@@ -996,10 +998,12 @@ const placeFileBytes = async (
   // The staged copy took the umask mode, while a hard link would have kept
   // the source's, so a private file (0600) would come out readable by others.
   // A Windows-drive bind mount ignores Unix modes, so only the EXDEV route
-  // copies them. The copy is published by now, so a mount that refuses the
-  // mode (vfat, SMB) keeps the copy and the move goes on: the caller's
-  // "nothing was written" error would be false here.
+  // copies them.
   if (!hardLinksSupported) return
+
+  // The copy is published by now, so a mount that refuses the mode (vfat,
+  // SMB) keeps the copy and the move goes on: the caller's "nothing was
+  // written" error would be false here.
   try {
     const { mode } = await stat(oldFullPath)
     await chmod(newFullPath, mode & PERMISSION_BITS)
@@ -1311,7 +1315,7 @@ const discoverBacklinksFromFilesystem = async (
 }
 
 /** The inputs both move wrappers take. */
-type MoveParams = {
+export type MoveParams = {
   vaultPath: string
   oldPath: string
   newPath: string
@@ -1346,16 +1350,13 @@ type MoveParams = {
  *  releases, the set expands, and the lock reacquires — capped at
  *  MAX_BACKLINK_VERIFY_RETRIES.
  *
- *  assertStoredPaths runs inside the lock after the hidden and protected
- *  checks, with the names both paths' entries are stored under, so a wrapper
- *  can judge the kind of entry a spelling opens. */
+ *  assertOldStoredPath runs inside the lock after the hidden and protected
+ *  checks, with the names the source's entry is stored under, so a wrapper
+ *  can judge the kind of entry that spelling opens. */
 const moveNoteOrFile = async (
   params: MoveParams & {
     movedKind: MovedKind
-    assertStoredPaths?: (storedPaths: {
-      oldStoredPath: StoredPath
-      newStoredPath: StoredPath
-    }) => void
+    assertOldStoredPath?: (oldStoredPath: StoredPath) => void
   },
   logger: Logger,
 ): Promise<MoveResult> => {
@@ -1486,7 +1487,7 @@ const moveNoteOrFile = async (
         })
         // The kind check runs first, so a spelling that opens a note says so
         // rather than failing on its spelling.
-        params.assertStoredPaths?.(storedPaths)
+        params.assertOldStoredPath?.(storedPaths.oldStoredPath)
         assertMoveWorksWithStoredSpellings({
           oldPath: listedOldPath,
           canonicalOldPath,
@@ -1798,13 +1799,13 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
 
-  const assertStoredPaths = (storedPaths: { oldStoredPath: StoredPath }): void => {
+  const assertOldStoredPath = (oldStoredPath: StoredPath): void => {
     assertNotMarkdownNote({
-      resolvedPath: storedPaths.oldStoredPath.names.join("/").toLowerCase(),
+      resolvedPath: oldStoredPath.names.join("/").toLowerCase(),
       path: oldPath,
     })
   }
-  return moveNoteOrFile({ ...params, movedKind: "file", assertStoredPaths }, logger)
+  return moveNoteOrFile({ ...params, movedKind: "file", assertOldStoredPath }, logger)
 }
 
 export const mover = {

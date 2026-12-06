@@ -482,13 +482,11 @@ export const atomicWriteFileExclusive = async (
   params: { filePath: string; content: string; hardLinksSupported?: boolean },
   logger: Logger,
 ): Promise<void> => {
-  const tmpPath = tempSavePath(params.filePath)
   await publishStagedFileExclusive(
     {
-      tmpPath,
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported ?? true,
-      stage: () => writeFile(tmpPath, params.content, "utf8"),
+      stage: (tmpPath) => writeFile(tmpPath, params.content, "utf8"),
     },
     logger,
   )
@@ -502,34 +500,34 @@ export const atomicCopyFileExclusive = async (
   params: { sourcePath: string; filePath: string; hardLinksSupported: boolean },
   logger: Logger,
 ): Promise<void> => {
-  const tmpPath = tempSavePath(params.filePath)
   await publishStagedFileExclusive(
     {
-      tmpPath,
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported,
-      stage: () => pipeline(createReadStream(params.sourcePath), createWriteStream(tmpPath)),
+      stage: async (tmpPath) => {
+        await pipeline(createReadStream(params.sourcePath), createWriteStream(tmpPath))
+      },
     },
     logger,
   )
 }
 
-/** Runs `stage` to fill `tmpPath`, then publishes it at `filePath` without
- *  replacing a file already there: by `link` where hard links work, and by a
- *  `'wx'` reservation plus `rename` where they do not. The temp name is always
- *  removed afterwards. */
+/** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
+ *  `filePath` without replacing a file already there: by `link` where hard
+ *  links work, and by a `'wx'` reservation plus `rename` where they do not.
+ *  The temp name is always removed afterwards. */
 const publishStagedFileExclusive = async (
   params: {
-    tmpPath: string
     filePath: string
     hardLinksSupported: boolean
-    stage: () => Promise<void>
+    stage: (tmpPath: string) => Promise<void>
   },
   logger: Logger,
 ): Promise<void> => {
-  const { tmpPath, hardLinksSupported } = params
+  const { hardLinksSupported } = params
+  const tmpPath = tempSavePath(params.filePath)
   try {
-    await params.stage()
+    await params.stage(tmpPath)
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)
