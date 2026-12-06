@@ -41,8 +41,8 @@ const describeSystemErrorRemedy = (error: SystemError): string => {
       // two steps of the call:
       // - reads treat ENOTDIR as no file (utils/fs.ts);
       // - the operation that runs an exclusive create catches its EEXIST: a
-      //   move or a new file's save around atomicWriteFileExclusive or a hard
-      //   link to the new name, and the trash move in claimTrashTarget.
+      //   move's or a new file's save of its destination, and the trash move
+      //   in claimTrashTarget.
       return CHANGED_DURING_CALL_REMEDY
     }
     case "EACCES":

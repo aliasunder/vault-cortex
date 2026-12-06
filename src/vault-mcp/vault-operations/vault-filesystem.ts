@@ -191,8 +191,6 @@ const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
  *  exFAT drives would store as a note: those drives drop trailing dots and
  *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
  *  filesystem that would keep the name as given.
- *  - Call it only for a final name that does not exist yet; an existing name
- *    is judged by assertNotMarkdownNote.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "another filesystem error" entry covers. */
 export const assertNewNameNotSavedAsNote = (params: {
