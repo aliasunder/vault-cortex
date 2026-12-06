@@ -448,7 +448,7 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
 
-`vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, which shares the `moveNoteOrFile` core with `vault_move_note`'s `mover.moveNote` (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
+`vault_move_file` moves or renames any non-markdown file through `mover.moveFile` (see [Vault read/write](#vault-readwrite) for the core and the link rewriting it shares with `vault_move_note`). What differs for a file:
 
 - **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. Where a hard link is impossible, the bytes are streamed into a staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
   - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy takes the source's owner bits and its group and other read and execute bits where the destination's filesystem allows, never group or other write, as a moved note's new file does;
