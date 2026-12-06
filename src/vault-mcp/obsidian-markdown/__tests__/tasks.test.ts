@@ -598,6 +598,14 @@ describe("tasks.extractTasks", () => {
       ])
     })
 
+    /**
+     * Each case below is one catastrophic input, not a size series. Its parse
+     * takes under 5 ms of CPU time on a development machine. The Tasks plugin's
+     * grammar takes 3 s on the long whitespace suffix and grows exponentially
+     * in the ID count, past 250 ms at 24 IDs. This ceiling sits far from both.
+     */
+    const DEPENDENCY_REJECTION_CEILING_MS = 500
+
     it.each([
       { name: "emoji", field: (value: string) => `⛔ ${value}`, idCount: 60, trailingSpaces: 0 },
       {
@@ -614,7 +622,7 @@ describe("tasks.extractTasks", () => {
         trailingSpaces: 60000,
       },
     ])(
-      "rejects an adversarial $name dependency list in under 50 ms",
+      "rejects an adversarial $name dependency list in under 500 ms of CPU time",
       ({ field, idCount, trailingSpaces }) => {
         const ids = Array.from({ length: idCount }, () => "a").join(" , ")
         const dependencies = `${ids}${" ".repeat(trailingSpaces)}`
@@ -629,10 +637,10 @@ describe("tasks.extractTasks", () => {
             "--input-type=module",
             "--eval",
             `import { tasks } from ${JSON.stringify(parserUrl)};
-           const started = performance.now();
+           const started = process.threadCpuUsage();
            const extracted = tasks.extractTasks(${JSON.stringify(line)});
-           const elapsed = performance.now() - started;
-           process.stdout.write(JSON.stringify({ extracted, elapsed }));`,
+           const { user, system } = process.threadCpuUsage(started);
+           process.stdout.write(JSON.stringify({ extracted, elapsed: (user + system) / 1000 }));`,
           ],
           { encoding: "utf8", timeout: 10000, killSignal: "SIGKILL" },
         )
@@ -641,7 +649,7 @@ describe("tasks.extractTasks", () => {
         expect(result.extracted).toEqual([
           task({ description: `x ${field(`${dependencies}!`)}`, dependsOn: [] }),
         ])
-        expect(result.elapsed).toBeLessThan(50)
+        expect(result.elapsed).toBeLessThan(DEPENDENCY_REJECTION_CEILING_MS)
       },
     )
 
