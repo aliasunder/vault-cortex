@@ -17,6 +17,7 @@ import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
+import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
@@ -48,6 +49,7 @@ const WRITE_TOOLS = [
   TOOL_NAMES.VAULT_REPLACE_SPAN,
   TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
   TOOL_NAMES.VAULT_MOVE_NOTE,
+  TOOL_NAMES.VAULT_MOVE_FILE,
   TOOL_NAMES.VAULT_UPDATE_MEMORY,
   TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
   TOOL_NAMES.VAULT_CREATE_TASK,
@@ -1865,6 +1867,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
     TOOL_NAMES.VAULT_READ_FILE,
     TOOL_NAMES.VAULT_WRITE_FILE,
     TOOL_NAMES.VAULT_DELETE_FILE,
+    TOOL_NAMES.VAULT_MOVE_FILE,
     TOOL_NAMES.VAULT_LIST_FILES,
   ] as const
 
@@ -3371,6 +3374,160 @@ describe("file tool handlers", () => {
       )
     },
   )
+})
+
+describe("vault_move_note handler", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  it("hands the move the canonical paths, their backlinks, both path lists and the settings", async () => {
+    const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-note-"))
+    onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
+    await mkdir(join(tempVault, "Projects"))
+    await writeFile(join(tempVault, "Projects", "Plan.md"), "# Plan\n", "utf8")
+    await writeFile(join(tempVault, "Hub.md"), "[[Plan]]\n", "utf8")
+    await writeFile(join(tempVault, "photo.png"), Buffer.from([0x89, 0x50]))
+    const moveResult = {
+      moved_to: "Archive/Plan.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    }
+    // The move is stubbed, so the test sees the inputs the handler resolves
+    const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
+    const search = stubSearchIndex({ getBacklinks })
+    // Windows mode and pruning are both off by default, so the test turns
+    // them on to see the handler pass each setting through
+    const moveCall = registerWithConfig(
+      { WINDOWS_MODE: "true" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_NOTE)
+
+    if (!moveCall) throw new Error("vault_move_note was not registered")
+    const [, , moveHandler] = moveCall
+
+    const result = await moveHandler(
+      {
+        old_path: "Projects/../Projects/Plan.md",
+        new_path: "Archive/./Plan.md",
+        prune_empty_folders: true,
+      },
+      mockExtra,
+    )
+
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
+    expect(getBacklinks).toHaveBeenCalledTimes(1)
+    expect(getBacklinks).toHaveBeenCalledWith({ path: "Projects/Plan.md" }, expect.anything())
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: tempVault,
+        oldPath: "Projects/Plan.md",
+        newPath: "Archive/Plan.md",
+        protectedPaths: ["About Me", "Daily Notes"],
+        backlinkSources: ["Hub.md"],
+        allNotePaths: ["Hub.md", "Projects/Plan.md"],
+        allAssetPaths: ["photo.png"],
+        pruneEmptyFolders: true,
+        windowsBindMount: true,
+      },
+      // The handler builds its request logger inside the call, so the test
+      // cannot hold that object to compare
+      expect.anything(),
+    )
+  })
+})
+
+describe("vault_move_file handler", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  it("hands the move the paths as sent, the canonical path's backlinks and both path lists", async () => {
+    const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
+    onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
+    await mkdir(join(tempVault, "assets"))
+    await writeFile(join(tempVault, "assets", "photo.png"), Buffer.from([0x89, 0x50]))
+    await writeFile(join(tempVault, "Hub.md"), "![[photo.png]]\n", "utf8")
+    const moveResult = {
+      moved_to: "pictures/kyoto.png",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    }
+    // The move is stubbed, so the test sees the inputs the handler resolves
+    const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
+    onTestFinished(() => moveSpy.mockRestore())
+    const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
+    const search = stubSearchIndex({ getBacklinks })
+    // Windows mode and pruning are both off by default, so the test turns
+    // them on to see the handler pass each setting through
+    const moveCall = registerWithConfig(
+      { WINDOWS_MODE: "true" },
+      { vaultPath: tempVault, search },
+    ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
+
+    if (!moveCall) throw new Error("vault_move_file was not registered")
+    const [, , moveHandler] = moveCall
+
+    const result = await moveHandler(
+      {
+        old_path: "assets/../assets/photo.png",
+        new_path: "pictures/kyoto.png",
+        prune_empty_folders: true,
+      },
+      mockExtra,
+    )
+
+    expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
+    expect(getBacklinks).toHaveBeenCalledTimes(1)
+    expect(getBacklinks).toHaveBeenCalledWith({ path: "assets/photo.png" }, expect.anything())
+    expect(moveSpy).toHaveBeenCalledTimes(1)
+    expect(moveSpy).toHaveBeenCalledWith(
+      {
+        vaultPath: tempVault,
+        oldPath: "assets/../assets/photo.png",
+        newPath: "pictures/kyoto.png",
+        protectedPaths: ["About Me", "Daily Notes"],
+        backlinkSources: ["Hub.md"],
+        allNotePaths: ["Hub.md"],
+        allAssetPaths: ["assets/photo.png"],
+        pruneEmptyFolders: true,
+        windowsBindMount: true,
+      },
+      // The handler builds its request logger inside the call, so the test
+      // cannot hold that object to compare
+      expect.anything(),
+    )
+  })
+})
+
+describe("the link tools refuse a path that is neither a note nor a canvas", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  it.each([
+    { tool: TOOL_NAMES.VAULT_GET_BACKLINKS, method: "getBacklinks" as const },
+    { tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS, method: "getOutgoingLinks" as const },
+  ])("$tool refuses it before the index is read", async ({ tool, method }) => {
+    const query = vi.fn()
+    const search = stubSearchIndex({ [method]: query })
+    const linkCall = registerWithConfig({}, { search }).find(([toolName]) => toolName === tool)
+
+    if (!linkCall) throw new Error(`${tool} was not registered`)
+    const [, , linkHandler] = linkCall
+
+    const result = await linkHandler({ path: "Projects/Plan" }, mockExtra)
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: '[Error]: path must end in ".md" or ".canvas" (received "Projects/Plan")',
+        },
+      ],
+      isError: true,
+    })
+    expect(query).not.toHaveBeenCalled()
+  })
 })
 
 describe("vault_delete_file description reflects OBSIDIAN_SYNC", () => {

@@ -342,6 +342,20 @@ describe("createBodyTagParser", () => {
     expect(requestLogger.error).not.toHaveBeenCalled()
   })
 
+  /**
+   * Posting a note and searching the index take under 20 ms of main-thread
+   * CPU time on a development machine, and parsing SLOW_BODY on the main
+   * thread took over a minute there. This ceiling sits far from both, and CPU
+   * time leaves out the time other test workers hold the CPU.
+   */
+  const MAIN_THREAD_CEILING_MS = 500
+
+  /** Main-thread CPU milliseconds spent since `start`, a threadCpuUsage reading. */
+  const cpuMsSince = (start: NodeJS.CpuUsage): number => {
+    const { user, system } = process.threadCpuUsage(start)
+    return (user + system) / 1000
+  }
+
   it("keeps the main thread free while a slow note parses", async () => {
     const parser = createTestParser(10_000)
     await warmUp(parser)
@@ -357,16 +371,16 @@ describe("createBodyTagParser", () => {
 
     // The clock starts before parse() is called, so a parse that ran on the
     // main thread would show up in the first measurement
-    const parseCallStart = performance.now()
+    const parseCallStart = process.threadCpuUsage()
     const slowParse = parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger())
-    const parseCallMs = performance.now() - parseCallStart
-    const searchStart = performance.now()
+    const parseCallMs = cpuMsSince(parseCallStart)
+    const searchStart = process.threadCpuUsage()
     const searchResults = index.searchByTag({ tag: "ready" }, logger)
-    const searchMs = performance.now() - searchStart
+    const searchMs = cpuMsSince(searchStart)
     const slowParseSettled = await hasSettled(slowParse)
 
-    expect(parseCallMs).toBeLessThan(100)
-    expect(searchMs).toBeLessThan(100)
+    expect(parseCallMs).toBeLessThan(MAIN_THREAD_CEILING_MS)
+    expect(searchMs).toBeLessThan(MAIN_THREAD_CEILING_MS)
     expect(searchResults.map((result) => result.path)).toEqual(["seeded.md"])
     expect(slowParseSettled).toBe(false)
   })

@@ -896,51 +896,59 @@ describe("canvas ownership work and rendering depth", () => {
     })
   }, 35_000)
 
-  it("renders 13,000 edges between a long-URL card and a 100,000-line card within the ceiling", () => {
+  it("renders up to 13,000 edges between a long-URL card and a 100,000-line card in linear time", () => {
     expect(readParserComplexityReport("canvas-edge-names")).toEqual({
       fixture: "canvas-edge-names",
       node: process.version,
       inputBytes: 688_168,
       outputChars: 1_563_071,
-      medianMs: expect.any(Number),
+      scales: [1, 2, 4],
+      mediansMs: [expect.any(Number), expect.any(Number), expect.any(Number)],
       semantics: "exact",
     })
   }, 35_000)
 
-  it.each([
-    { fixture: "canvas-cross", copies: 1 },
-    { fixture: "canvas-multiple", copies: 5 },
-  ])(
-    "bounds $fixture at the ownership budget with complete output checks",
-    ({ fixture, copies }) => {
-      expect(readParserComplexityReport(fixture)).toEqual({
-        fixture,
-        node: process.version,
-        checksPerCanvas: 16_000_000,
-        copies,
-        singleMedianMs: expect.any(Number),
-        medianMs: expect.any(Number),
-        semantics: "exact",
-      })
-    },
-    35_000,
-  )
+  it("renders crossed groups linearly in their group pairs up to the ownership budget", () => {
+    expect(readParserComplexityReport("canvas-cross")).toEqual({
+      fixture: "canvas-cross",
+      node: process.version,
+      checksPerCanvas: 16_000_000,
+      groupCounts: [500, 2_000],
+      mediansMs: [expect.any(Number), expect.any(Number)],
+      semantics: "exact",
+    })
+  }, 35_000)
 
-  it.each([
-    { label: "identical-rectangle depth", fixture: "canvas-depth" },
-    { label: "content-count ownership", fixture: "canvas-flat" },
-  ])(
-    "bounds the $label adversary in a parent-killed child",
-    ({ fixture }) => {
-      expect(readParserComplexityReport(fixture)).toEqual({
-        fixture,
-        node: process.version,
-        medianMs: expect.any(Number),
-        semantics: "exact",
-      })
-    },
-    35_000,
-  )
+  it("renders five canvases at the ownership budget in time linear in their count", () => {
+    expect(readParserComplexityReport("canvas-multiple")).toEqual({
+      fixture: "canvas-multiple",
+      node: process.version,
+      checksPerCanvas: 16_000_000,
+      copyCounts: [1, 5],
+      mediansMs: [expect.any(Number), expect.any(Number)],
+      semantics: "exact",
+    })
+  }, 35_000)
+
+  it("renders identical-rectangle depth linearly in its group pairs in a parent-killed child", () => {
+    expect(readParserComplexityReport("canvas-depth")).toEqual({
+      fixture: "canvas-depth",
+      node: process.version,
+      groupCounts: [500, 2_000],
+      mediansMs: [expect.any(Number), expect.any(Number)],
+      semantics: "exact",
+    })
+  }, 35_000)
+
+  it("renders canvases past the pair budget flat, linearly in their nodes, in a parent-killed child", () => {
+    expect(readParserComplexityReport("canvas-flat")).toEqual({
+      fixture: "canvas-flat",
+      node: process.version,
+      contentCounts: [25_000, 50_000, 100_000],
+      mediansMs: [expect.any(Number), expect.any(Number), expect.any(Number)],
+      semantics: "exact",
+    })
+  }, 35_000)
 
   it.each([
     { label: "zero groups", groups: 0, contentNodes: 100_000, nested: true },

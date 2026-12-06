@@ -1076,20 +1076,27 @@ describe("readAssetContent — line paging", () => {
 })
 
 describe("buildAssetListing", () => {
+  /**
+   * Counting 10,000 distinct extensions in place takes about 12 ms of CPU time
+   * on a development machine, and a fold that copies the counts for each file
+   * took over 10 seconds. This ceiling sits far from both, and main-thread CPU
+   * time leaves out the time other test workers hold the CPU.
+   */
+  const DISTINCT_EXTENSION_COUNT_CEILING_MS = 1_000
+
   it("counts quickly when every file has an extension of its own", async () => {
-    // Dated backups give each file its own extension; counting that copies the
-    // counts for each file took over 10 seconds at this size
+    // Dated backups give each file its own extension
     const fileCount = 10_000
     const assetPaths = Array.from({ length: fileCount }, (_, index) => `backups/vault.${index}`)
     mockedListAssets.mockResolvedValue(assetPaths)
     mockedStatAssets.mockResolvedValue([{ path: "backups/vault.0", bytes: 10 }])
 
-    const startedAt = performance.now()
+    const startedAt = process.threadCpuUsage()
     const listing = await assetOperations.buildAssetListing(
       { vaultPath: "/vault", limit: 1 },
       logger,
     )
-    const elapsedMs = performance.now() - startedAt
+    const { user, system } = process.threadCpuUsage(startedAt)
 
     const expectedCounts = Object.fromEntries(
       assetPaths.map((_, index) => [`.${index}`, 1] as const),
@@ -1100,7 +1107,7 @@ describe("buildAssetListing", () => {
       total: fileCount,
       truncated: true,
     })
-    expect(elapsedMs).toBeLessThan(1_000)
+    expect((user + system) / 1000).toBeLessThan(DISTINCT_EXTENSION_COUNT_CEILING_MS)
   })
 
   describe("with a glob", () => {

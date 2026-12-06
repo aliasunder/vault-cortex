@@ -1,7 +1,8 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
- *  the safe-handler wrappers, and the text a handler returns per call
- *  (`format*`). Text that two or more tools render into their descriptions
- *  lives in tool-description-text.ts. */
+ *  the safe-handler wrappers, the vault-wide inputs both move tools read
+ *  (`readMoveInputs`), and the text a handler returns per call (`format*`).
+ *  Text that two or more tools render into their descriptions lives in
+ *  tool-description-text.ts. */
 
 import { z } from "zod"
 import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
@@ -16,6 +17,9 @@ import type { ToolAvailability } from "../tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
 import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
+import { vaultFs } from "../../vault-operations/vault-filesystem.js"
+import type { MoveParams } from "../../vault-operations/mover.js"
+import { resolveEffectiveProtectedPaths } from "../../vault-operations/vault-folder-config.js"
 import {
   OverwriteBlockedError,
   UnkeepableOpeningBlockError,
@@ -70,6 +74,38 @@ export type ToolRegistrationContext = ToolAvailability &
     logger: Logger
     config: VaultConfig
   }
+
+/** Reads the vault-wide inputs both move tools hand the mover, once per call. */
+export const readMoveInputs = async (
+  params: Pick<ToolRegistrationContext, "vaultPath" | "search" | "config"> & {
+    canonicalOldPath: string
+  },
+  logger: Logger,
+): Promise<
+  Pick<
+    MoveParams,
+    "protectedPaths" | "backlinkSources" | "allNotePaths" | "allAssetPaths" | "windowsBindMount"
+  >
+> => {
+  const { vaultPath, search, config, canonicalOldPath } = params
+
+  // The index stores links under the listed spelling, so a path in another
+  // letter case finds no backlinks here; the mover's filesystem scan finds
+  // them after it switches to that spelling.
+  const backlinks = search.getBacklinks({ path: canonicalOldPath }, logger)
+  const [allNotePaths, allAssetPaths, protectedPaths] = await Promise.all([
+    vaultFs.listNotes({ vaultPath }, logger),
+    vaultFs.listAssets({ vaultPath }, logger),
+    resolveEffectiveProtectedPaths({ config, vaultPath }, logger),
+  ])
+  return {
+    protectedPaths,
+    backlinkSources: backlinks.map((backlink) => backlink.path),
+    allNotePaths,
+    allAssetPaths,
+    windowsBindMount: config.windowsBindMount,
+  }
+}
 
 // Five frontmatter keys are promoted to top-level fields on NoteMetadata and
 // so are stripped from additional_properties, which would otherwise repeat

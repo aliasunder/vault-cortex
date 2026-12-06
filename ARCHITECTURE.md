@@ -44,7 +44,7 @@ this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs, and data files, each in the form most useful to an agent, with text formats writable and any file deletable. Independent opt-outs — either can be disabled without affecting anything else. A third switch cuts across the groups: `READONLY_MODE` hides every vault-writing tool while leaving all reads, search, and indexing untouched. A fourth, `DISABLED_TOOLS`, subtracts individually named tools for finer control.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing, deleting and moving (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs, and data files, each in the form most useful to an agent, with text formats writable and any file deletable and movable. Independent opt-outs — either can be disabled without affecting anything else. A third switch cuts across the groups: `READONLY_MODE` hides every vault-writing tool while leaving all reads, search, and indexing untouched. A fourth, `DISABLED_TOOLS`, subtracts individually named tools for finer control.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -147,7 +147,7 @@ Link targets have a length limit, because normalizing and deduplicating a longer
 
 - **Up to 4,095 bytes** (Linux's longest path): any target.
 - **Up to 10,236 bytes:** a target whose `..` segments all come first, which covers the longest link Obsidian writes from the current file.
-- **Any other target:** skipped. The index stores no link for it, so it counts in no backlinks, outgoing links or broken-link count, and moving a note leaves it as written. A Canvas file card follows the same rule.
+- **Any other target:** skipped. The index stores no link for it, so it counts in no backlinks, outgoing links or broken-link count, and a move leaves it as written. A Canvas file card follows the same rule.
 
 ## MCP Tools
 
@@ -219,7 +219,7 @@ Every tool handles a note's properties block by the same rules, so a write never
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under protected folders as a server-side guardrail:
+`vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under protected folders as a server-side guardrail:
 
 - **Default set:** the memory dir plus the daily notes folder, resolved on every delete and move as [Daily notes](#property-discovery--daily-notes) describes; a vault-root or blank folder setting adds no folder
 - **Unreadable `daily-notes.json`:** a file that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown; setting `DAILY_NOTES_FOLDER` skips the file
@@ -227,15 +227,18 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 To remove a single entry from a memory file, use `vault_delete_memory`.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename:
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. Both call `vault-operations/mover.ts`: its two wrappers, `mover.moveNote` and `mover.moveFile`, share one core, `moveNoteOrFile`, that takes the kind being moved. [Files](#files) lists what differs for a file. Both rewrite links the same way:
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
-- **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved note gets the note's new path. Obsidian opens a file card by its exact path, so a card that names the note any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes
+- **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it while a spelling without one still reaches the file
+- **Stored spellings:** the rewritten links always name the path the filesystem lists (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
+  - a case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the file takes the ordinary move and its destination check;
+  - a source whose stored spelling differs from the one sent beyond letter case is refused, and so is an existing destination folder whose stored spelling differs in any way, letter case included
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` support `prune_empty_folders` to clean up parent directories left empty by the operation.
+`vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` support `prune_empty_folders` to clean up parent directories left empty by the operation.
 
 ### Search
 
@@ -360,6 +363,8 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 | `vault_get_outgoing_links` | `path`                     | readOnlyHint |
 | `vault_find_orphans`       | `exclude_folders?, limit?` | readOnlyHint |
 
+`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path, checked in their handlers (`assertLinkQueryPath`); the queries beneath them take any target the index stores, which [Files](#files) relies on.
+
 Link queries use a `links` table populated during indexing:
 
 - **Sources:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (links inside code blocks, inline code and Templater `<% %>` expressions are skipped), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). A Canvas contributes two kinds of link: each file card within the [link-target limit](#note-content-parsers), stored as the exact vault path it names, and the links typed in its text cards, read with the note-body grammar and resolved like a note's links. Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized:
@@ -374,11 +379,11 @@ Link queries use a `links` table populated during indexing:
 - **Lookups:** `obsidian-markdown/links.ts` answers each tier from lookups over a path list (the note paths or the non-markdown paths). It builds each lookup the first time a resolve needs it, and builds it again the first time a resolve needs it after that list gains or loses a path. A build reads the whole list; after it, a resolve's cost grows with the link's length, not with the vault's size. The lookups are:
   - a map from each spelling a tier compares to the shortest path with that spelling: the path itself, and for a non-markdown file also the path and the file name without the extension, each also in folded letter case;
   - for each last path segment a suffix tier compares, a tree of the paths ending in it, keyed by folder segments from the end, built when a link first asks for that segment.
-- **Letter case:** Obsidian resolves a link whatever its letter case, so `[[real]]` and `[[folder/real]]` reach `Folder/Real.md`. Resolution walks the three tiers in the link's own letter case first, and walks them again with letter case folded only when every tier misses. A folded match returns the stored path, and backlinks, orphans and `vault_move_note` all follow it.
+- **Letter case:** Obsidian resolves a link whatever its letter case, so `[[real]]` and `[[folder/real]]` reach `Folder/Real.md`. Resolution walks the three tiers in the link's own letter case first, and walks them again with letter case folded only when every tier misses. A folded match returns the stored path, and backlinks, orphans and both move tools all follow it.
   - Note links fold every letter (`toLowerCase`), so `[[éclair]]` reaches `Éclair.md`. Notes are tried before files, so `[[photo]]` reaches `Photo.md` rather than `photo.png`.
   - File links fold ASCII letters only, so `![[éclair.png]]` stays broken beside `Éclair.png`. Their path-suffix tiers fold ASCII letter case in the first walk too: `![[photo.png]]` reaches the shorter `A/Photo.PNG` rather than `B/sub/photo.png`.
   - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, each keep the links written in their own spelling; a third spelling goes to the shortest path, then byte order. This is the server's own rule, not a statement of Obsidian's behaviour.
-- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver `vault_move_note` uses too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
+- **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver both move tools use too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
 - **Cached path lists:** The index reads the note paths and the non-markdown paths from their tables once and keeps both lists, and with them the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
 - **Stored rows:** Each row keeps the link's target as Sources stores it and its kind: a link typed in a note or a Canvas text card, or a Canvas file card. One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
 - **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a rebuild would put them, whichever of the rename's two events arrives first:
@@ -394,14 +399,15 @@ Link queries use a `links` table populated during indexing:
 
 ### Files
 
-| Tool                | Input                                 | Annotation      |
-| ------------------- | ------------------------------------- | --------------- |
-| `vault_read_file`   | `path, raw?, start_line?, limit?`     | readOnlyHint    |
-| `vault_write_file`  | `path, content, overwrite?`           | destructiveHint |
-| `vault_delete_file` | `path, prune_empty_folders?`          | destructiveHint |
-| `vault_list_files`  | `folder?, extensions?, glob?, limit?` | readOnlyHint    |
+| Tool                | Input                                      | Annotation      |
+| ------------------- | ------------------------------------------ | --------------- |
+| `vault_read_file`   | `path, raw?, start_line?, limit?`          | readOnlyHint    |
+| `vault_write_file`  | `path, content, overwrite?`                | destructiveHint |
+| `vault_delete_file` | `path, prune_empty_folders?`               | destructiveHint |
+| `vault_move_file`   | `old_path, new_path, prune_empty_folders?` | destructiveHint |
+| `vault_list_files`  | `folder?, extensions?, glob?, limit?`      | readOnlyHint    |
 
-`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF. Reads, writes, indexing, the note mover and the link tools take every non-markdown file's kind from it:
+`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF. Reads, writes, indexing, the mover and the link tools take every non-markdown file's kind from it:
 
 1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when the image was recompressed, its original dimensions and bytes. A shared fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, built on sharp) makes oversized images deliverable: EXIF auto-orient → resize long edge to ≤1568px → walk a fixed quality ladder (JPEG via mozjpeg for opaque images, WebP for alpha — PNG has no quality knob) → shrink dimensions by √(budget/actual) if the ladder floor still exceeds the budget. Deterministic and terminating (bounded attempts, 64px floor); sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
 2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Lenient parsing — a leading byte-order mark skipped, unknown properties ignored, malformed entries skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. Canvas content is also FTS-indexed (linearized text in `file_content` + `file_content_fts` tables, gated behind `FILE_TOOLS_ENABLED`) so canvas files appear in `vault_search` results with `kind: "file"`. Canvas file cards and the links typed in text cards are extracted into the `links` table for graph queries regardless of the feature gate.
@@ -442,6 +448,16 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
 
+`vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, which shares the `moveNoteOrFile` core with `vault_move_note`'s `mover.moveNote` (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
+
+- **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. Where a hard link is impossible, the bytes are streamed into a staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
+  - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy takes the source's owner bits and its group and other read and execute bits where the destination's filesystem allows, never group or other write, as a moved note's new file does;
+  - on a Windows-drive bind mount, that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes.
+- **A symlink moves as the link,** recreated with the same target bytes wherever a regular file would be hard-linked or copied. One whose target is relative to its folder is refused every move to another folder, since the target is read from the link's own folder; a rename in place passes.
+- **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
+- **The `.md` boundary is checked twice,** as `vault_delete_file`'s is: on the canonical paths in any letter case before the lock, and on the name the source is stored under inside it; a destination spelling that opens an existing note meets the destination-exists refusal. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused, as `vault_write_file` refuses it.
+- **Backlinks come from the index for any target.** The `links` table stores a file target as it stores a note target, so the move handler reads a file's backlinks with the same query the note move uses.
+
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
@@ -478,7 +494,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content in the `file_conte
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
-**Opt-out:** File tools are opt-out: set `FILE_TOOLS_ENABLED=false` to hide `vault_read_file`, `vault_write_file`, `vault_delete_file` and `vault_list_files`, and strip file tool references from server metadata and other tool descriptions. The `vault_get_outgoing_links` tool continues to report file links (it indexes from the links table, not the file tools). File config vars (`MAX_FILE_BYTES`, `MAX_IMAGE_OUTPUT_BYTES`, `MAX_PDF_RENDER_PAGES`) are still parsed when disabled.
+**Opt-out:** File tools are opt-out: set `FILE_TOOLS_ENABLED=false` to hide `vault_read_file`, `vault_write_file`, `vault_delete_file`, `vault_move_file` and `vault_list_files`, and strip file tool references from server metadata and other tool descriptions. The `vault_get_outgoing_links` tool continues to report file links (it indexes from the links table, not the file tools). File config vars (`MAX_FILE_BYTES`, `MAX_IMAGE_OUTPUT_BYTES`, `MAX_PDF_RENDER_PAGES`) are still parsed when disabled.
 
 ### Tasks
 
@@ -1480,7 +1496,7 @@ Docker hardening, and durability seatbelts above.
 - **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
   `link()` for POSIX no-clobber semantics — fails atomically with
   `EEXIST` if the target already exists, closing the TOCTOU race on
-  `vault_move_note`'s destination. On Windows-drive bind mounts, where
+  a move's destination. On Windows-drive bind mounts, where
   hard links aren't supported, it reserves the target with a `'wx'` create,
   then renames the staged temp file over that empty placeholder.
 - **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
@@ -1490,7 +1506,7 @@ Docker hardening, and durability seatbelts above.
   (fail-fast) rejects immediately if a write is in progress — used by
   patch/replace/write where callers work from stale state.
   `withExclusiveMultiFileLock` (all-or-nothing fail-fast) acquires all
-  locks in one synchronous tick — used by note-mover, which must lock the
+  locks in one synchronous tick — used by the mover, which must lock the
   source, destination, and every backlink source for the whole
   read-plan-write span. The trash move and the cleanup in
   `trash-sweeper.ts` share one serializing key for the whole `.trash/`
@@ -1503,8 +1519,8 @@ Docker hardening, and durability seatbelts above.
   repair path.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
   `trash-sweeper.ts`): a delete under Obsidian's `system` (default) or
-  `local` trash setting moves the note or file into `.trash/` and never overwrites
-  an existing trash copy. The server records `system` moves with the
+  `local` trash setting moves the note or file into `.trash/` and never
+  overwrites an existing trash copy. The server records `system` moves with the
   trashed file's identity, and its daily retention sweep deletes only
   those recorded files once they pass `TRASH_RETENTION_DAYS`. Before
   deleting, it checks that the file still sits inside `.trash/` and is
@@ -1520,8 +1536,8 @@ Docker hardening, and durability seatbelts above.
     `system`; a file that exists but cannot be read or parsed refuses the
     delete, because a `system` fallback could let the sweep remove a note
     the user set to keep.
-- **Verify-then-preflight-then-commit move** (`note-mover.ts`): under the
-  lock, `moveNote` first scans notes and Canvas files for backlinks the
+- **Verify-then-preflight-then-commit move** (`mover.ts`): under the
+  lock, a move first scans notes and Canvas files for backlinks the
   search index missed (closing a lag race). The scan skips a file it
   cannot read, or a Canvas file whose JSON it cannot parse, with a
   warning, so such a file aborts the move only when the index lists it as
@@ -1531,9 +1547,9 @@ Docker hardening, and durability seatbelts above.
   to the lock set and scans again, up to `MAX_BACKLINK_VERIFY_RETRIES` (3)
   retries; if new ones still appear, it aborts with nothing written. The
   move then reads every affected file and computes every rewrite _before_
-  touching anything. If any read fails, no file is mutated. Destination is written first via exclusive create;
-  source is deleted last — a failure at any step leaves both copies rather
-  than losing content.
+  touching anything. If any read fails, no file is mutated. Destination is
+  written first via exclusive create; source is deleted last — a failure
+  at any step leaves both copies rather than losing content.
 - **Content-hash gating** (`search-index.ts`): SHA-256 per chunk. Only
   changed content re-embeds on both incremental updates and full rebuilds.
   Each chunk's hash is saved in the same transaction as its vector, so a
@@ -1630,8 +1646,8 @@ Docker hardening, and durability seatbelts above.
   hidden-path guard). A name whose stored name is hidden gets the same
   refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
-  block deleting notes and files in, moving notes out of, and moving notes
-  into the configured folders:
+  block deleting notes and files in, moving notes and files out of, and
+  moving notes and files into the configured folders:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
@@ -1706,16 +1722,17 @@ Docker hardening, and durability seatbelts above.
   coded remedy. A read of a file name longer than the filesystem allows
   surfaces under this message, not as `ENAMETOOLONG`.
 - **In-lock existence checks**: `deleteCanonicalPath` (behind `deleteNote` and
-  `deleteAsset`) and `moveNote` check existence inside the lock, so a missing
-  note or file returns the "not found" error the tools document instead of
-  Node's ENOENT text.
+  `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
+  check existence inside the lock, so a missing note or file returns the
+  "not found" error the tools document instead of Node's ENOENT text.
 - **Graceful shutdown** (`server.ts`): SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid token is
-  refused before its body is read. A malformed or oversized body gets its
-  4xx and a one-line warning; other failures answer 500 and log their stack.
+  JSON up to 5 MB only after the token check, so a request without a valid
+  token is refused before its body is read. A malformed or oversized body
+  gets its 4xx and a one-line warning; other failures answer 500 and log
+  their stack.
 - **Log size** (`src/logger.ts`): the logger caps every string it logs, so
   no request value can bloat a line, and stops writing a day's file at
   `LOG_MAX_DAILY_MB` until midnight.
@@ -1792,7 +1809,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | 405 on `GET /mcp` (no standalone stream)    | The server never sends server-initiated messages, so the optional GET-opened SSE stream would only ever sit idle until an upstream proxy timeout kills it — surfacing as gateway 5xx noise in monitoring. The Streamable HTTP spec explicitly allows servers that don't offer the stream to reject the GET with 405 (`Allow: POST, DELETE`). Clients fall back cleanly; POST responses still stream per request.                                                                                                                                                                                  |
 | GHCR over ECR                               | GITHUB_TOKEN auth, no AWS IAM for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes; `link()` no-clobber (`atomicWriteFileExclusive`) closes the TOCTOU race on moves. Per-file mutex prevents conflicting operations: fail-fast for intent-based writes (patch/replace), serializing for read-inside-lock writes (memory append). Multi-file locking (`withExclusiveMultiFileLock`) covers moves, which must read and write the moved note plus every backlink source as one unit. (→ [Data Integrity](#data-integrity))                                         |
+| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes; `link()` no-clobber (`atomicWriteFileExclusive`) closes the TOCTOU race on moves. Per-file mutex prevents conflicting operations: fail-fast for intent-based writes (patch/replace), serializing for read-inside-lock writes (memory append). Multi-file locking (`withExclusiveMultiFileLock`) covers moves, which must lock the moved path, its destination and every backlink source as one unit. (→ [Data Integrity](#data-integrity))                                   |
 | Factory over class                          | Functional style. Closure holds db ref, no `this`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `type` over `interface`                     | Uniform syntax — `type` handles unions, intersections, tuples, mapped types, and object shapes; `interface` only handles objects, so you'd need both anyway. No accidental declaration merging (interfaces with the same name silently merge — a library augmentation feature that's a footgun in application code). Negligible performance difference in practice.                                                                                                                                                                                                                               |
 | Hybrid search over LightRAG                 | 30% of natural-language queries fail on FTS-only (vocabulary mismatch), while vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |

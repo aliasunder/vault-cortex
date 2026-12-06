@@ -87,9 +87,9 @@ RERANK_MODE=blended
 # MEMORY_DIR still supplies default protected folders and orphan exclusions when false.
 MEMORY_ENABLED=true
 # Enable or disable file tools — vault_read_file, vault_write_file,
-# vault_delete_file and vault_list_files (default: true).
-# To keep reading files but turn off writing and deleting them, set
-# DISABLED_TOOLS=vault_write_file,vault_delete_file.
+# vault_delete_file, vault_move_file and vault_list_files (default: true).
+# To keep reading files but turn off writing, deleting and moving them, set
+# DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file.
 FILE_TOOLS_ENABLED=true
 # Run the server in read-only mode (default: false).
 # Set to true to hide every tool that changes the vault — clients can only
@@ -203,7 +203,7 @@ LOG_DIR=none
 # LOG_MAX_DAILY_MB=25
 
 # Windows users: set this to true. Makes a vault stored on a C: drive work
-# through Docker Desktop (switches the file watcher to polling, and note moves
+# through Docker Desktop (switches the file watcher to polling, and moves
 # and new files to rename-based writes). Only strictly needed when your vault is on a C:
 # drive rather than inside WSL2, but harmless to enable for any Windows setup.
 WINDOWS_MODE=false
@@ -270,9 +270,9 @@ MAX_PDF_RENDER_PAGES=5
 # MEMORY_DIR still supplies default protected folders and orphan exclusions when false.
 MEMORY_ENABLED=true
 # Enable or disable file tools — vault_read_file, vault_write_file,
-# vault_delete_file and vault_list_files (default: true).
-# To keep reading files but turn off writing and deleting them, set
-# DISABLED_TOOLS=vault_write_file,vault_delete_file.
+# vault_delete_file, vault_move_file and vault_list_files (default: true).
+# To keep reading files but turn off writing, deleting and moving them, set
+# DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file.
 FILE_TOOLS_ENABLED=true
 # Run the server in read-only mode (default: false).
 # Set to true to hide every tool that changes the vault — clients can only

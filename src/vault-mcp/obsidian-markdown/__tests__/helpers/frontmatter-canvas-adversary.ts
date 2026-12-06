@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url"
 import assert from "node:assert/strict"
-import { performance } from "node:perf_hooks"
 import { execFileSync } from "node:child_process"
 import { linearizeCanvas } from "../../canvas.js"
 import { parseNote, UnsupportedPropertiesBlockError } from "../../frontmatter.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./linear-timing.js"
 
 const parserWorkerPath = fileURLToPath(import.meta.url)
 
@@ -59,19 +59,36 @@ const canvasFixture = (counts: { groups: number; contentNodes: number; shape: st
   return JSON.stringify({ nodes: [...groups, ...nodes], edges: [] })
 }
 
-const measure = (run: () => void): number => {
-  run()
-  const samples = Array.from({ length: 5 }, () => {
-    // Release prior documents before timing the next parse rather than charging their GC to it.
-    global.gc?.()
-    const start = performance.now()
-    run()
-    return performance.now() - start
-  }).toSorted((a, b) => a - b)
-  const median = samples[2]
+/** The median main-thread CPU milliseconds of a case with one size. */
+const measureCpuMedian = (run: () => void): number => {
+  const [medianMs] = measureCpuMedians({ sizes: [1], prepareRun: () => run })
 
-  if (median === undefined) throw new Error("missing timing median")
-  return median
+  if (medianMs === undefined) throw new Error("missing timing median")
+  return medianMs
+}
+
+/**
+ * Every edge joins the same two cards: one whose name is a long URL, and one
+ * whose name comes from the first line of a long text. At scale 4 the canvas
+ * holds 13,000 edges, a 20,000-character URL and a 100,000-line text.
+ */
+const edgeNamesCase = (scale: number): { json: string; expected: string } => {
+  const url = "x".repeat(5_000 * scale)
+  const text = `Label${"\n".repeat(25_000 * scale)}`
+  const edgeCount = 3_250 * scale
+  const nodes = [
+    { id: "link", type: "link", url, x: 0, y: 0, width: 1, height: 1 },
+    { id: "text", type: "text", text, x: 0, y: 10, width: 1, height: 1 },
+  ]
+  const edges = Array.from({ length: edgeCount }, () => ({ fromNode: "link", toNode: "text" }))
+  const edgeLines = Array.from({ length: edgeCount }, () => `${"x".repeat(100)}… → Label`)
+  const expected = [
+    `# Canvas: 2 nodes, ${edgeCount} edges`,
+    `[link] → ${url}`,
+    `[text]\n${text}`,
+    ["## Connections", ...edgeLines].join("\n\n"),
+  ].join("\n\n")
+  return { json: JSON.stringify({ nodes, edges }), expected }
 }
 
 const yamlCase = (size: number, duplicate: boolean): (() => void) => {
@@ -188,7 +205,7 @@ const runFixture = (fixture: string): unknown => {
       return headingCount
     }
     const headingCount = render()
-    const medianMs = measure(() => {
+    const medianMs = measureCpuMedian(() => {
       render()
     })
     return {
@@ -202,89 +219,145 @@ const runFixture = (fixture: string): unknown => {
     }
   }
   if (fixture === "canvas-edge-names") {
-    // Every edge joins the same two cards: one whose name is a long URL, and one
-    // whose name comes from the first line of a long text
-    const url = "x".repeat(20_000)
-    const text = `Label${"\n".repeat(100_000)}`
-    const edgeCount = 13_000
-    const nodes = [
-      { id: "link", type: "link", url, x: 0, y: 0, width: 1, height: 1 },
-      { id: "text", type: "text", text, x: 0, y: 10, width: 1, height: 1 },
-    ]
-    const edges = Array.from({ length: edgeCount }, () => ({ fromNode: "link", toNode: "text" }))
-    const json = JSON.stringify({ nodes, edges })
-    const edgeLines = Array.from({ length: edgeCount }, () => `${"x".repeat(100)}… → Label`)
-    const expected = [
-      `# Canvas: 2 nodes, ${edgeCount} edges`,
-      `[link] → ${url}`,
-      `[text]\n${text}`,
-      ["## Connections", ...edgeLines].join("\n\n"),
-    ].join("\n\n")
-    const medianMs = measure(() => {
-      assert.equal(linearizeCanvas(json), expected)
+    // Scaling the edge count and both names' lengths together makes a
+    // rendering that rescans a name for each edge grow quadratically.
+    const scales = [1, 2, 4]
+    const mediansMs = measureCpuMedians({
+      sizes: scales,
+      prepareRun: (scale) => {
+        const { json, expected } = edgeNamesCase(scale)
+        return () => {
+          assert.equal(linearizeCanvas(json), expected)
+        }
+      },
     })
+    const largest = edgeNamesCase(4)
 
-    assert.ok(medianMs < 1000, `canvas-edge-names exceeded ceiling ${medianMs}`)
+    assertLinearGrowth({
+      label: fixture,
+      sizes: scales,
+      medians: mediansMs,
+      floorMs: TIMING_FLOOR_MS,
+    })
     return {
       fixture,
       node: process.version,
-      inputBytes: Buffer.byteLength(json),
-      outputChars: expected.length,
-      medianMs,
+      inputBytes: Buffer.byteLength(largest.json),
+      outputChars: largest.expected.length,
+      scales,
+      mediansMs,
       semantics: "exact",
     }
   }
   if (fixture === "yaml-unique" || fixture === "yaml-duplicate") {
     const duplicate = fixture === "yaml-duplicate"
-    const smallerMs = measure(yamlCase(50_000, duplicate))
-    const largerMs = measure(yamlCase(100_000, duplicate))
+    const sizes = [25_000, 50_000, 100_000]
+    // Three rounds keep the child well inside its deadline: one parse of
+    // 100,000 keys takes over a second.
+    const mediansMs = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => yamlCase(size, duplicate),
+      rounds: 3,
+    })
 
-    if (smallerMs > 10 && largerMs > smallerMs * 3)
-      throw new Error(`YAML scaling exceeded 3x: ${smallerMs} -> ${largerMs}`)
-    return {
-      fixture,
-      node: process.version,
-      sizes: [50_000, 100_000],
-      mediansMs: [smallerMs, largerMs],
-      semantics: "exact",
-    }
+    assertLinearGrowth({ label: fixture, sizes, medians: mediansMs, floorMs: TIMING_FLOOR_MS })
+    return { fixture, node: process.version, sizes, mediansMs, semantics: "exact" }
   }
   if (fixture === "canvas-depth") {
-    const medianMs = measure(canvasCase({ groups: 2000, contentNodes: 0, shape: "depth" }))
-    assert.ok(medianMs < 1000, `canvas-depth exceeded ceiling ${medianMs}`)
-    return { fixture, node: process.version, medianMs, semantics: "exact" }
+    // Nesting tests every group against every other, so the work is linear in
+    // the group pairs: the square of the group count. Quadrupling the groups
+    // multiplies the pairs by 16, so the bound allows 32 times the smaller
+    // median, while a cost cubic in the group count grows 64 times.
+    const groupCounts = [500, 2_000]
+    const mediansMs = measureCpuMedians({
+      sizes: groupCounts,
+      prepareRun: (groups) => canvasCase({ groups, contentNodes: 0, shape: "depth" }),
+    })
+
+    assertLinearGrowth({
+      label: fixture,
+      sizes: groupCounts.map((groups) => groups * groups),
+      medians: mediansMs,
+      floorMs: TIMING_FLOOR_MS,
+    })
+    return { fixture, node: process.version, groupCounts, mediansMs, semantics: "exact" }
   }
   if (fixture === "canvas-flat") {
-    const medianMs = measure(
-      canvasCase({ groups: 2000, contentNodes: 100_000, shape: "separated" }),
-    )
-    assert.ok(medianMs < 1000, `canvas-flat exceeded ceiling ${medianMs}`)
-    return { fixture, node: process.version, medianMs, semantics: "exact" }
-  }
-  if (fixture === "canvas-cross" || fixture === "canvas-multiple") {
-    const run = canvasCase({ groups: 2000, contentNodes: 6000, shape: "cross" })
-    const copies = fixture === "canvas-multiple" ? 5 : 1
-    const singleMedianMs = measure(run)
-    const medianMs =
-      copies === 1
-        ? singleMedianMs
-        : measure(() => {
-            for (let index = 0; index < copies; index++) run()
-          })
+    // Every canvas here is past the pair budget, so it renders flat in reading
+    // order, in time linear in its node count up to the sort's log factor.
+    const contentCounts = [25_000, 50_000, 100_000]
+    const groups = 2_000
+    const mediansMs = measureCpuMedians({
+      sizes: contentCounts,
+      prepareRun: (contentNodes) => canvasCase({ groups, contentNodes, shape: "separated" }),
+    })
 
-    assert.ok(singleMedianMs < 1000, `${fixture} exceeded single-canvas ceiling ${singleMedianMs}`)
-    assert.ok(medianMs < copies * 1000, `${fixture} exceeded ceiling ${medianMs}`)
-    assert.ok(
-      medianMs <= singleMedianMs * copies * 1.5,
-      `${fixture} scaled superlinearly ${singleMedianMs}, ${medianMs}`,
-    )
+    assertLinearGrowth({
+      label: fixture,
+      sizes: contentCounts.map((contentNodes) => groups + contentNodes),
+      medians: mediansMs,
+      floorMs: TIMING_FLOOR_MS,
+    })
+    return { fixture, node: process.version, contentCounts, mediansMs, semantics: "exact" }
+  }
+  if (fixture === "canvas-cross") {
+    // Each group is tested against every group and card, so the work is linear
+    // in groups × (groups + cards), and the larger canvas sits at the pair
+    // budget. Quadrupling the groups multiplies the pairs by 16, so the bound
+    // allows 32 times the smaller median, while a cost cubic in the group
+    // count grows 64 times.
+    const groupCounts = [500, 2_000]
+    const mediansMs = measureCpuMedians({
+      sizes: groupCounts,
+      prepareRun: (groups) => canvasCase({ groups, contentNodes: 3 * groups, shape: "cross" }),
+    })
+
+    assertLinearGrowth({
+      label: fixture,
+      sizes: groupCounts.map((groups) => groups * 4 * groups),
+      medians: mediansMs,
+      floorMs: TIMING_FLOOR_MS,
+    })
     return {
       fixture,
       node: process.version,
       checksPerCanvas: 16_000_000,
-      copies,
-      singleMedianMs,
-      medianMs,
+      groupCounts,
+      mediansMs,
+      semantics: "exact",
+    }
+  }
+  if (fixture === "canvas-multiple") {
+    const run = canvasCase({ groups: 2000, contentNodes: 6000, shape: "cross" })
+    const copyCounts = [1, 5]
+
+    // Every copy is the same input, so input size cannot widen the gap between
+    // one render and five; only state a render leaves behind can. A leak that
+    // slows each later render by a few percent of the first stays under twice
+    // linear growth here, so this check allows less than the default.
+    const repeatedRenderAllowance = 1.5
+
+    // Timed one count after the other, not interleaved, so state a render
+    // leaves behind to slow the next renders shows in the five-copy median.
+    const mediansMs = copyCounts.map((copies) => {
+      return measureCpuMedian(() => {
+        for (let index = 0; index < copies; index++) run()
+      })
+    })
+
+    assertLinearGrowth({
+      label: fixture,
+      sizes: copyCounts,
+      medians: mediansMs,
+      floorMs: TIMING_FLOOR_MS,
+      allowance: repeatedRenderAllowance,
+    })
+    return {
+      fixture,
+      node: process.version,
+      checksPerCanvas: 16_000_000,
+      copyCounts,
+      mediansMs,
       semantics: "exact",
     }
   }

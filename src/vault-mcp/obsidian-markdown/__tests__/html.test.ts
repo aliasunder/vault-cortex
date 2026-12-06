@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { DateTime } from "luxon"
 import { extractHtmlVisibleText } from "../html.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 const LARGE_CAP = 1_000_000
 
@@ -140,16 +140,26 @@ describe("extractHtmlVisibleText", () => {
     expect(extractHtmlVisibleText({ html: page, maxBytes: 20 })).toBe("paragraph 0\nparagraph 1")
   })
 
-  it("extracts 1 MB of unclosed nested tags within a second", () => {
+  it("extracts unclosed nested tags in time linear in their size, up to 1 MB", () => {
+    const sizes = [250_000, 500_000, 1_000_000]
+    const buildUnclosedTags = (bytes: number): string => {
+      return "<div><span><b>x".repeat(Math.ceil(bytes / 15))
+    }
     const repeatCount = Math.ceil(1_000_000 / 15)
-    const unclosedTags = "<div><span><b>x".repeat(repeatCount)
-
-    const startedAt = DateTime.now()
-    const text = extractAll(unclosedTags)
-    const elapsedMs = DateTime.now().diff(startedAt).as("milliseconds")
 
     // Each <div> starts a line of its own, so every "x" sits on its own line
-    expect(text).toBe(Array.from({ length: repeatCount }, () => "x").join("\n"))
-    expect(elapsedMs).toBeLessThan(1_000)
+    expect(extractAll(buildUnclosedTags(1_000_000))).toBe(
+      Array.from({ length: repeatCount }, () => "x").join("\n"),
+    )
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (bytes) => {
+        const html = buildUnclosedTags(bytes)
+        return () => {
+          extractAll(html)
+        }
+      },
+    })
+    assertLinearGrowth({ label: "unclosed nested tags", sizes, medians, floorMs: TIMING_FLOOR_MS })
   })
 })

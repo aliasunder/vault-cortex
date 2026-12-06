@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { links } from "../../links.js"
 import { stripMarkdownSyntax } from "../../plaintext.js"
+import { measureCpuMedians } from "./linear-timing.js"
 
 const variant = process.argv[2]
 const sizes = [20_000, 40_000, 80_000]
@@ -136,20 +137,20 @@ const parse = (text: string): unknown => {
   return stripMarkdownSyntax(text)
 }
 
-const measurements = sizes.map((size) => {
-  const { text, expected } = fixture(size)
-  assert.deepEqual(parse(text), expected)
-  const samples = Array.from({ length: 5 }, () => {
-    const started = performance.now()
-    const result = parse(text)
-    const elapsed = performance.now() - started
-    assert.deepEqual(result, expected)
-    return elapsed
-  })
-  const median = samples.toSorted((a, b) => a - b)[2]
+const medians = measureCpuMedians({
+  sizes,
+  prepareRun: (size) => {
+    const { text, expected } = fixture(size)
 
-  assert.notEqual(median, undefined)
-  return { bytes: Buffer.byteLength(text), median }
+    assert.deepEqual(parse(text), expected)
+    return () => {
+      parse(text)
+    }
+  },
+})
+
+const measurements = sizes.map((size, index) => {
+  return { bytes: Buffer.byteLength(fixture(size).text), median: medians[index] }
 })
 
 process.stdout.write(JSON.stringify({ variant, measurements }))

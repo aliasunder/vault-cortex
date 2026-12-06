@@ -34,6 +34,8 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  atomicCopyFileExclusive,
+  carriedMode,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -290,7 +292,140 @@ describe("tempSavePath", () => {
   })
 })
 
+describe("carriedMode", () => {
+  it.each([
+    { label: "a private file stays private", source: 0o600, carried: 0o600 },
+    { label: "group and other write are dropped", source: 0o666, carried: 0o644 },
+    { label: "execute bits are kept", source: 0o755, carried: 0o755 },
+    {
+      label: "a file readable only through its group gains owner read",
+      source: 0o040,
+      carried: 0o440,
+    },
+    { label: "setuid, setgid and sticky are dropped", source: 0o6755, carried: 0o755 },
+  ])("$label", ({ source, carried }) => {
+    expect(carriedMode(source)).toBe(carried)
+  })
+})
+
+describe("atomicCopyFileExclusive", () => {
+  const copiedBytes = Buffer.from([0x89, 0x50, 0x00, 0xff, 0xfe, 0x0a])
+
+  it("copies the source's bytes to a new target path and leaves the source", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: true },
+      logger,
+    )
+
+    expect(await readFile(target)).toEqual(copiedBytes)
+    expect(await readFile(source)).toEqual(copiedBytes)
+    expect((await readdir(vault)).toSorted()).toEqual(["copy.bin", "source.bin"])
+  })
+
+  it("throws EEXIST and leaves the existing target when it exists", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "taken.bin")
+    await writeFile(source, copiedBytes)
+    await writeFile(target, "kept\n", "utf8")
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+
+    await expect(
+      atomicCopyFileExclusive(
+        { sourcePath: source, filePath: target, hardLinksSupported: true },
+        logger,
+      ),
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
+    expect(await readFile(target, "utf8")).toBe("kept\n")
+    expect((await readdir(vault)).toSorted()).toEqual(["source.bin", "taken.bin"])
+  })
+
+  it("publishes through the reservation route when hard links are unavailable", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: false },
+      logger,
+    )
+
+    expect(await readFile(target)).toEqual(copiedBytes)
+    expect((await readdir(vault)).toSorted()).toEqual(["copy.bin", "source.bin"])
+  })
+
+  it("publishes the target with the exact mode it is given under a umask that strips it", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+    // A 0o077 umask strips the group and other bits from the staged file's
+    // create, so the copy has 0o644 only when the staged file is set to it.
+    const previousUmask = process.umask(0o077)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: true, mode: 0o644 },
+      logger,
+    )
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o644)
+    expect(await readFile(target)).toEqual(copiedBytes)
+  })
+
+  it("rejects and leaves no target or staged temp file when the source cannot be read", async () => {
+    const source = join(vault, "missing.bin")
+    const target = join(vault, "copy.bin")
+
+    await expect(
+      atomicCopyFileExclusive(
+        { sourcePath: source, filePath: target, hardLinksSupported: true },
+        logger,
+      ),
+    ).rejects.toEqual(
+      nodeFsError({
+        message: `ENOENT: no such file or directory, open '${source}'`,
+        errno: -2,
+        code: "ENOENT",
+        syscall: "open",
+        path: source,
+      }),
+    )
+    expect(await readdir(vault)).toEqual([])
+  })
+})
+
 describe("atomicWriteFileExclusive", () => {
+  it("publishes the target with the mode it is given", async () => {
+    const target = join(vault, "private.md")
+
+    // 0o750 has an execute bit, which a create under any umask never grants,
+    // so a write that ignored the mode could not match it by chance.
+    await atomicWriteFileExclusive({ filePath: target, content: "secret\n", mode: 0o750 }, logger)
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o750)
+    expect(await readFile(target, "utf8")).toBe("secret\n")
+  })
+
+  it("publishes the target with the exact mode it is given under a umask that strips it", async () => {
+    const target = join(vault, "shared.md")
+    // A 0o077 umask strips the group and other bits from the staged file's
+    // create, so the file has 0o644 only when the staged file is set to it.
+    const previousUmask = process.umask(0o077)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+
+    await atomicWriteFileExclusive({ filePath: target, content: "shared\n", mode: 0o644 }, logger)
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o644)
+    expect(await readFile(target, "utf8")).toBe("shared\n")
+  })
+
   it("writes the exact content to a new target path", async () => {
     const target = join(vault, "created.md")
     await atomicWriteFileExclusive({ filePath: target, content: "fresh content\n" }, logger)

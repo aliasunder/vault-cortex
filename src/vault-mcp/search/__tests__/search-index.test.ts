@@ -4339,23 +4339,6 @@ describe("numeric property search", () => {
   })
 })
 
-describe("markdown path requirement", () => {
-  it("getBacklinks rejects a path without .md or .canvas extension", () => {
-    expect(() => index.getBacklinks({ path: "Projects/Plan" }, logger)).toThrow(
-      /^path must end in "\.md" or "\.canvas" \(received "Projects\/Plan"\)$/,
-    )
-  })
-
-  it("getOutgoingLinks rejects a path without .md or .canvas extension", () => {
-    expect(() => {
-      index.getOutgoingLinks(
-        { path: "Projects/Plan", dailyNotesFormat: DEFAULT_DAILY_NOTES_FORMAT },
-        logger,
-      )
-    }).toThrow(/^path must end in "\.md" or "\.canvas" \(received "Projects\/Plan"\)$/)
-  })
-})
-
 describe("rebuildFromVault deferred PDF content", () => {
   const createPdfRebuildFixture = async () => {
     const directory = await mkdtemp(join(tmpdir(), "pdf-rebuild-state-"))
@@ -12518,6 +12501,36 @@ describe("canvas file content and links", () => {
       fileIndex.upsertNonMdFile("Diagrams/arch.canvas", 500)
       const backlinks = fileIndex.getBacklinks({ path: "Diagrams/arch.canvas" }, logger)
       expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/overview.md"])
+    })
+
+    it("getBacklinks returns the sources of a file that is neither a note nor a canvas", () => {
+      // The file move reads an image's backlinks through this query; the
+      // link tools refuse such a path in their handlers instead.
+      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/trip.md",
+          rawContent: "# Trip\n\n![[photo.png]]\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+      fileIndex.upsertNote(
+        withBodyTags({
+          filePath: "Notes/other.md",
+          rawContent: "# Other\n\n![[map.png]]\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+      fileIndex.upsertNonMdFile("assets/photo.png", 500)
+      fileIndex.upsertNonMdFile("assets/map.png", 500)
+
+      const backlinks = fileIndex.getBacklinks({ path: "assets/photo.png" }, logger)
+
+      expect(backlinks.map((backlink) => backlink.path)).toEqual(["Notes/trip.md"])
     })
   })
 

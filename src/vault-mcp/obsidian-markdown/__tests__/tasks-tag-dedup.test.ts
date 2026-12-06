@@ -8,20 +8,8 @@ import { tasks } from "../tasks.js"
 import {
   CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
-  LINEAR_GROWTH_ALLOWANCE,
+  TIMING_FLOOR_MS,
 } from "./helpers/linear-timing.js"
-
-/**
- * Below this many milliseconds a median is mostly scheduling noise, so it sets
- * no tighter growth bound. It is lower than the 25 ms in tasks-linear and
- * tasks-clear-linear, because a 25 ms floor would barely catch a quadratic
- * slowdown:
- * - This fixture's smallest median sits near 14 ms on a fast laptop.
- * - A 25 ms floor would set the bound at 200 ms, only about 10% under a
- *   quadratic slowdown's 224 ms, so scheduling noise could let the slowdown pass.
- * - This floor sets the bound at about half of 224 ms.
- */
-const TIMING_FLOOR_MS = 10
 
 type Deduplication = ReturnType<typeof tasks.deduplicateDescriptionTags>
 
@@ -100,9 +88,11 @@ describe("task description tag deduplication", () => {
     "bounds distinct description tags against a long metadata tail in a child process",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -110,17 +100,14 @@ describe("task description tag deduplication", () => {
           `
         import assert from 'node:assert/strict';
         import { tasks } from ${JSON.stringify(parserUrl)};
+        import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
         const sizes = [20000,40000,80000];
-        const medians = [];
-        for (const size of sizes) {
+        const medians = measureCpuMedians({sizes, prepareRun: size => {
           const tags = Array.from({length:size},(_,index)=>'#t'+index).join(' ');
           const taskLine = '- [ ] '+tags+' 📅2026-01-02 🆔'+'x'.repeat(size);
-          const check = () => assert.deepEqual(tasks.deduplicateDescriptionTags(taskLine),{taskLine,deduplicatedTags:[]});
-          check();
-          const samples = Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-          medians.push(samples[2]);
-        }
-        assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},'description tag searches scaled superlinearly '+medians);
+          return () => assert.deepEqual(tasks.deduplicateDescriptionTags(taskLine),{taskLine,deduplicatedTags:[]});
+        }});
+        assertLinearGrowth({label:'description tag searches', sizes, medians, floorMs:${TIMING_FLOOR_MS}});
         process.stdout.write(JSON.stringify({sizes,medians}));
         `,
         ],

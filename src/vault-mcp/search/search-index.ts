@@ -454,7 +454,7 @@ export type OutgoingLinkEntry = {
 //      exact match → relative-to-source match → shortest path ending with the target,
 //      first in the link's own letter case, then with letter case folded. A
 //      target no note matches goes to links.resolveAsset() over the
-//      non_md_files paths, the resolver the note mover uses for file links.
+//      non_md_files paths, the resolver the mover uses for file links.
 //   3. upsertNote stores each link's resolved target beside its text. Unresolved
 //      targets are stored as-is (raw text) for broken-link detection.
 //   4. Each link re-resolves from its text when the files it could name change:
