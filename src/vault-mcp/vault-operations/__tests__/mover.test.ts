@@ -5070,6 +5070,18 @@ describe("moveFile — the moved file's bytes", () => {
     expect(movedMode).toBe(0o750)
   })
 
+  it("never carries group or other write onto the copy", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
+    await writeBytes("assets/shared.bin", BINARY_BYTES)
+    await chmod(join(vault, "assets/shared.bin"), 0o666)
+    await stubCrossFilesystemLink(join(vault, "assets/shared.bin"))
+
+    await moveFile({ oldPath: "assets/shared.bin", newPath: "pictures/shared.bin" })
+
+    const movedMode = (await stat(join(vault, "pictures/shared.bin"))).mode & 0o7777
+    expect(movedMode).toBe(0o644)
+  })
+
   it("finishes the move and warns when the destination refuses the permission bits", async () => {
     const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)

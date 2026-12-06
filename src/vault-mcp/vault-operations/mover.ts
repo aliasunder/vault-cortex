@@ -58,7 +58,7 @@ import {
   atomicWriteFile,
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
-  PERMISSION_BITS,
+  carriedMode,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import {
@@ -977,10 +977,10 @@ const assertSymlinkKeepsItsTarget = async (params: {
  *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
- *    already there. On the EXDEV route the copy carries the source's permission
- *    bits, as the hard link would have, so a private file (0600) is never
- *    readable by others at its new name; a Windows-drive bind mount ignores
- *    Unix modes, so its copy takes the default. */
+ *    already there. On the EXDEV route the copy takes the mode carriedMode
+ *    derives from the source's, so a private file (0600) is never readable by
+ *    others at its new name; a Windows-drive bind mount ignores Unix modes, so
+ *    its copy takes the default. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -1010,7 +1010,7 @@ const placeFileBytes = async (
       sourcePath: oldFullPath,
       filePath: newFullPath,
       hardLinksSupported,
-      ...(hardLinksSupported ? { mode: sourceStats.mode & PERMISSION_BITS } : {}),
+      ...(hardLinksSupported ? { mode: carriedMode(sourceStats.mode) } : {}),
     },
     logger,
   )
@@ -1059,15 +1059,15 @@ const commitDestination = async (
         await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
       } else {
         // The note is written as new content, so it takes the source's
-        // permission bits itself; a Windows-drive bind mount ignores Unix
-        // modes, so there the write takes the default.
+        // permission bits itself (carriedMode); a Windows-drive bind mount
+        // ignores Unix modes, so there the write takes the default.
         const sourceStats = await stat(oldFullPath)
         await atomicWriteFileExclusive(
           {
             filePath: newFullPath,
             content: moved.content,
             hardLinksSupported,
-            ...(hardLinksSupported ? { mode: sourceStats.mode & PERMISSION_BITS } : {}),
+            ...(hardLinksSupported ? { mode: carriedMode(sourceStats.mode) } : {}),
           },
           logger,
         )

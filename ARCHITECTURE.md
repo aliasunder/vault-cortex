@@ -363,7 +363,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 | `vault_get_outgoing_links` | `path`                     | readOnlyHint |
 | `vault_find_orphans`       | `exclude_folders?, limit?` | readOnlyHint |
 
-`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path, checked in their handlers (`assertLinkQueryPath`); the queries beneath them take any target the index stores, which is how the move tools read a file's backlinks.
+`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path, checked in their handlers (`assertLinkQueryPath`); the queries beneath them take any target the index stores, which [Files](#files) relies on.
 
 Link queries use a `links` table populated during indexing:
 
@@ -451,9 +451,9 @@ Past that boundary, a folder or a broken symlink at the path is reported as not 
 `vault_move_file` moves or renames any non-markdown file through `mover.moveFile`, which shares the `moveNoteOrFile` core with `vault_move_note`'s `mover.moveNote` (see [Vault read/write](#vault-readwrite) for the link rewriting both share). What differs for a file:
 
 - **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. Where a hard link is impossible, the bytes are streamed into a staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
-  - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy keeps the source's permission bits where the destination's filesystem allows;
+  - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy takes the source's owner bits and its group and other read bits where the destination's filesystem allows, never group or other write, as a moved note's new file does;
   - on a Windows-drive bind mount, that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes.
-- **A symlink moves as the link,** recreated with the same target bytes on every route. One whose target is relative to its folder is refused a move to another folder, where that target would resolve elsewhere.
+- **A symlink moves as the link,** recreated with the same target bytes wherever a regular file would be hard-linked or copied. One whose target is relative to its folder is refused a move to another folder, where that target would resolve elsewhere.
 - **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
 - **The `.md` boundary is checked twice,** as `vault_delete_file`'s is: on the canonical paths in any letter case before the lock, and on the name the source is stored under inside it; a destination spelling that opens an existing note meets the destination-exists refusal. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused, as `vault_write_file` refuses it.
 - **Backlinks come from the index for any target.** The `links` table stores a file target as it stores a note target, so the move handler reads a file's backlinks with the same query the note move uses.

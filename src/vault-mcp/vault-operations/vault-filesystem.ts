@@ -426,6 +426,17 @@ const removeLeftoverFile = async (
 // move's copy of a file's bytes.
 export const PERMISSION_BITS = 0o777
 
+/** The mode a moved note or copied file takes at its new name, from the
+ *  source's: the owner's bits and the group's and others' read and execute
+ *  bits, with owner read always on. Group and other write are never carried,
+ *  because a new file never grants them and the new name can sit in a folder
+ *  another group owns; owner read is always on because the server owns the
+ *  new file and has to read it, where the source may have been readable to it
+ *  through its group alone. */
+export const carriedMode = (sourceMode: number): number => {
+  return (sourceMode & 0o755) | 0o400
+}
+
 /**
  * Stages content to a unique temp file, then renames over the target.
  * `rename` is atomic on the same filesystem, so the target is never

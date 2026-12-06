@@ -35,6 +35,7 @@ import {
   atomicWriteFile,
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
+  carriedMode,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -288,6 +289,22 @@ describe("tempSavePath", () => {
     vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     expect(tempSavePath(`/vault/${NAME_ONE_BYTE_UNDER_LIMIT}`)).toBe(`/vault/.${FIXED_UUID}.tmp`)
+  })
+})
+
+describe("carriedMode", () => {
+  it.each([
+    { label: "a private file stays private", source: 0o600, carried: 0o600 },
+    { label: "group and other write are dropped", source: 0o666, carried: 0o644 },
+    { label: "execute bits are kept", source: 0o755, carried: 0o755 },
+    {
+      label: "a file readable only through its group gains owner read",
+      source: 0o040,
+      carried: 0o440,
+    },
+    { label: "setuid, setgid and sticky are dropped", source: 0o6755, carried: 0o755 },
+  ])("$label", ({ source, carried }) => {
+    expect(carriedMode(source)).toBe(carried)
   })
 })
 
