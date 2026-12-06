@@ -9,6 +9,7 @@ import {
   stat,
   lstat,
   link,
+  readlink,
   symlink,
   rename,
   unlink,
@@ -5145,6 +5146,35 @@ describe("moveFile — the moved file's bytes", () => {
     expect(await noteExists("assets/alias.png")).toBe(false)
     expect((await lstat(join(vault, "pictures/alias.png"))).isSymbolicLink()).toBe(true)
     expect(await readBytes("pictures/alias.png")).toEqual(BINARY_BYTES)
+  })
+
+  it("recreates a symlinked file as the link when the destination is on another filesystem", async () => {
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    const realPath = join(vault, "assets/real.png")
+    await writeBytes("assets/real.png", BINARY_BYTES)
+    await symlink(realPath, join(vault, "assets/alias.png"))
+    await stubCrossFilesystemLink(join(vault, "assets/alias.png"))
+
+    await moveFile({ oldPath: "assets/alias.png", newPath: "pictures/alias.png" })
+
+    expect(await noteExists("assets/alias.png")).toBe(false)
+    expect(await readlink(join(vault, "pictures/alias.png"))).toBe(realPath)
+    expect(await readBytes("assets/real.png")).toEqual(BINARY_BYTES)
+  })
+
+  it("keeps a symlinked file a link on a Windows-drive bind mount", async () => {
+    const { vault, writeBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/real.png", BINARY_BYTES)
+    await symlink("real.png", join(vault, "assets/alias.png"))
+
+    await moveFile({
+      oldPath: "assets/alias.png",
+      newPath: "assets/moved.png",
+      windowsBindMount: true,
+    })
+
+    expect(await noteExists("assets/alias.png")).toBe(false)
+    expect(await readlink(join(vault, "assets/moved.png"))).toBe("real.png")
   })
 })
 

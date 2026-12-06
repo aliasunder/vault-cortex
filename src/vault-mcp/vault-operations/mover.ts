@@ -35,6 +35,7 @@ import {
   readlink,
   rename,
   stat,
+  symlink,
   unlink,
 } from "node:fs/promises"
 import { dirname, posix } from "node:path"
@@ -971,11 +972,12 @@ const assertSymlinkKeepsItsTarget = async (params: {
  *    the lock; on Linux, link on a symlink links the symlink itself, so a
  *    symlinked file moves as the link.
  *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
- *    streams the bytes into a staged temp name, so a file of any size moves
- *    without being held in memory, then publishes it without replacing a
- *    file already there. On the EXDEV route the copy then takes the source's
- *    permission bits where the destination's filesystem allows. */
+ *    destination on another filesystem, EXDEV), a symlink is recreated with
+ *    the same target, and atomicCopyFileExclusive streams any other file's
+ *    bytes into a staged temp name, so a file of any size moves without being
+ *    held in memory, then publishes it without replacing a file already
+ *    there. On the EXDEV route the copy then takes the source's permission
+ *    bits where the destination's filesystem allows. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -989,6 +991,17 @@ const placeFileBytes = async (
     } catch (error) {
       if (!isErrnoException(error, "EXDEV")) throw error
     }
+  }
+
+  // A copy reads through a symlink and would publish its target's bytes as a
+  // regular file. symlink fails with EEXIST on a taken destination, as link
+  // does.
+  const sourceStats = await lstat(oldFullPath)
+
+  if (sourceStats.isSymbolicLink()) {
+    const linkTarget = await readlink(oldFullPath)
+    await symlink(linkTarget, newFullPath)
+    return
   }
   await atomicCopyFileExclusive(
     { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported },
