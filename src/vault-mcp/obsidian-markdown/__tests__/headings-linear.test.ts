@@ -6,17 +6,11 @@ import { describe, expect, it } from "vitest"
 import { parseHeadings, type HeadingInfo } from "../headings.js"
 import * as lineParsers from "../lines.js"
 import { tasks } from "../tasks.js"
-import { CHILD_DEADLINE_MS, CHILD_TEST_TIMEOUT_MS } from "./helpers/linear-timing.js"
-
-/**
- * Below this many milliseconds a median is mostly scheduling noise, so it sets
- * no tighter growth bound. It is lower than the 25 ms in tasks-linear and
- * tasks-clear-linear: both fixtures' smallest medians sit near 25 ms of CPU
- * time on a development machine, so on a faster runner a 25 ms floor would set
- * the bound from the floor instead of the measured median, and a moderate
- * quadratic slowdown could stay under it.
- */
-const TIMING_FLOOR_MS = 10
+import {
+  CHILD_DEADLINE_MS,
+  CHILD_TEST_TIMEOUT_MS,
+  TIMING_FLOOR_MS,
+} from "./helpers/linear-timing.js"
 
 type HeadingParser = (lines: readonly string[]) => HeadingInfo[]
 

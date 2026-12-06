@@ -6,10 +6,11 @@ import ts from "typescript"
 import { describe, expect, it } from "vitest"
 import { tasks } from "../tasks.js"
 import { createScannerDocuments } from "./helpers/link-scanner-corpus.js"
-import { CHILD_DEADLINE_MS, CHILD_TEST_TIMEOUT_MS } from "./helpers/linear-timing.js"
-
-/** Below this many milliseconds a median is mostly scheduling noise, so it sets no tighter growth bound. */
-const TIMING_FLOOR_MS = 25
+import {
+  CHILD_DEADLINE_MS,
+  CHILD_TEST_TIMEOUT_MS,
+  TIMING_FLOOR_MS,
+} from "./helpers/linear-timing.js"
 
 type Matcher = { exec: (input: string) => RegExpExecArray | null }
 type Grammar = {

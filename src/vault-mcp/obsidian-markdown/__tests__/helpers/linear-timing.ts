@@ -67,16 +67,17 @@ export const measureCpuMedians = (params: {
 
 /**
  * Fails when the last median exceeds linear growth from the first by more than
- * LINEAR_GROWTH_ALLOWANCE. A first median under `floorMs` is mostly noise, so
- * the bound grows from the floor instead.
+ * `allowance`, LINEAR_GROWTH_ALLOWANCE unless given. A first median under
+ * `floorMs` is mostly noise, so the bound grows from the floor instead.
  */
 export const assertLinearGrowth = (params: {
   label: string
   sizes: readonly number[]
   medians: readonly number[]
   floorMs: number
+  allowance?: number
 }): void => {
-  const { label, sizes, medians, floorMs } = params
+  const { label, sizes, medians, floorMs, allowance = LINEAR_GROWTH_ALLOWANCE } = params
   const firstSize = sizes[0]
   const firstMedian = medians[0]
   const lastSize = sizes.at(-1)
@@ -85,7 +86,7 @@ export const assertLinearGrowth = (params: {
   if (!firstSize || !lastSize || firstMedian === undefined || lastMedian === undefined) {
     throw new Error(`${label} has no timing series to check`)
   }
-  const boundMs = Math.max(floorMs, firstMedian) * (lastSize / firstSize) * LINEAR_GROWTH_ALLOWANCE
+  const boundMs = Math.max(floorMs, firstMedian) * (lastSize / firstSize) * allowance
   assert.ok(
     lastMedian <= boundMs,
     `${label} scaled superlinearly ${medians.join(",")} (bound ${boundMs.toFixed(2)} ms)`,

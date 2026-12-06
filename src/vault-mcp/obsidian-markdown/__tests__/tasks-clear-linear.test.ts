@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
 import { describe, expect, it } from "vitest"
-import { CHILD_DEADLINE_MS, CHILD_TEST_TIMEOUT_MS } from "./helpers/linear-timing.js"
-
-/** Below this many milliseconds a median is mostly scheduling noise, so it sets no tighter growth bound. */
-const TIMING_FLOOR_MS = 25
+import {
+  CHILD_DEADLINE_MS,
+  CHILD_TEST_TIMEOUT_MS,
+  TIMING_FLOOR_MS,
+} from "./helpers/linear-timing.js"
 
 type RemovalGrammar = {
   clear: (text: string, index: number) => string

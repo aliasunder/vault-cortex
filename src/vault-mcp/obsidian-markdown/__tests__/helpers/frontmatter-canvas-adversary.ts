@@ -330,6 +330,13 @@ const runFixture = (fixture: string): unknown => {
   if (fixture === "canvas-multiple") {
     const run = canvasCase({ groups: 2000, contentNodes: 6000, shape: "cross" })
     const copyCounts = [1, 5]
+
+    // Every copy is the same input, so input size cannot widen the gap between
+    // one render and five; only state a render leaves behind can. A leak that
+    // slows each later render by a few percent of the first stays under twice
+    // linear growth here, so this check allows less than the default.
+    const repeatedRenderAllowance = 1.5
+
     // Timed one count after the other, not interleaved, so state a render
     // leaves behind to slow the next renders shows in the five-copy median.
     const mediansMs = copyCounts.map((copies) => {
@@ -343,6 +350,7 @@ const runFixture = (fixture: string): unknown => {
       sizes: copyCounts,
       medians: mediansMs,
       floorMs: TIMING_FLOOR_MS,
+      allowance: repeatedRenderAllowance,
     })
     return {
       fixture,

@@ -5,17 +5,11 @@ import { DateTime } from "luxon"
 import ts from "typescript"
 import { describe, expect, it } from "vitest"
 import { tasks } from "../tasks.js"
-import { CHILD_DEADLINE_MS, CHILD_TEST_TIMEOUT_MS } from "./helpers/linear-timing.js"
-
-/**
- * Below this many milliseconds a median is mostly scheduling noise, so it sets
- * no tighter growth bound. It is lower than the 25 ms in tasks-linear and
- * tasks-clear-linear: this fixture's smallest median sits near 30 ms of CPU
- * time on a development machine, so on a faster runner a 25 ms floor would
- * set the bound from the floor instead of the measured median, and a
- * moderate quadratic slowdown could stay under it.
- */
-const TIMING_FLOOR_MS = 10
+import {
+  CHILD_DEADLINE_MS,
+  CHILD_TEST_TIMEOUT_MS,
+  TIMING_FLOOR_MS,
+} from "./helpers/linear-timing.js"
 
 type Deduplication = ReturnType<typeof tasks.deduplicateDescriptionTags>
 
