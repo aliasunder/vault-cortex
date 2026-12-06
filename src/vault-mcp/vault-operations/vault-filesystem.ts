@@ -1,4 +1,5 @@
 import {
+  chmod,
   writeFile,
   readdir,
   mkdir,
@@ -494,16 +495,18 @@ export const atomicWriteFileExclusive = async (
 
 /** Like {@link atomicWriteFileExclusive}, with another file's bytes as the
  *  content: they are streamed into the staged temp file, so a file of any size
- *  is copied without being held in memory or decoded. The staged file is
- *  created with `mode` when given, so a private file is never published
- *  readable by others; the umask still removes its own bits, which a caller
- *  that wants the exact mode restores after the publish. Without `mode` the
- *  copy takes the umask mode. */
+ *  is copied without being held in memory or decoded. With `mode`, the staged
+ *  file is created with it and then set to it exactly, since the create loses
+ *  the bits the umask strips, so the copy is published with that mode and no
+ *  mode is ever set on the published name. A filesystem that refuses the mode
+ *  (vfat, SMB) keeps the copy and logs a warning. Without `mode` the copy
+ *  takes the umask mode. */
 export const atomicCopyFileExclusive = async (
   params: { sourcePath: string; filePath: string; hardLinksSupported: boolean; mode?: number },
   logger: Logger,
 ): Promise<void> => {
-  const createOptions = params.mode === undefined ? {} : { mode: params.mode }
+  const { mode } = params
+  const createOptions = mode === undefined ? {} : { mode }
   await publishStagedFileExclusive(
     {
       filePath: params.filePath,
@@ -513,6 +516,15 @@ export const atomicCopyFileExclusive = async (
           createReadStream(params.sourcePath),
           createWriteStream(tmpPath, createOptions),
         )
+        if (mode === undefined) return
+        try {
+          await chmod(tmpPath, mode)
+        } catch (error) {
+          logger.warn("file move copied the bytes but not the permission bits", {
+            path: params.filePath,
+            error: describeError(error),
+          })
+        }
       },
     },
     logger,

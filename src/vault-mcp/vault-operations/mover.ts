@@ -26,17 +26,7 @@
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. */
 
-import {
-  chmod,
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readlink,
-  rename,
-  symlink,
-  unlink,
-} from "node:fs/promises"
+import { link, lstat, mkdir, readFile, readlink, rename, symlink, unlink } from "node:fs/promises"
 import { dirname, posix } from "node:path"
 import {
   joinNoteKeepingBlock,
@@ -1015,27 +1005,18 @@ const placeFileBytes = async (
     return
   }
 
-  // A hard link would have kept the source's permission bits, so the copy is
-  // staged with them and a private file (0600) is never published readable
-  // by others.
-  const sourceMode = sourceStats.mode & PERMISSION_BITS
+  // A hard link would have kept the source's permission bits, so the copy
+  // takes them before it is published and a private file (0600) is never
+  // readable by others at its new name.
   await atomicCopyFileExclusive(
-    { sourcePath: oldFullPath, filePath: newFullPath, hardLinksSupported, mode: sourceMode },
+    {
+      sourcePath: oldFullPath,
+      filePath: newFullPath,
+      hardLinksSupported,
+      mode: sourceStats.mode & PERMISSION_BITS,
+    },
     logger,
   )
-
-  // The staged file lost the bits the umask strips, so chmod restores the
-  // exact mode. The copy is published by now, so a mount that refuses the
-  // mode (vfat, SMB) keeps the copy and the move goes on: the caller's
-  // "nothing was written" error would be false here.
-  try {
-    await chmod(newFullPath, sourceMode)
-  } catch (error) {
-    logger.warn("file move copied the bytes but not the permission bits", {
-      path: newFullPath,
-      error: describeError(error),
-    })
-  }
 }
 
 /** Puts the moved note or file at its destination.
