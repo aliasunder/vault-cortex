@@ -1,7 +1,8 @@
 /** Shared types and helpers for tool group modules: registration plumbing,
  *  the safe-handler wrappers, the vault-wide inputs both move tools read
- *  (`readMoveInputs`), and the text a handler returns per call (`format*`). Text that two or more tools render into their descriptions
- *  lives in tool-description-text.ts. */
+ *  (`readMoveInputs`), and the text a handler returns per call (`format*`).
+ *  Text that two or more tools render into their descriptions lives in
+ *  tool-description-text.ts. */
 
 import { z } from "zod"
 import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
