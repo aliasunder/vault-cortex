@@ -5636,6 +5636,33 @@ describe("moveFile — case-only renames", () => {
     expect(await readNote("Hub.md")).toBe("![[Photo.PNG]]\n")
   })
 
+  it.for([
+    { label: "the file name", oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" },
+    { label: "a folder name", oldPath: "Assets/Photo.PNG", newPath: "assets/Photo.PNG" },
+  ])(
+    "refuses to change only the letter case of $label where the spellings are two names",
+    async ({ oldPath, newPath }, testContext) => {
+      const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile, noteExists } =
+        setupVault()
+      await writeBytes(oldPath, BINARY_BYTES)
+      // Runs only where the filesystem is case-sensitive: elsewhere both
+      // spellings open one file, and the rename happens in place.
+      if (await noteExists(newPath)) testContext.skip()
+
+      await writeFixture("Hub.md", "![[Assets/Photo.PNG]]\n")
+
+      await expect(moveFile({ oldPath, newPath, backlinkSources: ["Hub.md"] })).rejects.toThrow(
+        new Error(
+          `cannot change only the letter case of "${oldPath}": a synced device that ignores letter case can delete the file; move it to a different name first, then to "${newPath}"`,
+        ),
+      )
+      expect(await readdir(join(vault, "Assets"))).toEqual(["Photo.PNG"])
+      expect(await readBytes(oldPath)).toEqual(BINARY_BYTES)
+      expect(await noteExists(newPath)).toBe(false)
+      expect(await readNote("Hub.md")).toBe("![[Assets/Photo.PNG]]\n")
+    },
+  )
+
   it("refuses to rename a symlink onto the file it points at", async () => {
     const { vault, writeBytes, readBytes, moveFile } = setupVault()
     await writeBytes("Assets/Photo.PNG", BINARY_BYTES)

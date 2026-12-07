@@ -462,6 +462,7 @@ Errors:
 - "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
 - "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.
+- "cannot change only the letter case …" — a synced device could delete the file; move it to a different name first, then to new_path.
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
 - "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure carries the repair steps for that note's properties block.

@@ -26,6 +26,7 @@ import {
   buildMinimalPdf,
   buildZeroPagePdf,
 } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
+import { fileExists } from "../../utils/fs.js"
 import { runsAsRoot } from "../runs-as-root.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2665,6 +2666,29 @@ describe("vault_move_file error contracts", () => {
     expect(result).toEqual(toolErrorResult(`[Error]: not a file: "${quoted}" is a markdown note`))
     await expect(readVaultFile("Projects/alpha.md")).resolves.toBe(noteBefore)
     await expect(readFile(join(serverVaultPath, newPath), "utf8")).rejects.toThrow("ENOENT")
+  })
+
+  it("refuses to change only the letter case of a file's name", async (testContext) => {
+    // Runs only where the filesystem is case-sensitive: elsewhere both
+    // spellings open one file, and the rename happens in place.
+    const caseVariantPath = join(serverVaultPath, "Test-Data.txt")
+
+    if (await fileExists(caseVariantPath)) testContext.skip()
+    const fileBefore = await readVaultFile("test-data.txt")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "Test-Data.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: cannot change only the letter case of "test-data.txt": a synced device that ignores letter case can delete the file; move it to a different name first, then to "Test-Data.txt"',
+      ),
+    )
+    await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
+    expect(await fileExists(caseVariantPath)).toBe(false)
   })
 
   it("refuses to carry a symlink with a relative target into another folder", async () => {
