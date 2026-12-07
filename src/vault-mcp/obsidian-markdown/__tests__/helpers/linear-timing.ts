@@ -14,7 +14,12 @@ export const CHILD_DEADLINE_MS = 60_000
 /** Sits above the child deadline, so vitest never reports a child that finished within it as a test timeout. */
 export const CHILD_TEST_TIMEOUT_MS = CHILD_DEADLINE_MS + 10_000
 
-/** Below this many milliseconds a timing is mostly scheduling noise, so it sets no tighter growth bound. */
+/**
+ * Below this many milliseconds a timing is mostly scheduling noise, so it sets
+ * no tighter growth bound. Some fixtures' smallest medians sit between 10 and
+ * 25 ms, so a 25 ms floor would set their bound from the floor instead of the
+ * measured median, and a moderate quadratic slowdown could stay under it.
+ */
 export const TIMING_FLOOR_MS = 10
 
 /** Five rounds give each size a median that one slow sample cannot move. */
