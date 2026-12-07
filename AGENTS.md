@@ -1362,7 +1362,9 @@ file focused on conventions; don't duplicate procedure here.
   - an engineering reader evaluating the project, who asks questions
     like: what problem does it solve, which technical choices does it
     make, how is it tested, secured and versioned
-- **ARCHITECTURE.md**: a contributor.
+- **ARCHITECTURE.md**: a contributor, who wants the design, its reasons
+  and its visible limits. Branch conditions, error codes, permission bits
+  and the order of checks stay in the comments beside the code.
 - **The `deploy/` guides**: a self-hoster at a terminal or a deploy
   button.
 - **DEPLOY.md**: someone who deploys or runs the AWS reference

@@ -232,7 +232,7 @@ To remove a single entry from a memory file, use `vault_delete_memory`.
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
-- **Stored spellings:** rewritten links name the path as the filesystem lists it, so a move refuses a path that opens an entry stored under another name (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). Only the source's letter case may differ
+- **Stored spellings:** rewritten links name the path as the filesystem lists it, so a move refuses a source or a destination folder that is stored under another name (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). Only the source's letter case may differ
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 
@@ -1483,16 +1483,15 @@ Docker hardening, and durability seatbelts above.
   - created with the target's permission bits, so an edit keeps a private
     file private and a script executable (the process umask still applies).
 
-  A `catch` in `atomicWriteFile` removes the temp file after a failure. A
-  `finally` in `publishStagedFileExclusive` removes it after every exclusive
+  The temp file is removed after a failed save, and after every exclusive
   create, because after a link it is a second name for the new file.
 
-- **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
-  `link()` for POSIX no-clobber semantics — fails atomically with
-  `EEXIST` if the target already exists, closing the TOCTOU race on
-  a move's destination. On Windows-drive bind mounts, where
-  hard links aren't supported, it reserves the target with a `'wx'` create,
-  then renames the staged temp file over that empty placeholder.
+- **Exclusive atomic creates** (`vault-filesystem.ts`): a move's
+  destination and a new file are created with `link()` for POSIX no-clobber
+  semantics — it fails atomically with `EEXIST` if the target already
+  exists, closing the TOCTOU race. On Windows-drive bind mounts, where hard
+  links aren't supported, the server reserves the target with a `'wx'`
+  create, then renames the staged temp file over that empty placeholder.
 - **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
@@ -1537,7 +1536,7 @@ Docker hardening, and durability seatbelts above.
   warning, so such a file aborts the move only when the index lists it as
   a backlink. A note whose
   properties block is not valid YAML is scanned for its body links. When
-  the scan finds new linking notes, the move releases the lock, adds them
+  the scan finds new linking files, the move releases the lock, adds them
   to the lock set and scans again, up to `MAX_BACKLINK_VERIFY_RETRIES` (3)
   retries; if new ones still appear, it aborts with nothing written. The
   move then reads every affected file and computes every rewrite _before_
@@ -1803,7 +1802,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | 405 on `GET /mcp` (no standalone stream)    | The server never sends server-initiated messages, so the optional GET-opened SSE stream would only ever sit idle until an upstream proxy timeout kills it — surfacing as gateway 5xx noise in monitoring. The Streamable HTTP spec explicitly allows servers that don't offer the stream to reject the GET with 405 (`Allow: POST, DELETE`). Clients fall back cleanly; POST responses still stream per request.                                                                                                                                                                                  |
 | GHCR over ECR                               | GITHUB_TOKEN auth, no AWS IAM for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes; `link()` no-clobber (`atomicWriteFileExclusive`) closes the TOCTOU race on moves. Per-file mutex prevents conflicting operations: fail-fast for intent-based writes (patch/replace), serializing for read-inside-lock writes (memory append). Multi-file locking (`withExclusiveMultiFileLock`) covers moves, which must lock the moved path, its destination and every backlink source as one unit. (→ [Data Integrity](#data-integrity))                                   |
+| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes; `link()` no-clobber closes the TOCTOU race on moves. Per-file mutex prevents conflicting operations: fail-fast for intent-based writes (patch/replace), serializing for read-inside-lock writes (memory append). Multi-file locking (`withExclusiveMultiFileLock`) covers moves, which must lock the moved path, its destination and every backlink source as one unit. (→ [Data Integrity](#data-integrity))                                                                |
 | Factory over class                          | Functional style. Closure holds db ref, no `this`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `type` over `interface`                     | Uniform syntax — `type` handles unions, intersections, tuples, mapped types, and object shapes; `interface` only handles objects, so you'd need both anyway. No accidental declaration merging (interfaces with the same name silently merge — a library augmentation feature that's a footgun in application code). Negligible performance difference in practice.                                                                                                                                                                                                                               |
 | Hybrid search over LightRAG                 | 30% of natural-language queries fail on FTS-only (vocabulary mismatch), while vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |
