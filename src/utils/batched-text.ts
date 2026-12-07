@@ -3,31 +3,28 @@
  * - A global `replace`, a `replaceAll` or one `join` over every piece keeps
  *   all the pieces alive until the result is built, at about 30 bytes of heap
  *   per piece, so a long text dense with pieces is joined in batches instead.
- * - These helpers hold no Obsidian format of their own. They sit in the
- *   parser layer because obsidian-markdown/ imports no other internal module,
- *   so utils/ is out of its reach.
  */
 
-/** How many pieces a joiner holds before it joins them into one run; a batch
- *  this size stays under a megabyte of pieces. */
+/** How many pieces a joiner holds before it joins them into one string; a
+ *  batch this size stays under a megabyte of pieces. */
 const PIECES_PER_JOIN = 4096
 
 type TextJoiner = { push: (piece: string) => void; join: () => string }
 
 /** Collects pieces of text and joins every PIECES_PER_JOIN of them into one
- *  run, so a long result never holds all its pieces at once. */
+ *  string, so a long result never holds all its pieces at once. */
 export const createTextJoiner = (): TextJoiner => {
-  const runs: string[] = []
+  const joinedBatches: string[] = []
   const pendingPieces: string[] = []
 
   return {
     push: (piece) => {
       pendingPieces.push(piece)
       if (pendingPieces.length < PIECES_PER_JOIN) return
-      runs.push(pendingPieces.join(""))
+      joinedBatches.push(pendingPieces.join(""))
       pendingPieces.length = 0
     },
-    join: () => [...runs, pendingPieces.join("")].join(""),
+    join: () => [...joinedBatches, pendingPieces.join("")].join(""),
   }
 }
 

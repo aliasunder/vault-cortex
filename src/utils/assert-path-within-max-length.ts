@@ -1,6 +1,6 @@
 // Linux's PATH_MAX is 4,096 bytes and counts the terminating NUL, so no
 // filesystem accepts a longer path than this.
-const MAX_PATH_BYTES = 4095
+export const MAX_PATH_BYTES = 4095
 
 /** A path longer than any Linux filesystem accepts.
  *  - Its message copies the filesystem's own ENAMETOOLONG text, and the class
