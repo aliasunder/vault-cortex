@@ -227,12 +227,12 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 To remove a single entry from a memory file, use `vault_delete_memory`.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. The two share one core in `vault-operations/mover.ts`, and [Files](#files) lists what differs for a file. Both rewrite links the same way:
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. The two share one core in `vault-operations/mover.ts` and follow the rules below; [Files](#files) lists what differs for a file:
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
-- **Stored spellings:** rewritten links name the path as the filesystem lists it, so a move refuses a source or a destination folder that is stored under another name (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). Only the source's letter case may differ
+- **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 
@@ -449,7 +449,7 @@ Past that boundary, a folder or a broken symlink at the path is reported as not 
 `vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in three ways:
 
 - **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (a Windows-drive bind mount, or a destination on another filesystem).
-- **A move that changes only letter case is refused.** Obsidian Sync can delete the file everywhere after one, because a device that ignores letter case sees the old and new names as one file. Note moves still allow it, because `vault_move_note` documents that rename.
+- **A move that changes only letter case is refused.** Obsidian Sync can delete the file everywhere after one, because a device that ignores letter case sees the old and new names as one file. `vault_move_note` still allows it, because its description offers that rename as a supported call.
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
@@ -1487,9 +1487,10 @@ Docker hardening, and durability seatbelts above.
   create, because after a link it is a second name for the new file.
 
 - **Exclusive atomic creates** (`vault-filesystem.ts`): a move's
-  destination and a new file are created with `link()` for POSIX no-clobber
-  semantics — it fails atomically with `EEXIST` if the target already
-  exists, closing the TOCTOU race. On Windows-drive bind mounts, where hard
+  destination, and a new file from `vault_write_file`, are created with
+  `link()` for POSIX no-clobber semantics — it fails atomically with
+  `EEXIST` if the target already exists, closing the TOCTOU race between the
+  existence check and the write. On Windows-drive bind mounts, where hard
   links aren't supported, the server reserves the target with a `'wx'`
   create, then renames the staged temp file over that empty placeholder.
 - **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
@@ -1639,8 +1640,8 @@ Docker hardening, and durability seatbelts above.
   hidden-path guard). A name whose stored name is hidden gets the same
   refusal (see Stored-entry checks).
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
-  block deleting notes and files in, moving notes and files out of, and
-  moving notes and files into the configured folders:
+  block deleting or moving a note or file in the configured folders, and
+  moving one into them:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank

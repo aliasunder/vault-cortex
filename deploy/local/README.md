@@ -328,12 +328,12 @@ Docker Desktop's WSL2 bridge. Two things break across that bridge unless you set
 
 - Live re-indexing stops, because the file watcher's native filesystem events don't
   cross the bridge.
-- `vault_move_note`, `vault_move_file` and `vault_write_file` refuse a move or a new
-  file with an error, because they create the file with an atomic hard-link write and
-  the bridge doesn't support hard links.
+- Moving a note or file, and creating a file with `vault_write_file`, fail with an
+  error, because both use hard links and the bridge doesn't support them.
 
-**Setting `WINDOWS_MODE=true` handles both.** The watcher switches to polling and
-that write becomes rename-based, so a vault on a `C:\` drive works out of the box:
+**Setting `WINDOWS_MODE=true` handles both.** The watcher switches to polling, and
+moves and new files use renames instead of hard links, so a vault on a `C:\` drive
+works out of the box:
 
 ```bash
 # in .env
@@ -342,8 +342,8 @@ WINDOWS_MODE=true
 ```
 
 `WINDOWS_MODE` is safe to leave on for any Windows setup; reading, search, and other
-writes work with or without it — it only changes how re-indexing and that write are
-done.
+writes work with or without it — it only changes how re-indexing, moves and new files
+work.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
 native filesystem events are lighter than polling, and you can leave `WINDOWS_MODE`

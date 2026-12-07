@@ -147,7 +147,7 @@ These effects are by design:
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
 - A move also rewrites links to the moved note or file in other notes and
-  canvases.
+  canvases, those in protected folders included.
 
 ### Read-only mode
 
@@ -160,9 +160,9 @@ These effects are by design:
   on but remove the delete tools. Same registration-time guarantee.
 - The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
-  sent, so with a note tool disabled, its file counterpart can't overwrite,
-  delete or move a note instead. `vault_read_file` refuses only an exact
-  `.md` name, so a file stored as `Plan.MD` reads as text.
+  sent. Disabling a note tool therefore can't be bypassed through its file
+  counterpart. `vault_read_file` refuses only an exact `.md` name, so a file
+  stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
