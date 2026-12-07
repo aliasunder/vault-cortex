@@ -57,6 +57,8 @@ export const createEmbedder = (logger: Logger) => {
       } catch (error) {
         logger.warn("embedding model failed to load", {
           model: MODEL_NAME,
+          // The library's error text can name the file's URL on `main`, which was never requested.
+          commit: EMBEDDER_PIN.commit,
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)

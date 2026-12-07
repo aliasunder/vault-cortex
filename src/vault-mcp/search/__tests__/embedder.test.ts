@@ -136,6 +136,7 @@ describe("createEmbedder", () => {
       await expect(embedder.embedText("test")).rejects.toThrow(new Error("model download failed"))
       expect(warnSpy).toHaveBeenCalledWith("embedding model failed to load", {
         model: "Xenova/bge-small-en-v1.5",
+        commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
         error: "[Error]: model download failed",
       })
 

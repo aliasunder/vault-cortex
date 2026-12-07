@@ -78,6 +78,8 @@ export const createReranker = (logger: Logger) => {
       } catch (error) {
         logger.warn("reranker model failed to load", {
           model: RERANKER_MODEL,
+          // The library's error text can name the file's URL on `main`, which was never requested.
+          commit: RERANKER_PIN.commit,
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)

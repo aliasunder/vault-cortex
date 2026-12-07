@@ -273,6 +273,7 @@ describe("createReranker", () => {
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
       expect(warnSpy).toHaveBeenCalledWith("reranker model failed to load", {
         model: "Xenova/ms-marco-MiniLM-L-6-v2",
+        commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
         error: "[Error]: download failed",
       })
 
