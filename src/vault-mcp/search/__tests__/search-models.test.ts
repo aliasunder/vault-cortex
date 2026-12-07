@@ -192,26 +192,18 @@ describe("createSearchModels", () => {
     })
   })
 
-  // Everything but the weights is cached, so a load that fails on the weights has read the rest
-  // from the cache. A child process runs it, because this file's other real-library test has
-  // already filled the library's memory of both models.
+  // A child process runs it, because this file's other real-library test has already filled the
+  // library's memory of both models. The child prints its requests as it exits, because a load
+  // can fail while the library is still requesting other files.
   it(
-    "reads a cached model without a request with the real library",
+    "requests only the weights when the other files are cached with the real library",
     async () => {
       const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
       onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
-      const cachedFiles = {
-        "config.json": { model_type: "bert" },
-        "tokenizer_config.json": { tokenizer_class: "BertTokenizer" },
-        "tokenizer.json": {
-          added_tokens: [],
-          model: { type: "WordPiece", unk_token: "[UNK]", vocab: { "[UNK]": 0 } },
-        },
-      }
       for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
         await mkdir(join(modelCacheDir, model), { recursive: true })
-        for (const [fileName, content] of Object.entries(cachedFiles)) {
-          await writeFile(join(modelCacheDir, model, fileName), JSON.stringify(content))
+        for (const fileName of ["config.json", "tokenizer_config.json", "tokenizer.json"]) {
+          await writeFile(join(modelCacheDir, model, fileName), '{"model_type":"bert"}')
         }
       }
       const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
@@ -221,21 +213,25 @@ describe("createSearchModels", () => {
         import { env } from "@huggingface/transformers";
         import { createSearchModels } from ${JSON.stringify(searchModelsUrl)};
         import { logger } from ${JSON.stringify(loggerUrl)};
-        env.fetch = async (url) => { throw new Error("no network for " + url) };
+        const requestedUrls = [];
+        env.fetch = async (url) => {
+          requestedUrls.push(String(url));
+          throw new Error("no network");
+        };
+        process.on("exit", () => process.stdout.write(JSON.stringify(requestedUrls.toSorted())));
         const { embedder, reranker } = await createSearchModels(
           { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: ${JSON.stringify(modelCacheDir)} },
           logger,
         );
-        const loads = await Promise.allSettled([
+        await Promise.allSettled([
           embedder.embedText("text"),
           reranker.rerankPairs("query", ["document"]),
         ]);
-        process.stdout.write(JSON.stringify(loads.map((load) => load.reason?.message)));
       `)
 
       expect(JSON.parse(output)).toEqual([
-        `no network for ${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
-        `no network for ${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
+        `${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
+        `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
       ])
     },
     CHILD_DEADLINE_MS + 5_000,
