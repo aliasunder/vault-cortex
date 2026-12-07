@@ -36,6 +36,7 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { fileExists, statOrNull } from "../../../utils/fs.js"
+import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import type { Logger } from "../../../logger.js"
 
@@ -5938,6 +5939,29 @@ describe("moveFile — failures during the commit", () => {
     expect(await noteExists("pictures/photo.png")).toBe(false)
     expect(await readdir(join(vault, "pictures"))).toEqual([])
   })
+
+  it.skipIf(runsAsRoot)(
+    "aborts and leaves nothing at the destination when the source's bytes cannot be read",
+    async () => {
+      const { vault, writeBytes, readBytes, moveFile } = setupVault()
+      await writeBytes("assets/photo.png", BINARY_BYTES)
+      await chmod(join(vault, "assets/photo.png"), 0o000)
+
+      // A Windows-drive bind mount copies the bytes; a hard link never opens them.
+      await expect(
+        moveFile({
+          oldPath: "assets/photo.png",
+          newPath: "pictures/photo.png",
+          windowsBindMount: true,
+        }),
+      ).rejects.toThrow(
+        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      )
+      expect(await readdir(join(vault, "pictures"))).toEqual([])
+      await chmod(join(vault, "assets/photo.png"), 0o600)
+      expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+    },
+  )
 
   it("names the state to finish from when a backlink write fails after the destination exists", async () => {
     const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote } = setupVault()

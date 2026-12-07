@@ -377,6 +377,28 @@ describe("atomicCopyFileExclusive", () => {
     expect(await readFile(target)).toEqual(copiedBytes)
   })
 
+  it("stages the copy with the mode it is given, before any chmod", async () => {
+    const source = join(vault, "source.bin")
+    const target = join(vault, "copy.bin")
+    await writeFile(source, copiedBytes)
+    // A umask of 0 strips nothing, so a create that ignored the mode would
+    // leave 0o666. The refused chmod leaves the create mode on the target.
+    const previousUmask = process.umask(0)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+    vi.mocked(chmod).mockRejectedValueOnce(new Error("EPERM: injected chmod refusal"))
+    onTestFinished(() => vi.mocked(chmod).mockRestore())
+
+    await atomicCopyFileExclusive(
+      { sourcePath: source, filePath: target, hardLinksSupported: true, mode: 0o600 },
+      logger,
+    )
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o600)
+    expect(await readFile(target)).toEqual(copiedBytes)
+  })
+
   it("rejects and leaves no target or staged temp file when the source cannot be read", async () => {
     const source = join(vault, "missing.bin")
     const target = join(vault, "copy.bin")
@@ -430,6 +452,43 @@ describe("atomicWriteFileExclusive", () => {
 
     expect((await stat(target)).mode & 0o7777).toBe(0o644)
     expect(await readFile(target, "utf8")).toBe("shared\n")
+  })
+
+  it("stages the content with the mode it is given, before any chmod", async () => {
+    const target = join(vault, "private.md")
+    // A umask of 0 strips nothing, so a create that ignored the mode would
+    // leave 0o666. The refused chmod leaves the create mode on the target.
+    const previousUmask = process.umask(0)
+    onTestFinished(() => {
+      process.umask(previousUmask)
+    })
+    vi.mocked(chmod).mockRejectedValueOnce(new Error("EPERM: injected chmod refusal"))
+    onTestFinished(() => vi.mocked(chmod).mockRestore())
+
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "secret\n", mode: 0o600, hardLinksSupported: true },
+      logger,
+    )
+
+    expect((await stat(target)).mode & 0o7777).toBe(0o600)
+    expect(await readFile(target, "utf8")).toBe("secret\n")
+  })
+
+  it("sets the mode on the staged file and never on the published name", async () => {
+    const target = join(vault, "private.md")
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+    vi.mocked(chmod).mockClear()
+
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "secret\n", mode: 0o600, hardLinksSupported: true },
+      logger,
+    )
+
+    // One chmod, on the temp name: another writer can replace the published
+    // name at any moment, and a chmod there would change that writer's file.
+    expect(chmod).toHaveBeenCalledTimes(1)
+    expect(chmod).toHaveBeenCalledWith(join(vault, `.${FIXED_UUID}.tmp`), 0o600)
+    expect((await stat(target)).mode & 0o7777).toBe(0o600)
   })
 
   it("writes the exact content to a new target path", async () => {
