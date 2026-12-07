@@ -405,7 +405,10 @@ describe("atomicWriteFileExclusive", () => {
 
     // 0o750 has an execute bit, which a create under any umask never grants,
     // so a write that ignored the mode could not match it by chance.
-    await atomicWriteFileExclusive({ filePath: target, content: "secret\n", mode: 0o750 }, logger)
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "secret\n", mode: 0o750, hardLinksSupported: true },
+      logger,
+    )
 
     expect((await stat(target)).mode & 0o7777).toBe(0o750)
     expect(await readFile(target, "utf8")).toBe("secret\n")
@@ -420,7 +423,10 @@ describe("atomicWriteFileExclusive", () => {
       process.umask(previousUmask)
     })
 
-    await atomicWriteFileExclusive({ filePath: target, content: "shared\n", mode: 0o644 }, logger)
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "shared\n", mode: 0o644, hardLinksSupported: true },
+      logger,
+    )
 
     expect((await stat(target)).mode & 0o7777).toBe(0o644)
     expect(await readFile(target, "utf8")).toBe("shared\n")
@@ -428,7 +434,10 @@ describe("atomicWriteFileExclusive", () => {
 
   it("writes the exact content to a new target path", async () => {
     const target = join(vault, "created.md")
-    await atomicWriteFileExclusive({ filePath: target, content: "fresh content\n" }, logger)
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "fresh content\n", hardLinksSupported: true },
+      logger,
+    )
     expect(await readFile(target, "utf8")).toBe("fresh content\n")
   })
 
@@ -438,14 +447,20 @@ describe("atomicWriteFileExclusive", () => {
     vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     await expect(
-      atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
+      atomicWriteFileExclusive(
+        { filePath: target, content: "overwrite\n", hardLinksSupported: true },
+        logger,
+      ),
     ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     // The no-clobber guard must not have modified the existing file.
     expect(await readFile(target, "utf8")).toBe("original\n")
   })
 
   it("leaves no .tmp staging file behind on success", async () => {
-    await atomicWriteFileExclusive({ filePath: join(vault, "clean.md"), content: "body\n" }, logger)
+    await atomicWriteFileExclusive(
+      { filePath: join(vault, "clean.md"), content: "body\n", hardLinksSupported: true },
+      logger,
+    )
     expect(await readdir(vault)).toEqual(["clean.md"])
   })
 
@@ -455,7 +470,10 @@ describe("atomicWriteFileExclusive", () => {
     vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     await expect(
-      atomicWriteFileExclusive({ filePath: target, content: "body\n" }, logger),
+      atomicWriteFileExclusive(
+        { filePath: target, content: "body\n", hardLinksSupported: true },
+        logger,
+      ),
     ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     expect(await readdir(vault)).toEqual(["exists.md"])
   })
@@ -473,7 +491,10 @@ describe("atomicWriteFileExclusive", () => {
     })
 
     await expect(
-      atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
+      atomicWriteFileExclusive(
+        { filePath: target, content: "overwrite\n", hardLinksSupported: true },
+        logger,
+      ),
     ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
@@ -490,7 +511,10 @@ describe("atomicWriteFileExclusive", () => {
   it("creates a note whose name is one byte under the filesystem's name limit", async () => {
     const target = join(vault, NAME_ONE_BYTE_UNDER_LIMIT)
 
-    await atomicWriteFileExclusive({ filePath: target, content: "near the limit\n" }, logger)
+    await atomicWriteFileExclusive(
+      { filePath: target, content: "near the limit\n", hardLinksSupported: true },
+      logger,
+    )
 
     expect(await readFile(target, "utf8")).toBe("near the limit\n")
     expect(await readdir(vault)).toEqual([NAME_ONE_BYTE_UNDER_LIMIT])

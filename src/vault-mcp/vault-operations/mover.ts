@@ -966,6 +966,15 @@ const assertSymlinkKeepsItsTarget = async (params: {
   )
 }
 
+/** The mode option for the file a move creates: carriedMode of the source's
+ *  mode, or none on a Windows-drive bind mount, which ignores Unix modes. */
+const movedModeOption = (params: {
+  sourceMode: number
+  hardLinksSupported: boolean
+}): { mode?: number } => {
+  return params.hardLinksSupported ? { mode: carriedMode(params.sourceMode) } : {}
+}
+
 /** Puts a file's bytes at the destination without decoding them.
  *  - A symlink is recreated with the same target on every route: a hard link
  *    of a symlink links the link itself on Linux but follows it on macOS, and
@@ -978,10 +987,9 @@ const assertSymlinkKeepsItsTarget = async (params: {
  *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
- *    already there. On the EXDEV route the copy takes the mode carriedMode
- *    derives from the source's, so a private file (0600) is never readable by
- *    others at its new name; a Windows-drive bind mount ignores Unix modes, so
- *    its copy takes the default. */
+ *    already there. An EXDEV copy takes the source's mode through
+ *    movedModeOption, so a private file (0600) is never readable by others at
+ *    its new name. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -1011,7 +1019,7 @@ const placeFileBytes = async (
       sourcePath: oldFullPath,
       filePath: newFullPath,
       hardLinksSupported,
-      ...(hardLinksSupported ? { mode: carriedMode(sourceStats.mode) } : {}),
+      ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
     },
     logger,
   )
@@ -1059,16 +1067,15 @@ const commitDestination = async (
       if (moved.kind === "file") {
         await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
       } else {
-        // The note is written as new content rather than linked, so it takes
-        // the mode carriedMode derives from the source's; a Windows-drive bind
-        // mount ignores Unix modes, so there the write takes the default.
+        // The note is written as new content rather than linked, so its mode
+        // has to be carried over.
         const sourceStats = await stat(oldFullPath)
         await atomicWriteFileExclusive(
           {
             filePath: newFullPath,
             content: moved.content,
             hardLinksSupported,
-            ...(hardLinksSupported ? { mode: carriedMode(sourceStats.mode) } : {}),
+            ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
           },
           logger,
         )

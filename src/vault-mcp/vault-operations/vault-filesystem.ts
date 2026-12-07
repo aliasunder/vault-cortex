@@ -472,38 +472,25 @@ export const atomicWriteFile = async (
 
 /**
  * Like {@link atomicWriteFile}, but **exclusive** (no-clobber): fails with
- * `EEXIST` if the target already exists instead of overwriting it. Stages the
- * content to a unique temp file, then hard-`link`s it onto the target — `link`
- * is atomic and fails when the destination exists, which closes the
- * check-then-write race for a destination that must be new (e.g.
- * `vault_move_note`'s new path). The content is fully staged before the link, so
- * the target appears atomically; the temp link is always removed, leaving only
- * the target on success. Mirrors POSIX `O_EXCL` / Node's `'wx'` flag semantics.
+ * `EEXIST` if the target already exists instead of overwriting it, as POSIX
+ * `O_EXCL` and Node's `'wx'` flag do. That closes the check-then-write race for
+ * a destination that must be new, such as a moved note's new path.
  *
- * When `hardLinksSupported` is `false` (a Windows-drive Docker bind mount, where
- * `link` isn't available), it instead reserves the target with an `O_EXCL`
- * create (the `'wx'` flag) — atomic and race-free, throwing `EEXIST` if the
- * target exists — then renames the staged temp over that empty placeholder so
- * the content still lands atomically. The placeholder is visible for only the
- * instant between the reservation and the rename. This preserves the same
- * no-clobber contract as the link path; `'wx'` create is far more portable
- * than `link`, so it works where hard links don't.
+ * `hardLinksSupported` is `false` on a Windows-drive Docker bind mount, where
+ * `link` isn't available.
  */
 export const atomicWriteFileExclusive = async (
-  params: { filePath: string; content: string; hardLinksSupported?: boolean; mode?: number },
+  params: { filePath: string; content: string; hardLinksSupported: boolean; mode?: number },
   logger: Logger,
 ): Promise<void> => {
   await publishStagedFileExclusive(
     {
       filePath: params.filePath,
-      hardLinksSupported: params.hardLinksSupported ?? true,
-      stage: async (tmpPath) => {
-        await writeFile(tmpPath, params.content, {
-          encoding: "utf8",
-          ...modeCreateOption(params.mode),
-        })
+      hardLinksSupported: params.hardLinksSupported,
+      mode: params.mode,
+      stage: async (tmpPath, createOption) => {
+        await writeFile(tmpPath, params.content, { encoding: "utf8", ...createOption })
       },
-      ...modeCreateOption(params.mode),
     },
     logger,
   )
@@ -520,22 +507,16 @@ export const atomicCopyFileExclusive = async (
     {
       filePath: params.filePath,
       hardLinksSupported: params.hardLinksSupported,
-      stage: async (tmpPath) => {
+      mode: params.mode,
+      stage: async (tmpPath, createOption) => {
         await pipeline(
           createReadStream(params.sourcePath),
-          createWriteStream(tmpPath, modeCreateOption(params.mode)),
+          createWriteStream(tmpPath, createOption),
         )
       },
-      ...modeCreateOption(params.mode),
     },
     logger,
   )
-}
-
-/** The create option for a mode a caller passed, and nothing for a mode it
- *  left out, so the create takes the umask default. A mode of 0 is a mode. */
-const modeCreateOption = (mode: number | undefined): { mode?: number } => {
-  return mode === undefined ? {} : { mode }
 }
 
 /** A filesystem that refuses Unix modes (vfat, SMB) keeps the staged file
@@ -564,23 +545,24 @@ const setStagedMode = async (
  *  - With `mode`, the staged file is set to exactly that mode before the
  *    publish, because a create loses the bits the umask strips. No mode is
  *    ever set on the published name.
- *  - A caller that passes `mode` has `stage` create the temp name with it
- *    too, so the temp file is never more open than `mode`, even before that
- *    chmod.
+ *  - `stage` creates the temp name with the `createOption` it is given, so the
+ *    temp file is never more open than `mode`, even before that chmod.
  *  - The temp name is always removed afterwards. */
 const publishStagedFileExclusive = async (
   params: {
     filePath: string
     hardLinksSupported: boolean
-    stage: (tmpPath: string) => Promise<void>
-    mode?: number
+    mode: number | undefined
+    stage: (tmpPath: string, createOption: { mode?: number }) => Promise<void>
   },
   logger: Logger,
 ): Promise<void> => {
   const { hardLinksSupported, mode } = params
   const tmpPath = tempSavePath(params.filePath)
+  // A mode of 0 is a mode, so only a missing one takes the umask default.
+  const createOption = mode === undefined ? {} : { mode }
   try {
-    await params.stage(tmpPath)
+    await params.stage(tmpPath, createOption)
 
     if (mode !== undefined) {
       await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
@@ -595,7 +577,8 @@ const publishStagedFileExclusive = async (
     // No hard links on this filesystem. Reserve the target atomically
     // (O_EXCL) — it throws EEXIST if the target exists, with no separate
     // check, so there's no TOCTOU window in which a concurrent writer's file
-    // could be clobbered.
+    // could be clobbered. The empty placeholder is visible only until the
+    // rename below.
     await writeFile(params.filePath, "", { flag: "wx" })
     try {
       // Swap the fully-staged content over the empty placeholder.
