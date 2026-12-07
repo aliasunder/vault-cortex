@@ -6,7 +6,8 @@ import { describeError } from "../../utils/describe-error.js"
 const RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 
 /** The Hugging Face commit the model downloads from, so every install runs the same weights.
- *  Changing it needs a migration, because installs keep the files they have. */
+ *  Changing it needs a migration that deletes the model files installs already have, because the
+ *  server reuses them without checking the commit. */
 export const RERANKER_PIN = {
   model: RERANKER_MODEL,
   commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
@@ -19,7 +20,8 @@ export type Reranker = ReturnType<typeof createReranker>
 /** Lazy-loading cross-encoder reranker for query-document relevance scoring.
  *
  *  Factory-closure pattern: `createReranker(logger)` returns the rerank API. The
- *  model is downloaded on first use into the folder `createSearchModels` sets.
+ *  model is downloaded on first use, from RERANKER_PIN's commit and into the
+ *  cache folder, both of which `createSearchModels` sets for the whole process.
  *  Uses `AutoModelForSequenceClassification` + `AutoTokenizer` (not the
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
@@ -78,7 +80,8 @@ export const createReranker = (logger: Logger) => {
       } catch (error) {
         logger.warn("reranker model failed to load", {
           model: RERANKER_MODEL,
-          // The library's error text can name the file's URL on `main`, which was never requested.
+          // createSearchModels redirects the download from `main` to this commit, but the
+          // library's error text can still name `main`.
           commit: RERANKER_PIN.commit,
           error: describeError(error),
         })
@@ -93,8 +96,7 @@ export const createReranker = (logger: Logger) => {
 
   /** Score (query, document) pairs for relevance. Returns one raw logit
    *  score per document — higher means more relevant. Scores are
-   *  unnormalized (typically in the range -10 to +10 for ms-marco models);
-   *  call `normalizeScores` before blending with RRF scores. */
+   *  unnormalized (typically in the range -10 to +10 for ms-marco models). */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
@@ -108,7 +110,6 @@ export const createReranker = (logger: Logger) => {
         // text_pair encodes both texts as a single [CLS] query [SEP] document [SEP]
         // sequence so the model can attend across both simultaneously.
         text_pair: document,
-        // padding: required by the tokenizer API for consistent tensor shapes.
         padding: true,
         // truncation: ms-marco has a 512-token context window. Query + document
         // can exceed this (chunks are up to 450 tokens), so truncation clips
@@ -158,9 +159,13 @@ export const normalizeScores = (scores: readonly number[]): number[] => {
   return scores.map((score) => (score - min) / range)
 }
 
+/** RRF's share of a blended score, by 1-indexed RRF rank. The reranker gets the rest. */
 const rrfWeightForRank = (rank: number): number => {
+  // Protect strong retrieval hits.
   if (rank <= 3) return 0.75
+  // Blend evenly in the middle.
   if (rank <= 10) return 0.5
+  // Let the reranker rescue demoted results.
   return 0.4
 }
 
@@ -168,11 +173,6 @@ const rrfWeightForRank = (rank: number): number => {
  *  cross-encoder reranker scores using rank-dependent weights.
  *
  *  Inspired by qmd: https://github.com/tobi/qmd
- *
- *  Weight tiers (by 1-indexed RRF rank):
- *  - Ranks 1–3:  75% RRF / 25% reranker — protect strong retrieval hits
- *  - Ranks 4–10: 50% RRF / 50% reranker — even blend in the middle
- *  - Ranks 11+:  40% RRF / 60% reranker — let reranker rescue demoted results
  *
  *  Both score arrays are min-max normalized internally before blending
  *  so the weight ratios are meaningful regardless of input scale. */

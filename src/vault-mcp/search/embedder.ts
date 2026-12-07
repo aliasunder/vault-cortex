@@ -1,7 +1,8 @@
 /** Lazy-loading embedding pipeline for local ONNX models.
  *
  * Factory-closure pattern: `createEmbedder(logger)` returns the embed API. The
- * model is downloaded on first use into the folder `createSearchModels` sets.
+ * model is downloaded on first use, from EMBEDDER_PIN's commit and into the
+ * cache folder, both of which `createSearchModels` sets for the whole process.
  * Bi-encoder for vector embeddings — see `reranker.ts` for the cross-encoder. */
 
 import { createHash } from "node:crypto"
@@ -11,7 +12,8 @@ import { describeError } from "../../utils/describe-error.js"
 const MODEL_NAME = "Xenova/bge-small-en-v1.5"
 
 /** The Hugging Face commit the model downloads from, so every install runs the same weights.
- *  Changing it needs a migration, because installs keep the files and vectors they have. */
+ *  Changing it needs a migration that deletes the model files and vectors installs already have,
+ *  because the server reuses both without checking the commit. */
 export const EMBEDDER_PIN = {
   model: MODEL_NAME,
   commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
@@ -57,7 +59,8 @@ export const createEmbedder = (logger: Logger) => {
       } catch (error) {
         logger.warn("embedding model failed to load", {
           model: MODEL_NAME,
-          // The library's error text can name the file's URL on `main`, which was never requested.
+          // createSearchModels redirects the download from `main` to this commit, but the
+          // library's error text can still name `main`.
           commit: EMBEDDER_PIN.commit,
           error: describeError(error),
         })
@@ -95,9 +98,10 @@ export const createEmbedder = (logger: Logger) => {
   }
 
   /** Embed a single text. Returns a 384-dim Float32Array (mean-pooled, L2-normalized).
-   *  Inference runs on the calling thread (onnxruntime-node, one intra-op thread), and
-   *  the returned promise settles on a later event-loop turn, so a call holds the
-   *  thread for one inference and pending I/O callbacks run between two calls. */
+   *  - Inference runs on the calling thread (onnxruntime-node, one intra-op thread), so a
+   *    call holds the thread for one inference.
+   *  - The returned promise settles on a later event-loop turn, so pending I/O callbacks
+   *    run between two calls. */
   const embedText = async (text: string): Promise<Float32Array> => {
     const pipe = await getPipeline()
     const output = await pipe(text, { pooling: "mean", normalize: true })

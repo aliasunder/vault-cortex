@@ -8,7 +8,8 @@ type SearchModels = { embedder: Embedder | undefined; reranker: Reranker | undef
 
 const MODEL_PINS = [EMBEDDER_PIN, RERANKER_PIN]
 
-/** Points a URL on a pinned model's `main` branch at the model's pinned commit. */
+/** Points a pinned model's file URL, `https://huggingface.co/<model>/resolve/main/<file>`, at the
+ *  model's pinned commit. */
 const pinHubUrl = (url: string): string => {
   const pin = MODEL_PINS.find(({ model }) => url.includes(`/${model}/resolve/main/`))
 
@@ -16,9 +17,9 @@ const pinHubUrl = (url: string): string => {
   return url.replace("/resolve/main/", `/resolve/${pin.commit}/`)
 }
 
-/** Builds the search models the config turns on. Before that, sets transformers.js to download
- *  them from their pinned commits into `modelCacheDir`. Builds neither model when
- *  transformers.js fails to import. */
+/** Builds the search models the config turns on, after setting transformers.js to download them
+ *  from their pinned commits into `modelCacheDir`. Builds neither model when transformers.js fails
+ *  to import. */
 export const createSearchModels = async (
   params: Pick<VaultConfig, "embeddingEnabled" | "rerankMode"> & { modelCacheDir: string },
   logger: Logger,
@@ -28,16 +29,18 @@ export const createSearchModels = async (
   // Return before importing transformers.js, because that import loads the ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
-  // transformers.js ignores a per-call cache_dir and revision in two reads, so set the cache
-  // folder and the pinned commits process-wide:
+  // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
+  // per-call cache_dir and revision in two reads:
   // - pipeline() reading config.json
   // - pipeline() and AutoTokenizer checking for tokenizer_config.json
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir
 
-    // With a per-call revision, that tokenizer check would never be cached, and no model could
-    // load without reaching the Hub.
+    // The library still asks for `main`, so it caches each file under a path with no commit:
+    // - Its tokenizer_config.json check looks only at that path, so a cached model loads offline.
+    // - A per-call revision would cache the file under the commit instead, and the check would
+    //   ask the Hub on every load.
     const libraryFetch = env.fetch
     env.fetch = (input, init) => libraryFetch(pinHubUrl(String(input)), init)
   } catch (error) {
