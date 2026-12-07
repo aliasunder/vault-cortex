@@ -1,8 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
+import {
+  CHILD_DEADLINE_MS,
+  runScriptInChild,
+} from "../../../__tests__/helpers/run-script-in-child.js"
 import { logger } from "../../../logger.js"
+
+const PINNED_EMBEDDER_URL =
+  "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
+const PINNED_RERANKER_URL =
+  "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec"
 
 const LIBRARY_DEFAULT_CACHE_DIR = "/library-default-cache/"
 
@@ -169,21 +178,66 @@ describe("createSearchModels", () => {
       reranker?.rerankPairs("query", ["document"]),
     ])
 
-    const embedderUrl =
-      "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
-    const rerankerUrl =
-      "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec"
     await vi.waitFor(() => {
       expect([...requestedUrls].toSorted()).toEqual([
-        `${embedderUrl}/config.json`,
-        `${embedderUrl}/onnx/model_quantized.onnx`,
-        `${embedderUrl}/tokenizer.json`,
-        `${embedderUrl}/tokenizer_config.json`,
-        `${rerankerUrl}/config.json`,
-        `${rerankerUrl}/onnx/model_quantized.onnx`,
-        `${rerankerUrl}/tokenizer.json`,
-        `${rerankerUrl}/tokenizer_config.json`,
+        `${PINNED_EMBEDDER_URL}/config.json`,
+        `${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
+        `${PINNED_EMBEDDER_URL}/tokenizer.json`,
+        `${PINNED_EMBEDDER_URL}/tokenizer_config.json`,
+        `${PINNED_RERANKER_URL}/config.json`,
+        `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
+        `${PINNED_RERANKER_URL}/tokenizer.json`,
+        `${PINNED_RERANKER_URL}/tokenizer_config.json`,
       ])
     })
   })
+
+  // Everything but the weights is cached, so a load that fails on the weights has read the rest
+  // from the cache. A child process runs it, because this file's other real-library test has
+  // already filled the library's memory of both models.
+  it(
+    "reads a cached model without a request with the real library",
+    async () => {
+      const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
+      onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
+      const cachedFiles = {
+        "config.json": { model_type: "bert" },
+        "tokenizer_config.json": { tokenizer_class: "BertTokenizer" },
+        "tokenizer.json": {
+          added_tokens: [],
+          model: { type: "WordPiece", unk_token: "[UNK]", vocab: { "[UNK]": 0 } },
+        },
+      }
+      for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
+        await mkdir(join(modelCacheDir, model), { recursive: true })
+        for (const [fileName, content] of Object.entries(cachedFiles)) {
+          await writeFile(join(modelCacheDir, model, fileName), JSON.stringify(content))
+        }
+      }
+      const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+
+      const output = runScriptInChild(`
+        import { env } from "@huggingface/transformers";
+        import { createSearchModels } from ${JSON.stringify(searchModelsUrl)};
+        import { logger } from ${JSON.stringify(loggerUrl)};
+        env.fetch = async (url) => { throw new Error("no network for " + url) };
+        const { embedder, reranker } = await createSearchModels(
+          { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: ${JSON.stringify(modelCacheDir)} },
+          logger,
+        );
+        const loads = await Promise.allSettled([
+          embedder.embedText("text"),
+          reranker.rerankPairs("query", ["document"]),
+        ]);
+        process.stdout.write(JSON.stringify(loads.map((load) => load.reason?.message)));
+      `)
+
+      expect(JSON.parse(output)).toEqual([
+        `no network for ${PINNED_EMBEDDER_URL}/onnx/model_quantized.onnx`,
+        `no network for ${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
+      ])
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
 })
