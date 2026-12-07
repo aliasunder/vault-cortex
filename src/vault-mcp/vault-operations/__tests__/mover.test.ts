@@ -3365,6 +3365,38 @@ describe("moveNote — guards", () => {
     expect(await readNote("foo.md")).toBe("content\n")
   })
 
+  it("refuses to rename a symlinked note onto the note it points at", async (testContext) => {
+    const { vault, writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Foo.md", "content\n")
+
+    // Runs only where the filesystem is case-sensitive: elsewhere the two
+    // spellings cannot be two entries.
+    if (await noteExists("foo.md")) testContext.skip()
+    await symlink("Foo.md", join(vault, "foo.md"))
+
+    await expect(moveNote({ oldPath: "foo.md", newPath: "Foo.md" })).rejects.toThrow(
+      new Error('destination exists: "Foo.md"'),
+    )
+    expect(await readNote("Foo.md")).toBe("content\n")
+    expect((await lstat(join(vault, "foo.md"))).isSymbolicLink()).toBe(true)
+  })
+
+  it("refuses to rename a hard-linked note onto its case-variant twin", async (testContext) => {
+    const { vault, writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Foo.md", "content\n")
+
+    // Runs only where the filesystem is case-sensitive: elsewhere the two
+    // spellings cannot be two entries.
+    if (await noteExists("foo.md")) testContext.skip()
+    await link(join(vault, "Foo.md"), join(vault, "foo.md"))
+
+    await expect(moveNote({ oldPath: "foo.md", newPath: "Foo.md" })).rejects.toThrow(
+      new Error('destination exists: "Foo.md"'),
+    )
+    expect((await readdir(vault)).toSorted()).toEqual(["Foo.md", "foo.md"])
+    expect(await readNote("foo.md")).toBe("content\n")
+  })
+
   it("aborts a case-only rename when the filesystem rename fails", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")
@@ -5547,144 +5579,106 @@ describe("moveFile — a rename that changes the extension", () => {
   })
 })
 
-describe("moveFile — case-only renames", () => {
-  /** Makes the lowercase spelling open the stored file, as a case-insensitive
-   *  mount does, so the move takes the case-only branch on every host. */
-  const stubCaseInsensitiveMount = (vault: string, aliasPath: string, storedPath: string): void => {
-    stubLstatAliases(new Map([[join(vault, aliasPath), join(vault, storedPath)]]))
+describe("moveFile — letter case", () => {
+  const letterCaseRefusal = (params: { oldPath: string; remedy: string }): Error => {
+    return new Error(
+      `cannot change only the letter case of "${params.oldPath}": a synced device that ignores letter case can delete the file; ${params.remedy}`,
+    )
   }
 
-  it("renames the file in place and lists the new spelling", async () => {
-    const { vault, writeBytes, readBytes, moveFile } = setupVault()
-    await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    stubCaseInsensitiveMount(vault, "Assets/photo.png", "Assets/Photo.PNG")
-
-    const result = await moveFile({ oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" })
-
-    expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
-    expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
-    expect(result).toEqual({
-      moved_to: "Assets/photo.png",
-      links_updated: 0,
-      updated_notes: [],
-      pruned_empty_folders: 0,
-    })
-    // On this case-sensitive host a link and an unlink would leave the same
-    // listing, so the rename call is what shows the in-place branch ran.
-    const oldFullPath = join(vault, "Assets/Photo.PNG")
-    const newFullPath = join(vault, "Assets/photo.png")
-    expect(rename).toHaveBeenCalledWith(oldFullPath, newFullPath)
-    expect(link).not.toHaveBeenCalledWith(oldFullPath, newFullPath)
-  })
-
-  it("rewrites links written in the old case and leaves links already in the new case", async () => {
-    const { vault, writeBytes, writeFixture, moveFile, readNote } = setupVault()
-    await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    stubCaseInsensitiveMount(vault, "Assets/photo.png", "Assets/Photo.PNG")
-    await writeFixture(
-      "Folder/Source.md",
-      "Old ![[Photo.PNG]], path ![[assets/photo.png]], relative [[../Assets/photo.png]], new ![[photo.png]].\n",
-    )
-
-    const result = await moveFile({
-      oldPath: "Assets/Photo.PNG",
+  it.each([
+    {
+      label: "the file name",
       newPath: "Assets/photo.png",
-      backlinkSources: ["Folder/Source.md"],
-    })
-
-    expect(await readNote("Folder/Source.md")).toBe(
-      "Old ![[photo.png]], path ![[Assets/photo.png]], relative [[../Assets/photo.png]], new ![[photo.png]].\n",
-    )
-    expect(result).toEqual({
-      moved_to: "Assets/photo.png",
-      links_updated: 2,
-      updated_notes: ["Folder/Source.md"],
-      pruned_empty_folders: 0,
-    })
-  })
-
-  it("names the already-renamed file when a backlink write fails after a case-only rename", async () => {
-    const { vault, writeBytes, writeFixture, readBytes, moveFile, readNote } = setupVault()
-    await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    stubCaseInsensitiveMount(vault, "Assets/photo.png", "Assets/Photo.PNG")
-    await writeFixture("Hub.md", "![[Photo.PNG]]\n")
-    const hubFullPath = join(vault, "Hub.md")
-    vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
-      if (writeParams.filePath === hubFullPath) {
-        throw new Error("ENOSPC: no space left")
-      }
-      const actualVaultFilesystem =
-        await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
-      return actualVaultFilesystem.atomicWriteFile(writeParams, writeLogger)
-    })
-    onTestFinished(() => vi.mocked(atomicWriteFile).mockRestore())
-
-    await expect(
-      moveFile({
-        oldPath: "Assets/Photo.PNG",
-        newPath: "Assets/photo.png",
-        backlinkSources: ["Hub.md"],
-      }),
-    ).rejects.toThrow(
-      new Error(
-        'move incomplete: failed updating "Hub.md" (0/1 sources written). ' +
-          'The file was already renamed to "Assets/photo.png"; update the remaining links directly.',
-      ),
-    )
-    expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
-    expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
-    expect(await readNote("Hub.md")).toBe("![[Photo.PNG]]\n")
-  })
-
-  it.for([
-    { label: "the file name", oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" },
-    { label: "a folder name", oldPath: "Assets/Photo.PNG", newPath: "assets/Photo.PNG" },
+      remedy:
+        'move it to a different name first, wait a few seconds, then move it to "Assets/photo.png"',
+    },
+    {
+      label: "a folder name",
+      newPath: "assets/Photo.PNG",
+      remedy: 'keep the folder\'s letter case, "Assets"',
+    },
+    {
+      label: "both names",
+      newPath: "assets/photo.png",
+      remedy: 'keep the folder\'s letter case, "Assets"',
+    },
   ])(
-    "refuses to change only the letter case of $label where the spellings are two names",
-    async ({ oldPath, newPath }, testContext) => {
-      const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile, noteExists } =
-        setupVault()
-      await writeBytes(oldPath, BINARY_BYTES)
-      // Runs only where the filesystem is case-sensitive: elsewhere both
-      // spellings open one file, and the rename happens in place.
-      if (await noteExists(newPath)) testContext.skip()
-
+    "refuses to change only the letter case of $label and moves nothing",
+    async ({ newPath, remedy }) => {
+      const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile } = setupVault()
+      await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
       await writeFixture("Hub.md", "![[Assets/Photo.PNG]]\n")
 
-      await expect(moveFile({ oldPath, newPath, backlinkSources: ["Hub.md"] })).rejects.toThrow(
-        new Error(
-          `cannot change only the letter case of "${oldPath}": a synced device that ignores letter case can delete the file; move it to a different name first, then to "${newPath}"`,
-        ),
-      )
-      expect(await readdir(join(vault, "Assets"))).toEqual(["Photo.PNG"])
-      expect(await readBytes(oldPath)).toEqual(BINARY_BYTES)
-      expect(await noteExists(newPath)).toBe(false)
+      await expect(
+        moveFile({ oldPath: "Assets/Photo.PNG", newPath, backlinkSources: ["Hub.md"] }),
+      ).rejects.toThrow(letterCaseRefusal({ oldPath: "Assets/Photo.PNG", remedy }))
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
+        "Assets",
+        "Assets/Photo.PNG",
+        "Hub.md",
+      ])
+      expect(await readBytes("Assets/Photo.PNG")).toEqual(BINARY_BYTES)
       expect(await readNote("Hub.md")).toBe("![[Assets/Photo.PNG]]\n")
     },
   )
 
-  it("refuses to rename a symlink onto the file it points at", async () => {
-    const { vault, writeBytes, readBytes, moveFile } = setupVault()
+  it("refuses the rename on a mount that opens both spellings as one file", async () => {
+    const { vault, writeBytes, moveFile } = setupVault()
     await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    await symlink("Photo.PNG", join(vault, "Assets/photo.png"))
+    stubLstatAliases(new Map([[join(vault, "Assets/photo.png"), join(vault, "Assets/Photo.PNG")]]))
 
     await expect(
-      moveFile({ oldPath: "Assets/photo.png", newPath: "Assets/Photo.PNG" }),
-    ).rejects.toThrow(new Error('destination exists: "Assets/Photo.PNG"'))
-    expect(await readBytes("Assets/Photo.PNG")).toEqual(BINARY_BYTES)
-    expect((await lstat(join(vault, "Assets/photo.png"))).isSymbolicLink()).toBe(true)
+      moveFile({ oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" }),
+    ).rejects.toThrow(
+      letterCaseRefusal({
+        oldPath: "Assets/Photo.PNG",
+        remedy:
+          'move it to a different name first, wait a few seconds, then move it to "Assets/photo.png"',
+      }),
+    )
+    expect(await readdir(join(vault, "Assets"))).toEqual(["Photo.PNG"])
   })
 
-  it("refuses to rename a hard link onto its case-variant twin", async () => {
-    const { vault, writeBytes, readBytes, moveFile } = setupVault()
+  it("changes the letter case in the two moves the refusal names", async () => {
+    const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile } = setupVault()
     await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    await link(join(vault, "Assets/Photo.PNG"), join(vault, "Assets/photo.png"))
+    await writeFixture("Hub.md", "![[Photo.PNG]] and [p](Assets/Photo.PNG)\n")
 
-    await expect(
-      moveFile({ oldPath: "Assets/photo.png", newPath: "Assets/Photo.PNG" }),
-    ).rejects.toThrow(new Error('destination exists: "Assets/Photo.PNG"'))
-    expect((await readdir(join(vault, "Assets"))).toSorted()).toEqual(["Photo.PNG", "photo.png"])
+    await moveFile({
+      oldPath: "Assets/Photo.PNG",
+      newPath: "Assets/photo-renaming.png",
+      backlinkSources: ["Hub.md"],
+    })
+    await moveFile({
+      oldPath: "Assets/photo-renaming.png",
+      newPath: "Assets/photo.png",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
     expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
+    expect(await readNote("Hub.md")).toBe("![[photo.png]] and [p](Assets/photo.png)\n")
+  })
+
+  it("rewrites links in the old letter case, and leaves links in the new one, when the folder changes too", async () => {
+    const { writeBytes, writeFixture, moveFile, readNote } = setupVault()
+    await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
+    await writeFixture("Folder/Source.md", "Old ![[Photo.PNG]], new ![[photo.png]].\n")
+
+    const result = await moveFile({
+      oldPath: "Assets/Photo.PNG",
+      newPath: "pictures/photo.png",
+      backlinkSources: ["Folder/Source.md"],
+    })
+
+    expect(await readNote("Folder/Source.md")).toBe("Old ![[photo.png]], new ![[photo.png]].\n")
+    expect(result).toEqual({
+      moved_to: "pictures/photo.png",
+      links_updated: 1,
+      updated_notes: ["Folder/Source.md"],
+      pruned_empty_folders: 0,
+    })
   })
 })
 

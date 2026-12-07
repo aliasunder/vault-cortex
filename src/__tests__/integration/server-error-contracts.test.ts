@@ -2,7 +2,17 @@
  *  verified over real HTTP transport against a real server. */
 
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
-import { chmod, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
@@ -26,7 +36,6 @@ import {
   buildMinimalPdf,
   buildZeroPagePdf,
 } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
-import { fileExists } from "../../utils/fs.js"
 import { runsAsRoot } from "../runs-as-root.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2668,12 +2677,7 @@ describe("vault_move_file error contracts", () => {
     await expect(readFile(join(serverVaultPath, newPath), "utf8")).rejects.toThrow("ENOENT")
   })
 
-  it("refuses to change only the letter case of a file's name", async (testContext) => {
-    // Runs only where the filesystem is case-sensitive: elsewhere both
-    // spellings open one file, and the rename happens in place.
-    const caseVariantPath = join(serverVaultPath, "Test-Data.txt")
-
-    if (await fileExists(caseVariantPath)) testContext.skip()
+  it("refuses to change only the letter case of a file's name", async () => {
     const fileBefore = await readVaultFile("test-data.txt")
 
     const result = await callTool({
@@ -2684,11 +2688,13 @@ describe("vault_move_file error contracts", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        '[Error]: cannot change only the letter case of "test-data.txt": a synced device that ignores letter case can delete the file; move it to a different name first, then to "Test-Data.txt"',
+        '[Error]: cannot change only the letter case of "test-data.txt": a synced device that ignores letter case can delete the file; move it to a different name first, wait a few seconds, then move it to "Test-Data.txt"',
       ),
     )
     await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
-    expect(await fileExists(caseVariantPath)).toBe(false)
+    const rootNames = await readdir(serverVaultPath)
+    expect(rootNames).toContain("test-data.txt")
+    expect(rootNames).not.toContain("Test-Data.txt")
   })
 
   it("refuses to carry a symlink with a relative target into another folder", async () => {

@@ -233,7 +233,7 @@ To remove a single entry from a memory file, use `vault_delete_memory`.
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it while a spelling without one still reaches the file
 - **Stored spellings:** the rewritten links always name the path the filesystem lists (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
-  - a case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the file takes the ordinary move and its destination check;
+  - a note's case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the note takes the ordinary move and its destination check;
   - a source whose stored spelling differs from the one sent beyond letter case is refused, and so is an existing destination folder whose stored spelling differs in any way, letter case included
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
@@ -454,7 +454,10 @@ Past that boundary, a folder or a broken symlink at the path is reported as not 
   - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy takes the mode a moved note's new file takes, where the destination's filesystem allows: the source's owner bits with owner read always on, and its group and other read and execute bits, never group or other write;
   - on a Windows-drive bind mount, that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes.
 - **A symlink moves as the link,** recreated with the same target bytes wherever a regular file would be hard-linked or copied. One whose target is relative to its folder is refused every move to another folder, since the target is read from the link's own folder; a rename in place passes.
-- **A rename that changes only letter case is refused on a case-sensitive disk,** such as the remote image's volume. Obsidian Sync carries it as a new file followed by a deletion of the old name. A Mac, Windows PC or phone that ignores letter case applies that deletion to the file it just received, and Sync then deletes the file everywhere. Moving it through a different name is safe, and the refusal says so. On a disk that ignores letter case the rename happens in place.
+- **A move that changes only letter case is refused,** because Obsidian Sync can delete the file:
+  - Sync sends the new name before it deletes the old one. A Mac, Windows PC or phone that ignores letter case writes the new file into the old one, loses it to that deletion and reports the new name as deleted, so Sync deletes the file everywhere.
+  - A file name's letter case can change in two moves, through a different name, once the first move has synced. A folder's letter case has to stay, because two folders that differ only in letter case collide on such a device.
+  - A note is not refused, because `vault_move_note` documents a case-only rename as a supported call.
 - **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
 - **The `.md` boundary is checked twice,** as `vault_delete_file`'s is: on the canonical paths in any letter case before the lock, and on the name the source is stored under inside it; a destination spelling that opens an existing note meets the destination-exists refusal. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused, as `vault_write_file` refuses it.
 - **Backlinks come from the index for any target.** The `links` table stores a file target as it stores a note target, so the move handler reads a file's backlinks with the same query the note move uses.
@@ -1491,9 +1494,9 @@ Docker hardening, and durability seatbelts above.
     file private and a script executable (the process umask still applies).
 
   A `catch` in `atomicWriteFile` removes the temp file after a failure. A
-  `finally` in `publishStagedFileExclusive`, the step every exclusive create
-  publishes through, removes it after every call, because after a link it is
-  a second name for the new file.
+  `finally` in `publishStagedFileExclusive`, the step every staged exclusive
+  create publishes through, removes it after every call, because after a
+  link it is a second name for the new file.
 
 - **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
   `link()` for POSIX no-clobber semantics — fails atomically with

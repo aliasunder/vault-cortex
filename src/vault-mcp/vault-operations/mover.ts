@@ -966,32 +966,6 @@ const assertSymlinkKeepsItsTarget = async (params: {
   )
 }
 
-/** Refuses a file rename that changes only letter case where the two spellings
- *  are two names on disk, because Obsidian Sync can delete the file.
- *  - Sync's client uploads a new name at once and reports a removed one only
- *    after re-checking it, so other devices get the new file, then a deletion
- *    of the old name.
- *  - A device that ignores letter case holds one file for both names. The
- *    deletion takes the file that just arrived, and Sync removes it everywhere.
- *  - A move through a different name is safe, because the deletion then names
- *    no file that is meant to stay.
- *  - A note is not refused: its tool documents this rename as a supported
- *    call. */
-const assertSyncKeepsRenamedFile = (params: {
-  movedKind: MovedKind
-  oldPath: string
-  newPath: string
-  isCaseOnlyRename: boolean
-}): void => {
-  const { movedKind, oldPath, newPath, isCaseOnlyRename } = params
-  const namesDifferOnlyByCase = caseFoldPath(oldPath) === caseFoldPath(newPath)
-
-  if (movedKind === "note" || isCaseOnlyRename || !namesDifferOnlyByCase) return
-  throw new Error(
-    `cannot change only the letter case of "${oldPath}": a synced device that ignores letter case can delete the file; move it to a different name first, then to "${newPath}"`,
-  )
-}
-
 /** The mode option for the file a move creates: carriedMode of the source's
  *  mode, or none on a Windows-drive bind mount, which ignores Unix modes. */
 const movedModeOption = (params: {
@@ -1052,7 +1026,8 @@ const placeFileBytes = async (
 }
 
 /** Puts the moved note or file at its destination.
- *  - A case-only rename: both spellings name one entry, so rename changes the
+ *  - A case-only rename, which only a note move can be, because moveFile
+ *    refuses one: both spellings name one entry, so rename changes the
  *    casing atomically and a note's rewritten content (when any links changed)
  *    overwrites in place. The exclusive write would collide with the source,
  *    so this branch replaces it.
@@ -1433,8 +1408,8 @@ const moveNoteOrFile = async (
     throw new Error(`cannot move into protected path "${newPath}"`)
   }
 
-  // A case-variant pair may name one file on a case-insensitive filesystem —
-  // the move is then a case-only rename of that file (Obsidian supports it),
+  // A note's case-variant pair may name one entry on a case-insensitive
+  // filesystem. The move is then a case-only rename (Obsidian supports it),
   // and the commit renames in place instead of write-then-delete, because the
   // destination check would see the source and the trailing unlink would
   // delete the renamed file. Only this rare branch awaits before the lock;
@@ -1585,12 +1560,6 @@ const moveNoteOrFile = async (
         if (!isCaseOnlyRename && (await fileExists(newFullPath))) {
           throw new Error(`destination exists: "${newPath}"`)
         }
-        assertSyncKeepsRenamedFile({
-          movedKind,
-          oldPath: listedOldPath,
-          newPath,
-          isCaseOnlyRename,
-        })
 
         // Only the moved kind's list changes; the other kind's "after" list is
         // its "before" list.
@@ -1831,6 +1800,36 @@ const moveNote = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   return moveNoteOrFile({ ...params, movedKind: "note" }, logger)
 }
 
+/** Refuses a file move that changes only letter case, because Obsidian Sync can
+ *  delete the file.
+ *  - Sync's client uploads a new name at once and reports a removed one only
+ *    after re-checking it, so other devices get the new name while they still
+ *    hold the old one. An in-place rename looks the same to it.
+ *  - A device that ignores letter case writes the new file into the old one.
+ *    The old name's deletion removes it there, and the device reports the new
+ *    name as deleted, so Sync removes the file everywhere.
+ *  - A file name can change through a different name once the first move has
+ *    synced, because every device then gets the old name's deletion before
+ *    the new name.
+ *  - A folder's letter case has to stay, because two folders that differ only
+ *    in letter case collide on such a device.
+ *  - A note is not refused: its tool documents this rename as a supported
+ *    call. */
+const assertMoveChangesMoreThanCase = (params: { oldPath: string; newPath: string }): void => {
+  const { oldPath, newPath } = params
+  const changesOnlyCase = oldPath !== newPath && caseFoldPath(oldPath) === caseFoldPath(newPath)
+
+  if (!changesOnlyCase) return
+  const oldFolder = posix.dirname(oldPath)
+  const remedy =
+    oldFolder === posix.dirname(newPath)
+      ? `move it to a different name first, wait a few seconds, then move it to "${newPath}"`
+      : `keep the folder's letter case, "${oldFolder}"`
+  throw new Error(
+    `cannot change only the letter case of "${oldPath}": a synced device that ignores letter case can delete the file; ${remedy}`,
+  )
+}
+
 /** Moves a non-markdown file; a path naming a note is refused. The checks
  *  read the canonical paths, the ones the move acts on, and ignore letter
  *  case, as deleteAsset and writeAssetContent do: "owned.md\" canonicalizes
@@ -1848,6 +1847,7 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   assertNotMarkdownNote({ resolvedPath: canonicalOldPath.toLowerCase(), path: oldPath })
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
+  assertMoveChangesMoreThanCase({ oldPath: canonicalOldPath, newPath: canonicalNewPath })
 
   const assertOldStoredPath = (oldStoredPath: StoredPath): void => {
     assertNotMarkdownNote({
