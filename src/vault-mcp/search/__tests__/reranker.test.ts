@@ -231,7 +231,7 @@ describe("createReranker", () => {
       })
     })
 
-    it("loads the model's q8 files from the pinned Hub commit on one ONNX thread", async () => {
+    it("pins ONNX to single-threaded execution to prevent CPU saturation", async () => {
       const transformers = await import("@huggingface/transformers")
       const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
 
@@ -242,14 +242,13 @@ describe("createReranker", () => {
       expect(mockedAutoModel.from_pretrained).toHaveBeenCalledWith(
         "Xenova/ms-marco-MiniLM-L-6-v2",
         {
-          revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
           dtype: "q8",
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         },
       )
     })
 
-    it("loads the reranker model's tokenizer from the same pinned Hub commit", async () => {
+    it("loads the reranker model's tokenizer with no per-call options", async () => {
       const transformers = await import("@huggingface/transformers")
       const mockedAutoTokenizer = vi.mocked(transformers.AutoTokenizer)
 
@@ -259,7 +258,6 @@ describe("createReranker", () => {
       expect(mockedAutoTokenizer.from_pretrained).toHaveBeenCalledTimes(1)
       expect(mockedAutoTokenizer.from_pretrained).toHaveBeenCalledWith(
         "Xenova/ms-marco-MiniLM-L-6-v2",
-        { revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec" },
       )
     })
 

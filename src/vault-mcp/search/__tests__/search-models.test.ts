@@ -1,11 +1,20 @@
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
 import { logger } from "../../../logger.js"
 
 const LIBRARY_DEFAULT_CACHE_DIR = "/library-default-cache/"
 
+type LibraryFetch = (input: string | URL, init?: RequestInit) => Promise<unknown>
+
 // What the transformers.js mock saw: how many times the library was imported,
-// and the cache folder it holds.
-const transformersState = { imports: 0, cacheDir: LIBRARY_DEFAULT_CACHE_DIR }
+// and the cache folder and fetch it holds.
+const transformersState: { imports: number; cacheDir: string; fetch: LibraryFetch } = {
+  imports: 0,
+  cacheDir: LIBRARY_DEFAULT_CACHE_DIR,
+  fetch: vi.fn(),
+}
 
 const mockTransformers = () => {
   transformersState.imports += 1
@@ -17,6 +26,12 @@ const mockTransformers = () => {
       },
       set cacheDir(folder: string) {
         transformersState.cacheDir = folder
+      },
+      get fetch(): LibraryFetch {
+        return transformersState.fetch
+      },
+      set fetch(replacement: LibraryFetch) {
+        transformersState.fetch = replacement
       },
     },
   }
@@ -30,6 +45,7 @@ describe("createSearchModels", () => {
     vi.resetModules()
     transformersState.imports = 0
     transformersState.cacheDir = LIBRARY_DEFAULT_CACHE_DIR
+    transformersState.fetch = vi.fn()
     // vi.resetModules keeps a mocked module's first result, so the mock is registered again
     // per test. Otherwise only the file's first test would count its library import.
     vi.doMock("@huggingface/transformers", mockTransformers)
@@ -104,5 +120,70 @@ describe("createSearchModels", () => {
       },
     )
     expect(models).toEqual({ embedder: undefined, reranker: undefined })
+  })
+
+  it("leaves a request for a model with no pin on the URL the library built", async () => {
+    const createSearchModels = await loadCreateSearchModels()
+    const libraryFetch = vi.fn()
+    transformersState.fetch = libraryFetch
+
+    await createSearchModels(
+      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: "/test-data/models" },
+      logger,
+    )
+    await transformersState.fetch(
+      "https://huggingface.co/example/unpinned-model/resolve/main/config.json",
+      { headers: { Range: "bytes=0-0" } },
+    )
+
+    expect(libraryFetch).toHaveBeenCalledTimes(1)
+    expect(libraryFetch).toHaveBeenCalledWith(
+      "https://huggingface.co/example/unpinned-model/resolve/main/config.json",
+      { headers: { Range: "bytes=0-0" } },
+    )
+  })
+
+  // Loads the real library, so an update that builds its URLs differently fails here. One test
+  // covers both models, because the library remembers what it read for the life of the process.
+  it("requests every file of both models at its pinned commit with the real library", async () => {
+    vi.doUnmock("@huggingface/transformers")
+    const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
+    onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
+    const { env } = await import("@huggingface/transformers")
+    const requestedUrls = new Set<string>()
+    env.fetch = async (url) => {
+      requestedUrls.add(String(url))
+      // The library requests the tokenizer and the weights only after it has read the configs.
+      if (String(url).endsWith("config.json")) return Response.json({ model_type: "bert" })
+      return new Response(null, { status: 404 })
+    }
+    const createSearchModels = await loadCreateSearchModels()
+    const { embedder, reranker } = await createSearchModels(
+      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir },
+      logger,
+    )
+
+    // Both loads fail on the first 404, while the library is still requesting other files.
+    await Promise.allSettled([
+      embedder?.embedText("text"),
+      reranker?.rerankPairs("query", ["document"]),
+    ])
+
+    const embedderUrl =
+      "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
+    const rerankerUrl =
+      "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec"
+    await vi.waitFor(() => {
+      expect([...requestedUrls].toSorted()).toEqual([
+        `${embedderUrl}/config.json`,
+        `${embedderUrl}/onnx/model_quantized.onnx`,
+        `${embedderUrl}/tokenizer.json`,
+        `${embedderUrl}/tokenizer_config.json`,
+        `${rerankerUrl}/config.json`,
+        `${rerankerUrl}/onnx/model_quantized.onnx`,
+        `${rerankerUrl}/tokenizer.json`,
+        `${rerankerUrl}/tokenizer_config.json`,
+      ])
+    })
   })
 })

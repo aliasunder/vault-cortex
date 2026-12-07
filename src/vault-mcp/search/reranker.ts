@@ -4,9 +4,13 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 
 const RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
-// The Hub commit the model's files load from, so every install runs the same weights.
-// transformers.js still reads `main` to choose which files to fetch.
-const RERANKER_REVISION = "a09144355adeed5f58c8ed011d209bf8ee5a1fec"
+
+/** The Hugging Face commit the model downloads from, so every install runs the same weights.
+ *  Changing it needs a migration, because installs keep the files they have. */
+export const RERANKER_PIN = {
+  model: RERANKER_MODEL,
+  commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+}
 
 // ── Factory ───────────────────────────────────────────────────
 
@@ -50,12 +54,11 @@ export const createReranker = (logger: Logger) => {
         const { AutoTokenizer, AutoModelForSequenceClassification } =
           await import("@huggingface/transformers")
         const [loadedTokenizer, loadedModel] = await Promise.all([
-          AutoTokenizer.from_pretrained(RERANKER_MODEL, { revision: RERANKER_REVISION }),
+          AutoTokenizer.from_pretrained(RERANKER_MODEL),
           // INT8 quantization — a quarter of the full-precision model file (~23MB
           // vs ~91MB), with negligible quality loss for cross-encoders
           // (full-attention pair scoring is robust to reduced precision).
           AutoModelForSequenceClassification.from_pretrained(RERANKER_MODEL, {
-            revision: RERANKER_REVISION,
             dtype: "q8",
             // Pin ONNX to 1 thread — ms-marco-MiniLM is scored one pair at
             // a time and is too small for intra-op parallelism to help.
