@@ -227,14 +227,12 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 To remove a single entry from a memory file, use `vault_delete_memory`.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. Both call `vault-operations/mover.ts`: its two wrappers, `mover.moveNote` and `mover.moveFile`, share one core, `moveNoteOrFile`, that takes the kind being moved. [Files](#files) lists what differs for a file. Both rewrite links the same way:
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. The two share one core in `vault-operations/mover.ts`, and [Files](#files) lists what differs for a file. Both rewrite links the same way:
 
 - **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
-- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. A rename that changes a file's extension keeps whether each link writes one: a link that carried the old extension gets the new one, and a link written without the extension stays without it while a spelling without one still reaches the file
-- **Stored spellings:** the rewritten links always name the path the filesystem lists (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)):
-  - a note's case-only rename counts as one only when both spellings open one directory entry, with the same `lstat` identity and one stored pathname, so a symlink or a second hard link of the note takes the ordinary move and its destination check;
-  - a source whose stored spelling differs from the one sent beyond letter case is refused, and so is an existing destination folder whose stored spelling differs in any way, letter case included
+- **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
+- **Stored spellings:** rewritten links name the path as the filesystem lists it, so a move refuses a path that opens an entry stored under another name (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). Only the source's letter case may differ
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 - **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
 
@@ -363,7 +361,7 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 | `vault_get_outgoing_links` | `path`                     | readOnlyHint |
 | `vault_find_orphans`       | `exclude_folders?, limit?` | readOnlyHint |
 
-`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path, checked in their handlers (`assertLinkQueryPath`); the queries beneath them take any target the index stores, which [Files](#files) relies on.
+`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path. The queries beneath them take any target, which is how `vault_move_file` finds the links to a file.
 
 Link queries use a `links` table populated during indexing:
 
@@ -448,19 +446,11 @@ The extension-to-representation routing above is implemented by the `vault-opera
 
 Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
 
-`vault_move_file` moves or renames any non-markdown file through `mover.moveFile` (see [Vault read/write](#vault-readwrite) for the core and the link rewriting it shares with `vault_move_note`). What differs for a file:
+`vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in three ways:
 
-- **The bytes are never decoded.** A moved file's own content is never edited, a canvas's own text-card links and self file card included. The commit hard-links the file to its new name, which fails with `EEXIST` when the destination appeared after the move found it free inside the lock, and unlinks the old name last. Where a hard link is impossible, the bytes are streamed into a staged temp name, so a file of any size moves without being held in memory and is published the way every exclusive write is:
-  - on a destination on another filesystem, where `link` fails with `EXDEV`, the copy takes the mode a moved note's new file takes, where the destination's filesystem allows: the source's owner bits with owner read always on, and its group and other read and execute bits, never group or other write;
-  - on a Windows-drive bind mount, that publication renames over a reservation, so a writer outside the server that replaces the reservation in that instant is overwritten, as for notes.
-- **A symlink moves as the link,** recreated with the same target bytes wherever a regular file would be hard-linked or copied. One whose target is relative to its folder is refused every move to another folder, since the target is read from the link's own folder; a rename in place passes.
-- **A move that changes only letter case is refused,** because Obsidian Sync can delete the file:
-  - Sync sends the new name before it deletes the old one. A Mac, Windows PC or phone that ignores letter case writes the new file into the old one, loses it to that deletion and reports the new name as deleted, so Sync deletes the file everywhere.
-  - A file name's letter case can change in two moves, through a different name, once the first move has synced. A folder's letter case has to stay, because two folders that differ only in letter case collide on such a device.
-  - A note is not refused, because `vault_move_note` documents a case-only rename as a supported call.
-- **The backlink scan looks for a file's full name and its stem,** since `![[photo.png]]` and `[[photo]]` both reach `photo.png`, and a link counts when it resolves to the moved path as a file; a note named like the file (`photo.md` beside `photo.png`) keeps the links that resolve to it.
-- **The `.md` boundary is checked twice,** as `vault_delete_file`'s is: on the canonical paths in any letter case before the lock, and on the name the source is stored under inside it; a destination spelling that opens an existing note meets the destination-exists refusal. A destination name FAT and exFAT drives would store as a note (`x.md.`) is refused, as `vault_write_file` refuses it.
-- **Backlinks come from the index for any target.** The `links` table stores a file target as it stores a note target, so the move handler reads a file's backlinks with the same query the note move uses.
+- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (a Windows-drive bind mount, or a destination on another filesystem).
+- **A move that changes only letter case is refused.** Obsidian Sync can delete the file everywhere after one, because a device that ignores letter case sees the old and new names as one file. Note moves still allow it, because `vault_move_note` documents that rename.
+- **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
@@ -1494,9 +1484,8 @@ Docker hardening, and durability seatbelts above.
     file private and a script executable (the process umask still applies).
 
   A `catch` in `atomicWriteFile` removes the temp file after a failure. A
-  `finally` in `publishStagedFileExclusive`, the step every staged exclusive
-  create publishes through, removes it after every call, because after a
-  link it is a second name for the new file.
+  `finally` in `publishStagedFileExclusive` removes it after every exclusive
+  create, because after a link it is a second name for the new file.
 
 - **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
   `link()` for POSIX no-clobber semantics — fails atomically with

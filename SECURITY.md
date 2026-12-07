@@ -119,10 +119,23 @@ mechanism-level detail.
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential.
   Hidden-path blocking does not cover a database relocated into a
-  _visible_ vault folder — there `vault_list_files` lists it like any
-  other vault file, `vault_read_file` refuses it only because a SQLite
-  file holds binary data, `vault_delete_file` can delete it, and
-  `vault_move_file` can move it.
+  _visible_ vault folder. There the file tools list, move and delete it like
+  any other vault file, and `vault_read_file` refuses it only because a
+  SQLite file holds binary data.
+- The path checks judge a symlink as the link itself, never by what it
+  points to. Reads follow a visible symlink, and writes, moves and deletes
+  follow a visible folder symlink, even into `.obsidian/`, into a protected
+  folder or outside the vault. Creating a symlink requires direct filesystem
+  access — no tool can create one or change what it points to, and anyone
+  with that access can already read and write those files.
+
+### Signed-in client access
+
+A signed-in client can read, write, move and delete visible notes and files,
+except that the protected folders refuse moves and deletes. `READONLY_MODE`
+and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)).
+These effects are by design:
+
 - `vault_read_file` returns any visible non-markdown file whose bytes are
   UTF-8 text, whatever its extension, so a credential kept in a visible vault
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
@@ -137,24 +150,10 @@ mechanism-level detail.
   plugin runs from a visible folder (Templater's user scripts, Dataview's
   `dv.view()`), just as `vault_write_note` can write a `dataviewjs` block
   that Dataview runs.
-- `vault_delete_file` lets any signed-in client delete a visible
-  non-markdown file of any kind, images and PDFs included, through the
-  vault's "Deleted files" setting; under Obsidian Sync the delete is
-  permanent. Files in the protected folders are refused, as notes are.
-  `DISABLED_TOOLS=vault_delete_file` removes the tool.
-- `vault_move_file` lets any signed-in client move or rename a visible
-  non-markdown file and rewrite the links to it in every note and canvas.
-  It never overwrites an existing destination, refuses the protected
-  folders both ways, and never reads the file's bytes as text.
-  `DISABLED_TOOLS=vault_move_file` removes the tool.
-- The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes, moves and deletes
-  follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
-  access — no tool can create one, and anyone with that access can already
-  read and write those files. A file move carries a symlink as the link and
-  refuses to move one whose target is relative to its folder into another
-  folder, so a move never points a link at a file its creator did not choose.
+- A delete follows the vault's "Deleted files" setting, for notes and files
+  alike; under Obsidian Sync it is permanent.
+- A move also edits every note and canvas that links to the moved note or
+  file.
 
 ### Read-only mode
 
@@ -165,12 +164,11 @@ mechanism-level detail.
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- `vault_write_file`, `vault_delete_file` and `vault_move_file` refuse a
-  markdown note in any letter case, judged by the name it is stored under as
-  well as the spelling sent, so disabling `vault_write_note`,
-  `vault_delete_note` or `vault_move_note` also keeps notes out of the file
-  tools' reach. `vault_read_file` refuses only an
-  exact `.md` name, so a file stored as `Plan.MD` reads as text.
+- The file tools that write, move or delete refuse a markdown note in any
+  letter case, judged by the name it is stored under as well as the spelling
+  sent, so disabling a note tool also keeps notes out of its file
+  counterpart's reach. `vault_read_file` refuses only an exact `.md` name,
+  so a file stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or

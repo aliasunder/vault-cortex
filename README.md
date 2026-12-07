@@ -294,10 +294,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
   - "Move to Obsidian trash" moves it to `.trash/` and keeps it there until you empty the folder
   - "Permanently delete" removes it for good
   - With Obsidian Sync (the remote image), the server skips the setting: the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
-- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Every wikilink, embed, markdown link, property link and Canvas card that pointed at it from another file still reaches it, as when you rename a file in Obsidian:
-  - the file's bytes are untouched
-  - a move onto an existing file is refused rather than overwriting it
-  - the protected folders (`PROTECTED_PATHS`) refuse moves out of or into them
+- **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds and Canvas cards that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and the protected folders (`PROTECTED_PATHS`) refuse moves out of or into them
 
 Set `FILE_TOOLS_ENABLED=false` to hide the file tools, or `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep reading files but turn off writing, deleting and moving them.
 
