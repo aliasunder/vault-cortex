@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.4] — 2026-12-05
+
+### Bug Fixes
+
+- Hidden, protected and note checks on the entry a path opens (#873)
+- Backslash as a folder separator in every caller's path (#871)
+- Read protected folder settings in one canonical spelling (#869)
+- **remote:** Drop the undocumented CONFIG_DIR_NAME setting (#879)
+
+### Maintenance
+
+- **deps:** Bump aws-actions/configure-aws-credentials from 6.3.1 to 6.3.2 in the github-actions group (#875)
+- **deps:** Bump node from `4d00acb` to `8307900` (#874)
+
+### Other Changes
+
+- Add a release-gated embedding tier for search ranking (#868)
+
 ## [1.2.3] — 2026-12-04
 
 ### Features
