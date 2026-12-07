@@ -81,6 +81,29 @@ for volume in $(docker volume ls -q --filter "label=vault-cortex.test-run=$RUN_I
 docker image rm "vault-cortex:remote-boot-$RUN_ID"
 ```
 
+`npm run test:embedding` boots the server with the real embedding model
+and reranker over a synthetic vault and checks that searches rank their
+expected results near the top. The first run downloads about 59 MB of
+models into `vault-cortex-embedding-test-models` in your temp directory;
+set `EMBEDDING_TEST_MODEL_CACHE` to use another folder.
+
+`npm test` skips these tests.
+[AGENTS.md → Embedding tests — when to add](./AGENTS.md#embedding-tests--when-to-add)
+says when CI runs them and which changes need a run before merging.
+
+A failing query prints its rank, the rank it needed (its `max_rank` in
+`judgment.json`, or 3) and the top results. To see every query's rank at
+every limit, run `npm run eval:search` over the same fixtures; its
+`--json-out` file lists them:
+
+```bash
+npm run eval:search -- --judgment src/__tests__/embedding/fixtures/judgment.json --work-dir <dir> --json-out <file>
+```
+
+`--work-dir` keeps this run's vault copy, index and model download in a
+folder of its own. Without it, the run uses the eval's default folder and
+replaces the vault copy an earlier eval left there.
+
 ## Development Modes
 
 Vault Cortex can run in three modes during development:
@@ -293,8 +316,11 @@ the allowance states why.
 ## Release Process
 
 Releases are cut by the maintainer: Actions tab → "Manual Release" → choose
-`patch`/`minor`/`major`. The workflow bumps the version, deploys, and creates
-the GitHub Release.
+`patch`/`minor`/`major`. The workflow runs the embedding tests, bumps the
+version, deploys, and creates the GitHub Release. A failing embedding test
+stops the release before the version bump;
+[DEPLOY.md](./DEPLOY.md#cutting-a-release) lists the causes and what to do
+for each.
 
 Direct commits to `main` are blocked by a branch ruleset — all changes land
 via PR. Only the release workflows push to `main` directly, for their

@@ -55,9 +55,6 @@ set -- --vault "$VAULT_NAME"
 if [ -n "$VAULT_PASSWORD" ]; then
   set -- "$@" --password "$VAULT_PASSWORD"
 fi
-if [ -n "$CONFIG_DIR_NAME" ]; then
-  set -- "$@" --config-dir "$CONFIG_DIR_NAME"
-fi
 
 # check-sync-vault exits 1 to stop the boot before ob sync-setup writes
 # anything when the volume holds another vault's Sync setup. Otherwise it

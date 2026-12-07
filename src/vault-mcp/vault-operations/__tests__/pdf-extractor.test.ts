@@ -299,6 +299,26 @@ describe("PDF extraction child", () => {
     expect(spawn).not.toHaveBeenCalled()
   }, 15_000)
 
+  it("indexes the file whose stored name holds a backslash, not the folder file it would name", async () => {
+    const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-stored-backslash-"))
+    const extractor = createPdfExtractor({ vaultPath, maxFileBytes: 1_000_000 })
+    extractor.startIndexing()
+    onTestFinished(async () => {
+      await extractor.close()
+      await rm(vaultPath, { recursive: true, force: true })
+    })
+    // A Linux tool can store "\" inside a name. The folder file is not a PDF, so
+    // reading the "\" as a separator fails the extraction.
+    await writeFile(join(vaultPath, "a\\b.pdf"), buildMinimalPdf())
+    await mkdir(join(vaultPath, "a"))
+    await writeFile(join(vaultPath, "a/b.pdf"), "not a PDF")
+
+    expect(await extractor.extractForIndex({ path: "a\\b.pdf" }, logger)).toEqual({
+      status: "extracted",
+      result: { text: "Title: (untitled) | Pages: 1\n\nHello PDF", totalPages: 1 },
+    })
+  }, 15_000)
+
   it("keeps the absolute-path refusal for an over-long absolute path, before starting a child", async () => {
     const vaultPath = await mkdtemp(join(tmpdir(), "probe-pdf-absolute-long-path-"))
     const extractor = createPdfExtractor({ vaultPath, maxFileBytes: 1_000_000 })

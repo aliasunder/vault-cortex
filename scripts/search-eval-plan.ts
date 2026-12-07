@@ -1,4 +1,6 @@
-// ── Eval run plan: judgment schema + CLI validation + reuse decisions ──
+// The search eval's logic that other modules import: the judgment file
+// schema, the health check and scoring of each search, and the CLI's run
+// plan. scripts/search-eval.ts and the embedding tests both import it.
 
 import { existsSync } from "node:fs"
 import { join } from "node:path"
@@ -34,20 +36,16 @@ const judgmentFiltersSchema = z.strictObject({
 const hasNarrowingFilter = (filters: SearchFilters | undefined): boolean => {
   if (!filters) return false
 
-  const filterValues = [
-    filters.folder,
-    filters.tags?.length,
-    filters.related?.length,
-    filters.type,
-    Object.keys(filters.properties ?? {}).length,
-    filters.created?.before,
-    filters.created?.on,
-    filters.created?.after,
-    filters.modified?.before,
-    filters.modified?.on,
-    filters.modified?.after,
+  const narrowingFilters = [
+    Boolean(filters.folder),
+    Boolean(filters.type),
+    (filters.tags ?? []).length > 0,
+    (filters.related ?? []).length > 0,
+    Object.keys(filters.properties ?? {}).length > 0,
+    Boolean(filters.created?.before || filters.created?.on || filters.created?.after),
+    Boolean(filters.modified?.before || filters.modified?.on || filters.modified?.after),
   ]
-  return filterValues.some(Boolean)
+  return narrowingFilters.includes(true)
 }
 
 const judgmentQuerySchema = z
@@ -58,6 +56,9 @@ const judgmentQuerySchema = z
     expected_any: z.array(z.string().min(1)).min(1).optional(),
     expected_prefix: z.string().min(1).optional(),
     filters: judgmentFiltersSchema.optional(),
+    // maxRankFor applies the default, so the schema sets none and a parsed
+    // query holds only the fields its judgment file wrote.
+    max_rank: z.number().int().min(1).optional(),
   })
   .refine((query) => Boolean(query.expected_any || query.expected_prefix), {
     message: "each query needs expected_any or expected_prefix",
@@ -77,12 +78,21 @@ export type JudgmentQuery = z.infer<typeof judgmentQuerySchema>
 
 export type EvalSearchProblem = { level: "warn" | "error"; message: string }
 
+/** The fields scoring reads from a search result, so the embedding tests can
+ *  score the vault_search tool's JSON response the same way the eval scores
+ *  the index's own results. */
+type ScoredResult = Pick<SearchResult, "path" | "kind">
+
+type ScoredSearch = Pick<HybridSearchResult, "search_mode" | "reranked"> & {
+  results: ReadonlyArray<ScoredResult>
+}
+
 /** Fails a scored query that logged a warning or error, returned results without the vector
  *  leg, or returned several results without reranking. Empty results may skip both stages,
  *  and a single result may skip reranking. */
 export const assertHealthyEvalResult = (params: {
   queryId: string
-  searchResult: HybridSearchResult
+  searchResult: ScoredSearch
   problems: ReadonlyArray<EvalSearchProblem>
 }): void => {
   const { queryId, searchResult, problems } = params
@@ -92,10 +102,10 @@ export const assertHealthyEvalResult = (params: {
     throw new Error(`query ${queryId} logged problem(s): ${problemMessages.join("; ")}`)
   }
 
-  const nonemptyResultUsedOnlyKeywords =
+  const nonemptyResultNotHybrid =
     searchResult.results.length > 0 && searchResult.search_mode !== "hybrid"
 
-  if (nonemptyResultUsedOnlyKeywords) {
+  if (nonemptyResultNotHybrid) {
     throw new Error(
       `query ${queryId} ran search_mode=${searchResult.search_mode} — expected hybrid for nonempty results`,
     )
@@ -110,12 +120,31 @@ export const assertHealthyEvalResult = (params: {
 
 // ── Scoring ────────────────────────────────────────────────────
 
+/** The rank a query's first expected result must reach when the query sets no
+ *  max_rank of its own. */
+const DEFAULT_MAX_RANK = 3
+
+export const maxRankFor = (judgmentQuery: JudgmentQuery): number => {
+  return judgmentQuery.max_rank ?? DEFAULT_MAX_RANK
+}
+
+/** A miss (no expected result in the window) never passes. */
+export const rankWithinMaxRank = ({
+  rank,
+  maxRank,
+}: {
+  rank: number | null
+  maxRank: number
+}): boolean => {
+  return rank !== null && rank <= maxRank
+}
+
 /** True when the path is one of the judgment entry's expected answers —
  *  an exact `expected_any` match, or `expected_prefix` at a path-segment
  *  boundary ("docs" never swallows "docs2/noise.txt"). Both sides are
- *  case-folded like the snapshot exclusions, so a hand-typed "docs"
- *  matches an on-disk "Docs/"; the cost is that paths differing only in
- *  case both credit on a case-sensitive vault. */
+ *  case-folded like the judgment file's exclude_paths and exclude_prefixes,
+ *  so a hand-typed "docs" matches an on-disk "Docs/"; the cost is that paths
+ *  differing only in case both credit on a case-sensitive vault. */
 const matchesExpectedPath = (judgmentQuery: JudgmentQuery, path: string): boolean => {
   const foldedPath = caseFoldPath(path)
   const foldedExpectedPaths = judgmentQuery.expected_any?.map(caseFoldPath)
@@ -133,7 +162,7 @@ const matchesExpectedPath = (judgmentQuery: JudgmentQuery, path: string): boolea
 }
 
 export const rankOfFirstExpected = (
-  results: readonly SearchResult[],
+  results: ReadonlyArray<ScoredResult>,
   judgmentQuery: JudgmentQuery,
 ): number | null => {
   const index = results.findIndex((result) => {
@@ -142,10 +171,15 @@ export const rankOfFirstExpected = (
   return index === -1 ? null : index + 1
 }
 
-/** File results in the window that are not themselves expected — for the
- *  precision class no file is a correct answer, so every one is pollution. */
+/** How many top results the pollution count checks for files the query does
+ *  not expect. */
+export const POLLUTION_WINDOW = 5
+
+/** Skips the files the query expects, so a query whose answer is a file does
+ *  not count its own answer. A precision query expects only notes, so for it
+ *  every file in the window counts. */
 export const countUnexpectedFilesInWindow = (
-  results: readonly SearchResult[],
+  results: ReadonlyArray<ScoredResult>,
   judgmentQuery: JudgmentQuery,
   windowSize: number,
 ): number => {
@@ -241,6 +275,9 @@ export const resolveEvalRunPlan = (cliArgs: EvalCliArgs): EvalRunPlan => {
       "--reuse-index requires the snapshot it was built from, but the snapshot would be rebuilt this run — re-run without --reuse-index",
     )
   }
+
+  // A missing index file is built this run, as the enriched index is on its
+  // first --enrich-metadata run over a reused snapshot.
   const indexReused = cliArgs["reuse-index"] && existsSync(indexDbPath)
 
   return {

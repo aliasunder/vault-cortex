@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
+import { existsSync } from "node:fs"
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createConnection } from "node:net"
+import { tmpdir } from "node:os"
+import { join, relative } from "node:path"
 
 import { describe, expect, it, onTestFinished } from "vitest"
 
@@ -37,6 +41,13 @@ const waitForPortToRefuse = async (port: number, timeoutMs: number): Promise<boo
   return false
 }
 
+/** A fresh temp folder, removed when the test finishes. */
+const makeTempFolder = async (prefix: string, parentFolder = tmpdir()): Promise<string> => {
+  const folder = await mkdtemp(join(parentFolder, prefix))
+  onTestFinished(() => rm(folder, { recursive: true, force: true }))
+  return folder
+}
+
 /** Resolves with the first line the child writes to stdout. The listener
  *  keeps the stream flowing, so the child can still close. */
 const firstLineFrom = (child: ChildProcess): Promise<string> =>
@@ -66,6 +77,75 @@ describe("startServer", () => {
       acceptedBeforeCleanup: true,
       refusedAfterCleanup: true,
     })
+  }, 45_000)
+
+  it("copies the given fixture vault instead of the integration fixture vault", async () => {
+    const fixtureVault = await makeTempFolder("vc-harness-fixture-")
+    await writeFile(join(fixtureVault, "Only Here.md"), "# Only here\n")
+    const server = await startServer(await freePort(), {}, { fixtureVault })
+    onTestFinished(() => server.cleanup())
+
+    const copiedNote = await readFile(join(server.vaultPath, "Only Here.md"), "utf8")
+    const defaultFixtureNoteCopied = existsSync(join(server.vaultPath, "Projects/alpha.md"))
+
+    expect({ copiedNote, defaultFixtureNoteCopied }).toEqual({
+      copiedNote: "# Only here\n",
+      defaultFixtureNoteCopied: false,
+    })
+  }, 45_000)
+
+  it("creates a missing model folder and links it in as the server's models folder", async () => {
+    const modelCacheDir = join(await makeTempFolder("vc-harness-models-"), "not-yet-created")
+    const server = await startServer(await freePort(), {}, { modelCacheDir })
+    onTestFinished(() => server.cleanup())
+
+    const linkPath = join(server.dataDir, "models")
+    const linkIsSymlink = (await lstat(linkPath)).isSymbolicLink()
+    const linkTarget = await realpath(linkPath)
+
+    expect({ linkIsSymlink, linkTarget }).toEqual({
+      linkIsSymlink: true,
+      linkTarget: await realpath(modelCacheDir),
+    })
+  }, 45_000)
+
+  it("links a model folder given relative to the working directory", async () => {
+    // The folder sits inside the working directory, so its relative path has
+    // no "..". A path out to the OS temp folder climbs to the filesystem root,
+    // so it reaches the same folder from the server's data folder too.
+    const cacheParent = join(process.cwd(), "node_modules", ".cache")
+    await mkdir(cacheParent, { recursive: true })
+    const modelCacheDir = await makeTempFolder("vc-harness-models-", cacheParent)
+    await writeFile(join(modelCacheDir, "model.onnx"), "weights")
+    const server = await startServer(
+      await freePort(),
+      {},
+      { modelCacheDir: relative(process.cwd(), modelCacheDir) },
+    )
+    onTestFinished(() => server.cleanup())
+
+    const modelThroughLink = await readFile(join(server.dataDir, "models", "model.onnx"), "utf8")
+
+    expect(modelThroughLink).toBe("weights")
+  }, 45_000)
+
+  it("leaves the shared model folder and its files in place after cleanup", async () => {
+    const modelCacheDir = await makeTempFolder("vc-harness-models-")
+    await writeFile(join(modelCacheDir, "model.onnx"), "weights")
+    const server = await startServer(await freePort(), {}, { modelCacheDir })
+    onTestFinished(() => server.cleanup())
+
+    // Read through the link first, so the test fails if no link was made
+    // rather than passing because cleanup had nothing to follow.
+    const modelThroughLink = await readFile(join(server.dataDir, "models", "model.onnx"), "utf8")
+
+    await server.cleanup()
+
+    expect({
+      modelThroughLink,
+      dataDirRemoved: !existsSync(server.dataDir),
+      cachedModel: await readFile(join(modelCacheDir, "model.onnx"), "utf8"),
+    }).toEqual({ modelThroughLink: "weights", dataDirRemoved: true, cachedModel: "weights" })
   }, 45_000)
 })
 

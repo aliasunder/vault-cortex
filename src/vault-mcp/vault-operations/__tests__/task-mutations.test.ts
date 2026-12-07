@@ -3,7 +3,12 @@ import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
+
+// Pass-through spies, so a test can stub the identity reads the path walk
+// makes (helpers/stub-entry-identity.ts) and see which files were read
+vi.mock("node:fs/promises", { spy: true })
 import { taskMutations } from "../task-mutations.js"
+import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import * as lineParsers from "../../obsidian-markdown/lines.js"
 import {
   DEFAULT_STATUS_REGISTRY,
@@ -200,6 +205,37 @@ const numberedLaneNames = (count: number): string[] => {
 // ── Status changes ──────────────────────────────────────────────
 
 describe("task-mutations", () => {
+  describe("a backslash in the path", () => {
+    it("updates the task in the note the separator spelling names", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "Projects/tasks.md", SIMPLE_NOTE)
+      // A root-level file whose name holds the backslash, which a literal read would update
+      await writeTestNote(vault, "Projects\\tasks.md", SIMPLE_NOTE)
+
+      const result = await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "Projects\\tasks.md",
+          line: 5,
+          status: "in_progress",
+        },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "Projects\\tasks.md",
+        line: 5,
+        description: "Buy groceries",
+        changes: ["status: todo → in_progress"],
+      })
+      expect(await readTestNote(vault, "Projects/tasks.md")).toBe(
+        SIMPLE_NOTE.replace("- [ ] Buy groceries", "- [/] Buy groceries"),
+      )
+      expect(await readTestNote(vault, "Projects\\tasks.md")).toBe(SIMPLE_NOTE)
+    })
+  })
+
   describe("status changes", () => {
     it("completes a simple non-Kanban task — checkbox and done date", async () => {
       const vault = await createVault()
@@ -1448,6 +1484,53 @@ title: Tasks
         new Error('hidden path blocked: ".trash/tasks.md" targets a hidden file or folder'),
       )
       expect(await readTestNote(vault, ".trash/tasks.md")).toBe(SIMPLE_NOTE)
+    })
+
+    // "alias-of-trash" is a spelling no folder lists, whose lstat the stub
+    // answers with .trash/'s identity, as a mount that opens one folder under
+    // two spellings would. Nothing exists at it for any other call.
+    it("updateTask refuses an alias of a hidden folder before reading", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, ".trash/tasks.md", SIMPLE_NOTE)
+      stubLstatAliases(new Map([[join(vault, "alias-of-trash"), join(vault, ".trash")]]))
+
+      await expect(
+        taskMutations.updateTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "alias-of-trash/tasks.md",
+            line: 5,
+            status: "done",
+          },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error('hidden path blocked: "alias-of-trash/tasks.md" targets a hidden file or folder'),
+      )
+      expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/tasks.md"), "utf8")
+    })
+
+    it("createTask refuses an alias of a hidden folder before reading", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, ".trash/tasks.md", SIMPLE_NOTE)
+      stubLstatAliases(new Map([[join(vault, "alias-of-trash"), join(vault, ".trash")]]))
+
+      await expect(
+        taskMutations.createTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "alias-of-trash/tasks.md",
+            description: "New task",
+            blockId: "new-task",
+          },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error('hidden path blocked: "alias-of-trash/tasks.md" targets a hidden file or folder'),
+      )
+      expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/tasks.md"), "utf8")
     })
   })
 

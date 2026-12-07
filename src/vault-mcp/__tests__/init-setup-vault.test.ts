@@ -92,7 +92,6 @@ type SetupRunOptions = {
   setupMode?: boolean
   vaultName?: string
   vaultPassword?: string
-  configDirName?: string
   deviceName?: string
   syncConfigs?: string
   syncExcludedFolders?: string
@@ -160,7 +159,6 @@ const runSetupScript = (options: SetupRunOptions): SetupRun => {
       ...(options.setupMode ? { SETUP_MODE: "1" } : {}),
       ...(options.vaultName === undefined ? {} : { VAULT_NAME: options.vaultName }),
       ...(options.vaultPassword === undefined ? {} : { VAULT_PASSWORD: options.vaultPassword }),
-      ...(options.configDirName === undefined ? {} : { CONFIG_DIR_NAME: options.configDirName }),
       ...(options.deviceName === undefined ? {} : { DEVICE_NAME: options.deviceName }),
       ...(options.syncConfigs === undefined ? {} : { SYNC_CONFIGS: options.syncConfigs }),
       ...(options.syncExcludedFolders === undefined
@@ -519,23 +517,6 @@ describe("init-setup-vault script", () => {
     expect(run.calls).toEqual([
       VAULT_CHECK_CALL,
       "sync-setup --vault MyVault --password s3cret",
-      PICKED_VAULT_CALL,
-      CLEAR_EXCLUDED_FOLDERS_CALL,
-      DEFAULT_FILE_TYPES_CALL,
-      DEFAULT_SYNC_CONFIGS_CALL,
-    ])
-  })
-
-  it("passes CONFIG_DIR_NAME to sync-setup", () => {
-    const run = runSetupScript({
-      vaultName: "MyVault",
-      configDirName: ".obsidian-custom",
-    })
-
-    expect(run.status).toBe(0)
-    expect(run.calls).toEqual([
-      VAULT_CHECK_CALL,
-      "sync-setup --vault MyVault --config-dir .obsidian-custom",
       PICKED_VAULT_CALL,
       CLEAR_EXCLUDED_FOLDERS_CALL,
       DEFAULT_FILE_TYPES_CALL,

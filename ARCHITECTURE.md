@@ -291,7 +291,9 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 **Daily notes:** `vault_get_daily_note` resolves the vault's folder and date format, each independently: `DAILY_NOTES_FOLDER`/`DAILY_NOTES_FORMAT` env setting → `.obsidian/daily-notes.json` → fallback (`Daily Notes/YYYY-MM-DD.md`).
 
 - **Read on every call:** a folder or format change in Obsidian applies to the next call, and a config file that arrives after boot needs no restart
-- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized. `DAILY_NOTES_FOLDER` takes `/` for the vault root and is otherwise validated as a vault folder name
+- **Folder from `DAILY_NOTES_FOLDER`:** a value made only of slashes or backslashes (`/`, `\`, `//`), or one that collapses to `.` (`.`, `./`), is the vault root; any other value is validated as a vault folder name
+- **File folder normalized like Obsidian:** in `daily-notes.json`, runs of `/` or `\` become one `/` and leading and trailing slashes are dropped, so Obsidian's `"/"` is the vault root; no-break spaces become plain spaces and the name is NFC-normalized
+- **File folder `.` and `..` segments:** the server resolves them, so the delete and move guard protects `Journal` when the file says `./Journal`, and the file's `./` is the vault root. A `..` with no folder before it stays (`../Journal` names a folder outside the vault), so such a setting protects no vault folder and daily-note reads refuse it
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
@@ -424,16 +426,21 @@ Link queries use a `links` table populated during indexing:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
    - bytes that are not UTF-8
 
-The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case. Beneath it, every read goes through `vaultFs.readAsset`, which applies the same `resolveSafePath` traversal + hidden-path guards as notes, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
+The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case. Before it routes, the use-case turns a caller's `\` into `/` and runs the stored-entry checks (see [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), refusing a hidden entry or one stored under a note's name. Beneath it, every read goes through `vaultFs.readAsset`, which applies `resolveStoredPath`'s traversal and hidden-path checks, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
 
 `vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module:
 
 1. **By path,** the tool refuses `.md` in any letter case, because on a macOS or Windows bind mount `Plan.MD` opens the note `Plan.md`. It also refuses the image and PDF kinds, which text input cannot produce.
 2. **By content, before any file access,** it refuses control characters other than tab and line breaks, as `vault_write_note` does, and syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that isn't a JSON Canvas object, a `.json` file that isn't valid JSON, or a `.base` file that isn't valid YAML.
-3. **Inside the fail-fast write lock,** it creates missing parent folders, then refuses an existing file without `overwrite` and a folder or a broken symlink at the path. With `overwrite`, it also refuses an existing file that the read side's item 5 treats as binary.
+3. **Inside the fail-fast write lock,** it first judges the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)): the hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). It then creates missing parent folders and refuses an existing file without `overwrite` and a folder or a broken symlink at the path. With `overwrite`, it also refuses an existing file that the read side's item 5 treats as binary under the name sent or its stored name.
 4. **The save** is atomic. A path that was missing at the existence check is created exclusively (`atomicWriteFileExclusive`), even with `overwrite`, so outside `WINDOWS_MODE` a file Obsidian Sync delivers between the check and the save is never replaced unchecked. An existing file is overwritten by a rename over the path, so the last writer wins against writers outside the server, as for notes.
 
-`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary and canonicalizes the path before calling the core. The file side's refusal runs on the canonical path the delete acts on, in any letter case: `owned.md\` ends in a backslash as sent but canonicalizes to the note, so a check on the input as sent would let it through. Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
+`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary and canonicalizes the path before calling the core. The file side refuses a note twice:
+
+- on the canonical path the delete acts on, in any letter case, because `owned.md\` ends in a backslash as sent but canonicalizes to the note, so a check on the input as sent would let it through;
+- on the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
+
+Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
 
 The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
@@ -1540,21 +1547,62 @@ Docker hardening, and durability seatbelts above.
 #### Path traversal + boundary enforcement
 
 - **`resolveSafePath()`** (`vault-filesystem.ts`): `resolve()` +
-  prefix check. Every vault-relative path passes through it before any
-  filesystem access. Throws on absolute paths (`/vault/Note.md` — vault
-  paths are always vault-relative, and an absolute spelling would tie
-  behavior to the deployment's mount point), on traversal
-  (`../../etc/passwd`), on a NUL character (Node's file calls would reject
-  it with a bare `TypeError`), and on hidden paths — any dot-prefixed
-  segment (`.obsidian/x`, `.trash/y.md`), checked on the resolved
-  relative path so `a/../.obsidian/x` is caught while `notes/./plan.md`
-  passes. The predicate
-  (`utils/has-hidden-path-segment.ts`) is shared with the listing
-  filter, file watcher, and index rebuild — one definition of "hidden",
-  every layer ("one rule, every layer", like `assertPathHasExtension`).
-  The internal `.obsidian/` config readers (`daily-notes.ts`,
-  `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
-  guard via direct `readFile`.
+  prefix check. Every vault-relative path a caller sends passes through it
+  before any filesystem access, except `vault_read_file`'s (see
+  `resolveStoredPath()`).
+  - It first reads each `\` as `/`, as Obsidian does, so every tool that
+    opens a file names the same file for one path, and the checks see
+    `a\.obsidian\x` as hidden and `\etc\x` as absolute.
+  - It throws on absolute paths (`/vault/Note.md` — vault paths are always
+    vault-relative, and an absolute spelling would tie behavior to the
+    deployment's mount point), on traversal (`../../etc/passwd`), on a NUL
+    character (Node's file calls would reject it with a bare `TypeError`),
+    and on hidden paths — any segment whose first visible character is a
+    dot (`.obsidian/x`, `.trash/y.md`), checked on the resolved relative
+    path so `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
+  - The hidden-path predicate (`hasHiddenPathSegment` in
+    `obsidian-markdown/vault-paths.ts`) is shared with the listing filter,
+    file watcher, and index rebuild — one definition of "hidden", every
+    layer ("one rule, every layer", like `assertPathHasExtension`).
+  - The internal `.obsidian/` config readers (`daily-notes.ts`,
+    `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
+    guard via direct `readFile`.
+- **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
+  `\` kept as a character, for names read from the vault: listing stats,
+  backlink scans and sources, a move's source in its listed spelling, folder
+  pruning, and `readAsset`, which serves
+  PDF indexing and `vault_read_file` once `asset-operations.ts` has read the
+  caller's `\` as `/`. PDF indexing calls `readAsset` directly, so the
+  stored-entry checks below do not walk it.
+  - Linux stores `\` inside a name, so converting a stray name such as
+    `a\..\..\x.png` would fail a whole listing page or a move with a
+    traversal error.
+  - A caller cannot name such a file, because its `\` reads as a
+    separator; the file stays listed and searchable.
+- **Stored-entry checks** (`readStoredPath()` and `readVisibleStoredPath()`
+  in `stored-path.ts`): the checks above read a path's spelling, and some
+  filesystems open one entry under several spellings, so every data-layer
+  function that opens a caller's path also judges the entry the path opens,
+  before its first read or write (inside the write lock for writes).
+  - The walk reads each existing segment's device and inode with `lstat`,
+    so a symlink is judged as the link. A name the parent folder lists
+    exactly is the stored name; otherwise the listed names are compared by
+    identity, case-fold-equal ones first, until a visible name matches.
+  - A hidden match counts only when no visible name carries the identity,
+    because a save links a dot-prefixed temp file to its target
+    (`atomicWriteFileExclusive`).
+  - A segment that does not exist yet, sits under a file or is longer than
+    the filesystem allows keeps its requested spelling, and so does every
+    segment after it; the operation then creates it or refuses it with its
+    own error.
+  - An existing spelling that no listed name carries is refused with an
+    `ENOENT`-form message: the entry moved during the walk, or the mount
+    reports inode 0, which matches nothing. A failed listing propagates.
+  - It costs one folder listing per existing segment; the identity scan
+    runs only for a spelling the folder does not list.
+  - The file tools also refuse a stored name that is a note.
+    `vault_write_file`'s checks of the stored name's kind are step 3 of its
+    list under [Files](#files).
 - **`resolveVaultRelativePath()`** (`vault-filesystem.ts`): the
   canonical vault-relative form of a note path — normalize, resolve
   through `resolveSafePath()`, then take the path relative to the vault
@@ -1565,25 +1613,44 @@ Docker hardening, and durability seatbelts above.
   normalizing, resolving or case-folding can spend time on it, even when
   its `..` segments would shorten it. The refusal mirrors the filesystem's
   `ENAMETOOLONG` and its remedy. It runs in `resolveVaultRelativePath()`,
-  `resolveSafePath()`, PDF text reads, and memory updates and deletes;
-  memory reads take no lock and skip it.
+  `resolveSafePath()`, `resolveStoredPath()`, PDF text reads, and memory
+  updates and deletes; memory reads take no lock and skip it.
 - **`vaultFolderName`** (Zod schema in `config.ts`): config-time
-  validation rejects absolute paths, traversal (`..`), and blank names
-  before they reach any file operation.
+  validation of the folder settings, before they reach any file operation.
+  - It reads `\` as `/`, then rejects absolute paths (`\etc` among them),
+    traversal (`..`) and blank names.
+  - It stores each folder in the spelling the protected-path check
+    compares: `./`, `//` and `/./` collapse, and no-break spaces become
+    plain spaces, as Obsidian names folders. These spelling rules live in
+    `obsidian-markdown/vault-paths.ts`.
 - **Memory file name rejection** (`memory-store.ts`):
   `memoryFilePath()` rejects `/` and `\` in memory file names — a name
-  like `../../outside` cannot escape the memory directory — and leading
-  dots, which would create hidden files (memory paths are built via
-  `join`, bypassing `resolveSafePath`'s hidden-path guard).
-- **Protected paths**: `PROTECTED_PATHS` (default: `MEMORY_DIR` plus the
-  daily notes folder, from `DAILY_NOTES_FOLDER`, then
-  `.obsidian/daily-notes.json`, then `Daily Notes`; none for a vault-root or
-  blank folder setting) blocks deleting
-  notes and files in, moving notes out of, and moving notes into
-  configured folders. The check (`isProtectedPath()`, shared by delete and move)
-  runs on the canonical vault-relative path with a case-folded
-  comparison, so a case-aliased spelling on a case-insensitive
-  filesystem is refused too.
+  like `../../outside` cannot escape the memory directory — and hidden
+  names (memory paths are built via `join`, bypassing `resolveSafePath`'s
+  hidden-path guard). A name whose stored name is hidden gets the same
+  refusal (see Stored-entry checks).
+- **Protected paths** (`isProtectedPath()`, shared by delete and move)
+  block deleting notes and files in, moving notes out of, and moving notes
+  into the configured folders:
+  - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
+    daily notes folder (`DAILY_NOTES_FOLDER`, then
+    `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
+    daily folder setting adds none.
+  - The canonical vault-relative path is compared against folder settings
+    that are canonical as well (`vaultFolderName` for the environment
+    settings, `normalizeFolderSetting` in `vault-paths.ts` for
+    `daily-notes.json`), so a folder configured as `./About Me` protects
+    `About Me`. Both sides are folded the same way first:
+    - letter case, so a case-variant path on a case-insensitive filesystem
+      is refused too;
+    - no-break spaces, which read as plain spaces;
+    - whitespace at either end of each name, which is ignored.
+  - Inside their locks, delete and move also run
+    `isInsideProtectedFolderEntry()`, so a spelling the fold keeps apart is
+    refused too. It runs the name check on the stored path's names, and
+    compares each existing folder on the stored path with each existing
+    protected folder by `lstat` identity. Settings at the vault root or
+    above are skipped, as in the name check.
 
 #### SQL + search safety
 

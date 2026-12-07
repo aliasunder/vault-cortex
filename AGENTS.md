@@ -91,10 +91,11 @@ src/
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
+  __tests__/embedding/ # Embedding tests (npm run test:embedding): the server with the real embedding model and reranker over fixtures/vault, scored against fixtures/judgment.json by the helpers npm run eval:search uses (scripts/search-eval-plan.ts)
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
-    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, text-file-syntax
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
+    obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
+    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, note-mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
@@ -450,7 +451,7 @@ log would produce N lines during a vault rebuild (one per note), it's
   them (`describeErrorRelativeTo`), so a wrapper passes the Node error as
   `cause` and never copies its message into its own. Errors the server
   throws itself keep their text, since they can quote the caller's input
-  (a refused absolute path comes back as sent).
+  (a refused absolute path stays absolute in its message).
 - `/healthz` needs no sign-in, so never add deployment settings or host
   details to its response. The full server returns `{ ok: true }`, and
   setup mode adds `mode: "setup"` so the setup page can tell when the full
@@ -858,19 +859,30 @@ the description and each parameter's Zod `.describe()` text.
    the registry and enforces the enabled-tool gate. Write the
    description and input schema to the rules in "MCP tool definitions"
    above.
-3. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
+3. **Path guards** — if the tool opens a path the caller sends, resolve it
+   as "MCP path conventions" below says, then judge its stored names before
+   the first read or write, inside the write lock for a write:
+   - a note read: `readExistingNote`;
+   - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
+     or `assertVisibleStoredPath` when the names aren't needed;
+   - a file tool: also `assertNotMarkdownNote` on the stored names;
+   - a delete or move: also `isInsideProtectedFolderEntry`.
+4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
    `server-integration.test.ts` (see "Integration tests — when to add").
    Cover the handler's behavior, not just the schema.
-4. **Availability keying** — if the tool's description names other
+   - For a path guard: a test that gives a second spelling the entry's
+     identity (`vault-operations/__tests__/helpers/stub-entry-identity.ts`)
+     and asserts the refusal and that the operation never ran.
+5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
-5. **Snapshot baseline** — run `npm run snapshot:update` and commit the
+6. **Snapshot baseline** — run `npm run snapshot:update` and commit the
    regenerated `__snapshots__/tool-surface/` files; any change to the
    tool surface fails the drift test until the baseline matches. The
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-6. **Feature-surface docs** — see the "Files that track feature
+7. **Feature-surface docs** — see the "Files that track feature
    surface" list below for which files to update (README tools table,
    ARCHITECTURE.md, DOCKERHUB regen, etc.).
 
@@ -962,6 +974,18 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   and the same split for the write and delete tools). Error
   messages never name tools; routing guidance lives in each tool's
   description.
+- **A `\` in an input that opens a file is a folder separator,** as
+  Obsidian reads it: `resolveSafePath` turns it into `/` before its checks,
+  so `Projects\Plan.md` opens `Projects/Plan.md` in every tool.
+  - A new tool that opens a caller's path resolves it with
+    `resolveSafePath`. A tool that shares a reader with stored names, as
+    `vault_read_file` shares `readAsset` with PDF indexing, applies
+    `toForwardSlashes` (`obsidian-markdown/vault-paths.ts`) first.
+  - Names read from the vault (a listing, the search index, a link scan) go
+    through `resolveStoredPath`, which keeps `\` as a character of the name.
+  - Index lookups that open nothing (backlinks, outgoing links,
+    `vault_list_tasks`'s `path`, search folder filters) match the path as
+    sent.
 
 ### Test conventions
 
@@ -1223,6 +1247,50 @@ own `it()`, and the failing-sync block boots once per sub-`describe`
 - Server tool behaviour — the integration test suite covers it.
 - Anything needing real Obsidian Sync — that stays a manual test
   deploy.
+
+### Embedding tests — when to add
+
+Embedding tests (`src/__tests__/embedding/`) boot the server with the real
+embedding model and reranker over a synthetic vault and check that each
+search ranks its expected result near the top. Unit tests use mock
+embedders with hand-set vectors, so only these tests show whether the real
+models rank the right result above its competitors. Run via
+`npm run test:embedding`, which uses a separate vitest config excluded
+from `npm test`.
+
+Every server release runs them before it tags. Pull-request CI runs them
+only when a PR changes `src/__tests__/embedding/`,
+`vitest.embedding.config.ts` or `embedding_tests.yml`, so run them yourself
+before merging:
+
+- a change to `src/vault-mcp/search/`, `scripts/search-eval-plan.ts` or
+  `src/__tests__/integration/test-harness.ts`;
+- a bump of `@huggingface/transformers`, `sqlite-vec` or `better-sqlite3`.
+
+Ranking regressions live in `fixtures/judgment.json`, in the schema the
+search eval (`npm run eval:search`) reads. At each of the limits 20, 5
+and 3, a judgment query's first expected result must rank no lower than
+its `max_rank`, which defaults to 3. Never quote a judgment query in a
+fixture note: a note holding the query's exact words ranks high on
+keywords whatever the vectors do.
+
+**Always add:**
+
+- A ranking regression found by the eval or a user → a judgment-file
+  query, with fixture notes that reproduce it.
+- New search leg, candidate window or fusion weight → a scenario that
+  fails when that leg, window or weight is broken on purpose. Break the
+  code it guards on your branch, confirm the scenario's test fails,
+  revert the break, and name the failed test in the PR description.
+
+**Never add:**
+
+- Keyword-only behaviour —
+  `src/vault-mcp/search/__tests__/hybrid-search.test.ts` and
+  `search-index.test.ts` cover it on real SQLite with a mock embedder or
+  none.
+- Chunk shapes — `chunker.test.ts` pins them, including effects too
+  small to change ranks at fixture scale.
 
 ## SST conventions
 
