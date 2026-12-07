@@ -1490,8 +1490,9 @@ Docker hardening, and durability seatbelts above.
     file private and a script executable (the process umask still applies).
 
   A `catch` in `atomicWriteFile` removes the temp file after a failure. A
-  `finally` in `atomicWriteFileExclusive` removes it after every call,
-  because after a link it is a second name for the note.
+  `finally` in `publishStagedFileExclusive`, the step every exclusive create
+  publishes through, removes it after every call, because after a link it is
+  a second name for the new file.
 
 - **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
   `link()` for POSIX no-clobber semantics — fails atomically with

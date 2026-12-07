@@ -576,9 +576,9 @@ const publishStagedFileExclusive = async (
 
     // No hard links on this filesystem. Reserve the target atomically
     // (O_EXCL) — it throws EEXIST if the target exists, with no separate
-    // check, so there's no TOCTOU window in which a concurrent writer's file
-    // could be clobbered. The empty placeholder is visible only until the
-    // rename below.
+    // check for a concurrent writer to slip past. The rename below replaces
+    // whatever is at the target, so a writer outside the server that replaces
+    // the empty placeholder in between is overwritten.
     await writeFile(params.filePath, "", { flag: "wx" })
     try {
       // Swap the fully-staged content over the empty placeholder.
