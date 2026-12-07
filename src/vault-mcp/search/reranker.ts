@@ -159,13 +159,9 @@ export const normalizeScores = (scores: readonly number[]): number[] => {
   return scores.map((score) => (score - min) / range)
 }
 
-/** RRF's share of a blended score, by 1-indexed RRF rank. The reranker gets the rest. */
 const rrfWeightForRank = (rank: number): number => {
-  // Protect strong retrieval hits.
   if (rank <= 3) return 0.75
-  // Blend evenly in the middle.
   if (rank <= 10) return 0.5
-  // Let the reranker rescue demoted results.
   return 0.4
 }
 
@@ -173,6 +169,11 @@ const rrfWeightForRank = (rank: number): number => {
  *  cross-encoder reranker scores using rank-dependent weights.
  *
  *  Inspired by qmd: https://github.com/tobi/qmd
+ *
+ *  Weight tiers (by 1-indexed RRF rank):
+ *  - Ranks 1–3:  75% RRF / 25% reranker — protect strong retrieval hits
+ *  - Ranks 4–10: 50% RRF / 50% reranker — even blend in the middle
+ *  - Ranks 11+:  40% RRF / 60% reranker — let reranker rescue demoted results
  *
  *  Both score arrays are min-max normalized internally before blending
  *  so the weight ratios are meaningful regardless of input scale. */
