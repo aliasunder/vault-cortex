@@ -1,0 +1,5 @@
+---
+type: note
+---
+
+The site runs six forklifts and four pallet trucks. Two of the forklifts are diesel and stay outside; the rest are electric. Each truck has a service sheet clipped inside the cab, and the fleet manager reviews them every Monday. New drivers shadow an experienced driver for a week before they drive alone, and refresher training happens every two years. The yard speed limit is five miles an hour, and horns are sounded at every blind corner. Tyres are checked weekly for cuts and wear. Any damage, however small, goes in the defect book before the end of the shift. The electric trucks have a battery each, and the charging bay by the north dock holds the chargers. A rota for the night cover lives on the board in the canteen. The fleet replacement plan budgets for one new truck a year, starting with the oldest diesel. Keys are signed out at the gatehouse and returned at the end of every shift, and a missing key stops the truck from leaving the yard until it is found. Fuel for the diesels is ordered when the tank gauge reads a quarter full.

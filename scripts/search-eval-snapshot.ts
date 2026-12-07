@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, relative, resolve, sep } from "node:path"
 import { z } from "zod"
 import { caseFoldPath } from "../src/utils/case-fold-path.js"
-import { hasHiddenPathSegment } from "../src/utils/has-hidden-path-segment.js"
+import { hasHiddenPathSegment } from "../src/vault-mcp/obsidian-markdown/vault-paths.js"
 
 /** Marks a directory as harness-created so the pre-copy delete can never
  *  destroy an operator's own same-named folder under --work-dir. Holds the

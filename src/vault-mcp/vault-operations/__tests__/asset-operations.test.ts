@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest"
 import {
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -11,6 +12,10 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import {
+  CHILD_DEADLINE_MS,
+  runScriptInChild,
+} from "../../../__tests__/helpers/run-script-in-child.js"
 import { assetOperations } from "../asset-operations.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
@@ -21,6 +26,10 @@ vi.mock("../vault-filesystem.js", { spy: true })
 // The fs helpers are pass-through spies too, so one write test can delete a
 // file between the write's existence check and its binary check.
 vi.mock("../../../utils/fs.js", { spy: true })
+// Pass-through spies too, so a test can stub the identity reads the path walk
+// makes (helpers/stub-entry-identity.ts)
+vi.mock("node:fs/promises", { spy: true })
+import { stubFolderListing, stubLstatAliases } from "./helpers/stub-entry-identity.js"
 
 const {
   mockDestroy,
@@ -134,6 +143,116 @@ describe("readAssetContent — isolated PDF text", () => {
     )
     expect(mockedReadAsset).not.toHaveBeenCalled()
     expect(mockCreatePdfDocumentProxy).not.toHaveBeenCalled()
+  })
+})
+
+describe("readAssetContent — a backslash in the path", () => {
+  it("hands the PDF extractor the path with forward slashes", async () => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf" }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "papers\\report.pdf" },
+      logger,
+    )
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf", startLine: undefined, limit: undefined },
+      logger,
+    )
+  })
+
+  it("reads any other file through the path with forward slashes", async () => {
+    mockedReadAsset.mockResolvedValue({ buffer: Buffer.from("hello"), bytes: 5, extension: ".txt" })
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "Notes\\todo.txt" },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text", text: "hello", path: "Notes/todo.txt" })
+    expect(mockedReadAsset).toHaveBeenCalledTimes(1)
+    expect(mockedReadAsset).toHaveBeenCalledWith(
+      { vaultPath: "/vault", path: "Notes/todo.txt", maxBytes: defaultParams.maxFileBytes },
+      logger,
+    )
+  })
+})
+
+describe("readAssetContent — an over-long path", () => {
+  it(
+    "refuses a million-character padded path before resolving it",
+    () => {
+      const assetOperationsUrl = new URL("../asset-operations.ts", import.meta.url).href
+      const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
+
+      // Without the length check placed first, collapsing the "b/.." pairs
+      // stalls for minutes, and the deadline's SIGKILL fails the test.
+      const output = runScriptInChild(`
+        import { assetOperations } from ${JSON.stringify(assetOperationsUrl)};
+        import { logger } from ${JSON.stringify(loggerUrl)};
+        const path = "a".repeat(500000) + "/b/..".repeat(500000) + "/x.txt";
+        const pdfExtractor = { readText: async () => { throw new Error("PDF extractor called") } };
+        try {
+          await assetOperations.readAssetContent(
+            { vaultPath: "/vault", path, maxFileBytes: 1000, maxImageOutputBytes: 1000, maxPdfRenderPages: 1, pdfExtractor },
+            logger,
+          );
+          process.stdout.write("not refused");
+        } catch (error) {
+          const refused = error.message === "ENAMETOOLONG: name too long, '" + path + "'";
+          process.stdout.write(refused ? "refused" : "other error: " + error.message.slice(0, 200));
+        }
+      `)
+
+      expect(output).toBe("refused")
+    },
+    CHILD_DEADLINE_MS + 5_000,
+  )
+})
+
+describe("readAssetContent — an unsafe PDF path", () => {
+  const overLongPdfPath = `${"a".repeat(4096)}.pdf`
+
+  it.each([
+    {
+      label: "an over-long PDF path",
+      path: overLongPdfPath,
+      message: `ENAMETOOLONG: name too long, '${overLongPdfPath}'`,
+    },
+    {
+      label: "a traversal PDF path",
+      path: "../secret.pdf",
+      message: 'path traversal blocked: "../secret.pdf" escapes vault root',
+    },
+  ])("refuses $label without handing it to the extractor", async ({ path, message }) => {
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path }, logger),
+    ).rejects.toThrow(new Error(message))
+
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+})
+
+describe("readAssetContent — a trailing dot segment", () => {
+  it.each([
+    { label: 'a trailing "/."', path: "papers/report.pdf/." },
+    { label: 'a trailing "\\."', path: "papers\\report.pdf\\." },
+  ])("routes a PDF path with $label as a PDF, the file it opens", async ({ path }) => {
+    const extractedResult = { kind: "text" as const, text: "Body.", path: "papers/report.pdf/." }
+    mockReadPdfText.mockResolvedValue(extractedResult)
+
+    const result = await assetOperations.readAssetContent({ ...defaultParams, path }, logger)
+
+    expect(result).toEqual(extractedResult)
+    expect(mockReadPdfText).toHaveBeenCalledTimes(1)
+    expect(mockReadPdfText).toHaveBeenCalledWith(
+      { path: "papers/report.pdf/.", startLine: undefined, limit: undefined },
+      logger,
+    )
+    expect(mockedReadAsset).not.toHaveBeenCalled()
   })
 })
 
@@ -1048,6 +1167,19 @@ describe("buildAssetListing", () => {
       expect(await listPaths("./attachments")).toEqual(expectedPaths)
     })
 
+    it("matches the glob inside the folder a backslash spelling names", async () => {
+      const vaultPath = await makeGlobVault()
+
+      const listing = await assetOperations.buildAssetListing(
+        { vaultPath, folder: "attachments\\sub", glob: "Pasted image *", limit: 10 },
+        logger,
+      )
+
+      expect(listing.assets.map((asset) => asset.path)).toEqual([
+        "attachments/sub/Pasted image 4.png",
+      ])
+    })
+
     it("matches the glob against vault-relative paths when no folder is given", async () => {
       const vaultPath = await makeGlobVault()
 
@@ -1342,6 +1474,12 @@ describe("writeAssetContent — refusals before any file is written", () => {
       message: 'not a file: "Projects/plan.md/" is a markdown note',
     },
     {
+      label: "a markdown note named with a trailing backslash",
+      path: "Projects/plan.md\\",
+      content: "# Plan",
+      message: 'not a file: "Projects/plan.md\\" is a markdown note',
+    },
+    {
       label: 'an image named with a trailing "/."',
       path: "attachments/diagram.png/.",
       content: "<svg/>",
@@ -1574,4 +1712,226 @@ describe("writeAssetContent — overwriting", () => {
       })
     },
   )
+})
+
+describe("guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with another entry's identity, as a mount that opens one entry under two
+  // spellings would. Nothing exists at an alias for any other call.
+  const makeAliasedVault = async (): Promise<string> => {
+    const vaultPath = await makeTempVault()
+    await mkdir(join(vaultPath, ".obsidian"), { recursive: true })
+    await writeFile(join(vaultPath, ".obsidian", "app.json"), "{}", "utf8")
+    await writeFile(join(vaultPath, ".obsidian", "guide.pdf"), "%PDF-1.4", "utf8")
+    await mkdir(join(vaultPath, "Open"), { recursive: true })
+    await writeFile(join(vaultPath, "Open", "note.md"), "note", "utf8")
+    stubLstatAliases(
+      new Map([
+        [join(vaultPath, "alias-of-obsidian"), join(vaultPath, ".obsidian")],
+        [join(vaultPath, "Open", "alias-of-note"), join(vaultPath, "Open", "note.md")],
+      ]),
+    )
+    return vaultPath
+  }
+
+  const hiddenAliasError = (path: string): Error => {
+    return new Error(`hidden path blocked: "${path}" targets a hidden file or folder`)
+  }
+
+  it("readAssetContent refuses an alias of a hidden folder before reading", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "alias-of-obsidian/app.json" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/app.json"))
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("readAssetContent refuses an alias of a hidden folder before the PDF extractor runs", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "alias-of-obsidian/guide.pdf" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/guide.pdf"))
+    expect(mockReadPdfText).not.toHaveBeenCalled()
+  })
+
+  it("readAssetContent refuses an alias of a note before reading", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.readAssetContent(
+        { ...defaultParams, vaultPath, path: "Open/alias-of-note" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('not a file: "Open/alias-of-note" is a markdown note'))
+    expect(mockedReadAsset).not.toHaveBeenCalled()
+  })
+
+  it("writeAssetContent refuses an alias of a hidden folder and writes nothing", async () => {
+    const vaultPath = await makeAliasedVault()
+    const entriesBefore = await readdir(vaultPath)
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-obsidian/app.json",
+          content: '{"changed":true}',
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian/app.json"))
+    expect(await readdir(vaultPath)).toEqual(entriesBefore)
+    expect(await readFile(join(vaultPath, ".obsidian", "app.json"), "utf8")).toBe("{}")
+  })
+
+  it("writeAssetContent refuses an alias of a note and leaves the note", async () => {
+    const vaultPath = await makeAliasedVault()
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "Open/alias-of-note",
+          content: "replaced",
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('not a file: "Open/alias-of-note" is a markdown note'))
+    expect(await readdir(join(vaultPath, "Open"))).toEqual(["note.md"])
+    expect(await readFile(join(vaultPath, "Open", "note.md"), "utf8")).toBe("note")
+  })
+
+  it("writeAssetContent refuses an alias of a PDF and leaves the PDF", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "report.pdf"), "%PDF-1.4", "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-report"), join(vaultPath, "report.pdf")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-report", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error('cannot write "alias-of-report" as text: images and PDFs are binary files'),
+    )
+    expect(await readdir(vaultPath)).toEqual(["report.pdf"])
+    expect(await readFile(join(vaultPath, "report.pdf"), "utf8")).toBe("%PDF-1.4")
+  })
+
+  it("writeAssetContent judges an existing file's binary data by its stored name and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // A hard link the listing leaves out stands in for a spelling no folder
+    // lists that opens the same file, with an extension of the text kind.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data.txt"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.txt",
+          content: "text",
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data.txt": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data.txt"))).toEqual(binaryContent)
+  })
+
+  it("writeAssetContent checks an existing file for binary data when the spelling sent reads as a checked kind", async () => {
+    const vaultPath = await makeTempVault()
+    const binaryContent = Buffer.from([0x62, 0x69, 0x6e, 0x00, 0x01])
+    await writeFile(join(vaultPath, "data.dat"), binaryContent)
+    // The file also has a listed name of the text kind, which the walk returns
+    // first. A third link the listing leaves out stands in for a spelling no
+    // folder lists that opens the same file.
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "data-copy.txt"))
+    await link(join(vaultPath, "data.dat"), join(vaultPath, "alias-of-data"))
+    stubFolderListing({ folderPath: vaultPath, listedNames: ["data-copy.txt", "data.dat"] })
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-data", content: "text", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot overwrite "alias-of-data": it holds binary data (a NUL byte in its first ' +
+          "8,000 bytes). Replace or remove it outside the server, or write to another path",
+      ),
+    )
+    expect(await readFile(join(vaultPath, "data.dat"))).toEqual(binaryContent)
+    expect(await readFile(join(vaultPath, "alias-of-data"))).toEqual(binaryContent)
+  })
+
+  it("writeAssetContent checks an alias of a canvas against the canvas format and leaves the canvas", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "plan.canvas"), '{"nodes":[]}', "utf8")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-plan"), join(vaultPath, "plan.canvas")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "alias-of-plan", content: "[]", overwrite: true },
+        logger,
+      ),
+    ).rejects.toThrow(new Error("invalid .canvas JSON: the top level must be an object"))
+    expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
+    expect(await readFile(join(vaultPath, "plan.canvas"), "utf8")).toBe('{"nodes":[]}')
+  })
+
+  it.each([
+    { label: "lowercase", path: "x.md." },
+    { label: "uppercase", path: "x.MD." },
+  ])(
+    "writeAssetContent refuses a new $label name a FAT drive would save as a note",
+    async ({ path }) => {
+      const vaultPath = await makeTempVault()
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path, content: "x" },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(
+          `EINVAL: "${path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+        ),
+      )
+      expect(await readdir(vaultPath)).toEqual([])
+    },
+  )
+
+  it("writeAssetContent replaces an existing file whose name a FAT drive would save as a note", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "x.md."), "old", "utf8")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "x.md.", content: "new", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "x.md."), "utf8")).toBe("new")
+  })
 })

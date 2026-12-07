@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+
+// Pass-through spies, so a test can stub the identity reads the path walk
+// makes (helpers/stub-entry-identity.ts) and see which files were read
+vi.mock("node:fs/promises", { spy: true })
 import { vaultPatcher } from "../vault-patcher.js"
+import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { logger } from "../../../logger.js"
 
@@ -187,6 +192,22 @@ describe("markdown path requirement", () => {
     await expect(
       deleteSpan({ vaultPath: vault, path: "Projects/Plan", startAnchor: "x" }, logger),
     ).rejects.toThrow(new Error('path must end in ".md" (received "Projects/Plan")'))
+  })
+})
+
+describe("a backslash in the path", () => {
+  it("patchNote patches the note the separator spelling names", async () => {
+    await writeTestNote("Projects/Plan.md", "Body.\n")
+    // A root-level file whose name holds the backslash, which a literal read would patch
+    await writeTestNote("Projects\\Plan.md", "Decoy.\n")
+
+    await patchNote(
+      { vaultPath: vault, path: "Projects\\Plan.md", operation: "append", content: "Added." },
+      logger,
+    )
+
+    expect(await readTestNote("Projects/Plan.md")).toBe("Body.\nAdded.\n")
+    expect(await readTestNote("Projects\\Plan.md")).toBe("Decoy.\n")
   })
 })
 
@@ -5558,5 +5579,55 @@ describe("hidden paths", () => {
       new Error('hidden path blocked: ".trash/secret.md" targets a hidden file or folder'),
     )
     expect(await readTestNote(HIDDEN_NOTE)).toBe(HIDDEN_CONTENT)
+  })
+
+  // "alias-of-trash" is a spelling no folder lists, whose lstat the stub
+  // answers with .trash/'s identity, as a mount that opens one folder under
+  // two spellings would. Nothing exists at it for any other call.
+  it.each([
+    {
+      label: "patchNote",
+      edit: (path: string) => {
+        return patchNote({ vaultPath: vault, path, operation: "append", content: "x" }, logger)
+      },
+    },
+    {
+      label: "replaceInNote",
+      edit: (path: string) => {
+        return replaceInNote({ vaultPath: vault, path, oldText: "Body", newText: "x" }, logger)
+      },
+    },
+    {
+      label: "deleteSpan",
+      edit: (path: string) => {
+        return deleteSpan({ vaultPath: vault, path, startAnchor: "Body line." }, logger)
+      },
+    },
+    {
+      label: "replaceSpan",
+      edit: (path: string) => {
+        return replaceSpan(
+          { vaultPath: vault, path, startAnchor: "Body line.", content: "x" },
+          logger,
+        )
+      },
+    },
+    {
+      label: "insertAtAnchor",
+      edit: (path: string) => {
+        return insertAtAnchor(
+          { vaultPath: vault, path, anchor: "Body line.", position: "after", content: "x" },
+          logger,
+        )
+      },
+    },
+  ])("$label refuses an alias of a hidden folder before reading", async ({ edit }) => {
+    await writeTestNote(HIDDEN_NOTE, HIDDEN_CONTENT)
+    stubLstatAliases(new Map([[join(vault, "alias-of-trash"), join(vault, ".trash")]]))
+
+    await expect(edit("alias-of-trash/secret.md")).rejects.toThrow(
+      new Error('hidden path blocked: "alias-of-trash/secret.md" targets a hidden file or folder'),
+    )
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
   })
 })

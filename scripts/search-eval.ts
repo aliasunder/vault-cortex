@@ -22,13 +22,16 @@
  *     of the first expected result, file pollution in the top 5 (or the
  *     limit when smaller — the report labels the measured window), and
  *     latency. The requested limit shapes the candidate and rerank
- *     windows, so the production default (20) is the primary reading and
- *     small limits cover the exclusion boundary they create.
+ *     windows, so the production default (20) is the primary reading, and
+ *     the smaller limits show which expected results drop out when those
+ *     windows shrink.
  *
  *  Ranking overrides map to createSearchIndex's `ranking` option:
- *  - --file-leg-weight and --kind-prefix are query-time and default to
- *    the shipped runtime values (0.5 / off), so one built index serves a
- *    whole sweep via --reuse-snapshot --reuse-index.
+ *  - --file-leg-weight sets how much the keyword and vector ranks over file
+ *    content count when the ranks are fused, and --kind-prefix labels each file's text with its file kind
+ *    before reranking. Both are query-time and default to the shipped
+ *    runtime values (0.5 / off), so one built index serves a whole sweep
+ *    via --reuse-snapshot --reuse-index.
  *  - --enrich-metadata defaults off, which keeps the default run's index
  *    byte-identical to production chunking. It is index-time — it
  *    prefixes note chunks with frontmatter type/tags before embedding,
@@ -39,8 +42,9 @@
  *  scripts/search-eval-plan.ts): vault_path, exclude_paths,
  *  exclude_prefixes, and queries — each query carries id, class
  *  (recall/precision/sentinel/filtered), query, expected_any or
- *  expected_prefix, and optional SearchFilters. The filtered class requires
- *  at least one filter that narrows results.
+ *  expected_prefix, optional SearchFilters, and an optional max_rank its
+ *  first expected result must reach (3 when absent). The filtered class
+ *  requires at least one filter that narrows results.
  *
  *  Usage:
  *    npx tsx scripts/search-eval.ts --judgment <path> [--label baseline]
@@ -57,7 +61,10 @@ import {
   assertHealthyEvalResult,
   countUnexpectedFilesInWindow,
   judgmentFileSchema,
+  maxRankFor,
+  POLLUTION_WINDOW,
   rankOfFirstExpected,
+  rankWithinMaxRank,
   resolveEvalRunPlan,
 } from "./search-eval-plan.js"
 import type { EvalSearchProblem, JudgmentQuery } from "./search-eval-plan.js"
@@ -72,19 +79,19 @@ import {
   createBodyTagParser,
 } from "../src/vault-mcp/search/body-tag-parser.js"
 
-// ── Counting logger ────────────────────────────────────────────
+// ── Recording logger ───────────────────────────────────────────
 
 /** Silences the index's per-query info logs, records warn/error lines so
  *  embedding and scored queries can be failed on logged problems, and keeps each
  *  "vector search" line's knnHits and uniqueNotes for the diversity report. */
-const createCountingLogger = (): {
+const createRecordingLogger = (): {
   logger: Logger
   problems: EvalSearchProblem[]
   vectorSearchStats: { knnHits: number; uniqueNotes: number }[]
 } => {
   const problems: EvalSearchProblem[] = []
   const vectorSearchStats: { knnHits: number; uniqueNotes: number }[] = []
-  const printProblem = (
+  const recordProblem = (
     level: "warn" | "error",
     message: string,
     data: Record<string, unknown> | undefined,
@@ -111,10 +118,10 @@ const createCountingLogger = (): {
       }
     },
     warn: (message, data) => {
-      printProblem("warn", message, data)
+      recordProblem("warn", message, data)
     },
     error: (message, data) => {
-      printProblem("error", message, data)
+      recordProblem("error", message, data)
     },
     child: () => logger,
   }
@@ -123,23 +130,20 @@ const createCountingLogger = (): {
 
 // ── Scoring ────────────────────────────────────────────────────
 
-/** How many top results the file pollution metric counts. */
-const POLLUTION_WINDOW_TARGET = 5
-/** A query passes when its first expected result ranks at or above this. */
-const PASSING_RANK = 3
-const TOP_PATHS_RECORDED = 5
-
 type QueryScore = {
   id: string
   class: JudgmentQuery["class"]
   query: string
   limit: number
   expectedRank: number | null
+  maxRank: number
   // Results are truncated to the query's limit before the pollution count,
   // so the window records how deep the count actually saw.
   pollutionWindow: number
+  // This counts only the files the query does not expect.
   filesInWindow: number
   latencyMs: number
+  // As deep as the pollution window, so the paths include every file it counted.
   topPaths: string[]
 }
 
@@ -150,7 +154,6 @@ const formatMissedIds = (misses: readonly QueryScore[]): string => {
 
 // ── Main ───────────────────────────────────────────────────────
 
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 const main = async (): Promise<void> => {
   const { values: cliArgs } = parseArgs({
     options: {
@@ -214,7 +217,7 @@ const main = async (): Promise<void> => {
     })
   }
 
-  const { logger, problems, vectorSearchStats } = createCountingLogger()
+  const { logger, problems, vectorSearchStats } = createRecordingLogger()
 
   // The work dir outlives each run, so later runs reuse the downloaded models.
   const { embedder, reranker } = await createSearchModels(
@@ -222,6 +225,8 @@ const main = async (): Promise<void> => {
     logger,
   )
   const search = createSearchIndex(indexDbPath, embedder, reranker, {
+    // "About Me" is the server's default MEMORY_DIR, so memory notes index as
+    // a default server indexes them.
     memoryDir: "About Me",
     fileToolsEnabled: true,
     ranking: {
@@ -242,6 +247,9 @@ const main = async (): Promise<void> => {
       vaultPath: snapshotDir,
       maxFileBytes,
     })
+
+    // PDF index requests wait in a queue until this call, which the server
+    // makes once it is listening. The eval serves no clients, so it starts now.
     pdfExtractor.startIndexing()
     try {
       const { count, embedding, bodyTags, pdfPass } = await search.rebuildFromVault(
@@ -258,8 +266,10 @@ const main = async (): Promise<void> => {
       // not ranking — wait for the background pass and fail on any error.
       await Promise.all([embedding, pdfPass])
 
-      // This finds the embedding pass's warn/error lines by their wording, so a
-      // message renamed without "embed" in it would slip past the check.
+      // A failed embedding skews every rank, so the embedding pass's warn and
+      // error lines fail the run, while a real vault's other warnings do not.
+      // The lines are found by their wording, so a message renamed without
+      // "embed" in it would slip past the check.
       const embedProblems = problems.filter((problem) => {
         return problem.message.includes("embed")
       })
@@ -316,13 +326,14 @@ const main = async (): Promise<void> => {
         problems: problems.slice(problemsBeforeQuery),
       })
 
-      const pollutionWindow = Math.min(POLLUTION_WINDOW_TARGET, limit)
+      const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
       scores.push({
         id: judgmentQuery.id,
         class: judgmentQuery.class,
         query: judgmentQuery.query,
         limit,
         expectedRank: rankOfFirstExpected(searchResult.results, judgmentQuery),
+        maxRank: maxRankFor(judgmentQuery),
         pollutionWindow,
         filesInWindow: countUnexpectedFilesInWindow(
           searchResult.results,
@@ -330,7 +341,7 @@ const main = async (): Promise<void> => {
           pollutionWindow,
         ),
         latencyMs,
-        topPaths: searchResult.results.slice(0, TOP_PATHS_RECORDED).map((result) => result.path),
+        topPaths: searchResult.results.slice(0, POLLUTION_WINDOW).map((result) => result.path),
       })
     }
   }
@@ -338,6 +349,7 @@ const main = async (): Promise<void> => {
   // ── Report ──────────────────────────────────────────────────
   const [primaryLimit] = limits
 
+  // resolveEvalRunPlan never returns an empty list; this guard narrows the type.
   if (!primaryLimit) {
     throw new Error("--limits resolved to an empty list")
   }
@@ -348,11 +360,13 @@ const main = async (): Promise<void> => {
   console.log(`per-query results at limit ${primaryLimit}:`)
   for (const score of scores.filter((entry) => entry.limit === primaryLimit)) {
     const rankText = score.expectedRank === null ? "MISS" : `#${score.expectedRank}`
-    const gate = score.expectedRank !== null && score.expectedRank <= PASSING_RANK ? "pass" : "FAIL"
+    const gate = rankWithinMaxRank({ rank: score.expectedRank, maxRank: score.maxRank })
+      ? "pass"
+      : "FAIL"
     const pollutionText =
       score.class === "precision" ? ` files@${score.pollutionWindow}=${score.filesInWindow}` : ""
     console.log(
-      `  [${score.class}] ${score.id}: expected ${rankText} (top-${PASSING_RANK} ${gate})${pollutionText} ${score.latencyMs}ms`,
+      `  [${score.class}] ${score.id}: expected ${rankText} (top-${score.maxRank} ${gate})${pollutionText} ${score.latencyMs}ms`,
     )
   }
 

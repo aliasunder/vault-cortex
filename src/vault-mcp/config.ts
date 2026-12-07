@@ -4,6 +4,11 @@ import { z } from "zod"
 import envVar from "env-var"
 import { DateTime } from "luxon"
 import { momentToLuxonFormat, findUnsupportedTokens } from "./obsidian-markdown/moment-format.js"
+import {
+  toForwardSlashes,
+  toCanonicalVaultPath,
+  toPlainSpaces,
+} from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
@@ -11,29 +16,44 @@ import type { ToolName } from "./mcp-core/tool-registry.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
-/** Validates a vault folder name: non-empty, no traversal, no absolute paths.
- *  Trims whitespace and strips trailing slashes for consistency. */
+/** Validates a trimmed vault folder name and returns it in the spelling the
+ *  protected-folder check compares note paths against, so `./About Me`
+ *  protects `About Me`:
+ *  - An empty, blank or absolute name, or one with a `..` segment, is refused.
+ *  - `\` reads as `/`, as Obsidian reads it.
+ *  - Trailing slashes drop, and `./`, `//` and `/./` collapse.
+ *  - No-break spaces become plain spaces, so a name pasted from formatted
+ *    text names the folder Obsidian created. */
 const vaultFolderName = z
   .string()
   .min(1, "folder name cannot be empty")
-  // Strip leading/trailing whitespace and any trailing path separators
-  .transform((value) => stripTrailingSlashes(value.trim()))
+  // The backslash turns into a separator before the refusals run, so "\etc"
+  // is refused as absolute rather than kept as a folder named "\etc".
+  .transform((value) => stripTrailingSlashes(toForwardSlashes(value)))
   .pipe(
     z
       .string()
       .refine((value) => value.length > 0, "folder name cannot be blank")
-      .refine((value) => !value.includes(".."), "path traversal (..) not allowed")
+      .refine((value) => !value.split("/").includes(".."), "path traversal (..) not allowed")
       .refine((value) => !value.startsWith("/"), "absolute paths not allowed"),
   )
+  // Collapsing runs after the refusals, so "a/../b" is refused for its ".."
+  // instead of collapsing to "b" first.
+  .transform((folder) => toPlainSpaces(toCanonicalVaultPath(folder)))
 
 /** Matches a value made only of forward or back slashes, which Obsidian reads
  *  as the vault root. */
 const VAULT_ROOT_FOLDER_RE = /^[\\/]+$/
 
-/** Parses DAILY_NOTES_FOLDER. "/", the value Obsidian saves for the vault
- *  root, loads as ""; anything else must be a vault folder name. */
+/** Parses DAILY_NOTES_FOLDER. A value made only of slashes or backslashes
+ *  (Obsidian saves the vault root as "/") and one that collapses to "." (such
+ *  as "./") load as "", as the daily-notes.json reader reads them; anything
+ *  else must be a vault folder name. */
 const parseDailyNotesFolder = (folder: string): string => {
-  return VAULT_ROOT_FOLDER_RE.test(folder) ? "" : vaultFolderName.parse(folder)
+  if (VAULT_ROOT_FOLDER_RE.test(folder)) return ""
+
+  const folderName = vaultFolderName.parse(folder)
+  return folderName === "." ? "" : folderName
 }
 
 /** Splits a comma-separated env value into its entries.
@@ -131,8 +151,9 @@ export type VaultConfig = Readonly<{
    *  Per-field precedence: env setting → daily-notes.json → fallback
    *  ("YYYY-MM-DD"). Set via DAILY_NOTES_FORMAT. */
   dailyNotesFormat?: string | undefined
-  /** PROTECTED_PATHS as the user set it; null when unset, in which case the
-   *  protected set (memory dir + daily notes folder) is resolved per call. */
+  /** The folders PROTECTED_PATHS lists, in vaultFolderName's spelling; null
+   *  when unset, in which case the protected set (memory dir + daily notes
+   *  folder) is resolved per call. */
   protectedPathsOverride: readonly string[] | null
   /** Null uses per-call defaults; an empty list excludes no folders. */
   orphanExcludeFoldersOverride: readonly string[] | null

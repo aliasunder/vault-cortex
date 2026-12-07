@@ -1,0 +1,1305 @@
+2026-03-01 props: replaced the battery in the mantel clock before act 1
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-01 front of house: the bar opens for the closing performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 89 tickets sold for the Sunday show
+2026-03-02 props: replaced the battery in the mantel clock before act 3
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Kit takes the fly floor
+2026-03-02 front of house: the bar opens for the Sunday performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 55 tickets sold for the Friday show
+2026-03-03 props: replaced the battery in the mantel clock before act 2
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Sam takes the fly floor
+2026-03-03 front of house: the bar opens for the Friday performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 111 tickets sold for the opening show
+2026-03-04 props: replaced the battery in the mantel clock before act 1
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-04 front of house: the bar opens for the opening performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 77 tickets sold for the Saturday show
+2026-03-05 props: replaced the battery in the mantel clock before act 3
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Kit takes the fly floor
+2026-03-05 front of house: the bar opens for the Saturday performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 43 tickets sold for the closing show
+2026-03-06 props: replaced the battery in the mantel clock before act 2
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Sam takes the fly floor
+2026-03-06 front of house: the bar opens for the closing performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 99 tickets sold for the Sunday show
+2026-03-07 props: replaced the battery in the mantel clock before act 1
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-07 front of house: the bar opens for the Sunday performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 65 tickets sold for the Friday show
+2026-03-08 props: replaced the battery in the mantel clock before act 3
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Kit takes the fly floor
+2026-03-08 front of house: the bar opens for the Friday performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 121 tickets sold for the opening show
+2026-03-09 props: replaced the battery in the mantel clock before act 2
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Sam takes the fly floor
+2026-03-09 front of house: the bar opens for the opening performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 87 tickets sold for the Saturday show
+2026-03-10 props: replaced the battery in the mantel clock before act 1
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-10 front of house: the bar opens for the Saturday performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 53 tickets sold for the closing show
+2026-03-11 props: replaced the battery in the mantel clock before act 3
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Kit takes the fly floor
+2026-03-11 front of house: the bar opens for the closing performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 109 tickets sold for the Sunday show
+2026-03-12 props: replaced the battery in the mantel clock before act 2
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Sam takes the fly floor
+2026-03-12 front of house: the bar opens for the Sunday performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 75 tickets sold for the Friday show
+2026-03-13 props: replaced the battery in the mantel clock before act 1
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-13 front of house: the bar opens for the Friday performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 41 tickets sold for the opening show
+2026-03-14 props: replaced the battery in the mantel clock before act 3
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Kit takes the fly floor
+2026-03-14 front of house: the bar opens for the opening performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 97 tickets sold for the Saturday show
+2026-03-15 props: replaced the battery in the mantel clock before act 2
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Sam takes the fly floor
+2026-03-15 front of house: the bar opens for the Saturday performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 63 tickets sold for the closing show
+2026-03-16 props: replaced the battery in the mantel clock before act 1
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-16 front of house: the bar opens for the closing performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 119 tickets sold for the Sunday show
+2026-03-17 props: replaced the battery in the mantel clock before act 3
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Kit takes the fly floor
+2026-03-17 front of house: the bar opens for the Sunday performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 85 tickets sold for the Friday show
+2026-03-18 props: replaced the battery in the mantel clock before act 2
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Sam takes the fly floor
+2026-03-18 front of house: the bar opens for the Friday performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 51 tickets sold for the opening show
+2026-03-19 props: replaced the battery in the mantel clock before act 1
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-19 front of house: the bar opens for the opening performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 107 tickets sold for the Saturday show
+2026-03-20 props: replaced the battery in the mantel clock before act 3
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Kit takes the fly floor
+2026-03-20 front of house: the bar opens for the Saturday performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 73 tickets sold for the closing show
+2026-03-21 props: replaced the battery in the mantel clock before act 2
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Sam takes the fly floor
+2026-03-21 front of house: the bar opens for the closing performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 129 tickets sold for the Sunday show
+2026-03-22 props: replaced the battery in the mantel clock before act 1
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-22 front of house: the bar opens for the Sunday performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 95 tickets sold for the Friday show
+2026-03-23 props: replaced the battery in the mantel clock before act 3
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Kit takes the fly floor
+2026-03-23 front of house: the bar opens for the Friday performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 61 tickets sold for the opening show
+2026-03-24 props: replaced the battery in the mantel clock before act 2
+2026-03-24 sound: charging the radio mic packs during the interval
+2026-03-24 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-24 crew: shift change at the interval, Sam takes the fly floor
+2026-03-24 front of house: the bar opens for the opening performance at seven
+2026-03-24 wardrobe: the red coat needs a new hem before the matinee
+2026-03-24 stage: the trap door sticks when the set is wet
+2026-03-24 box office: 117 tickets sold for the Saturday show
+2026-03-25 props: replaced the battery in the mantel clock before act 1
+2026-03-25 sound: charging the radio mic packs during the interval
+2026-03-25 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-25 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-25 front of house: the bar opens for the Saturday performance at seven
+2026-03-25 wardrobe: the red coat needs a new hem before the matinee
+2026-03-25 stage: the trap door sticks when the set is wet
+2026-03-25 box office: 83 tickets sold for the closing show
+2026-03-26 props: replaced the battery in the mantel clock before act 3
+2026-03-26 sound: charging the radio mic packs during the interval
+2026-03-26 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-26 crew: shift change at the interval, Kit takes the fly floor
+2026-03-26 front of house: the bar opens for the closing performance at seven
+2026-03-26 wardrobe: the red coat needs a new hem before the matinee
+2026-03-26 stage: the trap door sticks when the set is wet
+2026-03-26 box office: 49 tickets sold for the Sunday show
+2026-03-27 props: replaced the battery in the mantel clock before act 2
+2026-03-27 sound: charging the radio mic packs during the interval
+2026-03-27 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-27 crew: shift change at the interval, Sam takes the fly floor
+2026-03-27 front of house: the bar opens for the Sunday performance at seven
+2026-03-27 wardrobe: the red coat needs a new hem before the matinee
+2026-03-27 stage: the trap door sticks when the set is wet
+2026-03-27 box office: 105 tickets sold for the Friday show
+2026-03-28 props: replaced the battery in the mantel clock before act 1
+2026-03-28 sound: charging the radio mic packs during the interval
+2026-03-28 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-28 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-28 front of house: the bar opens for the Friday performance at seven
+2026-03-28 wardrobe: the red coat needs a new hem before the matinee
+2026-03-28 stage: the trap door sticks when the set is wet
+2026-03-28 box office: 71 tickets sold for the opening show
+2026-03-01 props: replaced the battery in the mantel clock before act 3
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Kit takes the fly floor
+2026-03-01 front of house: the bar opens for the opening performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 127 tickets sold for the Saturday show
+2026-03-02 props: replaced the battery in the mantel clock before act 2
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Sam takes the fly floor
+2026-03-02 front of house: the bar opens for the Saturday performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 93 tickets sold for the closing show
+2026-03-03 props: replaced the battery in the mantel clock before act 1
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-03 front of house: the bar opens for the closing performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 59 tickets sold for the Sunday show
+2026-03-04 props: replaced the battery in the mantel clock before act 3
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Kit takes the fly floor
+2026-03-04 front of house: the bar opens for the Sunday performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 115 tickets sold for the Friday show
+2026-03-05 props: replaced the battery in the mantel clock before act 2
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Sam takes the fly floor
+2026-03-05 front of house: the bar opens for the Friday performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 81 tickets sold for the opening show
+2026-03-06 props: replaced the battery in the mantel clock before act 1
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-06 front of house: the bar opens for the opening performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 47 tickets sold for the Saturday show
+2026-03-07 props: replaced the battery in the mantel clock before act 3
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Kit takes the fly floor
+2026-03-07 front of house: the bar opens for the Saturday performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 103 tickets sold for the closing show
+2026-03-08 props: replaced the battery in the mantel clock before act 2
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Sam takes the fly floor
+2026-03-08 front of house: the bar opens for the closing performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 69 tickets sold for the Sunday show
+2026-03-09 props: replaced the battery in the mantel clock before act 1
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-09 front of house: the bar opens for the Sunday performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 125 tickets sold for the Friday show
+2026-03-10 props: replaced the battery in the mantel clock before act 3
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Kit takes the fly floor
+2026-03-10 front of house: the bar opens for the Friday performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 91 tickets sold for the opening show
+2026-03-11 props: replaced the battery in the mantel clock before act 2
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Sam takes the fly floor
+2026-03-11 front of house: the bar opens for the opening performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 57 tickets sold for the Saturday show
+2026-03-12 props: replaced the battery in the mantel clock before act 1
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-12 front of house: the bar opens for the Saturday performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 113 tickets sold for the closing show
+2026-03-13 props: replaced the battery in the mantel clock before act 3
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Kit takes the fly floor
+2026-03-13 front of house: the bar opens for the closing performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 79 tickets sold for the Sunday show
+2026-03-14 props: replaced the battery in the mantel clock before act 2
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Sam takes the fly floor
+2026-03-14 front of house: the bar opens for the Sunday performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 45 tickets sold for the Friday show
+2026-03-15 props: replaced the battery in the mantel clock before act 1
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-15 front of house: the bar opens for the Friday performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 101 tickets sold for the opening show
+2026-03-16 props: replaced the battery in the mantel clock before act 3
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Kit takes the fly floor
+2026-03-16 front of house: the bar opens for the opening performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 67 tickets sold for the Saturday show
+2026-03-17 props: replaced the battery in the mantel clock before act 2
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Sam takes the fly floor
+2026-03-17 front of house: the bar opens for the Saturday performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 123 tickets sold for the closing show
+2026-03-18 props: replaced the battery in the mantel clock before act 1
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-18 front of house: the bar opens for the closing performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 89 tickets sold for the Sunday show
+2026-03-19 props: replaced the battery in the mantel clock before act 3
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Kit takes the fly floor
+2026-03-19 front of house: the bar opens for the Sunday performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 55 tickets sold for the Friday show
+2026-03-20 props: replaced the battery in the mantel clock before act 2
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Sam takes the fly floor
+2026-03-20 front of house: the bar opens for the Friday performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 111 tickets sold for the opening show
+2026-03-21 props: replaced the battery in the mantel clock before act 1
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-21 front of house: the bar opens for the opening performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 77 tickets sold for the Saturday show
+2026-03-22 props: replaced the battery in the mantel clock before act 3
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Kit takes the fly floor
+2026-03-22 front of house: the bar opens for the Saturday performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 43 tickets sold for the closing show
+2026-03-23 props: replaced the battery in the mantel clock before act 2
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Sam takes the fly floor
+2026-03-23 front of house: the bar opens for the closing performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 99 tickets sold for the Sunday show
+2026-03-24 props: replaced the battery in the mantel clock before act 1
+2026-03-24 sound: charging the radio mic packs during the interval
+2026-03-24 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-24 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-24 front of house: the bar opens for the Sunday performance at seven
+2026-03-24 wardrobe: the red coat needs a new hem before the matinee
+2026-03-24 stage: the trap door sticks when the set is wet
+2026-03-24 box office: 65 tickets sold for the Friday show
+2026-03-25 props: replaced the battery in the mantel clock before act 3
+2026-03-25 sound: charging the radio mic packs during the interval
+2026-03-25 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-25 crew: shift change at the interval, Kit takes the fly floor
+2026-03-25 front of house: the bar opens for the Friday performance at seven
+2026-03-25 wardrobe: the red coat needs a new hem before the matinee
+2026-03-25 stage: the trap door sticks when the set is wet
+2026-03-25 box office: 121 tickets sold for the opening show
+2026-03-26 props: replaced the battery in the mantel clock before act 2
+2026-03-26 sound: charging the radio mic packs during the interval
+2026-03-26 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-26 crew: shift change at the interval, Sam takes the fly floor
+2026-03-26 front of house: the bar opens for the opening performance at seven
+2026-03-26 wardrobe: the red coat needs a new hem before the matinee
+2026-03-26 stage: the trap door sticks when the set is wet
+2026-03-26 box office: 87 tickets sold for the Saturday show
+2026-03-27 props: replaced the battery in the mantel clock before act 1
+2026-03-27 sound: charging the radio mic packs during the interval
+2026-03-27 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-27 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-27 front of house: the bar opens for the Saturday performance at seven
+2026-03-27 wardrobe: the red coat needs a new hem before the matinee
+2026-03-27 stage: the trap door sticks when the set is wet
+2026-03-27 box office: 53 tickets sold for the closing show
+2026-03-28 props: replaced the battery in the mantel clock before act 3
+2026-03-28 sound: charging the radio mic packs during the interval
+2026-03-28 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-28 crew: shift change at the interval, Kit takes the fly floor
+2026-03-28 front of house: the bar opens for the closing performance at seven
+2026-03-28 wardrobe: the red coat needs a new hem before the matinee
+2026-03-28 stage: the trap door sticks when the set is wet
+2026-03-28 box office: 109 tickets sold for the Sunday show
+2026-03-01 props: replaced the battery in the mantel clock before act 2
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Sam takes the fly floor
+2026-03-01 front of house: the bar opens for the Sunday performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 75 tickets sold for the Friday show
+2026-03-02 props: replaced the battery in the mantel clock before act 1
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-02 front of house: the bar opens for the Friday performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 41 tickets sold for the opening show
+2026-03-03 props: replaced the battery in the mantel clock before act 3
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Kit takes the fly floor
+2026-03-03 front of house: the bar opens for the opening performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 97 tickets sold for the Saturday show
+2026-03-04 props: replaced the battery in the mantel clock before act 2
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Sam takes the fly floor
+2026-03-04 front of house: the bar opens for the Saturday performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 63 tickets sold for the closing show
+2026-03-05 props: replaced the battery in the mantel clock before act 1
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-05 front of house: the bar opens for the closing performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 119 tickets sold for the Sunday show
+2026-03-06 props: replaced the battery in the mantel clock before act 3
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Kit takes the fly floor
+2026-03-06 front of house: the bar opens for the Sunday performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 85 tickets sold for the Friday show
+2026-03-07 props: replaced the battery in the mantel clock before act 2
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Sam takes the fly floor
+2026-03-07 front of house: the bar opens for the Friday performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 51 tickets sold for the opening show
+2026-03-08 props: replaced the battery in the mantel clock before act 1
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-08 front of house: the bar opens for the opening performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 107 tickets sold for the Saturday show
+2026-03-09 props: replaced the battery in the mantel clock before act 3
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Kit takes the fly floor
+2026-03-09 front of house: the bar opens for the Saturday performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 73 tickets sold for the closing show
+2026-03-10 props: replaced the battery in the mantel clock before act 2
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Sam takes the fly floor
+2026-03-10 front of house: the bar opens for the closing performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 129 tickets sold for the Sunday show
+2026-03-11 props: replaced the battery in the mantel clock before act 1
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-11 front of house: the bar opens for the Sunday performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 95 tickets sold for the Friday show
+2026-03-12 props: replaced the battery in the mantel clock before act 3
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Kit takes the fly floor
+2026-03-12 front of house: the bar opens for the Friday performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 61 tickets sold for the opening show
+2026-03-13 props: replaced the battery in the mantel clock before act 2
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Sam takes the fly floor
+2026-03-13 front of house: the bar opens for the opening performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 117 tickets sold for the Saturday show
+2026-03-14 props: replaced the battery in the mantel clock before act 1
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-14 front of house: the bar opens for the Saturday performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 83 tickets sold for the closing show
+2026-03-15 props: replaced the battery in the mantel clock before act 3
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Kit takes the fly floor
+2026-03-15 front of house: the bar opens for the closing performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 49 tickets sold for the Sunday show
+2026-03-16 props: replaced the battery in the mantel clock before act 2
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Sam takes the fly floor
+2026-03-16 front of house: the bar opens for the Sunday performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 105 tickets sold for the Friday show
+2026-03-17 props: replaced the battery in the mantel clock before act 1
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-17 front of house: the bar opens for the Friday performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 71 tickets sold for the opening show
+2026-03-18 props: replaced the battery in the mantel clock before act 3
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Kit takes the fly floor
+2026-03-18 front of house: the bar opens for the opening performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 127 tickets sold for the Saturday show
+2026-03-19 props: replaced the battery in the mantel clock before act 2
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Sam takes the fly floor
+2026-03-19 front of house: the bar opens for the Saturday performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 93 tickets sold for the closing show
+2026-03-20 props: replaced the battery in the mantel clock before act 1
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-20 front of house: the bar opens for the closing performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 59 tickets sold for the Sunday show
+2026-03-21 props: replaced the battery in the mantel clock before act 3
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Kit takes the fly floor
+2026-03-21 front of house: the bar opens for the Sunday performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 115 tickets sold for the Friday show
+2026-03-22 props: replaced the battery in the mantel clock before act 2
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Sam takes the fly floor
+2026-03-22 front of house: the bar opens for the Friday performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 81 tickets sold for the opening show
+2026-03-23 props: replaced the battery in the mantel clock before act 1
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-23 front of house: the bar opens for the opening performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 47 tickets sold for the Saturday show
+2026-03-24 props: replaced the battery in the mantel clock before act 3
+2026-03-24 sound: charging the radio mic packs during the interval
+2026-03-24 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-24 crew: shift change at the interval, Kit takes the fly floor
+2026-03-24 front of house: the bar opens for the Saturday performance at seven
+2026-03-24 wardrobe: the red coat needs a new hem before the matinee
+2026-03-24 stage: the trap door sticks when the set is wet
+2026-03-24 box office: 103 tickets sold for the closing show
+2026-03-25 props: replaced the battery in the mantel clock before act 2
+2026-03-25 sound: charging the radio mic packs during the interval
+2026-03-25 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-25 crew: shift change at the interval, Sam takes the fly floor
+2026-03-25 front of house: the bar opens for the closing performance at seven
+2026-03-25 wardrobe: the red coat needs a new hem before the matinee
+2026-03-25 stage: the trap door sticks when the set is wet
+2026-03-25 box office: 69 tickets sold for the Sunday show
+2026-03-26 props: replaced the battery in the mantel clock before act 1
+2026-03-26 sound: charging the radio mic packs during the interval
+2026-03-26 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-26 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-26 front of house: the bar opens for the Sunday performance at seven
+2026-03-26 wardrobe: the red coat needs a new hem before the matinee
+2026-03-26 stage: the trap door sticks when the set is wet
+2026-03-26 box office: 125 tickets sold for the Friday show
+2026-03-27 props: replaced the battery in the mantel clock before act 3
+2026-03-27 sound: charging the radio mic packs during the interval
+2026-03-27 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-27 crew: shift change at the interval, Kit takes the fly floor
+2026-03-27 front of house: the bar opens for the Friday performance at seven
+2026-03-27 wardrobe: the red coat needs a new hem before the matinee
+2026-03-27 stage: the trap door sticks when the set is wet
+2026-03-27 box office: 91 tickets sold for the opening show
+2026-03-28 props: replaced the battery in the mantel clock before act 2
+2026-03-28 sound: charging the radio mic packs during the interval
+2026-03-28 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-28 crew: shift change at the interval, Sam takes the fly floor
+2026-03-28 front of house: the bar opens for the opening performance at seven
+2026-03-28 wardrobe: the red coat needs a new hem before the matinee
+2026-03-28 stage: the trap door sticks when the set is wet
+2026-03-28 box office: 57 tickets sold for the Saturday show
+2026-03-01 props: replaced the battery in the mantel clock before act 1
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-01 front of house: the bar opens for the Saturday performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 113 tickets sold for the closing show
+2026-03-02 props: replaced the battery in the mantel clock before act 3
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Kit takes the fly floor
+2026-03-02 front of house: the bar opens for the closing performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 79 tickets sold for the Sunday show
+2026-03-03 props: replaced the battery in the mantel clock before act 2
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Sam takes the fly floor
+2026-03-03 front of house: the bar opens for the Sunday performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 45 tickets sold for the Friday show
+2026-03-04 props: replaced the battery in the mantel clock before act 1
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-04 front of house: the bar opens for the Friday performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 101 tickets sold for the opening show
+2026-03-05 props: replaced the battery in the mantel clock before act 3
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Kit takes the fly floor
+2026-03-05 front of house: the bar opens for the opening performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 67 tickets sold for the Saturday show
+2026-03-06 props: replaced the battery in the mantel clock before act 2
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Sam takes the fly floor
+2026-03-06 front of house: the bar opens for the Saturday performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 123 tickets sold for the closing show
+2026-03-07 props: replaced the battery in the mantel clock before act 1
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-07 front of house: the bar opens for the closing performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 89 tickets sold for the Sunday show
+2026-03-08 props: replaced the battery in the mantel clock before act 3
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Kit takes the fly floor
+2026-03-08 front of house: the bar opens for the Sunday performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 55 tickets sold for the Friday show
+2026-03-09 props: replaced the battery in the mantel clock before act 2
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Sam takes the fly floor
+2026-03-09 front of house: the bar opens for the Friday performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 111 tickets sold for the opening show
+2026-03-10 props: replaced the battery in the mantel clock before act 1
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-10 front of house: the bar opens for the opening performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 77 tickets sold for the Saturday show
+2026-03-11 props: replaced the battery in the mantel clock before act 3
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Kit takes the fly floor
+2026-03-11 front of house: the bar opens for the Saturday performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 43 tickets sold for the closing show
+2026-03-12 props: replaced the battery in the mantel clock before act 2
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Sam takes the fly floor
+2026-03-12 front of house: the bar opens for the closing performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 99 tickets sold for the Sunday show
+2026-03-13 props: replaced the battery in the mantel clock before act 1
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-13 front of house: the bar opens for the Sunday performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 65 tickets sold for the Friday show
+2026-03-14 props: replaced the battery in the mantel clock before act 3
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Kit takes the fly floor
+2026-03-14 front of house: the bar opens for the Friday performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 121 tickets sold for the opening show
+2026-03-15 props: replaced the battery in the mantel clock before act 2
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Sam takes the fly floor
+2026-03-15 front of house: the bar opens for the opening performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 87 tickets sold for the Saturday show
+2026-03-16 props: replaced the battery in the mantel clock before act 1
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-16 front of house: the bar opens for the Saturday performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 53 tickets sold for the closing show
+2026-03-17 props: replaced the battery in the mantel clock before act 3
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Kit takes the fly floor
+2026-03-17 front of house: the bar opens for the closing performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 109 tickets sold for the Sunday show
+2026-03-18 props: replaced the battery in the mantel clock before act 2
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Sam takes the fly floor
+2026-03-18 front of house: the bar opens for the Sunday performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 75 tickets sold for the Friday show
+2026-03-19 props: replaced the battery in the mantel clock before act 1
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-19 front of house: the bar opens for the Friday performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 41 tickets sold for the opening show
+2026-03-20 props: replaced the battery in the mantel clock before act 3
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Kit takes the fly floor
+2026-03-20 front of house: the bar opens for the opening performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 97 tickets sold for the Saturday show
+2026-03-21 props: replaced the battery in the mantel clock before act 2
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Sam takes the fly floor
+2026-03-21 front of house: the bar opens for the Saturday performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 63 tickets sold for the closing show
+2026-03-22 props: replaced the battery in the mantel clock before act 1
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-22 front of house: the bar opens for the closing performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 119 tickets sold for the Sunday show
+2026-03-23 props: replaced the battery in the mantel clock before act 3
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Kit takes the fly floor
+2026-03-23 front of house: the bar opens for the Sunday performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 85 tickets sold for the Friday show
+2026-03-24 props: replaced the battery in the mantel clock before act 2
+2026-03-24 sound: charging the radio mic packs during the interval
+2026-03-24 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-24 crew: shift change at the interval, Sam takes the fly floor
+2026-03-24 front of house: the bar opens for the Friday performance at seven
+2026-03-24 wardrobe: the red coat needs a new hem before the matinee
+2026-03-24 stage: the trap door sticks when the set is wet
+2026-03-24 box office: 51 tickets sold for the opening show
+2026-03-25 props: replaced the battery in the mantel clock before act 1
+2026-03-25 sound: charging the radio mic packs during the interval
+2026-03-25 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-25 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-25 front of house: the bar opens for the opening performance at seven
+2026-03-25 wardrobe: the red coat needs a new hem before the matinee
+2026-03-25 stage: the trap door sticks when the set is wet
+2026-03-25 box office: 107 tickets sold for the Saturday show
+2026-03-26 props: replaced the battery in the mantel clock before act 3
+2026-03-26 sound: charging the radio mic packs during the interval
+2026-03-26 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-26 crew: shift change at the interval, Kit takes the fly floor
+2026-03-26 front of house: the bar opens for the Saturday performance at seven
+2026-03-26 wardrobe: the red coat needs a new hem before the matinee
+2026-03-26 stage: the trap door sticks when the set is wet
+2026-03-26 box office: 73 tickets sold for the closing show
+2026-03-27 props: replaced the battery in the mantel clock before act 2
+2026-03-27 sound: charging the radio mic packs during the interval
+2026-03-27 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-27 crew: shift change at the interval, Sam takes the fly floor
+2026-03-27 front of house: the bar opens for the closing performance at seven
+2026-03-27 wardrobe: the red coat needs a new hem before the matinee
+2026-03-27 stage: the trap door sticks when the set is wet
+2026-03-27 box office: 129 tickets sold for the Sunday show
+2026-03-28 props: replaced the battery in the mantel clock before act 1
+2026-03-28 sound: charging the radio mic packs during the interval
+2026-03-28 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-28 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-28 front of house: the bar opens for the Sunday performance at seven
+2026-03-28 wardrobe: the red coat needs a new hem before the matinee
+2026-03-28 stage: the trap door sticks when the set is wet
+2026-03-28 box office: 95 tickets sold for the Friday show
+2026-03-01 props: replaced the battery in the mantel clock before act 3
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Kit takes the fly floor
+2026-03-01 front of house: the bar opens for the Friday performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 61 tickets sold for the opening show
+2026-03-02 props: replaced the battery in the mantel clock before act 2
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Sam takes the fly floor
+2026-03-02 front of house: the bar opens for the opening performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 117 tickets sold for the Saturday show
+2026-03-03 props: replaced the battery in the mantel clock before act 1
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-03 front of house: the bar opens for the Saturday performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 83 tickets sold for the closing show
+2026-03-04 props: replaced the battery in the mantel clock before act 3
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Kit takes the fly floor
+2026-03-04 front of house: the bar opens for the closing performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 49 tickets sold for the Sunday show
+2026-03-05 props: replaced the battery in the mantel clock before act 2
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Sam takes the fly floor
+2026-03-05 front of house: the bar opens for the Sunday performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 105 tickets sold for the Friday show
+2026-03-06 props: replaced the battery in the mantel clock before act 1
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-06 front of house: the bar opens for the Friday performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 71 tickets sold for the opening show
+2026-03-07 props: replaced the battery in the mantel clock before act 3
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Kit takes the fly floor
+2026-03-07 front of house: the bar opens for the opening performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 127 tickets sold for the Saturday show
+2026-03-08 props: replaced the battery in the mantel clock before act 2
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Sam takes the fly floor
+2026-03-08 front of house: the bar opens for the Saturday performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 93 tickets sold for the closing show
+2026-03-09 props: replaced the battery in the mantel clock before act 1
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-09 front of house: the bar opens for the closing performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 59 tickets sold for the Sunday show
+2026-03-10 props: replaced the battery in the mantel clock before act 3
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Kit takes the fly floor
+2026-03-10 front of house: the bar opens for the Sunday performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 115 tickets sold for the Friday show
+2026-03-11 props: replaced the battery in the mantel clock before act 2
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Sam takes the fly floor
+2026-03-11 front of house: the bar opens for the Friday performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 81 tickets sold for the opening show
+2026-03-12 props: replaced the battery in the mantel clock before act 1
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-12 front of house: the bar opens for the opening performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 47 tickets sold for the Saturday show
+2026-03-13 props: replaced the battery in the mantel clock before act 3
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Kit takes the fly floor
+2026-03-13 front of house: the bar opens for the Saturday performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 103 tickets sold for the closing show
+2026-03-14 props: replaced the battery in the mantel clock before act 2
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Sam takes the fly floor
+2026-03-14 front of house: the bar opens for the closing performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 69 tickets sold for the Sunday show
+2026-03-15 props: replaced the battery in the mantel clock before act 1
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-15 front of house: the bar opens for the Sunday performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 125 tickets sold for the Friday show
+2026-03-16 props: replaced the battery in the mantel clock before act 3
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Kit takes the fly floor
+2026-03-16 front of house: the bar opens for the Friday performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 91 tickets sold for the opening show
+2026-03-17 props: replaced the battery in the mantel clock before act 2
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Sam takes the fly floor
+2026-03-17 front of house: the bar opens for the opening performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 57 tickets sold for the Saturday show
+2026-03-18 props: replaced the battery in the mantel clock before act 1
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-18 front of house: the bar opens for the Saturday performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 113 tickets sold for the closing show
+2026-03-19 props: replaced the battery in the mantel clock before act 3
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Kit takes the fly floor
+2026-03-19 front of house: the bar opens for the closing performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 79 tickets sold for the Sunday show
+2026-03-20 props: replaced the battery in the mantel clock before act 2
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Sam takes the fly floor
+2026-03-20 front of house: the bar opens for the Sunday performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 45 tickets sold for the Friday show
+2026-03-21 props: replaced the battery in the mantel clock before act 1
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-21 front of house: the bar opens for the Friday performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 101 tickets sold for the opening show
+2026-03-22 props: replaced the battery in the mantel clock before act 3
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Kit takes the fly floor
+2026-03-22 front of house: the bar opens for the opening performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 67 tickets sold for the Saturday show
+2026-03-23 props: replaced the battery in the mantel clock before act 2
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Sam takes the fly floor
+2026-03-23 front of house: the bar opens for the Saturday performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 123 tickets sold for the closing show
+2026-03-24 props: replaced the battery in the mantel clock before act 1
+2026-03-24 sound: charging the radio mic packs during the interval
+2026-03-24 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-24 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-24 front of house: the bar opens for the closing performance at seven
+2026-03-24 wardrobe: the red coat needs a new hem before the matinee
+2026-03-24 stage: the trap door sticks when the set is wet
+2026-03-24 box office: 89 tickets sold for the Sunday show
+2026-03-25 props: replaced the battery in the mantel clock before act 3
+2026-03-25 sound: charging the radio mic packs during the interval
+2026-03-25 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-25 crew: shift change at the interval, Kit takes the fly floor
+2026-03-25 front of house: the bar opens for the Sunday performance at seven
+2026-03-25 wardrobe: the red coat needs a new hem before the matinee
+2026-03-25 stage: the trap door sticks when the set is wet
+2026-03-25 box office: 55 tickets sold for the Friday show
+2026-03-26 props: replaced the battery in the mantel clock before act 2
+2026-03-26 sound: charging the radio mic packs during the interval
+2026-03-26 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-26 crew: shift change at the interval, Sam takes the fly floor
+2026-03-26 front of house: the bar opens for the Friday performance at seven
+2026-03-26 wardrobe: the red coat needs a new hem before the matinee
+2026-03-26 stage: the trap door sticks when the set is wet
+2026-03-26 box office: 111 tickets sold for the opening show
+2026-03-27 props: replaced the battery in the mantel clock before act 1
+2026-03-27 sound: charging the radio mic packs during the interval
+2026-03-27 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-27 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-27 front of house: the bar opens for the opening performance at seven
+2026-03-27 wardrobe: the red coat needs a new hem before the matinee
+2026-03-27 stage: the trap door sticks when the set is wet
+2026-03-27 box office: 77 tickets sold for the Saturday show
+2026-03-28 props: replaced the battery in the mantel clock before act 3
+2026-03-28 sound: charging the radio mic packs during the interval
+2026-03-28 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-28 crew: shift change at the interval, Kit takes the fly floor
+2026-03-28 front of house: the bar opens for the Saturday performance at seven
+2026-03-28 wardrobe: the red coat needs a new hem before the matinee
+2026-03-28 stage: the trap door sticks when the set is wet
+2026-03-28 box office: 43 tickets sold for the closing show
+2026-03-01 props: replaced the battery in the mantel clock before act 2
+2026-03-01 sound: charging the radio mic packs during the interval
+2026-03-01 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-01 crew: shift change at the interval, Sam takes the fly floor
+2026-03-01 front of house: the bar opens for the closing performance at seven
+2026-03-01 wardrobe: the red coat needs a new hem before the matinee
+2026-03-01 stage: the trap door sticks when the set is wet
+2026-03-01 box office: 99 tickets sold for the Sunday show
+2026-03-02 props: replaced the battery in the mantel clock before act 1
+2026-03-02 sound: charging the radio mic packs during the interval
+2026-03-02 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-02 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-02 front of house: the bar opens for the Sunday performance at seven
+2026-03-02 wardrobe: the red coat needs a new hem before the matinee
+2026-03-02 stage: the trap door sticks when the set is wet
+2026-03-02 box office: 65 tickets sold for the Friday show
+2026-03-03 props: replaced the battery in the mantel clock before act 3
+2026-03-03 sound: charging the radio mic packs during the interval
+2026-03-03 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-03 crew: shift change at the interval, Kit takes the fly floor
+2026-03-03 front of house: the bar opens for the Friday performance at seven
+2026-03-03 wardrobe: the red coat needs a new hem before the matinee
+2026-03-03 stage: the trap door sticks when the set is wet
+2026-03-03 box office: 121 tickets sold for the opening show
+2026-03-04 props: replaced the battery in the mantel clock before act 2
+2026-03-04 sound: charging the radio mic packs during the interval
+2026-03-04 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-04 crew: shift change at the interval, Sam takes the fly floor
+2026-03-04 front of house: the bar opens for the opening performance at seven
+2026-03-04 wardrobe: the red coat needs a new hem before the matinee
+2026-03-04 stage: the trap door sticks when the set is wet
+2026-03-04 box office: 87 tickets sold for the Saturday show
+2026-03-05 props: replaced the battery in the mantel clock before act 1
+2026-03-05 sound: charging the radio mic packs during the interval
+2026-03-05 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-05 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-05 front of house: the bar opens for the Saturday performance at seven
+2026-03-05 wardrobe: the red coat needs a new hem before the matinee
+2026-03-05 stage: the trap door sticks when the set is wet
+2026-03-05 box office: 53 tickets sold for the closing show
+2026-03-06 props: replaced the battery in the mantel clock before act 3
+2026-03-06 sound: charging the radio mic packs during the interval
+2026-03-06 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-06 crew: shift change at the interval, Kit takes the fly floor
+2026-03-06 front of house: the bar opens for the closing performance at seven
+2026-03-06 wardrobe: the red coat needs a new hem before the matinee
+2026-03-06 stage: the trap door sticks when the set is wet
+2026-03-06 box office: 109 tickets sold for the Sunday show
+2026-03-07 props: replaced the battery in the mantel clock before act 2
+2026-03-07 sound: charging the radio mic packs during the interval
+2026-03-07 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-07 crew: shift change at the interval, Sam takes the fly floor
+2026-03-07 front of house: the bar opens for the Sunday performance at seven
+2026-03-07 wardrobe: the red coat needs a new hem before the matinee
+2026-03-07 stage: the trap door sticks when the set is wet
+2026-03-07 box office: 75 tickets sold for the Friday show
+2026-03-08 props: replaced the battery in the mantel clock before act 1
+2026-03-08 sound: charging the radio mic packs during the interval
+2026-03-08 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-08 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-08 front of house: the bar opens for the Friday performance at seven
+2026-03-08 wardrobe: the red coat needs a new hem before the matinee
+2026-03-08 stage: the trap door sticks when the set is wet
+2026-03-08 box office: 41 tickets sold for the opening show
+2026-03-09 props: replaced the battery in the mantel clock before act 3
+2026-03-09 sound: charging the radio mic packs during the interval
+2026-03-09 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-09 crew: shift change at the interval, Kit takes the fly floor
+2026-03-09 front of house: the bar opens for the opening performance at seven
+2026-03-09 wardrobe: the red coat needs a new hem before the matinee
+2026-03-09 stage: the trap door sticks when the set is wet
+2026-03-09 box office: 97 tickets sold for the Saturday show
+2026-03-10 props: replaced the battery in the mantel clock before act 2
+2026-03-10 sound: charging the radio mic packs during the interval
+2026-03-10 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-10 crew: shift change at the interval, Sam takes the fly floor
+2026-03-10 front of house: the bar opens for the Saturday performance at seven
+2026-03-10 wardrobe: the red coat needs a new hem before the matinee
+2026-03-10 stage: the trap door sticks when the set is wet
+2026-03-10 box office: 63 tickets sold for the closing show
+2026-03-11 props: replaced the battery in the mantel clock before act 1
+2026-03-11 sound: charging the radio mic packs during the interval
+2026-03-11 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-11 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-11 front of house: the bar opens for the closing performance at seven
+2026-03-11 wardrobe: the red coat needs a new hem before the matinee
+2026-03-11 stage: the trap door sticks when the set is wet
+2026-03-11 box office: 119 tickets sold for the Sunday show
+2026-03-12 props: replaced the battery in the mantel clock before act 3
+2026-03-12 sound: charging the radio mic packs during the interval
+2026-03-12 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-12 crew: shift change at the interval, Kit takes the fly floor
+2026-03-12 front of house: the bar opens for the Sunday performance at seven
+2026-03-12 wardrobe: the red coat needs a new hem before the matinee
+2026-03-12 stage: the trap door sticks when the set is wet
+2026-03-12 box office: 85 tickets sold for the Friday show
+2026-03-13 props: replaced the battery in the mantel clock before act 2
+2026-03-13 sound: charging the radio mic packs during the interval
+2026-03-13 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-13 crew: shift change at the interval, Sam takes the fly floor
+2026-03-13 front of house: the bar opens for the Friday performance at seven
+2026-03-13 wardrobe: the red coat needs a new hem before the matinee
+2026-03-13 stage: the trap door sticks when the set is wet
+2026-03-13 box office: 51 tickets sold for the opening show
+2026-03-14 props: replaced the battery in the mantel clock before act 1
+2026-03-14 sound: charging the radio mic packs during the interval
+2026-03-14 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-14 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-14 front of house: the bar opens for the opening performance at seven
+2026-03-14 wardrobe: the red coat needs a new hem before the matinee
+2026-03-14 stage: the trap door sticks when the set is wet
+2026-03-14 box office: 107 tickets sold for the Saturday show
+2026-03-15 props: replaced the battery in the mantel clock before act 3
+2026-03-15 sound: charging the radio mic packs during the interval
+2026-03-15 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-15 crew: shift change at the interval, Kit takes the fly floor
+2026-03-15 front of house: the bar opens for the Saturday performance at seven
+2026-03-15 wardrobe: the red coat needs a new hem before the matinee
+2026-03-15 stage: the trap door sticks when the set is wet
+2026-03-15 box office: 73 tickets sold for the closing show
+2026-03-16 props: replaced the battery in the mantel clock before act 2
+2026-03-16 sound: charging the radio mic packs during the interval
+2026-03-16 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-16 crew: shift change at the interval, Sam takes the fly floor
+2026-03-16 front of house: the bar opens for the closing performance at seven
+2026-03-16 wardrobe: the red coat needs a new hem before the matinee
+2026-03-16 stage: the trap door sticks when the set is wet
+2026-03-16 box office: 129 tickets sold for the Sunday show
+2026-03-17 props: replaced the battery in the mantel clock before act 1
+2026-03-17 sound: charging the radio mic packs during the interval
+2026-03-17 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-17 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-17 front of house: the bar opens for the Sunday performance at seven
+2026-03-17 wardrobe: the red coat needs a new hem before the matinee
+2026-03-17 stage: the trap door sticks when the set is wet
+2026-03-17 box office: 95 tickets sold for the Friday show
+2026-03-18 props: replaced the battery in the mantel clock before act 3
+2026-03-18 sound: charging the radio mic packs during the interval
+2026-03-18 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-18 crew: shift change at the interval, Kit takes the fly floor
+2026-03-18 front of house: the bar opens for the Friday performance at seven
+2026-03-18 wardrobe: the red coat needs a new hem before the matinee
+2026-03-18 stage: the trap door sticks when the set is wet
+2026-03-18 box office: 61 tickets sold for the opening show
+2026-03-19 props: replaced the battery in the mantel clock before act 2
+2026-03-19 sound: charging the radio mic packs during the interval
+2026-03-19 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-19 crew: shift change at the interval, Sam takes the fly floor
+2026-03-19 front of house: the bar opens for the opening performance at seven
+2026-03-19 wardrobe: the red coat needs a new hem before the matinee
+2026-03-19 stage: the trap door sticks when the set is wet
+2026-03-19 box office: 117 tickets sold for the Saturday show
+2026-03-20 props: replaced the battery in the mantel clock before act 1
+2026-03-20 sound: charging the radio mic packs during the interval
+2026-03-20 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-20 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-20 front of house: the bar opens for the Saturday performance at seven
+2026-03-20 wardrobe: the red coat needs a new hem before the matinee
+2026-03-20 stage: the trap door sticks when the set is wet
+2026-03-20 box office: 83 tickets sold for the closing show
+2026-03-21 props: replaced the battery in the mantel clock before act 3
+2026-03-21 sound: charging the radio mic packs during the interval
+2026-03-21 lighting: the night scene in act 2 now fades over eight seconds
+2026-03-21 crew: shift change at the interval, Kit takes the fly floor
+2026-03-21 front of house: the bar opens for the closing performance at seven
+2026-03-21 wardrobe: the red coat needs a new hem before the matinee
+2026-03-21 stage: the trap door sticks when the set is wet
+2026-03-21 box office: 49 tickets sold for the Sunday show
+2026-03-22 props: replaced the battery in the mantel clock before act 2
+2026-03-22 sound: charging the radio mic packs during the interval
+2026-03-22 lighting: the night scene in act 1 now fades over eight seconds
+2026-03-22 crew: shift change at the interval, Sam takes the fly floor
+2026-03-22 front of house: the bar opens for the Sunday performance at seven
+2026-03-22 wardrobe: the red coat needs a new hem before the matinee
+2026-03-22 stage: the trap door sticks when the set is wet
+2026-03-22 box office: 105 tickets sold for the Friday show
+2026-03-23 props: replaced the battery in the mantel clock before act 1
+2026-03-23 sound: charging the radio mic packs during the interval
+2026-03-23 lighting: the night scene in act 3 now fades over eight seconds
+2026-03-23 crew: shift change at the interval, Morgan takes the fly floor
+2026-03-23 front of house: the bar opens for the Friday performance at seven
+2026-03-23 wardrobe: the red coat needs a new hem before the matinee
+2026-03-23 stage: the trap door sticks when the set is wet
+2026-03-23 box office: 71 tickets sold for the opening show
+2026-03-24 props: replaced the battery in the mantel clock before act 3

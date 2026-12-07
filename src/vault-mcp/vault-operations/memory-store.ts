@@ -13,6 +13,7 @@ import {
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
 import { atomicWriteFile } from "./vault-filesystem.js"
+import { readStoredPath } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -21,6 +22,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { assertNoControlCharacters } from "../../utils/assert-no-control-characters.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { withFileLock } from "../../utils/file-write-lock.js"
+import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
 import {
   isDoubledMarkdownFileName,
   memoryEntryLineDate,
@@ -332,11 +334,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** True for the .md entries the memory layer serves. It leaves out two
    *  kinds of file that memoryFilePath refuses to name, so the no-file read
    *  and the list surfaces never offer them:
-   *  - a dot-prefixed (hidden) name;
+   *  - a hidden name;
    *  - a name ending in .md twice. */
   const isVisibleMemoryFile = (filename: string): boolean => {
     return (
-      filename.endsWith(".md") && !filename.startsWith(".") && !isDoubledMarkdownFileName(filename)
+      filename.endsWith(".md") && !isHiddenName(filename) && !isDoubledMarkdownFileName(filename)
     )
   }
 
@@ -390,7 +392,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       return await readFile(join(params.vaultPath, memoryDir, params.filename), "utf8")
     } catch (error) {
       logger.warn("cannot read memory file", { file: params.filename, error: describeError(error) })
-      throw new Error(`cannot read memory file "${memoryDir}/${params.filename}"`, { cause: error })
+      throw memoryReadError({ filename: params.filename, error })
     }
   }
 
@@ -433,13 +435,23 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     }
   }
 
+  const hiddenMemoryFileMessage = (file: string): string => {
+    return `memory file must not start with a dot: "${file}" would be a hidden file`
+  }
+
+  const memoryReadError = (params: { filename: string; error: unknown }): Error => {
+    return new Error(`cannot read memory file "${memoryDir}/${params.filename}"`, {
+      cause: params.error,
+    })
+  }
+
   // A memory file is a bare name, never a path, and every memory path built
   // from a caller's name goes through this one check:
   // - a separator would let a name like "../../outside" escape the memory
   //   directory (and the vault);
-  // - a dot-prefixed name would create a hidden file, invisible in Obsidian
-  //   and left out of listings and the index (memory paths are joined
-  //   directly, so resolveSafePath's hidden-path guard never sees them);
+  // - a hidden name would create a hidden file, left out of listings and the
+  //   index (Obsidian also ignores dot-prefixed names); memory paths are
+  //   joined directly, so resolveSafePath's hidden-path guard never sees them;
   // - a name ending in .md, in any letter case, already carries the
   //   extension and would get a second one, creating "Opinions.md.md" beside
   //   "Opinions.md".
@@ -447,8 +459,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     if (file.includes("/") || file.includes("\\")) {
       throw new Error(`memory file must be a bare name without path separators: "${file}"`)
     }
-    if (file.startsWith(".")) {
-      throw new Error(`memory file must not start with a dot: "${file}" would be a hidden file`)
+    if (isHiddenName(file)) {
+      throw new Error(hiddenMemoryFileMessage(file))
     }
     if (file.toLowerCase().endsWith(".md")) {
       throw new Error(`memory file must be named without .md: "${file}"`)
@@ -465,7 +477,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   //   name with a separator keeps its own message;
   // - the check measures and quotes the vault-relative path, as the other
   //   memory errors do, so the refusal never shows the vault's location.
-  // Reads take no lock and fold nothing, so they skip the check.
+  // Reads take no lock, and fold a name only once the filesystem has found an
+  // entry under it, so they skip the check.
   const memoryWritePath = (vaultPath: string, file: string): string => {
     const filePath = memoryFilePath(vaultPath, file)
     assertPathWithinMaxLength(`${memoryDir}/${file}.md`)
@@ -612,6 +625,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** Reads one memory file by bare name.
    *  - Returns null when no file is there. That covers nothing at the path, a
    *    memory folder that is itself a file, and a folder named like the file.
+   *  - A file stored under a hidden name gets memoryFilePath's
+   *    hidden-file refusal, which quotes the name as sent.
    *  - Any other failure throws with the file's vault-relative path. The raw
    *    error names the server's absolute path, so it goes to the log instead.
    *    The thrown error carries no Node error code, so the tool layer's
@@ -622,11 +637,36 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   ): Promise<string | null> => {
     const filePath = memoryFilePath(params.vaultPath, params.file)
     const filename = `${params.file}.md`
+    const readStoredFileName = async (): Promise<string | undefined> => {
+      try {
+        // The caller sends only the file's name; MEMORY_DIR, the server's
+        // setting, names the folders, so the walk starts at the memory folder
+        // and lists no folder above it.
+        const { names } = await readStoredPath({
+          rootPath: join(params.vaultPath, memoryDir),
+          fullPath: filePath,
+        })
+        return names.at(-1)
+      } catch (error) {
+        logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
+        throw memoryReadError({ filename, error })
+      }
+    }
+
+    // memoryFilePath refuses a hidden name as sent, and a mount can also open
+    // a hidden file under a visible name, so the name the file is stored under
+    // is checked too.
+    const storedFileName = await readStoredFileName()
+
+    if (storedFileName && isHiddenName(storedFileName)) {
+      throw new Error(hiddenMemoryFileMessage(params.file))
+    }
+
     try {
       return await readFileOrNull(filePath)
     } catch (error) {
       logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
-      throw new Error(`cannot read memory file "${memoryDir}/${filename}"`, { cause: error })
+      throw memoryReadError({ filename, error })
     }
   }
 

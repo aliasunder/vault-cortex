@@ -26,7 +26,7 @@ import type { Logger } from "../../logger.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { isMissingPathError, readdirOrNull, realpathOrNull, statOrNull } from "../../utils/fs.js"
-import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 
 /** ms between filesystem polls when usePolling is on. chokidar's raw default is

@@ -37,14 +37,16 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import {
+  resolveStoredPath,
   resolveSafePath,
   resolveVaultRelativePath,
+  isInsideProtectedFolderEntry,
   isProtectedPath,
   atomicWriteFile,
   atomicWriteFileExclusive,
   pruneEmptyParents,
-  toVaultRelativePath,
 } from "./vault-filesystem.js"
+import { readVisibleStoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { replaceAllInBatches } from "../obsidian-markdown/batched-text.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
@@ -675,11 +677,16 @@ const buildMoveAbortError = (params: { subject: string; error: unknown }): Error
 // ── Orchestration ───────────────────────────────────────────────
 
 /** True when two stats describe one file. ino is the file's identity on disk,
- *  independent of its name; dev is the filesystem it lives on. Both must
- *  match — inode numbers repeat across filesystems, so ino alone can name two
- *  different files. */
+ *  independent of its name; dev is the filesystem it lives on.
+ *  - Both must match: inode numbers repeat across filesystems, so ino alone
+ *    can name two different files.
+ *  - Some mounts report inode 0 for every file, so an inode of 0 matches
+ *    nothing, as in stored-path.ts's isSameEntry. That rule compares the
+ *    entries a path opens; this one compares the files they lead to, following
+ *    symlinks, because a move asks whether two spellings open one note. */
 const isSameFile = (statsA: Stats, statsB: Stats): boolean => {
-  return statsA.ino === statsB.ino && statsA.dev === statsB.dev
+  const sharesNonzeroInode = statsA.ino === statsB.ino && statsA.ino !== 0
+  return sharesNonzeroInode && statsA.dev === statsB.dev
 }
 
 /** The filesystem listing's spelling for a path it does not contain verbatim.
@@ -709,7 +716,7 @@ const listedSpellingForAliasedPath = async (params: {
 
   if (!listedSpelling) return params.path
 
-  const listedStats = await statOrNull(resolveSafePath(params.vaultPath, listedSpelling))
+  const listedStats = await statOrNull(resolveStoredPath(params.vaultPath, listedSpelling))
   const namesSameFile = listedStats !== null && isSameFile(listedStats, inputStats)
   return namesSameFile ? listedSpelling : params.path
 }
@@ -726,6 +733,43 @@ const namesSameFileOnDisk = async (params: {
     statOrNull(resolveSafePath(params.vaultPath, params.pathB)),
   ])
   return statsA !== null && statsB !== null && isSameFile(statsA, statsB)
+}
+
+/** Refuses a move whose source or destination opens a hidden entry or one
+ *  inside a protected folder, judged by the entries the paths open. moveNote's
+ *  checks on the canonical spellings run first; a mount can open a guarded
+ *  entry under a spelling they pass. The protected-folder errors quote the
+ *  canonical paths. */
+const assertMoveOpensNoGuardedEntry = async (params: {
+  vaultPath: string
+  oldFullPath: string
+  canonicalOldPath: string
+  newFullPath: string
+  canonicalNewPath: string
+  protectedPaths: readonly string[]
+}): Promise<void> => {
+  const { vaultPath, protectedPaths } = params
+  const oldStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.oldFullPath })
+  const newStoredPath = await readVisibleStoredPath({ vaultPath, fullPath: params.newFullPath })
+  const sourceIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: oldStoredPath,
+    protectedPaths,
+  })
+
+  if (sourceIsProtected) {
+    throw new Error(`cannot move protected path "${params.canonicalOldPath}"`)
+  }
+
+  const destinationIsProtected = await isInsideProtectedFolderEntry({
+    vaultPath,
+    storedPath: newStoredPath,
+    protectedPaths,
+  })
+
+  if (destinationIsProtected) {
+    throw new Error(`cannot move into protected path "${params.canonicalNewPath}"`)
+  }
 }
 
 /** Caps concurrent file handles during rewriting and filesystem scanning. */
@@ -874,7 +918,7 @@ const discoverBacklinksFromFilesystem = async (
     concurrency: REWRITE_CONCURRENCY,
     mapper: async (candidatePath): Promise<string | null> => {
       try {
-        const fullPath = resolveSafePath(params.vaultPath, candidatePath)
+        const fullPath = resolveStoredPath(params.vaultPath, candidatePath)
         const content = await readFile(fullPath, "utf8")
         // Skip files whose text can't contain a link — a cheap substring
         // pre-filter before the full parse below.
@@ -966,7 +1010,7 @@ const moveNote = async (
   })
   // The destination doesn't exist yet, so the file listing holds no other
   // spelling of it. This canonical form is final, unlike oldPath, which is
-  // rebound below to the listing's spelling.
+  // rebound below to the spelling allNotePaths lists for it.
   const newPath = resolveVaultRelativePath({
     vaultPath,
     notePath: params.newPath,
@@ -997,7 +1041,9 @@ const moveNote = async (
       pathB: newPath,
     }))
 
-  // Guards use canonical spelling; file operations use the listing's spelling.
+  // The name checks above use the canonical spelling. File operations, and
+  // the entry check inside the lock, open the source by the spelling
+  // allNotePaths lists.
   // A listed path skips the await, so an ordinary move takes its file locks
   // before moveNote returns its promise. A write the caller starts right after
   // then finds the files locked instead of racing the move.
@@ -1009,7 +1055,7 @@ const moveNote = async (
         allNotePaths,
       })
 
-  const oldFullPath = resolveSafePath(vaultPath, oldPath)
+  const oldFullPath = resolveStoredPath(vaultPath, oldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)
 
   // ── Backlink verification + retry loop ──────────────────────────
@@ -1026,10 +1072,11 @@ const moveNote = async (
   let attempt = 0
 
   while (true) {
-    const resolvedBacklinkSources = backlinkSourcePaths.map((sourcePath) => {
-      const source = toVaultRelativePath(sourcePath)
+    // Sources come from the search index and the filesystem scan, so each is a
+    // name as the vault stores it; a "\" in one is part of the name.
+    const resolvedBacklinkSources = backlinkSourcePaths.map((source) => {
       try {
-        return { source, fullPath: resolveSafePath(vaultPath, source) }
+        return { source, fullPath: resolveStoredPath(vaultPath, source) }
       } catch (error) {
         logger.error("note move aborted: could not resolve a backlink source path", {
           source,
@@ -1066,6 +1113,15 @@ const moveNote = async (
     const lockResult:
       { retry: true; additionalSources: string[] } | { retry: false; result: MoveResult } =
       await withExclusiveMultiFileLock(lockPaths, async () => {
+        await assertMoveOpensNoGuardedEntry({
+          vaultPath,
+          oldFullPath,
+          canonicalOldPath,
+          newFullPath,
+          canonicalNewPath: newPath,
+          protectedPaths,
+        })
+
         // ── Filesystem verification: catch backlinks the index missed ──
         const knownPaths = new Set([
           newPath,

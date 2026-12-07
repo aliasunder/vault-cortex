@@ -45,16 +45,22 @@ import { assertNoControlCharacters } from "../../utils/assert-no-control-charact
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { assertPathWithinMaxLength } from "../../utils/assert-path-within-max-length.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
+import {
+  hasHiddenPathSegment,
+  toCanonicalVaultPath,
+  toForwardSlashes,
+  toPlainSpaces,
+} from "../obsidian-markdown/vault-paths.js"
 import type { TrashOption } from "./trash-config.js"
-import { hasHiddenPathSegment } from "../../utils/has-hidden-path-segment.js"
+import {
+  assertVisibleStoredPath,
+  hiddenPathBlockedMessage,
+  isSameEntry,
+  readIdentityOrNull,
+  readVisibleStoredPath,
+} from "./stored-path.js"
+import type { EntryIdentity, StoredPath } from "./stored-path.js"
 import type { Logger } from "../../logger.js"
-
-/** Normalizes a note path's spelling by converting Windows backslashes to
- *  forward slashes and collapsing "./" and "../" segments. Purely lexical —
- *  absolute and vault-escaping paths pass through unchanged, so safety checks
- *  belong to resolveSafePath and prefix guards to resolveVaultRelativePath. */
-export const toVaultRelativePath = (input: string): string =>
-  posix.normalize(input.replace(/\\/g, "/"))
 
 /** Throws on an absolute path. Vault paths are relative to the vault root,
  *  Obsidian's only form, so an absolute one is refused even when it lands
@@ -68,8 +74,9 @@ export const assertRelativePath = (notePath: string): void => {
 }
 
 /** Refuses a path holding a NUL character. Node's file calls would reject one
- *  with a TypeError that no tool's Errors list names, so the refusal takes a
- *  filesystem error's form, which the "another filesystem error" entry covers. */
+ *  with a TypeError that no tool description's `Errors:` section names, so the
+ *  refusal takes a filesystem error's form, which the path tools' "another
+ *  filesystem error" entry covers. */
 const assertPathHasNoNul = (notePath: string): void => {
   if (!notePath.includes("\u0000")) return
   throw new Error(`EINVAL: a path cannot contain a NUL character, '${notePath}'`)
@@ -87,21 +94,23 @@ const assertPathCanBeResolved = (notePath: string): void => {
   assertPathHasNoNul(notePath)
 }
 
-/** Resolves a note path within the vault. It throws on:
+/** Resolves a name the vault stores (from a listing, the search index, a link
+ *  scan) as written, so a "\" stays a character of the name, as Linux stores
+ *  it. A client's path goes through resolveSafePath instead. It throws on:
  *  - absolute paths;
  *  - paths longer than any filesystem accepts;
  *  - paths holding a NUL character, which no file name can hold;
  *  - traversal, and the vault root itself, which names no entry;
- *  - hidden paths (dot-prefixed segments, which Obsidian ignores), checked on
- *    the resolved relative path so "./" and "../" normalize first, and before
- *    any fs access so no existence leaks.
+ *  - hidden paths (a hidden name in any segment; Obsidian ignores dot-prefixed names),
+ *    checked on the resolved relative path so "./" and "../" normalize first,
+ *    and before any fs access so no existence leaks.
  *  Internal ".obsidian/" config readers deliberately bypass this via direct
  *  readFile. */
-export const resolveSafePath = (vaultPath: string, notePath: string): string => {
-  assertPathCanBeResolved(notePath)
+export const resolveStoredPath = (vaultPath: string, storedPath: string): string => {
+  assertPathCanBeResolved(storedPath)
 
   const vaultRoot = resolve(vaultPath)
-  const resolvedPath = resolve(vaultRoot, notePath)
+  const resolvedPath = resolve(vaultRoot, storedPath)
   const pathFromVaultRoot = relative(vaultRoot, resolvedPath)
   const escapesVault =
     pathFromVaultRoot === ".." ||
@@ -111,40 +120,53 @@ export const resolveSafePath = (vaultPath: string, notePath: string): string => 
     isAbsolute(pathFromVaultRoot)
 
   if (escapesVault) {
-    throw new Error(`path traversal blocked: "${notePath}" escapes vault root`)
+    throw new Error(`path traversal blocked: "${storedPath}" escapes vault root`)
   }
 
   if (resolvedPath === vaultRoot) {
-    throw new Error(`path traversal blocked: "${notePath}" resolves to the vault root`)
+    throw new Error(`path traversal blocked: "${storedPath}" resolves to the vault root`)
   }
 
   if (hasHiddenPathSegment(pathFromVaultRoot)) {
-    throw new Error(`hidden path blocked: "${notePath}" targets a hidden file or folder`)
+    throw new Error(hiddenPathBlockedMessage(storedPath))
   }
 
   return resolvedPath
 }
 
-/** Canonical vault-relative form of a note path — prefix guards must run on
- *  this form so path aliases (separator variants, traversal segments) can't
- *  evade them. Throws resolveSafePath's absolute/length/NUL/traversal/hidden
- *  errors for unsafe input. */
+/** Resolves a client's path within the vault with resolveStoredPath's checks,
+ *  after reading every "\" as a folder separator, as Obsidian does. So
+ *  "Projects\Plan.md" names "Projects/Plan.md" for every tool, "\etc\x.md" is
+ *  refused as absolute, and errors quote the path with "/" separators. */
+export const resolveSafePath = (vaultPath: string, clientPath: string): string => {
+  return resolveStoredPath(vaultPath, toForwardSlashes(clientPath))
+}
+
+/** The canonical vault-relative form of a note path, the form prefix guards
+ *  run on.
+ *  - Separator variants and traversal segments collapse as
+ *    toCanonicalVaultPath collapses them, so they can't evade a guard. Letter
+ *    case and Unicode form stay as sent; isProtectedPath case-folds both.
+ *  - Throws resolveSafePath's absolute, length, NUL, traversal and hidden
+ *    errors for unsafe input. */
 export const resolveVaultRelativePath = (params: {
   vaultPath: string
   notePath: string
 }): string => {
-  // The checks run on the input as sent, before toVaultRelativePath: besides
-  // its cost, normalizing drops a segment that ".." cancels, so a NUL in
-  // "a<NUL>/../b.md" would never reach resolveSafePath, which repeats the
-  // checks for its own direct callers.
+  // The checks run on the input as sent, before toCanonicalVaultPath, for two
+  // reasons:
+  // - normalizing is a cost assertPathCanBeResolved exists to bound;
+  // - normalizing drops a segment that ".." cancels, so a NUL in
+  //   "a<NUL>/../b.md" would never reach resolveSafePath.
+  // resolveSafePath repeats the checks on the normalized path, which is where
+  // a "\"-led path such as "\etc\x.md" is refused as absolute.
   assertPathCanBeResolved(params.notePath)
 
-  const normalizedInput = toVaultRelativePath(params.notePath)
+  const normalizedInput = toCanonicalVaultPath(params.notePath)
   // resolveSafePath is called for its safety guards; its absolute result is
   // an intermediate, converted straight back to vault-relative.
   const resolvedPath = resolveSafePath(params.vaultPath, normalizedInput)
-  const relativePath = relative(resolve(params.vaultPath), resolvedPath)
-  return toVaultRelativePath(relativePath)
+  return relative(resolve(params.vaultPath), resolvedPath)
 }
 
 /** Refuses a markdown note where a non-markdown file is expected, the one
@@ -158,18 +180,146 @@ export const assertNotMarkdownNote = (params: { resolvedPath: string; path: stri
   throw new Error(`not a file: "${params.path}" is a markdown note`)
 }
 
+const foldNamesForProtectedCheck = (path: string): string[] => {
+  const names = toPlainSpaces(caseFoldPath(path)).split("/")
+  return names.map((name) => name.trim())
+}
+
+/** True when the path's names start with the folder's and go deeper. */
+const isInsideFolderNames = (params: {
+  pathNames: readonly string[]
+  folderNames: readonly string[]
+}): boolean => {
+  const { pathNames, folderNames } = params
+  const namesAFolder = folderNames.length > 0
+  const isDeeperThanFolder = pathNames.length > folderNames.length
+  const startsWithFolder = folderNames.every((name, index) => pathNames[index] === name)
+  return namesAFolder && isDeeperThanFolder && startsWithFolder
+}
+
+/** The first names that put a folder setting in toCanonicalVaultPath's
+ *  spelling at the vault root ("" or ".") or above it ("../Journal"). Such a
+ *  setting names no folder inside the vault. */
+const ROOT_OR_ABOVE_FIRST_NAMES: ReadonlySet<string> = new Set(["", ".", ".."])
+
+/** True when a folder setting's first name puts it at the vault root or above. */
+const namesRootOrAbove = (folder: string): boolean => {
+  const [firstFolderName = ""] = folder.split("/")
+  return ROOT_OR_ABOVE_FIRST_NAMES.has(firstFolderName)
+}
+
 /** True when the path sits under one of the protected folders (memory, daily
- *  notes). The comparison is case-folded so a case-aliased spelling can't slip
- *  past the guard on a case-insensitive filesystem (macOS/Windows bind
- *  mounts); the path must already be canonical (resolveVaultRelativePath). */
+ *  notes). Both sides are folded the same way, name by name:
+ *  - Letter case is folded, so a case-aliased spelling can't slip past the
+ *    guard on a case-insensitive filesystem (macOS/Windows bind mounts).
+ *  - No-break spaces compare as plain spaces, and whitespace at either end of
+ *    each name is ignored. The env readers trim their settings and every
+ *    reader returns plain spaces, as Obsidian names folders, so a folder whose
+ *    stored name holds either still matches its setting. A sibling whose name
+ *    differs from a protected folder's only in that whitespace is protected too.
+ *  - A setting can carry a whitespace-only name its folder on disk lacks: a
+ *    daily-notes.json folder written as `Journal/ ` names `Journal`. So the
+ *    folder's names are tried as written and again with the empty names
+ *    dropped. The path's names are never dropped, so a file whose last name
+ *    is only whitespace still counts as inside its folder.
+ *  The folders must already be in toCanonicalVaultPath's spelling, from
+ *  vaultFolderName (config.ts) and normalizeFolderSetting (vault-paths.ts).
+ *  The path is the caller's, from resolveVaultRelativePath, or the stored
+ *  names isInsideProtectedFolderEntry joins, where a "\" stays a character
+ *  of its name. A vault-root entry ("" or ".") or one above the root
+ *  ("../Journal") protects nothing. */
 export const isProtectedPath = (params: {
   path: string
   protectedPaths: readonly string[]
 }): boolean => {
-  const foldedPath = caseFoldPath(params.path)
-  return params.protectedPaths
-    .map((folder) => (folder.endsWith("/") ? folder : `${folder}/`))
-    .some((prefix) => foldedPath.startsWith(caseFoldPath(prefix)))
+  const pathNames = foldNamesForProtectedCheck(params.path)
+  const isUnderFolder = (folder: string): boolean => {
+    // - The names below are trimmed, so a vault folder named " ", " ." or " .."
+    //   would match a root or above-root entry, and nothing in that folder
+    //   could be deleted or moved. This return drops such an entry before any
+    //   name is compared.
+    // - The entry's first name is read untrimmed, so an entry naming the vault
+    //   folder " ." still protects it.
+    if (namesRootOrAbove(folder)) return false
+
+    const folderNames = foldNamesForProtectedCheck(folder)
+    const nonEmptyFolderNames = folderNames.filter(Boolean)
+    return (
+      isInsideFolderNames({ pathNames, folderNames }) ||
+      isInsideFolderNames({ pathNames, folderNames: nonEmptyFolderNames })
+    )
+  }
+  return params.protectedPaths.some(isUnderFolder)
+}
+
+/** A folder name with whitespace at either end removed, unless the trimmed
+ *  name is a dot segment ("." or ".."): join would read it as the current or
+ *  parent folder rather than as a folder name, so such a name keeps its
+ *  written spelling. */
+const toTrimmedFolderName = (name: string): string => {
+  const trimmedName = name.trim()
+  const trimsToDotSegment = trimmedName === "." || trimmedName === ".."
+  return trimsToDotSegment ? name : trimmedName
+}
+
+/** A folder setting with each name trimmed (toTrimmedFolderName) and
+ *  whitespace-only names dropped. isProtectedPath matches a setting such as
+ *  `Journal/ ` to the folder this returns, `Journal`. */
+const toTrimmedFolderSetting = (folder: string): string => {
+  return folder.split("/").map(toTrimmedFolderName).filter(Boolean).join("/")
+}
+
+/** True when the stored path sits in a protected folder, judged by the
+ *  entries the path opens. isProtectedPath on the caller's spelling compares
+ *  names, and a mount can open one folder under names its fold keeps apart,
+ *  so delete and move run both checks. This one is true when either holds:
+ *  - The stored names pass isProtectedPath.
+ *  - A folder on the stored path is the entry a protected folder setting
+ *    opens, compared by device and inode.
+ *  For the second:
+ *  - Only the stored path's folders count, never its final segment.
+ *  - Each setting is looked up as written and as toTrimmedFolderSetting
+ *    spells it, because isProtectedPath matches both spellings to one folder.
+ *  - A setting at the vault root or above is skipped, as isProtectedPath
+ *    skips it, and so is a protected folder that does not exist.
+ *  - Both sides come from lstat, so a symlinked folder is compared as the
+ *    link, never as its target. */
+export const isInsideProtectedFolderEntry = async (params: {
+  vaultPath: string
+  storedPath: StoredPath
+  protectedPaths: readonly string[]
+}): Promise<boolean> => {
+  const { names, identities } = params.storedPath
+
+  // A folder can be stored under a name the name check matches to its
+  // setting while no lookup of the setting opens it, so the identity
+  // comparison below would find nothing.
+  if (isProtectedPath({ path: names.join("/"), protectedPaths: params.protectedPaths })) {
+    return true
+  }
+
+  const folderCount = names.length - 1
+  const existingFolderIdentities = identities.slice(0, folderCount)
+
+  if (existingFolderIdentities.length === 0) return false
+
+  const vaultRoot = resolve(params.vaultPath)
+  const settingSpellings = params.protectedPaths.flatMap((folder) => {
+    return [folder, toTrimmedFolderSetting(folder)]
+  })
+  const protectedFolders = [...new Set(settingSpellings)].filter((folder) => {
+    return !namesRootOrAbove(folder)
+  })
+  const protectedIdentitiesOrNull = await Promise.all(
+    protectedFolders.map((folder) => readIdentityOrNull(join(vaultRoot, folder))),
+  )
+  const protectedIdentities = protectedIdentitiesOrNull.filter((identity) => identity !== null)
+  const isProtectedFolderIdentity = (folderIdentity: EntryIdentity): boolean => {
+    return protectedIdentities.some((protectedIdentity) => {
+      return isSameEntry(protectedIdentity, folderIdentity)
+    })
+  }
+  return existingFolderIdentities.some(isProtectedFolderIdentity)
 }
 
 /**
@@ -181,8 +331,10 @@ export const isProtectedPath = (params: {
  * The delete/move that triggered the prune has already succeeded, so a failure
  * to remove a folder (permissions, a race, a vanished dir) is logged and ends
  * the walk rather than thrown — it never fails the tool call. An unsafe `path`
- * throws resolveSafePath's absolute/length/NUL/traversal/hidden error before any folder
- * is touched.
+ * throws resolveStoredPath's absolute/length/NUL/traversal/hidden error before
+ * any folder is touched. `path` is read as a stored name, because the trash
+ * sweeper (trash-sweeper.ts) passes names from .trash/, and a "\" in one must
+ * not move the walk to another folder.
  * Returns the number of folders removed.
  */
 export const pruneEmptyParents = async (
@@ -190,7 +342,7 @@ export const pruneEmptyParents = async (
   logger: Logger,
 ): Promise<number> => {
   const vaultRoot = resolve(params.vaultPath)
-  const start = dirname(resolveSafePath(params.vaultPath, params.path))
+  const start = dirname(resolveStoredPath(params.vaultPath, params.path))
 
   const pruneFrom = async (dir: string, removed: number): Promise<number> => {
     // Stop at the vault root (never remove it) and defend against the
@@ -350,6 +502,27 @@ export const atomicWriteFileExclusive = async (
   }
 }
 
+/** A missing note surfaces as "note not found" with the vault-relative path
+ *  the caller passed. A path that opens a hidden entry is refused before the
+ *  read. A caller that writes holds the note's write lock. */
+export const readExistingNote = async ({
+  vaultPath,
+  fullPath,
+  path,
+}: {
+  vaultPath: string
+  fullPath: string
+  path: string
+}): Promise<string> => {
+  await assertVisibleStoredPath({ vaultPath, fullPath })
+  const content = await readFileOrNull(fullPath)
+
+  if (content === null) {
+    throw new Error(`note not found: "${path}"`)
+  }
+  return content
+}
+
 /** Parses a note an overwrite will merge into. A refused properties block
  *  becomes an OverwriteBlockedError. The tool layer answers it with repair
  *  steps that skip moving the block's text into the body, since the
@@ -387,11 +560,11 @@ const readNote = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   logger.info("read note", { path: params.path })
   return content
 }
@@ -419,6 +592,7 @@ const readNoteOutline = async (
 ): Promise<NoteOutline> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
+  await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
   const [content, fileStats] = await Promise.all([readFileOrNull(fullPath), statOrNull(fullPath)])
 
   if (content === null || fileStats === null) {
@@ -486,11 +660,11 @@ const readNoteSection = async (
 ): Promise<string> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   // A section read returns no properties, so the block is split off without being read
   const lines = splitIntoLines(splitPropertiesBlock(content).body)
   const headings = parseHeadings(lines)
@@ -515,11 +689,11 @@ const readNoteProperties = async (
 ): Promise<Record<string, unknown>> => {
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
-  const content = await readFileOrNull(fullPath)
-
-  if (content === null) {
-    throw new Error(`note not found: "${params.path}"`)
-  }
+  const content = await readExistingNote({
+    vaultPath: params.vaultPath,
+    fullPath,
+    path: params.path,
+  })
   logger.info("read note properties", { path: params.path })
   return parseNote(content).data
 }
@@ -539,6 +713,8 @@ const writeNote = async (
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
+    // The walk runs before mkdir, so a refused path creates no folders
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     await mkdir(dirname(fullPath), { recursive: true })
 
     const existing = await readFileOrNull(fullPath)
@@ -580,11 +756,11 @@ const updateProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    const existing = await readFileOrNull(fullPath)
-
-    if (existing === null) {
-      throw new Error(`note not found: "${params.path}"`)
-    }
+    const existing = await readExistingNote({
+      vaultPath: params.vaultPath,
+      fullPath,
+      path: params.path,
+    })
     const parsed = parseNoteForRewrite(existing)
     const mergedProperties = mergeFrontmatter(parsed.data, params.properties)
     const serialized = stringifyNote(parsed.content, mergedProperties)
@@ -612,11 +788,11 @@ const replaceProperties = async (
   assertPathHasExtension(params.path, ".md")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    const existing = await readFileOrNull(fullPath)
-
-    if (existing === null) {
-      throw new Error(`note not found: "${params.path}"`)
-    }
+    const existing = await readExistingNote({
+      vaultPath: params.vaultPath,
+      fullPath,
+      path: params.path,
+    })
     const serialized = replacePropertiesBlock(existing, params.properties)
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
     logger.info("replaced properties", {
@@ -881,6 +1057,18 @@ const deleteCanonicalPath = async (
   // and so a delete throws while a note move holds this path — the lock fails
   // fast, it never waits.
   return withExclusiveFileLock(fullPath, async () => {
+    // The checks above read the path's spelling. A mount can open a hidden or
+    // protected entry under a spelling they pass, so the entry the path opens
+    // is judged too.
+    const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    const opensProtectedEntry = await isInsideProtectedFolderEntry({
+      vaultPath: params.vaultPath,
+      storedPath,
+      protectedPaths: params.protectedPaths,
+    })
+
+    if (opensProtectedEntry) throw new Error(`cannot delete protected path "${canonicalPath}"`)
+
     // The existence check runs inside the lock, mirroring moveNote, so a
     // missing entry fails with the "not found" error the tool documents
     // instead of Node's ENOENT text. Only a file is deletable: a folder or a
@@ -989,14 +1177,25 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
   })
   assertNotMarkdownNote({ resolvedPath: canonicalPath.toLowerCase(), path: params.path })
 
+  // A mount can open a note under a spelling that does not end in ".md", so
+  // the name the entry is stored under is checked too. The hidden check runs
+  // first, as on every other path, so a spelling that opens a note in a
+  // hidden folder is refused as hidden without saying a note is there.
+  const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
+  const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+  assertNotMarkdownNote({
+    resolvedPath: storedPath.names.join("/").toLowerCase(),
+    path: params.path,
+  })
+
   return deleteCanonicalPath({ ...params, canonicalPath, pathKind: "file" }, logger)
 }
 
 /** Recursively walks the vault (or a folder within it) and returns the sorted
  *  vault-relative paths of every file of the requested kind — "note"
  *  (.md files) or "file" (everything else). The .md extension is the
- *  single definition of that boundary. Follows valid symlinks; hidden
- *  segments (any path part starting with ".") are skipped. */
+ *  single definition of that boundary. Follows valid symlinks; a path with a
+ *  hidden name in any segment is skipped. */
 const listVaultFilePaths = async (
   params: {
     vaultPath: string
@@ -1008,6 +1207,14 @@ const listVaultFilePaths = async (
   const searchRoot = params.folder
     ? resolveSafePath(params.vaultPath, params.folder)
     : resolve(params.vaultPath)
+
+  // The listing below returns the names stored under the folder, and the
+  // filter at the end drops hidden ones, so only the folder the caller named
+  // is walked.
+  if (params.folder) {
+    await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
+  }
+
   const allEntries = await readdirOrNull(searchRoot)
 
   if (!allEntries) return []
@@ -1143,12 +1350,15 @@ const listAssets = async (
  *  files as notes, not bytes. The stat-before-read cap guards memory, and the
  *  read itself goes through a handle with a buffer bounded by that stat plus
  *  one sentinel byte — a file that grows between stat and read (a sync race)
- *  is rejected instead of ballooning memory or serving torn content. */
+ *  is rejected instead of ballooning memory or serving torn content.
+ *  The path is read as a stored name (resolveStoredPath), because
+ *  pdf-extraction-child.ts also passes names from the vault when it indexes
+ *  PDFs; assetOperations.readAssetContent turns a client's "\" into "/" first. */
 const readAsset = async (
   params: { vaultPath: string; path: string; maxBytes: number },
   logger: Logger,
 ): Promise<{ buffer: Buffer; bytes: number; extension: string }> => {
-  const fullPath = resolveSafePath(params.vaultPath, params.path)
+  const fullPath = resolveStoredPath(params.vaultPath, params.path)
 
   // Checked on the resolved path, so a trailing "/" or "/." cannot hide a note
   assertNotMarkdownNote({ resolvedPath: fullPath, path: params.path })
@@ -1206,7 +1416,7 @@ const readAsset = async (
     return {
       buffer,
       bytes: buffer.length,
-      extension: posix.extname(params.path).toLowerCase(),
+      extension: posix.extname(fullPath).toLowerCase(),
     }
   } finally {
     await fileHandle.close()
@@ -1226,7 +1436,7 @@ const statAssets = async (
     // assets is statted in batches rather than all at the same moment
     concurrency: 16,
     mapper: async (assetPath) => {
-      const fileStats = await statOrNull(resolveSafePath(params.vaultPath, assetPath))
+      const fileStats = await statOrNull(resolveStoredPath(params.vaultPath, assetPath))
 
       if (!fileStats) return null
       return { path: assetPath, bytes: fileStats.size }

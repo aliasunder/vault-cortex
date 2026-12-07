@@ -34,6 +34,8 @@ import {
   vaultFs,
   atomicWriteFile,
   atomicWriteFileExclusive,
+  isInsideProtectedFolderEntry,
+  isProtectedPath,
   pruneEmptyParents,
   readTrashFileState,
   resolveSafePath,
@@ -41,7 +43,10 @@ import {
   tempSavePath,
   trashDomainLockKey,
 } from "../vault-filesystem.js"
+import { readStoredPath } from "../stored-path.js"
+import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
+import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,
   parseNote,
@@ -136,6 +141,33 @@ const describeOutputRefusal = (
 }
 
 const FIXED_UUID = "123e4567-e89b-12d3-a456-426614174000"
+
+/** The error Node's fs raises, with every field it sets, so `rejects.toEqual`
+ *  compares the whole error. errno is negative, as libuv reports it, and has
+ *  the same value on Linux and macOS for the codes used here. */
+const nodeFsError = (params: {
+  message: string
+  errno: number
+  code: string
+  syscall: string
+  path: string
+  dest?: string
+}): Error => {
+  const { message, ...fields } = params
+  return Object.assign(new Error(message), fields)
+}
+
+/** The EEXIST that link() raises when the staged temp file's target exists. */
+const linkTargetExistsError = (params: { tmpPath: string; target: string }): Error => {
+  return nodeFsError({
+    message: `EEXIST: file already exists, link '${params.tmpPath}' -> '${params.target}'`,
+    errno: -17,
+    code: "EEXIST",
+    syscall: "link",
+    path: params.tmpPath,
+    dest: params.target,
+  })
+}
 
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
 const NAME_ONE_BYTE_UNDER_LIMIT = `${"n".repeat(251)}.md`
@@ -268,12 +300,11 @@ describe("atomicWriteFileExclusive", () => {
   it("throws EEXIST and leaves existing content untouched when the target exists", async () => {
     const target = join(vault, "taken.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     // The no-clobber guard must not have modified the existing file.
     expect(await readFile(target, "utf8")).toBe("original\n")
   })
@@ -286,11 +317,11 @@ describe("atomicWriteFileExclusive", () => {
   it("leaves no .tmp staging file behind when the target already exists", async () => {
     const target = join(vault, "exists.md")
     await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "body\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
     expect(await readdir(vault)).toEqual(["exists.md"])
   })
 
@@ -308,9 +339,7 @@ describe("atomicWriteFileExclusive", () => {
 
     await expect(
       atomicWriteFileExclusive({ filePath: target, content: "overwrite\n" }, logger),
-    ).rejects.toMatchObject({
-      code: "EEXIST",
-    })
+    ).rejects.toEqual(linkTargetExistsError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }))
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("failed to remove temp file", {
@@ -361,7 +390,15 @@ describe("atomicWriteFileExclusive", () => {
           },
           logger,
         ),
-      ).rejects.toMatchObject({ code: "EEXIST" })
+      ).rejects.toEqual(
+        nodeFsError({
+          message: `EEXIST: file already exists, open '${target}'`,
+          errno: -17,
+          code: "EEXIST",
+          syscall: "open",
+          path: target,
+        }),
+      )
       // The no-clobber guard must not have modified the existing file.
       expect(await readFile(target, "utf8")).toBe("original\n")
     })
@@ -522,6 +559,134 @@ describe("absolute paths", () => {
     await expect(
       listAssets({ vaultPath: vault, folder: `${vault}/notes` }, logger),
     ).rejects.toThrow(new Error(`absolute path blocked: "${vault}/notes" must be vault-relative`))
+  })
+})
+
+describe("a backslash in a caller's path", () => {
+  // Each test that reads or writes also holds a root-level file whose name
+  // carries the backslash literally, so reading "\" as a character instead of
+  // a separator lands on that decoy and the test fails.
+  const writeNestedNoteAndDecoy = async (): Promise<void> => {
+    await mkdir(join(vault, "Projects"))
+    await writeFile(join(vault, "Projects/Plan.md"), "nested", "utf8")
+    await writeFile(join(vault, "Projects\\Plan.md"), "literal decoy", "utf8")
+  }
+
+  it("readNote reads the note the separator spelling names", async () => {
+    await writeNestedNoteAndDecoy()
+
+    const content = await readNote({ vaultPath: vault, path: "Projects\\Plan.md" }, logger)
+
+    expect(content).toBe("nested")
+  })
+
+  it("writeNote writes the note the separator spelling names", async () => {
+    await writeNestedNoteAndDecoy()
+
+    await writeNote(
+      { vaultPath: vault, path: "Projects\\Plan.md", body: "rewritten", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "Projects/Plan.md"), "utf8")).toBe("rewritten\n")
+    expect(await readFile(join(vault, "Projects\\Plan.md"), "utf8")).toBe("literal decoy")
+  })
+
+  it("refuses a hidden folder spelled with backslashes", async () => {
+    // On disk, so the read would succeed if the hidden check missed the folder
+    await mkdir(join(vault, "a/.obsidian"), { recursive: true })
+    await writeFile(join(vault, "a/.obsidian/x.md"), "secret", "utf8")
+
+    await expect(
+      readNote({ vaultPath: vault, path: "a\\.obsidian\\x.md" }, logger),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "a/.obsidian/x.md" targets a hidden file or folder'),
+    )
+  })
+
+  it("refuses a backslash-led path as absolute", async () => {
+    await expect(readNote({ vaultPath: vault, path: "\\etc\\x.md" }, logger)).rejects.toThrow(
+      new Error('absolute path blocked: "/etc/x.md" must be vault-relative'),
+    )
+  })
+
+  it("listNotes lists the folder and glob a separator spelling names", async () => {
+    await mkdir(join(vault, "Projects/Sub"), { recursive: true })
+    await writeFile(join(vault, "Projects/Sub/a.md"), "a", "utf8")
+    await writeFile(join(vault, "Projects/Sub/b.md"), "b", "utf8")
+    await writeFile(join(vault, "Projects/other.md"), "other", "utf8")
+
+    const listed = await listNotes(
+      { vaultPath: vault, folder: "Projects\\Sub", glob: "a.md" },
+      logger,
+    )
+
+    expect(listed).toEqual(["Projects/Sub/a.md"])
+  })
+
+  it("listAssets lists the folder a separator spelling names", async () => {
+    await mkdir(join(vault, "Projects/Sub"), { recursive: true })
+    await writeFile(join(vault, "Projects/Sub/a.png"), "a", "utf8")
+    await writeFile(join(vault, "Projects/b.png"), "b", "utf8")
+
+    const listed = await listAssets({ vaultPath: vault, folder: "Projects\\Sub" }, logger)
+
+    expect(listed).toEqual(["Projects/Sub/a.png"])
+  })
+
+  it("deleteNote with pruning removes the folder the separator spelling names", async () => {
+    await mkdir(join(vault, "Folder"))
+    await writeFile(join(vault, "Folder/only.md"), "body", "utf8")
+
+    const result = await deleteNote(
+      {
+        vaultPath: vault,
+        path: "Folder\\only.md",
+        protectedPaths: [],
+        pruneEmptyFolders: true,
+        trashOption: "none",
+      },
+      logger,
+    )
+
+    expect(result).toEqual({ prunedFolderCount: 1 })
+    expect(await readdir(vault)).toEqual([])
+  })
+})
+
+describe("a backslash in a name read from the vault", () => {
+  // A Linux tool can store "\" inside a name. Each test fails if the function
+  // read that "\" as a separator.
+
+  it("statAssets sizes a listed name whose backslashes would climb out of the vault", async () => {
+    await writeFile(join(vault, "a\\..\\..\\x.png"), "12345", "utf8")
+
+    const statted = await statAssets({ vaultPath: vault, paths: ["a\\..\\..\\x.png"] }, logger)
+
+    expect(statted).toEqual([{ path: "a\\..\\..\\x.png", bytes: 5 }])
+  })
+
+  it("readAsset reads the file whose stored name holds the backslash", async () => {
+    await mkdir(join(vault, "Assets"))
+    await writeFile(join(vault, "Assets/a.png"), "nested", "utf8")
+    await writeFile(join(vault, "Assets\\a.png"), "literal", "utf8")
+
+    const asset = await readAsset(
+      { vaultPath: vault, path: "Assets\\a.png", maxBytes: 1024 },
+      logger,
+    )
+
+    expect(asset).toEqual({ buffer: Buffer.from("literal"), bytes: 7, extension: ".png" })
+  })
+
+  it("pruneEmptyParents starts from the stored name's own folder", async () => {
+    // An empty folder the "\" would name if it were read as a separator
+    await mkdir(join(vault, "a"))
+
+    const pruned = await pruneEmptyParents({ vaultPath: vault, path: "a\\b.md" }, logger)
+
+    expect(pruned).toBe(0)
+    expect(await readdir(vault)).toEqual(["a"])
   })
 })
 
@@ -1102,6 +1267,22 @@ describe("deleteNote", () => {
     await expect(readFile(join(vault, "ok.md"))).rejects.toThrow(/ENOENT/)
   })
 
+  it("allows deletion in a folder whose name starts with a protected folder's name", async () => {
+    await mkdir(join(vault, "Secrets Archive"))
+    await writeFile(join(vault, "Secrets Archive/old.md"), "old", "utf8")
+    await deleteNote(
+      {
+        vaultPath: vault,
+        path: "Secrets Archive/old.md",
+        protectedPaths: ["Secrets"],
+        pruneEmptyFolders: false,
+        trashOption: "system",
+      },
+      logger,
+    )
+    await expect(readFile(join(vault, "Secrets Archive/old.md"))).rejects.toThrow(/ENOENT/)
+  })
+
   it("rejects a non-existent note with a vault-relative note-not-found error", async () => {
     await expect(
       deleteNote(
@@ -1249,8 +1430,68 @@ describe("deleteNote", () => {
     expect(await readFile(join(vault, "About Me/Principles.md"), "utf8")).toBe("protected")
   })
 
+  it("protects a folder whose stored name holds a no-break space", async () => {
+    // The folder readers return "Journal Log" with a plain space, while a
+    // folder created from an earlier setting can hold U+00A0 on disk.
+    const storedFolder = "Journal\u00A0Log"
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "Principles.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/Principles.md`,
+          protectedPaths: ["Journal Log"],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/Principles.md"`))
+    expect(await readFile(join(vault, storedFolder, "Principles.md"), "utf8")).toBe("protected")
+  })
+
+  it.each([
+    {
+      // loadConfig trims "Space End " from the env to "Space End".
+      label: "a stored name ending in a space, set without it",
+      storedFolder: "Space End ",
+      protectedFolder: "Space End",
+    },
+    {
+      // daily-notes.json keeps the spaces in a setting of " Journal ".
+      label: "a setting with edge spaces, stored without them",
+      storedFolder: "Journal",
+      protectedFolder: " Journal ",
+    },
+    {
+      // daily-notes.json keeps " /Journal"; the folder stored under that
+      // spelling (a "Journal" inside a folder named " ") stays protected.
+      label: "a whitespace-only name before it, set and stored the same",
+      storedFolder: " /Journal",
+      protectedFolder: " /Journal",
+    },
+  ])("protects a folder when $label", async ({ storedFolder, protectedFolder }) => {
+    await mkdir(join(vault, storedFolder), { recursive: true })
+    await writeFile(join(vault, storedFolder, "keep.md"), "protected", "utf8")
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: `${storedFolder}/keep.md`,
+          protectedPaths: [protectedFolder],
+          pruneEmptyFolders: false,
+          trashOption: "system",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`cannot delete protected path "${storedFolder}/keep.md"`))
+    expect(await readFile(join(vault, storedFolder, "keep.md"), "utf8")).toBe("protected")
+  })
+
   describe("empty-folder prune", () => {
-    /** True when a folder still exists in the vault — used to assert pruning. */
     const folderExists = async (path: string): Promise<boolean> => {
       try {
         await stat(join(vault, path))
@@ -1260,8 +1501,8 @@ describe("deleteNote", () => {
       }
     }
 
-    const deleteWithPrune = (path: string) =>
-      deleteNote(
+    const deleteWithPrune = (path: string) => {
+      return deleteNote(
         {
           vaultPath: vault,
           path,
@@ -1271,6 +1512,7 @@ describe("deleteNote", () => {
         },
         logger,
       )
+    }
 
     it("leaves the parent folder in place when prune is off (Obsidian default)", async () => {
       await mkdir(join(vault, "Folder"))
@@ -1368,6 +1610,260 @@ describe("deleteNote", () => {
         error: `[Error]: ENOTDIR: not a directory, scandir '${join(vault, "NotADir")}'`,
       })
     })
+  })
+})
+
+describe("isProtectedPath", () => {
+  // The check folds more than letter case. Each extra fold may only widen what
+  // it protects, so every path a case-folded prefix match protects must stay
+  // protected; a fold that narrows the check fails here.
+  it("protects every path that a case-folded prefix match protects", () => {
+    const folders = [
+      "About Me",
+      "Journal",
+      "Area/Journal",
+      " Journal ",
+      "Journal/ ",
+      " /Journal",
+      "Space End ",
+      "Journal Log",
+      " ",
+      ".",
+    ]
+    const paths = [
+      "About Me/x.md",
+      "about me/x.md",
+      "About Me/ ",
+      "About Me/\u00A0",
+      "About Me/ /x.md",
+      "Journal/x.md",
+      "Journal/ ",
+      " /Journal/x.md",
+      "Area/Journal/x.md",
+      " Journal /x.md",
+      "Space End /x.md",
+      "Journal Log/ ",
+      " /x.md",
+      "Other/x.md",
+    ]
+    const isPrefixMatch = (folder: string, path: string): boolean => {
+      return caseFoldPath(path).startsWith(caseFoldPath(`${folder}/`))
+    }
+
+    const narrowed = folders.flatMap((folder) => {
+      const missedPaths = paths.filter((path) => {
+        return isPrefixMatch(folder, path) && !isProtectedPath({ path, protectedPaths: [folder] })
+      })
+      return missedPaths.map((path) => `${folder} -> ${path}`)
+    })
+
+    expect(narrowed).toEqual([])
+  })
+
+  // Each path's first name trims to its entry's first name, so these fail when
+  // the vault-root check runs on trimmed names or is removed.
+  it.each([
+    { label: "an empty vault-root entry", protectedFolder: "", path: " /x.md" },
+    { label: "a dot vault-root entry", protectedFolder: ".", path: " ./x.md" },
+    {
+      label: "an entry above the vault root",
+      protectedFolder: "../Journal",
+      path: " ../Journal/x.md",
+    },
+  ])("protects nothing for $label", ({ protectedFolder, path }) => {
+    expect(isProtectedPath({ path, protectedPaths: [protectedFolder] })).toBe(false)
+  })
+
+  it('protects the folder a setting written as " ../Journal" names', () => {
+    expect(isProtectedPath({ path: " ../Journal/x.md", protectedPaths: [" ../Journal"] })).toBe(
+      true,
+    )
+  })
+
+  it("protects only whitespace-named folders for an entry of whitespace-only names", () => {
+    // daily-notes.json keeps a folder setting of " ". Trimmed, the entry has
+    // no names left, and an entry with no names must not match every path.
+    const paths = [" /x.md", "Other/x.md", "x.md"]
+
+    const protectedResults = paths.map((path) => isProtectedPath({ path, protectedPaths: [" "] }))
+
+    expect(protectedResults).toEqual([true, false, false])
+  })
+
+  it("leaves a file named like a protected folder unprotected", () => {
+    // A case-sensitive filesystem can hold a file "journal" beside the
+    // protected folder "Journal"; only paths below the folder are protected.
+    const paths = ["journal", "Journal/x.md"]
+
+    const protectedResults = paths.map((path) => {
+      return isProtectedPath({ path, protectedPaths: ["Journal"] })
+    })
+
+    expect(protectedResults).toEqual([false, true])
+  })
+})
+
+describe("isInsideProtectedFolderEntry", () => {
+  /** Writes `About Me/keep.md` and `Open/x.md`, with "About Me" protected. */
+  const createProtectedFixtures = async (): Promise<void> => {
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    await mkdir(join(vault, "Open"), { recursive: true })
+    await writeFile(join(vault, "Open", "x.md"), "x", "utf8")
+  }
+
+  const isInsideAboutMe = async (relativePath: string): Promise<boolean> => {
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, relativePath),
+    })
+    return isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["About Me"],
+    })
+  }
+
+  it("matches a path through an unlisted alias of a protected folder", async () => {
+    await createProtectedFixtures()
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+
+    expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
+  })
+
+  it("matches an alias of a protected folder whose setting ends in a whitespace-only name", async () => {
+    await createProtectedFixtures()
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About Me")]]))
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, "alias-of-about-me", "keep.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["About Me/ "],
+    })
+
+    expect(isProtected).toBe(true)
+  })
+
+  it("does not match the vault's own folder through a setting whose first name trims to a step in place", async () => {
+    await createProtectedFixtures()
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, "About Me", "keep.md"),
+    })
+    // isProtectedPath protects only the About Me inside a folder named " ."
+    // for this setting, so the lookup keeps that name as written. The plain
+    // setting shows the same path matches.
+    const settings = [[" ./About Me"], ["About Me"]]
+
+    const protectedResults = await Promise.all(
+      settings.map((protectedPaths) => {
+        return isInsideProtectedFolderEntry({ vaultPath: vault, storedPath, protectedPaths })
+      }),
+    )
+
+    expect(protectedResults).toEqual([false, true])
+  })
+
+  // For each setting, isProtectedPath protects only the Journal inside a
+  // whitespace-padded folder in Archive. The plain setting shows the same path
+  // matches.
+  it.each([
+    { label: "a step up", setting: "Archive/ ../Journal", unrelatedFolder: "Journal" },
+    { label: "a step in place", setting: "Archive/ ./Journal", unrelatedFolder: "Archive/Journal" },
+  ])(
+    "does not match an unrelated folder through a setting name that trims to $label",
+    async ({ setting, unrelatedFolder }) => {
+      await mkdir(join(vault, unrelatedFolder), { recursive: true })
+      await writeFile(join(vault, unrelatedFolder, "plan.md"), "plan", "utf8")
+      const storedPath = await readStoredPath({
+        rootPath: vault,
+        fullPath: join(vault, unrelatedFolder, "plan.md"),
+      })
+      const settings = [[setting], [unrelatedFolder]]
+
+      const protectedResults = await Promise.all(
+        settings.map((protectedPaths) => {
+          return isInsideProtectedFolderEntry({ vaultPath: vault, storedPath, protectedPaths })
+        }),
+      )
+
+      expect(protectedResults).toEqual([false, true])
+    },
+  )
+
+  it("matches an alias of a protected folder whose setting has a name that trims to a step up", async () => {
+    await mkdir(join(vault, "Archive", " ..", "Journal"), { recursive: true })
+    await mkdir(join(vault, "alias-of-journal"), { recursive: true })
+    await writeFile(join(vault, "alias-of-journal", "plan.md"), "plan", "utf8")
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-journal"), join(vault, "Archive", " ..", "Journal")]]),
+    )
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, "alias-of-journal", "plan.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["Archive/ ../Journal"],
+    })
+
+    expect(isProtected).toBe(true)
+  })
+
+  it("matches an alias of a protected folder whose setting mixes a step name with a padded name", async () => {
+    await mkdir(join(vault, "Archive", " ..", "Journal", "Sub"), { recursive: true })
+    await mkdir(join(vault, "alias-of-sub"), { recursive: true })
+    await writeFile(join(vault, "alias-of-sub", "plan.md"), "plan", "utf8")
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-sub"), join(vault, "Archive", " ..", "Journal", "Sub")]]),
+    )
+    const storedPath = await readStoredPath({
+      rootPath: vault,
+      fullPath: join(vault, "alias-of-sub", "plan.md"),
+    })
+
+    const isProtected = await isInsideProtectedFolderEntry({
+      vaultPath: vault,
+      storedPath,
+      protectedPaths: ["Archive/ ../Journal /Sub"],
+    })
+
+    expect(isProtected).toBe(true)
+  })
+
+  it("matches an alias of a protected folder stored under a name only the name check matches to its setting", async () => {
+    // isProtectedPath reads a no-break space as a plain one, but no lookup of
+    // "About Me" opens this folder.
+    await mkdir(join(vault, "About\u00a0Me"), { recursive: true })
+    await writeFile(join(vault, "About\u00a0Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About\u00a0Me")]]))
+
+    expect(await isInsideAboutMe("alias-of-about-me/keep.md")).toBe(true)
+  })
+
+  it("does not match a path in a folder that is not protected", async () => {
+    await createProtectedFixtures()
+
+    expect(await isInsideAboutMe("Open/x.md")).toBe(false)
+  })
+
+  it("does not match a protected folder named as the path's final segment", async () => {
+    await createProtectedFixtures()
+
+    expect(await isInsideAboutMe("About Me")).toBe(false)
+  })
+
+  it("matches no folder on a mount that reports inode 0", async () => {
+    await createProtectedFixtures()
+    stubZeroInodes()
+
+    expect(await isInsideAboutMe("Open/x.md")).toBe(false)
   })
 })
 
@@ -1671,16 +2167,18 @@ describe("readTrashFileState", () => {
   })
 
   it("rejects with lstat's ENOENT when nothing is at the path", async () => {
-    // The sweep reads the error code to tell a missing file from a failed
-    // read. A partial match, because the error also carries a stack trace.
+    // The sweep reads the error code to tell a missing file from a failed read.
     const absentPath = join(vault, "absent.md")
 
-    await expect(readTrashFileState(absentPath)).rejects.toMatchObject({
-      message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
-      code: "ENOENT",
-      syscall: "lstat",
-      path: absentPath,
-    })
+    await expect(readTrashFileState(absentPath)).rejects.toEqual(
+      nodeFsError({
+        message: `ENOENT: no such file or directory, lstat '${absentPath}'`,
+        errno: -2,
+        code: "ENOENT",
+        syscall: "lstat",
+        path: absentPath,
+      }),
+    )
   })
 })
 
@@ -1853,10 +2351,15 @@ describe("deleteNote — trash behavior", () => {
     onTestFinished(() => warnSpy.mockRestore())
     const recordTrashEntry = vi.fn()
     const clearStaleTrashEntry = vi.fn()
-    // The delete path's only lstat call is the identity read on the landed file.
-    vi.mocked(lstat).mockImplementationOnce(async () => {
-      throw new Error("EIO: injected lstat failure")
+    // Only the identity read on the landed file fails; the path walk before
+    // the delete reads the note's own path.
+    const landedPath = join(vault, ".trash", "noident.md")
+    const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      if (String(path) === landedPath) throw new Error("EIO: injected lstat failure")
+      return actualFs.lstat(path, options)
     })
+    onTestFinished(() => vi.mocked(lstat).mockRestore())
 
     const result = await deleteNote(
       {
@@ -3357,14 +3860,13 @@ describe("write size logging", () => {
       logger,
     )
 
-    // The merge ran and logged its own line, so the absence below is not a no-op
+    // The merge's own line is the only info line, so no replace line was logged
+    expect(infoSpy).toHaveBeenCalledTimes(1)
     expect(infoSpy).toHaveBeenCalledWith("updated properties", {
       path: "p.md",
       beforeBytes: 29,
       afterBytes: 44,
     })
-    // Any payload under this message would be wrong, so the match is deliberately open
-    expect(infoSpy).not.toHaveBeenCalledWith("replaced properties", expect.anything())
   })
 })
 
@@ -4035,9 +4537,16 @@ describe("readAsset", () => {
     const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff])
     await writeFile(join(vault, "photo.PNG"), bytes)
     const asset = await readAsset({ vaultPath: vault, path: "photo.PNG", maxBytes: 1024 }, logger)
-    expect(asset.buffer.equals(bytes)).toBe(true)
-    expect(asset.bytes).toBe(6)
-    expect(asset.extension).toBe(".png")
+    expect(asset).toEqual({ buffer: bytes, bytes: 6, extension: ".png" })
+  })
+
+  it("reports the extension of the file read, not of a trailing dot segment", async () => {
+    const bytes = Buffer.from([0x89, 0x50])
+    await writeFile(join(vault, "photo.PNG"), bytes)
+
+    await expect(
+      readAsset({ vaultPath: vault, path: "photo.PNG/.", maxBytes: 1024 }, logger),
+    ).resolves.toEqual({ buffer: bytes, bytes: 2, extension: ".png" })
   })
 
   it("rejects a .md path as not a file", async () => {
@@ -4213,6 +4722,15 @@ describe("hidden paths", () => {
     expect(await readdir(vault)).toEqual([])
   })
 
+  it("writeNote rejects a folder whose first visible character is a dot and creates nothing on disk", async () => {
+    const path = `${String.fromCodePoint(0xfeff)}.probe/new.md`
+
+    await expect(writeNote({ vaultPath: vault, path, body: "# New\n" }, logger)).rejects.toThrow(
+      new Error(`hidden path blocked: "${path}" targets a hidden file or folder`),
+    )
+    expect(await readdir(vault)).toEqual([])
+  })
+
   it("updateProperties rejects a note inside a hidden folder", async () => {
     await createHiddenFixtures()
     await expect(
@@ -4288,5 +4806,245 @@ describe("hidden paths", () => {
     await writeFile(join(vault, "notes", "version.2", "file.md"), "# V2\n", "utf8")
     const note = await readNote({ vaultPath: vault, path: "notes/version.2/file.md" }, logger)
     expect(note).toBe("# V2\n")
+  })
+})
+
+describe("guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with another entry's identity, as a mount that opens one entry under two
+  // spellings would. Nothing exists at an alias for any other call, so an
+  // operation the guard fails to stop ends in a different error.
+  const createAliasedFixtures = async (): Promise<void> => {
+    await mkdir(join(vault, ".trash"), { recursive: true })
+    await writeFile(join(vault, ".trash", "secret.md"), "# Secret\n", "utf8")
+    await mkdir(join(vault, ".obsidian"), { recursive: true })
+    await writeFile(join(vault, ".obsidian", "app.json"), "{}", "utf8")
+    await mkdir(join(vault, "About Me"), { recursive: true })
+    await writeFile(join(vault, "About Me", "keep.md"), "keep", "utf8")
+    await writeFile(join(vault, "About Me", "keep.txt"), "keep", "utf8")
+    await mkdir(join(vault, "Open"), { recursive: true })
+    await writeFile(join(vault, "Open", "note.md"), "note", "utf8")
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        [join(vault, "alias-of-obsidian"), join(vault, ".obsidian")],
+        [join(vault, "alias-of-about-me"), join(vault, "About Me")],
+        [join(vault, "Open", "alias-of-note"), join(vault, "Open", "note.md")],
+      ]),
+    )
+  }
+
+  const hiddenAliasError = (path: string): Error => {
+    return new Error(`hidden path blocked: "${path}" targets a hidden file or folder`)
+  }
+
+  const deleteOptions = (path: string) => {
+    return {
+      vaultPath: vault,
+      path,
+      protectedPaths: ["About Me"],
+      pruneEmptyFolders: false,
+      trashOption: "none" as const,
+    }
+  }
+
+  it("readNote reports a spelling no listed name carries before reading", async () => {
+    await mkdir(join(vault, "Projects"), { recursive: true })
+    await writeFile(join(vault, "Projects", "Plan.md"), "plan", "utf8")
+    stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
+
+    await expect(readNote({ vaultPath: vault, path: "projects/Plan.md" }, logger)).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "projects/Plan.md"), "utf8")
+  })
+
+  it("deleteNote reports a spelling no listed name carries and leaves the note", async () => {
+    await mkdir(join(vault, "Projects"), { recursive: true })
+    await writeFile(join(vault, "Projects", "Plan.md"), "plan", "utf8")
+    stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
+
+    await expect(deleteNote(deleteOptions("projects/Plan.md"), logger)).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await readFile(join(vault, "Projects", "Plan.md"), "utf8")).toBe("plan")
+  })
+
+  it("readNote refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNote({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteOutline refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteOutline({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteSection refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteSection(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", heading: "Secret" },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("readNoteProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      readNoteProperties({ vaultPath: vault, path: "alias-of-trash/secret.md" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("writeNote refuses an alias of a hidden folder and creates nothing", async () => {
+    await createAliasedFixtures()
+    const entriesBefore = await readdir(vault)
+
+    await expect(
+      writeNote({ vaultPath: vault, path: "alias-of-trash/new.md", body: "# New\n" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/new.md"))
+    expect(await readdir(vault)).toEqual(entriesBefore)
+  })
+
+  it("updateProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      updateProperties(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", properties: { a: 1 } },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("replaceProperties refuses an alias of a hidden folder before reading", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      replaceProperties(
+        { vaultPath: vault, path: "alias-of-trash/secret.md", properties: { a: 1 } },
+        logger,
+      ),
+    ).rejects.toThrow(hiddenAliasError("alias-of-trash/secret.md"))
+    expect(readFile).not.toHaveBeenCalledWith(join(vault, "alias-of-trash/secret.md"), "utf8")
+  })
+
+  it("listNotes refuses an alias of a hidden folder before listing it", async () => {
+    await createAliasedFixtures()
+
+    await expect(listNotes({ vaultPath: vault, folder: "alias-of-trash" }, logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash"),
+    )
+    expect(readdir).not.toHaveBeenCalledWith(join(vault, "alias-of-trash"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+  })
+
+  it("listAssets refuses an alias of a hidden folder before listing it", async () => {
+    await createAliasedFixtures()
+
+    await expect(
+      listAssets({ vaultPath: vault, folder: "alias-of-obsidian" }, logger),
+    ).rejects.toThrow(hiddenAliasError("alias-of-obsidian"))
+    expect(readdir).not.toHaveBeenCalledWith(join(vault, "alias-of-obsidian"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+  })
+
+  it("deleteNote refuses an alias of a hidden folder and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteNote(deleteOptions("alias-of-trash/secret.md"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash/secret.md"),
+    )
+    expect(await readFile(join(vault, ".trash", "secret.md"), "utf8")).toBe("# Secret\n")
+  })
+
+  it("deleteAsset refuses an alias of a hidden folder and leaves the file", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("alias-of-obsidian/app.json"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-obsidian/app.json"),
+    )
+    expect(await readFile(join(vault, ".obsidian", "app.json"), "utf8")).toBe("{}")
+  })
+
+  it("deleteNote refuses an alias of a protected folder and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteNote(deleteOptions("alias-of-about-me/keep.md"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
+    )
+    expect(await readFile(join(vault, "About Me", "keep.md"), "utf8")).toBe("keep")
+  })
+
+  it("deleteNote refuses an alias of a protected folder whose stored name differs from its setting and leaves the note", async () => {
+    // isProtectedPath reads a no-break space as a plain one, but no lookup of
+    // "About Me" opens this folder.
+    await mkdir(join(vault, "About\u00a0Me"), { recursive: true })
+    await writeFile(join(vault, "About\u00a0Me", "keep.md"), "keep", "utf8")
+    stubLstatAliases(new Map([[join(vault, "alias-of-about-me"), join(vault, "About\u00a0Me")]]))
+
+    await expect(deleteNote(deleteOptions("alias-of-about-me/keep.md"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.md"'),
+    )
+    expect(await readFile(join(vault, "About\u00a0Me", "keep.md"), "utf8")).toBe("keep")
+  })
+
+  it("deleteAsset refuses an alias of a protected folder and leaves the file", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("alias-of-about-me/keep.txt"), logger)).rejects.toThrow(
+      new Error('cannot delete protected path "alias-of-about-me/keep.txt"'),
+    )
+    expect(await readFile(join(vault, "About Me", "keep.txt"), "utf8")).toBe("keep")
+  })
+
+  it("deleteAsset refuses a spelling of a note in a hidden folder as hidden, not as a note", async () => {
+    await mkdir(join(vault, ".trash"), { recursive: true })
+    await writeFile(join(vault, ".trash", "secret.md"), "# Secret\n", "utf8")
+    // The spelling ends in neither ".md" nor a hidden name, so only the stored
+    // names show that it opens a note inside a hidden folder.
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        // The walk looks each later segment up under the stored folder name
+        [join(vault, ".trash", "secret-note"), join(vault, ".trash", "secret.md")],
+      ]),
+    )
+
+    await expect(deleteAsset(deleteOptions("alias-of-trash/secret-note"), logger)).rejects.toThrow(
+      hiddenAliasError("alias-of-trash/secret-note"),
+    )
+    expect(await readFile(join(vault, ".trash", "secret.md"), "utf8")).toBe("# Secret\n")
+  })
+
+  it("deleteAsset refuses an alias of a note and leaves the note", async () => {
+    await createAliasedFixtures()
+
+    await expect(deleteAsset(deleteOptions("Open/alias-of-note"), logger)).rejects.toThrow(
+      new Error('not a file: "Open/alias-of-note" is a markdown note'),
+    )
+    expect(await readFile(join(vault, "Open", "note.md"), "utf8")).toBe("note")
   })
 })

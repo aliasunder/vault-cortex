@@ -22,6 +22,7 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { fileExists, statOrNull } from "../../../utils/fs.js"
+import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
 import type { Logger } from "../../../logger.js"
 
 // The modules are spy-wrapped so single tests can shape the aliased-path
@@ -168,6 +169,93 @@ describe("moveNote — file relocation", () => {
     expect(await noteExists("Draft.md")).toBe(false)
     expect(await readNote(NAME_ONE_BYTE_UNDER_LIMIT)).toBe("Body.\n")
     expect(await readdir(vault)).toEqual([NAME_ONE_BYTE_UNDER_LIMIT])
+  })
+})
+
+describe("moveNote — a backslash in a backlink source's stored name", () => {
+  // A Linux tool can store "\" inside a name. The source "a\b.md" sits at the
+  // vault root beside a folder note "a/b.md" that does not link to the target,
+  // so reading the "\" as a separator would rewrite or scan the wrong note.
+  const writeLiteralSourceAndDecoy = async (
+    writeFixture: (path: string, content: string) => Promise<void>,
+  ): Promise<void> => {
+    await writeFixture("Target.md", "Target body.\n")
+    await writeFixture("a\\b.md", "See [[Target]].\n")
+    await writeFixture("a/b.md", "Unrelated.\n")
+  }
+
+  it("rewrites the stored name the search index reports as a source", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeLiteralSourceAndDecoy(writeFixture)
+
+    const result = await moveNote({
+      oldPath: "Target.md",
+      newPath: "Moved.md",
+      backlinkSources: ["a\\b.md"],
+    })
+
+    expect(result).toEqual({
+      moved_to: "Moved.md",
+      links_updated: 1,
+      updated_notes: ["a\\b.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("a\\b.md")).toBe("See [[Moved]].\n")
+    expect(await readNote("a/b.md")).toBe("Unrelated.\n")
+  })
+
+  it("finds and rewrites the stored name when the index has not reported it", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeLiteralSourceAndDecoy(writeFixture)
+
+    const result = await moveNote({ oldPath: "Target.md", newPath: "Moved.md" })
+
+    expect(result).toEqual({
+      moved_to: "Moved.md",
+      links_updated: 1,
+      updated_notes: ["a\\b.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("a\\b.md")).toBe("See [[Moved]].\n")
+    expect(await readNote("a/b.md")).toBe("Unrelated.\n")
+  })
+})
+
+describe("moveNote — a backslash in a caller's path", () => {
+  it("moves a note named with the separator spelling of its folder path", async () => {
+    const { writeFixture, moveNote, readNote, noteExists } = setupVault()
+    await writeFixture("Inbox/Draft.md", "Body.\n")
+
+    const result = await moveNote({ oldPath: "Inbox\\Draft.md", newPath: "Done\\Draft.md" })
+
+    expect(result).toEqual({
+      moved_to: "Done/Draft.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await noteExists("Inbox/Draft.md")).toBe(false)
+    expect(await readNote("Done/Draft.md")).toBe("Body.\n")
+  })
+
+  it("prunes the source folder the separator spelling names", async () => {
+    const { writeFixture, moveNote, readNote, folderExists } = setupVault()
+    await writeFixture("Inbox/Draft.md", "Body.\n")
+
+    const result = await moveNote({
+      oldPath: "Inbox\\Draft.md",
+      newPath: "Draft.md",
+      pruneEmptyFolders: true,
+    })
+
+    expect(result).toEqual({
+      moved_to: "Draft.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 1,
+    })
+    expect(await folderExists("Inbox")).toBe(false)
+    expect(await readNote("Draft.md")).toBe("Body.\n")
   })
 })
 
@@ -3079,6 +3167,70 @@ describe("moveNote — guards", () => {
     onTestFinished(() => vi.mocked(statOrNull).mockRestore())
   }
 
+  /** The real stats of a file with inode 0, as some mounts report for every file. */
+  const statWithZeroInode = async (path: string) => {
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const stats = await actualFs.statOrNull(path)
+
+    if (stats) stats.ino = 0
+    return stats
+  }
+
+  it("refuses a case-aliased old path on a mount that reports inode 0", async () => {
+    // Inode 0 cannot show that the listed spelling is the requested note, so
+    // the move keeps the spelling it was sent and the walk refuses it, as the
+    // other tools do.
+    const { vault, writeFixture, moveNote, noteExists } = setupVault()
+    await writeFixture("Projects/todo.md", "content\n")
+    const aliasedFullPath = join(vault, "projects/todo.md")
+    vi.mocked(statOrNull).mockImplementation((path) => {
+      return statWithZeroInode(path === aliasedFullPath ? join(vault, "Projects/todo.md") : path)
+    })
+    onTestFinished(() => vi.mocked(statOrNull).mockRestore())
+    stubZeroInodes(new Map([[join(vault, "projects"), join(vault, "Projects")]]))
+
+    await expect(
+      moveNote({ oldPath: "projects/todo.md", newPath: "Archive/done.md" }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "projects/todo.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await noteExists("Projects/todo.md")).toBe(true)
+    expect(await noteExists("Archive/done.md")).toBe(false)
+  })
+
+  it("refuses a case-only rename onto a distinct note on a mount that reports inode 0", async () => {
+    // A case-sensitive mount can hold "Foo.md" and a different "foo.md"; with
+    // inode 0 on both, only the names tell them apart, so the move must check
+    // the destination instead of renaming over it. "Other.md" stands in for
+    // the distinct "foo.md", which a case-insensitive host cannot hold.
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Other.md", "# Other\n")
+    const destinationFullPath = join(vault, "foo.md")
+    vi.mocked(statOrNull).mockImplementation((path) => {
+      return statWithZeroInode(path === destinationFullPath ? join(vault, "Other.md") : path)
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    vi.mocked(fileExists).mockImplementation((path) => {
+      if (path === destinationFullPath) return Promise.resolve(true)
+      return actualFs.fileExists(path)
+    })
+    onTestFinished(() => {
+      vi.mocked(statOrNull).mockRestore()
+      vi.mocked(fileExists).mockRestore()
+    })
+
+    await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+      new Error('destination exists: "foo.md"'),
+    )
+    expect(await readNote("Foo.md")).toBe("# Foo\n")
+    expect(await readNote("Other.md")).toBe("# Other\n")
+  })
+
   it("performs a case-only rename and rewrites links to the new casing", async () => {
     // The stat probe reports the same inode for both spellings, as a
     // case-insensitive filesystem would; on a case-sensitive filesystem the
@@ -4666,4 +4818,120 @@ describe("moveNote memory on a long backlinking file the index has not read", ()
     },
     60_000,
   )
+})
+
+describe("moveNote — guards on the entry a path opens", () => {
+  // Each alias is a spelling no folder lists, whose lstat the stub answers
+  // with a guarded folder's identity, as a mount that opens one folder under
+  // two spellings would. Nothing exists at an alias for any other call.
+  const setupAliasedVault = async () => {
+    const vaultSetup = setupVault()
+    const { vault, writeFixture } = vaultSetup
+    await writeFixture(".trash/secret.md", "secret\n")
+    await writeFixture("About Me/keep.md", "keep\n")
+    await writeFixture("Open/note.md", "note\n")
+    stubLstatAliases(
+      new Map([
+        [join(vault, "alias-of-trash"), join(vault, ".trash")],
+        [join(vault, "alias-of-about-me"), join(vault, "About Me")],
+      ]),
+    )
+    return vaultSetup
+  }
+
+  it("refuses a source that is an alias of a hidden folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "alias-of-trash/secret.md", newPath: "Open/moved.md" }),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "alias-of-trash/secret.md" targets a hidden file or folder'),
+    )
+    expect(await noteExists(".trash/secret.md")).toBe(true)
+    expect(await noteExists("Open/moved.md")).toBe(false)
+  })
+
+  it("refuses a destination that is an alias of a hidden folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "Open/note.md", newPath: "alias-of-trash/moved.md" }),
+    ).rejects.toThrow(
+      new Error('hidden path blocked: "alias-of-trash/moved.md" targets a hidden file or folder'),
+    )
+    expect(await noteExists("Open/note.md")).toBe(true)
+    expect(await noteExists(".trash/moved.md")).toBe(false)
+  })
+
+  it("reports a source spelling no listed name carries and moves nothing", async () => {
+    const { vault, writeFixture, moveNote, noteExists } = setupVault()
+    await writeFixture("Projects/Plan.md", "plan\n")
+    // An alias, not a case variant: a case-insensitive filesystem opens
+    // "projects/Plan.md" itself, so the move would take the listed spelling
+    // and never reach the walk.
+    stubZeroInodes(new Map([[join(vault, "alias-of-projects"), join(vault, "Projects")]]))
+
+    await expect(
+      moveNote({ oldPath: "alias-of-projects/Plan.md", newPath: "Projects/Moved.md" }),
+    ).rejects.toThrow(
+      new Error(
+        'ENOENT: "alias-of-projects/Plan.md" matches no name its folder lists; use the spelling a listing returns',
+      ),
+    )
+    expect(await noteExists("Projects/Plan.md")).toBe(true)
+    expect(await noteExists("Projects/Moved.md")).toBe(false)
+  })
+
+  it("refuses a source that is an alias of a protected folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "alias-of-about-me/keep.md", newPath: "Open/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move protected path "alias-of-about-me/keep.md"'))
+    expect(await noteExists("About Me/keep.md")).toBe(true)
+    expect(await noteExists("Open/moved.md")).toBe(false)
+  })
+
+  it("refuses a destination that is an alias of a protected folder and moves nothing", async () => {
+    const { moveNote, noteExists } = await setupAliasedVault()
+
+    await expect(
+      moveNote({ oldPath: "Open/note.md", newPath: "alias-of-about-me/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move into protected path "alias-of-about-me/moved.md"'))
+    expect(await noteExists("Open/note.md")).toBe(true)
+    expect(await noteExists("About Me/moved.md")).toBe(false)
+  })
+
+  // isProtectedPath reads a no-break space as a plain one, but no lookup of
+  // "Daily Notes" opens a folder stored under this name.
+  const setupDailyNotesStoredApart = async () => {
+    const vaultSetup = setupVault()
+    const { vault, writeFixture } = vaultSetup
+    await writeFixture("Daily\u00a0Notes/keep.md", "keep\n")
+    await writeFixture("Open/note.md", "note\n")
+    stubLstatAliases(
+      new Map([[join(vault, "alias-of-daily-notes"), join(vault, "Daily\u00a0Notes")]]),
+    )
+    return vaultSetup
+  }
+
+  it("refuses a source in an alias of a protected folder stored under a name its setting does not open", async () => {
+    const { moveNote, noteExists } = await setupDailyNotesStoredApart()
+
+    await expect(
+      moveNote({ oldPath: "alias-of-daily-notes/keep.md", newPath: "Open/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move protected path "alias-of-daily-notes/keep.md"'))
+    expect(await noteExists("Daily\u00a0Notes/keep.md")).toBe(true)
+    expect(await noteExists("Open/moved.md")).toBe(false)
+  })
+
+  it("refuses a destination in an alias of a protected folder stored under a name its setting does not open", async () => {
+    const { moveNote, noteExists } = await setupDailyNotesStoredApart()
+
+    await expect(
+      moveNote({ oldPath: "Open/note.md", newPath: "alias-of-daily-notes/moved.md" }),
+    ).rejects.toThrow(new Error('cannot move into protected path "alias-of-daily-notes/moved.md"'))
+    expect(await noteExists("Open/note.md")).toBe(true)
+    expect(await noteExists("Daily\u00a0Notes/moved.md")).toBe(false)
+  })
 })
