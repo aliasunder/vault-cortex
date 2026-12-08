@@ -1,0 +1,30 @@
+name: PR Title
+
+on:
+  pull_request:
+    # edited covers a changed title. synchronize is here because a required
+    # check has to exist on the pull request's newest commit.
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The job ID is the status check's name.
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # job only checks the title; no git pushes
+
+      - name: Check the title against the release-notes types
+        run: .github/scripts/check-pr-title.sh "$PR_TITLE"
+        env:
+          # Anyone who opens a pull request writes its title, so the title
+          # reaches the shell as a variable and never as part of the command.
+          PR_TITLE: ${{ github.event.pull_request.title }}
