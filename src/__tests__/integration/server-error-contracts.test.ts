@@ -3227,7 +3227,12 @@ describe("letter-case error contracts", () => {
     const retriedMove = await moveData()
 
     expect(refusedMove).toEqual(toolErrorResult("[Error]: concurrent write in progress"))
-    expect(renamed.isError).toBeUndefined()
+    expect(JSON.parse(textContent(renamed))).toEqual({
+      moved_to: "Cased/spec.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
     expect(JSON.parse(textContent(retriedMove))).toEqual({
       moved_to: "Cased/table.csv",
       links_updated: 1,

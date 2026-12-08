@@ -3507,6 +3507,46 @@ describe("vault_move_file handler", () => {
   })
 })
 
+describe("the move tools while another move runs", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  // Each old_path has a "..", so a handler that checks the path as sent does not
+  // see that the rename changes only letter case
+  it.each([
+    { toolName: TOOL_NAMES.VAULT_MOVE_NOTE, oldPath: "Projects/../Plan.md", newPath: "plan.md" },
+    { toolName: TOOL_NAMES.VAULT_MOVE_FILE, oldPath: "assets/../Photo.png", newPath: "photo.png" },
+  ])(
+    "$toolName refuses a case-only rename before it reads the vault",
+    async ({ toolName, oldPath, newPath }) => {
+      const { promise: otherMove, resolve: resolveOtherMove } = Promise.withResolvers<string>()
+      const runningMove = mover.runUnlessLetterCaseRenameOverlaps(
+        { vaultPath: "/test-vault", oldPath: "Solo.md", newPath: "Renamed.md" },
+        () => otherMove,
+      )
+      onTestFinished(async () => {
+        resolveOtherMove("moved")
+        await runningMove
+      })
+      const getBacklinks = vi.fn().mockReturnValue([])
+      const search = stubSearchIndex({ getBacklinks, deleteTrashEntry: vi.fn() })
+      const moveCall = registerWithConfig({}, { search }).find(([name]) => name === toolName)
+
+      if (!moveCall) throw new Error(`${toolName} was not registered`)
+      const [, , moveHandler] = moveCall
+
+      const result = await moveHandler({ old_path: oldPath, new_path: newPath }, mockExtra)
+
+      expect(result).toEqual({
+        content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+        isError: true,
+      })
+      // The vault is listed after this lookup. A list made before the refusal
+      // check could miss a note that a case-only rename has parked in .trash/.
+      expect(getBacklinks).not.toHaveBeenCalled()
+    },
+  )
+})
+
 describe("the link tools refuse a path that is neither a note nor a canvas", () => {
   const mockExtra = { requestId: "test-1", sessionId: "session-1" }
 

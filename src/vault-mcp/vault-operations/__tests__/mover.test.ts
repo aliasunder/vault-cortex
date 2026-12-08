@@ -3349,6 +3349,23 @@ describe("moveNote — guards", () => {
     })
   })
 
+  it("keeps the renamed note's text when its own link is removed during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "Self [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeFixture(".trash/Foo.md", "Links nothing.\n"))
+
+    const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
+
+    expect(await readNote("foo.md")).toBe("Links nothing.\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("keeps an edit a linking note gets during the wait of a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
@@ -6315,7 +6332,11 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
   const startMove = (paths: typeof ORDINARY_MOVE) => {
     const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
     const move = mover.runUnlessLetterCaseRenameOverlaps(paths, () => moveResult)
-    return { move, finish: () => resolveMove("moved") }
+    const finish = (): void => resolveMove("moved")
+    // The running moves are shared by the whole file, so a failed assertion must
+    // not leave this one running
+    onTestFinished(finish)
+    return { move, finish }
   }
 
   it.each([
@@ -6333,6 +6354,13 @@ describe("runUnlessLetterCaseRenameOverlaps", () => {
       label: "a second letter-case rename",
       running: LETTER_CASE_RENAME,
       later: { vaultPath: "/vault", oldPath: "Gamma.md", newPath: "gamma.md" },
+    },
+    {
+      // A Mac's disk holds both names as one file, so the rename waits like one
+      // that changes only letter case
+      label: "a rename of ß to ss during a move",
+      running: ORDINARY_MOVE,
+      later: { vaultPath: "/vault", oldPath: "Maße.md", newPath: "Masse.md" },
     },
   ])("refuses $label, then runs it once the first has ended", async ({ running, later }) => {
     const { move, finish } = startMove(running)
