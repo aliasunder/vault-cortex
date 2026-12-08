@@ -120,16 +120,16 @@ const findOwnLines = (pair: Pair, blockLines: string): OwnLines | undefined => {
   }
 }
 
-/** The comment a property carries on its own lines with the space before it,
- *  `""` when it has none: after a one-line value (`status: draft  # or done`),
+/** The first comment after a property's colon on its own lines, with the space
+ *  before it, or `""`: after a one-line value (`status: draft  # or done`),
  *  after the colon of a list or mapping, or after a block text's `|` or `>`. */
 const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
   const { sep = [], value } = pair.srcToken ?? {}
   const headerTokens = value?.type === "block-scalar" ? value.props : []
   const trailingTokens = value && "end" in value ? (value.end ?? []) : []
   const tokens = [...sep, ...headerTokens, ...trailingTokens]
-  const commentIndex = tokens.findIndex((token) => {
-    return token.type === "comment" && token.offset < ownLines.end
+  const commentIndex = tokens.findIndex(({ type, offset }) => {
+    return type === "comment" && offset > ownLines.colonOffset && offset < ownLines.end
   })
 
   if (commentIndex === -1) return ""
@@ -236,8 +236,12 @@ const editPropertyLines = (params: {
 }
 
 /** Rewrites a block written as one `{…}` mapping, such as JSON properties, with
- *  each property on its own line. Keys and values keep their source text. */
+ *  each property on its own line. Keys, values and the lines around the mapping
+ *  keep their source text. A comment inside the braces, which JSON has none of,
+ *  is dropped. */
 const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
+  if (!map.range) return blockLines
+  const [mapStart, mapEnd] = map.range
   const propertyLines = map.items.map((pair) => {
     const keyRange = isNode(pair.key) ? pair.key.range : undefined
     const valueRange = isNode(pair.value) ? pair.value.range : undefined
@@ -249,9 +253,9 @@ const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
       colon && valueRange ? blockLines.slice(colon.offset + 1, valueRange[1]).trim() : ""
 
     // A value's later lines have to be indented deeper than its key
-    return `${keyText}: ${valueText.replaceAll("\n", "\n  ")}\n`
+    return `${keyText}: ${valueText.replaceAll("\n", "\n  ")}`
   })
-  return `\n${propertyLines.join("")}`
+  return `${blockLines.slice(0, mapStart)}${propertyLines.join("\n")}${blockLines.slice(mapEnd)}`
 }
 
 /** The block's lines with `changes` written into them, or undefined when no
@@ -311,16 +315,17 @@ export const mergePropertiesIntoBlock = (params: {
   const reading = readPropertiesBlock(blockLines.slice(0, -1))
 
   if (reading.status !== "properties") throw reading.error
-
-  // With that line break, a text that keeps its trailing blank lines (`|+`)
-  // reads the same whether or not another property follows it
-  const fullReading = readPropertiesBlock(blockLines)
-  const { data: currentData, document } =
-    fullReading.status === "properties" ? fullReading : reading
-  const changes = findPropertyChanges({ currentData, updates })
+  const changes = findPropertyChanges({ currentData: reading.data, updates })
 
   if (changes.size === 0) return textBeforeBody
 
+  // With that line break, a text that keeps its trailing blank lines (`|+`)
+  // reads the same whether or not another property follows it, so the edited
+  // block can be compared with this reading
+  const fullReading = readPropertiesBlock(blockLines)
+
+  if (fullReading.status !== "properties") throw fullReading.error
+  const { document } = fullReading
   const map = isMap(document.contents) ? document.contents : undefined
 
   for (const pair of map?.items ?? []) {
@@ -330,7 +335,7 @@ export const mergePropertiesIntoBlock = (params: {
     if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)
   }
 
-  const mergedData = mergeFrontmatter(currentData, updates)
+  const mergedData = mergeFrontmatter(fullReading.data, Object.fromEntries(changes))
   const editedLines = findEditThatReadsBack({
     blockLines: map?.flow ? splitFlowMapIntoLines(map, blockLines) : blockLines,
     changes,

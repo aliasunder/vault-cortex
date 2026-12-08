@@ -149,6 +149,12 @@ describe("mergePropertiesIntoBlock", () => {
       mergedLines: "? name\n: b\nlead: 007\n",
     },
     {
+      label: "a comment between a ? key and its colon stays where it is",
+      blockLines: "? name\n# about name\n: a\nlead: 007\n",
+      updates: { name: "b" },
+      mergedLines: "? name\n# about name\n: b\nlead: 007\n",
+    },
+    {
       label: "a block indented as a whole keeps its indentation",
       blockLines: "  lead: 007\n  tags: a # topics\n",
       updates: { tags: ["a"], text: "one\ntwo" },
@@ -220,6 +226,15 @@ describe("mergePropertiesIntoBlock", () => {
     expect(mergeIntoLines(HAND_WRITTEN_LINES, updates)).toBe(`---\n${HAND_WRITTEN_LINES}---\n`)
   })
 
+  it("returns the text unchanged when a last text with trailing blank lines is sent back as it was read", () => {
+    const textBeforeBody = "---\nlead: 007\ntext: |+\n  A\n\n---\n"
+    const { text } = parseNote(textBeforeBody).data
+
+    // Every read leaves out the line break before the closer
+    expect(text).toBe("A\n")
+    expect(mergePropertiesIntoBlock({ textBeforeBody, updates: { text } })).toBe(textBeforeBody)
+  })
+
   it("writes a text of several lines in double quotes when a comment below would join it", () => {
     const blockLines = "meta:\n    old: x\n  # about lead\nlead: 007\n"
 
@@ -245,6 +260,14 @@ describe("mergePropertiesIntoBlock", () => {
           "---",
           "",
         ].join("\n"),
+      )
+    })
+
+    it("keeps the tags and anchors of the values it does not change and the lines around the braces", () => {
+      const blockLines = "# top\n{status: draft, id: !!int 007, base: &b x}\n# bottom\n"
+
+      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
+        "---\n# top\nstatus: review\nid: !!int 007\nbase: &b x\n# bottom\n---\n",
       )
     })
 
@@ -403,7 +426,7 @@ describe("mergePropertiesIntoBlock", () => {
       const newValues = [null, "x", ["p", "q"], 5, "one\ntwo", { n: null }, "", [], "a: b # c"]
       const updatedNames = ["status", "tags", "7", "quoted key", "anchored", "due", "new"]
 
-      for (let i = 0; i < 1000; i += 1) {
+      for (let blockCount = 0; blockCount < 1000; blockCount += 1) {
         const { textBeforeBody, properties, ownLineComments } = generatePropertiesBlock(random)
         const updates = Object.fromEntries(
           updatedNames
@@ -558,7 +581,7 @@ describe("rewritePropertyTexts", () => {
         "[[x #y]]",
       ]
 
-      for (let i = 0; i < 1000; i += 1) {
+      for (let blockCount = 0; blockCount < 1000; blockCount += 1) {
         const { textBeforeBody, ownLineComments } = generatePropertiesBlock(random)
         const newLink = random.pick(newLinks)
         const rewritten = rewritePropertyTexts(textBeforeBody, (text) => {

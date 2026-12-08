@@ -29,11 +29,7 @@ import { mover } from "../mover.js"
 import { links } from "../../obsidian-markdown/links.js"
 import { vaultFs, atomicWriteFile } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
-import {
-  parseNoteForRewrite,
-  UnkeepableOpeningBlockError,
-  UnsupportedPropertiesBlockError,
-} from "../../obsidian-markdown/frontmatter.js"
+import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 import { fileExists, statOrNull } from "../../../utils/fs.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
@@ -3690,10 +3686,7 @@ describe("moveNote — failure safety", () => {
   })
 })
 
-describe("moveNote — properties blocks the server cannot read or keep", () => {
-  const LIST_BLOCK_MESSAGE =
-    "properties block holds a list, not key-value pairs, so rewriting the note would delete it"
-
+describe("moveNote — properties blocks", () => {
   /** Awaits a call that must reject and returns what it rejected with. */
   const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
     try {
@@ -3704,24 +3697,7 @@ describe("moveNote — properties blocks the server cannot read or keep", () => 
     throw new Error("expected the call to reject, but it resolved")
   }
 
-  /** The parts of a properties-block refusal callers rely on, or null when the throw is anything else. */
-  const describeRefusal = (thrown: unknown): { kind: string; message: string } | null => {
-    if (!(thrown instanceof UnsupportedPropertiesBlockError)) return null
-    return { kind: thrown.kind, message: thrown.message }
-  }
-
-  /** The refusal parseNoteForRewrite gives a note's content, or null when a rewrite keeps it. */
-  const describeRewriteRefusal = (content: string): { kind: string; message: string } | null => {
-    try {
-      parseNoteForRewrite(content)
-      return null
-    } catch (error) {
-      return describeRefusal(error)
-    }
-  }
-
-  // Each linking note's body link changes; its block, which a rewrite of the
-  // properties would refuse or reformat, goes back as written
+  // Each linking note's body link changes, and its block goes back as written
   it.each([
     { label: "a list block", block: "---\n- a\n---\n" },
     { label: "a single-value block", block: "---\nJust a paragraph.\n---\n" },
@@ -3882,65 +3858,116 @@ describe("moveNote — properties blocks the server cannot read or keep", () => 
     expect(await readNote("Notes/Two BOMs.md")).toBe(fixtures["Notes/Two BOMs.md"])
   })
 
-  it("aborts when a property link must change in a block that also holds an explicitly tagged value", async () => {
-    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
-    const fixtures = {
-      "Old/Target.md": "Target body\n",
-      "Notes/Tagged.md":
-        '---\ncreated: !!timestamp 2026-01-01\nrelated: "[[Old/Target]]"\n---\nbody\n',
-    }
-    for (const [path, content] of Object.entries(fixtures)) await writeFixture(path, content)
+  /** A block that dumping its parsed values would change on almost every line.
+   *  Two of its values hold the link, and a text that ends the block is one. */
+  const handWrittenBlock = (link: string): string => {
+    return [
+      "---",
+      "# review states",
+      `up: "${link}"  # parent`,
+      "id: 12345678901234567890",
+      "lead: 007",
+      "ver: 1.0",
+      "hex: 0x1F",
+      "created: !!timestamp 2026-01-01",
+      "base: &b [x]",
+      "copy: *b",
+      "folded: >",
+      "  one",
+      "  two",
+      "text: |",
+      `  see ${link}`,
+      "---",
+      "",
+    ].join("\n")
+  }
 
-    const refusal = await captureRejection(
-      moveNote({
-        oldPath: "Old/Target.md",
-        newPath: "New/Target.md",
-        backlinkSources: ["Notes/Tagged.md"],
-      }),
-    )
+  it("changes only the property values that link to a moved note", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Old/Target.md", "Target body\n")
+    await writeFixture("Notes/Linking.md", `${handWrittenBlock("[[Old/Target]]")}body\n`)
 
-    expect(describeRefusal(refusal)).toEqual({
-      kind: "explicit-tag",
-      message:
-        'move aborted: could not rewrite backlink source "Notes/Tagged.md": properties block uses the YAML tag !!timestamp, which rewriting the note would drop. Nothing was written.',
+    const result = await moveNote({
+      oldPath: "Old/Target.md",
+      newPath: "New/Target.md",
+      backlinkSources: ["Notes/Linking.md"],
     })
-    expect(await noteExists("New/Target.md")).toBe(false)
-    expect({
-      "Old/Target.md": await readNote("Old/Target.md"),
-      "Notes/Tagged.md": await readNote("Notes/Tagged.md"),
-    }).toEqual(fixtures)
+
+    expect(result).toEqual({
+      moved_to: "New/Target.md",
+      links_updated: 2,
+      updated_notes: ["Notes/Linking.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Notes/Linking.md")).toBe(`${handWrittenBlock("[[New/Target]]")}body\n`)
+  })
+
+  it("changes only the property values that link to a moved file", async () => {
+    const { writeFixture, moveFile, readNote } = setupVault()
+    await writeFixture("assets/photo.png", "img")
+    await writeFixture("Notes/Linking.md", `${handWrittenBlock("[[assets/photo.png]]")}body\n`)
+
+    const result = await moveFile({
+      oldPath: "assets/photo.png",
+      newPath: "pictures/photo.png",
+      backlinkSources: ["Notes/Linking.md"],
+    })
+
+    expect(result).toEqual({
+      moved_to: "pictures/photo.png",
+      links_updated: 2,
+      updated_notes: ["Notes/Linking.md"],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Notes/Linking.md")).toBe(
+      `${handWrittenBlock("[[pictures/photo.png]]")}body\n`,
+    )
+  })
+
+  it("changes only the relative links in the moved note's own property values", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("assets/photo.png", "img")
+    await writeFixture("Notes/Plan.md", `${handWrittenBlock("[[../assets/photo.png]]")}body\n`)
+
+    const result = await moveNote({ oldPath: "Notes/Plan.md", newPath: "Notes/Sub/Plan.md" })
+
+    expect(result).toEqual({
+      moved_to: "Notes/Sub/Plan.md",
+      links_updated: 2,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readNote("Notes/Sub/Plan.md")).toBe(
+      `${handWrittenBlock("[[../../assets/photo.png]]")}body\n`,
+    )
+  })
+
+  it("counts a property link that two properties share through a YAML alias once", async () => {
+    const { writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Old/Target.md", "Target body\n")
+    await writeFixture("Notes/Linking.md", '---\nup: &up "[[Old/Target]]"\nfrom: *up\n---\nbody\n')
+
+    const result = await moveNote({
+      oldPath: "Old/Target.md",
+      newPath: "New/Target.md",
+      backlinkSources: ["Notes/Linking.md"],
+    })
+
+    expect(result.links_updated).toBe(1)
+    expect(await readNote("Notes/Linking.md")).toBe(
+      '---\nup: &up "[[New/Target]]"\nfrom: *up\n---\nbody\n',
+    )
   })
 
   it.each([
-    {
-      label: "a list block",
-      content: "---\n- a\n- b\n---\nbody\n",
-      rewriteRefusal: { kind: "not-key-value", message: LIST_BLOCK_MESSAGE },
-    },
-    {
-      label: "a single-value block",
-      content: "---\nJust a paragraph.\n---\nbody\n",
-      rewriteRefusal: {
-        kind: "not-key-value",
-        message:
-          "properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
-      },
-    },
-    {
-      label: "an explicitly tagged block",
-      content: "---\nstatus: !done\n---\nbody\n",
-      rewriteRefusal: {
-        kind: "explicit-tag",
-        message: "properties block uses the YAML tag !done, which rewriting the note would drop",
-      },
-    },
+    { label: "a list block", content: "---\n- a\n- b\n---\nbody\n" },
+    { label: "a single-value block", content: "---\nJust a paragraph.\n---\nbody\n" },
+    { label: "an explicitly tagged block", content: "---\nstatus: !done\n---\nbody\n" },
   ])(
     "renames a note holding $label byte-for-byte when it has no links to rewrite",
-    async ({ content, rewriteRefusal }) => {
+    async ({ content }) => {
       const { writeFixture, moveNote, noteExists, readNote } = setupVault()
       await writeFixture("Inbox/Draft.md", content)
-      // A rewrite would refuse this block, so the move must not rewrite the note
-      expect(describeRewriteRefusal(content)).toEqual(rewriteRefusal)
 
       const result = await moveNote({ oldPath: "Inbox/Draft.md", newPath: "Inbox/Spec.md" })
 

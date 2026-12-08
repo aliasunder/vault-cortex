@@ -8,8 +8,8 @@ import {
   findJoinedBodyStartLine,
   joinNoteKeepingBlock,
   parseNote,
-  parseNoteForRewrite,
   parseNoteSkippingUnreadableBlock,
+  readPropertiesBlock,
   splitNoteKeepingBlock,
   splitPropertiesBlock,
   serializePropertiesBlock,
@@ -297,111 +297,56 @@ describe("parseNote", () => {
   })
 })
 
-// ── parseNoteForRewrite ──────────────────────────────────────────
+// ── readPropertiesBlock ──────────────────────────────────────────
 
-describe("parseNoteForRewrite", () => {
+describe("readPropertiesBlock", () => {
+  /** Reads a note's block, which every case here has. */
+  const readNoteBlock = (note: string): ReturnType<typeof readPropertiesBlock> => {
+    const { blockText } = splitPropertiesBlock(note)
+
+    if (blockText === null) throw new Error("expected the note to have a properties block")
+    return readPropertiesBlock(blockText)
+  }
+
   it.each([
-    {
-      label: "a list block",
-      note: "---\n- a\n- b\n---\nbody\n",
-      kind: "not-key-value",
-      message: LIST_MESSAGE,
-    },
-    {
-      label: "a false block",
-      note: "---\nfalse\n---\nbody\n",
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
-    {
-      label: "a zero block",
-      note: "---\n0\n---\nbody\n",
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
-    {
-      label: 'a "" block',
-      note: '---\n""\n---\nbody\n',
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
+    { label: "a list block", note: "---\n- a\n- b\n---\nbody\n", message: LIST_MESSAGE },
+    { label: "a false block", note: "---\nfalse\n---\nbody\n", message: SINGLE_VALUE_MESSAGE },
+    { label: "a zero block", note: "---\n0\n---\nbody\n", message: SINGLE_VALUE_MESSAGE },
+    { label: 'a "" block', note: '---\n""\n---\nbody\n', message: SINGLE_VALUE_MESSAGE },
     {
       label: "a prose block between --- lines",
       note: "---\nJust a paragraph.\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
     {
-      label: "a custom tag",
-      note: "---\nstatus: !done\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !done, which rewriting the note would drop",
-    },
-    {
-      label: "the bare ! tag",
-      note: "---\na: ! 12\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !, which rewriting the note would drop",
-    },
-    {
-      label: "a !!str tag",
-      note: "---\nn: !!str 123\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!str, which rewriting the note would drop",
-    },
-    {
-      label: "a !!float tag",
-      note: "---\nr: !!float 1\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!float, which rewriting the note would drop",
-    },
-    {
-      label: "a !!timestamp tag",
-      note: "---\nq: !!timestamp 2024-01-01\n---\nbody\n",
-      kind: "explicit-tag",
-      message:
-        "properties block uses the YAML tag !!timestamp, which rewriting the note would drop",
-    },
-    {
-      label: "a !!map tag on a list",
-      note: "---\nm: !!map [one, two]\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!map, which rewriting the note would drop",
-    },
-    {
-      label: "two tags, naming the first in the block",
-      note: "---\na: !one x\nb: !two y\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !one, which rewriting the note would drop",
-    },
-    {
-      label: "a tagged list as a list, not a tag",
+      label: "a tagged list",
       note: "---\n!!seq\n- a\n- b\n---\nbody\n",
-      kind: "not-key-value",
       message: LIST_MESSAGE,
     },
     {
-      label: "a tagged single value as a single value, not a tag",
+      label: "a tagged single value",
       note: "---\n!!str hello\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
     {
-      label: "a tagged single value the parser reads as a Date as a single value, not a tag",
+      label: "a tagged single value the parser reads as a Date",
       note: "---\n!!timestamp 2024-01-01\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
-    {
-      label: "unreadable YAML",
-      note: "---\ntitle: [unclosed\n---\nbody\n",
+  ])("reads $label as not key-value", ({ note, message }) => {
+    const reading = readNoteBlock(note)
+
+    if (reading.status !== "not-key-value") throw new Error(`read as ${reading.status}`)
+    expect(describeRefusal(reading.error)).toEqual({ kind: "not-key-value", message })
+  })
+
+  it("reads YAML the parser cannot read as unreadable", () => {
+    const reading = readNoteBlock("---\ntitle: [unclosed\n---\nbody\n")
+
+    if (reading.status !== "unreadable") throw new Error(`read as ${reading.status}`)
+    expect(describeRefusal(reading.error)).toEqual({
       kind: "invalid-yaml",
       message: UNCLOSED_FLOW_MESSAGE,
-    },
-  ])("refuses $label", ({ note, kind, message }) => {
-    expect(describeRefusal(catchThrown(() => parseNoteForRewrite(note)))).toEqual({
-      kind,
-      message,
     })
   })
 
@@ -409,8 +354,8 @@ describe("parseNoteForRewrite", () => {
     { label: "a null block", note: "---\nnull\n---\nbody\n", data: {} },
     { label: "a ~ block", note: "---\n~\n---\nbody\n", data: {} },
     { label: "an empty block", note: "---\n---\nbody\n", data: {} },
+    { label: "an empty CRLF block", note: "---\r\n---\r\nbody\r\n", data: {} },
     { label: "a comment-only block", note: "---\n# a comment\n---\nbody\n", data: {} },
-    { label: "no block", note: "body\n", data: {} },
     {
       label: "a mapping of every implicit scalar type",
       note: "---\na: 1\nb: 2.5\nc: true\nd: null\ne: ~\nf: 2024-01-01\ng: text\nh: [x, y]\nj: {k: v}\n---\nbody\n",
@@ -426,15 +371,12 @@ describe("parseNoteForRewrite", () => {
         j: { k: "v" },
       },
     },
-  ])("accepts $label", ({ note, data }) => {
-    expect(parseNoteForRewrite(note)).toEqual({ data, content: "body\n" })
-  })
+    { label: "a tagged value", note: "---\nn: !!str 123\n---\nbody\n", data: { n: "123" } },
+  ])("reads $label as properties", ({ note, data }) => {
+    const reading = readNoteBlock(note)
 
-  it("accepts an empty CRLF block as no properties", () => {
-    expect(parseNoteForRewrite("---\r\n---\r\nbody\r\n")).toEqual({
-      data: {},
-      content: "body\r\n",
-    })
+    if (reading.status !== "properties") throw new Error(`read as ${reading.status}`)
+    expect(reading.data).toEqual(data)
   })
 })
 
@@ -696,6 +638,7 @@ describe("stringifyNote", () => {
 
   it.each([
     { label: "a valid block", body: "---\ntitle: ok\n---\nbody\n" },
+    { label: "a block with a tagged value", body: "---\na: !!str x\n---\nbody\n" },
     { label: "a CRLF block", body: "---\r\ntitle: ok\r\n---\r\nbody\r\n" },
     {
       label: "a CRLF block ending in a quoted value",
@@ -1010,7 +953,7 @@ describe("joinNoteKeepingBlock", () => {
   it("writes the same note as stringifyNote when the block is already in its serialized form", () => {
     const note = "---\ntitle: Plan\ntags:\n  - a\n  - b\n---\nbody\n"
     const { textBeforeBody, body } = splitNoteKeepingBlock(note)
-    const { data, content } = parseNoteForRewrite(note)
+    const { data, content } = parseNote(note)
 
     expect(joinNoteKeepingBlock({ textBeforeBody, body: `${body}more\n` })).toBe(
       stringifyNote(`${content}more\n`, data),
@@ -1110,7 +1053,6 @@ describe("linear duplicate-key checking", () => {
     const tolerant = parseNoteSkippingUnreadableBlock(note)
     return {
       strict: strictReading(parseNote),
-      rewrite: strictReading(parseNoteForRewrite),
       tolerant: {
         data: tolerant.data,
         content: tolerant.content,
@@ -1172,7 +1114,6 @@ describe("linear duplicate-key checking", () => {
       }
       expect(snapshot(`---\n${yaml}\n---\nbody`)).toEqual({
         strict: { error },
-        rewrite: { error },
         tolerant: { data: {}, content: "body", error },
       })
     },
@@ -1218,7 +1159,6 @@ describe("linear duplicate-key checking", () => {
     }
     expect(snapshot(note)).toEqual({
       strict: { error },
-      rewrite: { error },
       tolerant: { data: {}, content: "body", error },
     })
   })
