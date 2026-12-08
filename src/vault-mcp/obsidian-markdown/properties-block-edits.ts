@@ -7,7 +7,16 @@
  *  - An anchor (`&b`) names a value, and an alias (`*b`) uses that value again. */
 
 import { isDeepStrictEqual } from "node:util"
-import { CST, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
+import {
+  CST,
+  isCollection,
+  isMap,
+  isNode,
+  isPair,
+  isScalar,
+  stringify as stringifyYaml,
+  visit,
+} from "yaml"
 import type { Document, Node, Pair, YAMLMap } from "yaml"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import {
@@ -66,43 +75,17 @@ const assertNoExplicitTag = (nodeOrDocument: Node | Document): void => {
 
 // ── A property's own lines ──────────────────────────────────────
 
-/** The offset just past the last content in `tokens`, or undefined when they hold none. */
-const findContentEnd = (
-  tokens: ReadonlyArray<CST.Token | null | undefined>,
-): number | undefined => {
-  // Tokens are in source order, so the last one with content ends last
-  for (const token of tokens.toReversed()) {
-    const contentEnd = token ? findTokenContentEnd(token) : undefined
-
-    if (contentEnd !== undefined) return contentEnd
+/**
+ * The offset just past a value's last content. A list or a mapping of several
+ * lines ends with its last item's value, because its own range runs on through
+ * the comment and blank lines below it.
+ */
+const findContentEnd = (node: unknown): number | undefined => {
+  if (isCollection(node) && !node.flow) {
+    const lastItem: unknown = node.items.at(-1)
+    return findContentEnd(isPair(lastItem) ? (lastItem.value ?? lastItem.key) : lastItem)
   }
-  return undefined
-}
-
-const findTokenContentEnd = (token: CST.Token): number | undefined => {
-  switch (token.type) {
-    case "block-map":
-    case "block-seq":
-      return findContentEnd(token.items.flatMap(getItemTokens))
-    case "flow-collection":
-      // The closing bracket is in `end`, after every item
-      return findContentEnd(token.end)
-    case "block-scalar":
-      return token.offset + CST.stringify(token).length
-    // These hold no part of a key or a value. A document is never inside one.
-    case "space":
-    case "newline":
-    case "comment":
-    case "document":
-      return undefined
-    default:
-      return token.offset + token.source.length
-  }
-}
-
-/** A mapping or list item's tokens in source order. */
-const getItemTokens = (item: CST.CollectionItem): Array<CST.Token | null | undefined> => {
-  return [...item.start, item.key, ...(item.sep ?? []), item.value]
+  return isNode(node) ? node.range?.[1] : undefined
 }
 
 /** A property's lines in the block, and where its colon is. */
@@ -111,14 +94,11 @@ type OwnLines = { start: number; end: number; colonOffset: number }
 /**
  * Finds the lines a property owns: from the line its key is on to the line its
  * last content is on. Comment and blank lines before and after those belong to
- * the block, and an edit leaves them. The library's own grouping is no guide,
- * because it files the comment below an empty property (`due:`) under it.
- * Undefined for a key with no colon (`? key`).
+ * the block, and an edit leaves them. Undefined for a key with no colon (`? key`).
  */
 const findOwnLines = (pair: Pair, blockLines: string): OwnLines | undefined => {
-  const item = pair.srcToken
-  const colon = item?.sep?.find((token) => token.type === "map-value-ind")
-  const contentEnd = item ? findContentEnd(getItemTokens(item)) : undefined
+  const colon = pair.srcToken?.sep?.find((token) => token.type === "map-value-ind")
+  const contentEnd = findContentEnd(pair.value)
 
   if (!colon || contentEnd === undefined || !isNode(pair.key) || !pair.key.range) return undefined
 

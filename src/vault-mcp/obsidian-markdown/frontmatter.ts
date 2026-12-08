@@ -442,8 +442,7 @@ export const serializePropertiesBlock = (data: object): string => {
 /**
  * Refuses a serialized note whose opening block the server could not read
  * or keep. With no properties to write, the body goes out verbatim, so a
- * body opening with `---` lines becomes the properties block; a block
- * dumped from properties reads back as a mapping and passes.
+ * body opening with `---` lines becomes the properties block.
  */
 const assertOpeningBlockIsKeepable = (serialized: string): void => {
   const { blockText } = splitPropertiesBlock(serialized)
@@ -459,17 +458,9 @@ const assertOpeningBlockIsKeepable = (serialized: string): void => {
   )
 }
 
-/**
- * Serializes a body + frontmatter object into a note string, ending with
- * a newline, and refuses a result whose opening properties block could
- * not be read or kept on the next write.
- */
+/** Serializes a body + frontmatter object into a note string. */
 export const stringifyNote = (body: string, data: object): string => {
-  const bodyWithTrailingNewline = body.endsWith("\n") ? body : `${body}\n`
-  const serialized = `${serializePropertiesBlock(data)}${bodyWithTrailingNewline}`
-
-  assertOpeningBlockIsKeepable(serialized)
-  return serialized
+  return joinNoteKeepingBlock({ textBeforeBody: serializePropertiesBlock(data), body })
 }
 
 /**
@@ -511,9 +502,10 @@ export const splitNoteKeepingBlock = (
 }
 
 /**
- * Joins the text from `splitNoteKeepingBlock` with an edited body, ending the
- * note with a line break as `stringifyNote` does. A note with no properties
- * block is refused when its body would open with a block the server cannot keep.
+ * Joins the text of a properties block, as `splitNoteKeepingBlock` returns it or
+ * `serializePropertiesBlock` writes it, with a body. The note ends with a line
+ * break. A note with no properties block is refused when its body would open
+ * with a block the server cannot keep.
  */
 export const joinNoteKeepingBlock = (params: { textBeforeBody: string; body: string }): string => {
   const { textBeforeBody, body } = params

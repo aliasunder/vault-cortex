@@ -32,8 +32,6 @@ import {
   replacePropertiesBlock,
   splitNoteKeepingBlock,
   splitPropertiesBlock,
-  stringifyNote,
-  mergeFrontmatter,
   UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-edits.js"
@@ -650,12 +648,9 @@ const serializeNote = (
   body: string,
   frontmatter?: Record<string, unknown>,
 ): string => {
-  // A new note or an empty file has no properties to delete, so the merge only
-  // drops the keys the caller set to null rather than writing them as empty
-  // properties
-  if (!existing) return stringifyNote(body, mergeFrontmatter({}, frontmatter ?? {}))
-
-  const { textBeforeBody } = splitNoteKeepingBlock(existing)
+  // A new note has no block, like an empty file, and a merge into no block leaves
+  // out the keys the caller set to null
+  const { textBeforeBody } = splitNoteKeepingBlock(existing ?? "")
 
   if (!frontmatter) return joinNoteKeepingBlock({ textBeforeBody, body })
 
