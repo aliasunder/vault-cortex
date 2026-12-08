@@ -99,8 +99,8 @@ export default $config({
     //
     // CUSTOM_DOMAIN_TRUSTSTORE_URI: the custom domain requires a client
     // certificate signed by an authority in this S3 file. With both set, a CDN
-    // that holds such a certificate is the only way in (DEPLOY.md § Custom
-    // Domain, step 6).
+    // that holds such a certificate is the only way in (DEPLOY.md § Refuse
+    // clients that skip the CDN).
     const gatewayDomain = resolveGatewayDomain({
       customDomain,
       customDomainCertArn,

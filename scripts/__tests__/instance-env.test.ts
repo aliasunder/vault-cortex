@@ -7,13 +7,7 @@ import {
   gatewayApiEndpointQuery,
   resolvePublicUrl,
 } from "../instance-env.js"
-
-/** Whole lines, so an expected line that is commented out no longer matches. */
-const readSstConfigLines = (): string[] => {
-  return readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
-    .split("\n")
-    .map((line) => line.trim())
-}
+import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
 describe("resolvePublicUrl", () => {
   it("returns an explicit PUBLIC_URL without querying the gateway", () => {
@@ -320,15 +314,12 @@ describe("closesPublicPortWithoutOrigin", () => {
     const originUrlRead = 'const originUrl = env("ORIGIN_URL").asString()'
     const bindAddressRead = 'const bindAddress = env("BIND_ADDRESS").asString()'
     const checkCall = "if (closesPublicPortWithoutOrigin({ bindAddress, originUrl })) {"
-    const firstResource = sstConfigLines.findIndex((line) => {
-      return line.includes("new sst.") || line.includes("new aws.")
-    })
 
     expect(sstConfigLines).toContain(originUrlRead)
     expect(sstConfigLines).toContain(bindAddressRead)
     expect(sstConfigLines).toContain(checkCall)
     expect(sstConfigLines.indexOf(bindAddressRead)).toBeLessThan(sstConfigLines.indexOf(checkCall))
-    expect(sstConfigLines.indexOf(checkCall)).toBeLessThan(firstResource)
+    expect(sstConfigLines.indexOf(checkCall)).toBeLessThan(findFirstResourceLine(sstConfigLines))
   })
 })
 

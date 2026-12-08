@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs"
 import { describe, it, expect } from "vitest"
 import { resolveGatewayDomain } from "../gateway-domain.js"
+import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
 const CERT_ARN = "arn:aws:acm:us-east-1:123456789012:certificate/example"
 const TRUSTSTORE_URI = "s3://example-bucket/mcp-client-ca.pem"
@@ -172,13 +172,8 @@ describe("resolveGatewayDomain", () => {
   })
 })
 
-// sst.config.ts cannot be imported into a test, so its use of
-// resolveGatewayDomain is pinned as source. Whole lines are compared, so a
-// commented-out line fails.
 describe("resolveGatewayDomain in sst.config.ts", () => {
-  const sstConfigLines = readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
-    .split("\n")
-    .map((line) => line.trim())
+  const sstConfigLines = readSstConfigLines()
 
   it("receives each deploy setting from its own variable", () => {
     const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
@@ -199,12 +194,9 @@ describe("resolveGatewayDomain in sst.config.ts", () => {
 
   it("runs before any resource, so a refusal changes nothing", () => {
     const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
-    const firstResource = sstConfigLines.findIndex((line) => {
-      return line.includes("new sst.") || line.includes("new aws.")
-    })
 
     expect(callStart).toBeGreaterThan(-1)
-    expect(callStart).toBeLessThan(firstResource)
+    expect(callStart).toBeLessThan(findFirstResourceLine(sstConfigLines))
   })
 
   // Without these lines the settings pass every test above and the gateway
