@@ -189,10 +189,6 @@ this only on a network you trust.
 curl http://localhost:8000/healthz
 # → {"ok":true}
 
-# OAuth discovery (no auth required — root and RFC 9728 path-suffixed forms):
-curl http://localhost:8000/.well-known/oauth-protected-resource
-curl http://localhost:8000/.well-known/oauth-protected-resource/mcp
-
 # Server logs (structured JSON lines):
 npx vault-cortex@latest logs   # set up with the CLI (run from your init directory)
 docker logs vault-cortex       # Compose
@@ -234,17 +230,10 @@ docker compose pull && docker compose up -d
 
 ## Restart
 
-The server runs these startup tasks on every boot:
-
-1. Create memory template files if the memory folder doesn't exist (skipped
-   when `MEMORY_ENABLED=false` or `READONLY_MODE=true`).
-2. Start the file watcher, which holds the changes it sees until step 4.
-3. Rebuild the search index, including any new memory template files.
-4. Apply the changes the watcher held, so search reflects notes added, edited
-   or deleted while the server started.
-
-Restarting the container re-runs this flow. The command is the same for both
-setup methods:
+A restart re-runs the server's startup: it recreates the memory template
+files if the memory folder is missing (skipped when `MEMORY_ENABLED=false` or
+`READONLY_MODE=true`) and rebuilds the search index, including notes changed
+while it started. The command is the same for both setup methods:
 
 ```bash
 docker restart vault-cortex
@@ -337,12 +326,12 @@ For each install:
 ## Windows (Docker Desktop)
 
 Vault Cortex runs in a Linux container, so on Windows it reaches your vault through
-Docker Desktop's WSL2 bridge. Two things need a non-default code path across that
-bridge: live re-indexing (the file watcher's native filesystem events don't cross it)
-and the atomic hard-link write that `vault_move_note` and `vault_write_file` use to
-create a file (hard links aren't supported there). **Setting `WINDOWS_MODE=true`
-handles both** — the watcher switches to polling and that write becomes
-rename-based — so a vault on a `C:\` drive works out of the box:
+Docker Desktop's WSL2 bridge, where two things don't work by default: live
+re-indexing (the file watcher's filesystem events don't cross the bridge) and
+creating files (the hard links the server uses for it aren't supported there).
+**Setting `WINDOWS_MODE=true` handles both** — the watcher switches to polling
+and file creation stops using hard links — so a vault on a `C:\` drive works
+out of the box:
 
 ```bash
 # in .env
@@ -351,8 +340,8 @@ WINDOWS_MODE=true
 ```
 
 `WINDOWS_MODE` is safe to leave on for any Windows setup; reading, search, and other
-writes work with or without it — it only changes how re-indexing and that write are
-done.
+writes work with or without it — it only changes how re-indexing and file creation
+are done.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
 native filesystem events are lighter than polling, and you can leave `WINDOWS_MODE`
@@ -407,11 +396,13 @@ links), for notes and for other files alike:
 - **"Move to system trash" (Obsidian's default)** — the container has no
   system trash, so a deleted note or file moves to the `.trash` folder inside
   your vault, the same fallback Obsidian itself uses when a system trash isn't
-  available. The server removes what it moved there after 30 days. Set
-  `TRASH_RETENTION_DAYS` in `.env` to change the window, or
-  `TRASH_RETENTION_DAYS=none` to keep everything it moved there. Anything you or Obsidian put in `.trash` stays until you
-  empty the folder yourself. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in
-  most Linux file managers shows it.
+  available. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in most
+  Linux file managers shows it.
+  - The server removes what it moved there after 30 days. Set
+    `TRASH_RETENTION_DAYS` in `.env` to change the window, or
+    `TRASH_RETENTION_DAYS=none` to keep everything it moved there.
+  - Anything you or Obsidian put in `.trash` stays until you empty the folder
+    yourself.
 - **"Move to Obsidian trash (.trash folder)"** — a deleted note or file
   moves to the same `.trash` folder and stays there until you empty it,
   exactly as in Obsidian.
@@ -421,35 +412,22 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 
 ## Daily notes
 
-`vault_get_daily_note` finds your daily notes using the folder and date
-format set in Obsidian's Daily notes options, read from
-`.obsidian/daily-notes.json` in your vault folder, so there is nothing to set
-up; changes you make in Obsidian apply on the next call. When **New file
-location** is empty in the Daily notes options, the server follows
-**Default location for new notes** (Settings → Files and links) as Obsidian
-does, with **Same folder as current file** meaning the vault root. When the file is missing or
-unreadable, it uses `Daily Notes` and `YYYY-MM-DD`.
-
-When your daily notes sit in the vault root, or in the **Default location
-for new notes** folder because **New file location** is empty, the
-`PROTECTED_PATHS` default leaves them unprotected and orphan results can list
-them, since protecting or excluding that folder would also cover every other
-note in it.
+`vault_get_daily_note` uses the folder and date format set in Obsidian's
+Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
+there is nothing to set up; a change in Obsidian applies on the next call. When
+**New file location** is empty, the server uses Obsidian's **Default location
+for new notes**, and daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says
+why).
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
-doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
-`Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (same
-tokens as Obsidian's date format setting, such as `YYYY-MM-DD-dddd` or
-`YYYY/MM/DD`), or both, in `.env`. A set value always wins over
-`daily-notes.json`. Apply `.env` edits as the **Changed `.env`?** note under
-[Restart](#restart) says.
-
-A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,
-`wo`), `dd` (2-letter weekday), `d` (weekday number), `e` (locale weekday
-number), `k`/`kk` (hour 1–24), `w` (week number), `Q` (quarter), `Z`/`ZZ`
-(UTC offset), and the localized formats (`L`–`LLLL`, `LT`, `LTS`). If your
-format uses any of them, `vault_get_daily_note` returns an error; change the format in Obsidian or set
-`DAILY_NOTES_FORMAT` to a supported alternative.
+doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
+for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
+such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
+wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
+`e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized formats (`L`–`LLLL`,
+`LT`, `LTS`) are unsupported: `vault_get_daily_note` returns an error, so
+change the format in Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
 ## Configuration
 
@@ -476,7 +454,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                       | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                                                   |
 | `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                       | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                    |
 | `TRASH_RETENTION_DAYS`      | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps it forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                           |
-| `WINDOWS_MODE`              | `false`                                       | On Windows, set `true`: the file watcher switches to polling, and note moves and new files from `vault_write_file` switch to rename-based writes, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                              |
+| `WINDOWS_MODE`              | `false`                                       | On Windows, set `true`: the file watcher switches to polling and file creation stops using hard links, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                                                                         |
 | `MAX_FILE_BYTES`            | `52428800` (50 MiB)                           | Largest file `vault_read_file` reads, in bytes; a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                                                                  |
 | `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                              | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                               |
 | `MAX_PDF_RENDER_PAGES`      | `5`                                           | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                      |
