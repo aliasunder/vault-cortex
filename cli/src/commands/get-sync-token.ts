@@ -2,7 +2,7 @@ import { join } from "node:path"
 
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { withEnvValues } from "../rules/env-edits.js"
+import { applyEnvValues } from "../rules/env-edits.js"
 import { parseEnvValues } from "../rules/env-values.js"
 import { startServerLine } from "../rules/messages.js"
 import { describeInstallFolderProblem, resolveTargetDir } from "../steps/deployment.js"
@@ -95,7 +95,7 @@ const writeSyncToken = async (targetDir: string, deps: GetSyncTokenDeps): Promis
     prompts.error(describeMissingTokenLine({ envFilePath, envContent }))
     return 1
   }
-  envFile.replace(envFilePath, withEnvValues(envContent, { OBSIDIAN_AUTH_TOKEN: token }))
+  envFile.replace(envFilePath, applyEnvValues(envContent, { OBSIDIAN_AUTH_TOKEN: token }))
   prompts.log(`Token written to ${envFilePath}\n\n${startServerLine(targetDir)}`)
   prompts.outro("Done.")
   return 0

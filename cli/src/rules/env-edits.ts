@@ -30,14 +30,14 @@ const activeLinesPattern = (name: string): RegExp => new RegExp(`^${name}=.*$`, 
 const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*$`, "m")
 
 /**
- * Applies chosen values to .env content as a pure text transform: every
- * active line for the var is replaced (docker --env-file gives the last
- * duplicate precedence, so a single-line replace could leave a stale
- * duplicate winning), a commented-out line is uncommented and replaced, and
- * a var with no line at all (a .env predating the setting) is appended —
- * the chosen value must land in the file, never be silently dropped.
+ * Returns the .env text with each new value written into it:
+ * - a variable that is already set gets the new value on every line that sets
+ *   it, because docker --env-file uses the last one;
+ * - a variable with only a commented-out line has that line uncommented;
+ * - a variable with no line, as in a .env older than the setting, is added at
+ *   the end.
  */
-export const withEnvValues = (envContent: string, newValues: Record<string, string>): string => {
+export const applyEnvValues = (envContent: string, newValues: Record<string, string>): string => {
   assertSingleLineEnvValues(newValues)
 
   return Object.entries(newValues).reduce((content, [name, value]) => {
@@ -139,7 +139,7 @@ export const applyPickedSettings = (
   const { envContent } = currentEnv
   const appliedSettings = withPublicUrlOverride({ overrides: pickedSettings, envContent })
   return {
-    envContent: withEnvValues(envContent, appliedSettings),
+    envContent: applyEnvValues(envContent, appliedSettings),
     // An earlier warning is about the port before this edit, so a picked PORT replaces it.
     publicUrlWarning: pickedSettings.PORT
       ? describePublicUrlKeptOnPortChange({ envContent, pickedSettings, appliedSettings })
@@ -183,7 +183,7 @@ export const applyInstanceIdentity = (
   const carriedSettings = identity.carried.PUBLIC_URL
     ? identity.carried
     : withPublicUrlOverride({ overrides: identity.carried, envContent: generatedEnvContent })
-  const carriedEnvContent = withEnvValues(generatedEnvContent, carriedSettings)
+  const carriedEnvContent = applyEnvValues(generatedEnvContent, carriedSettings)
   const { envContent, publicUrlWarning } = applyPickedSettings(
     { envContent: carriedEnvContent },
     identity.chosen,
