@@ -454,6 +454,30 @@ describe("advanceFence", () => {
     })
   })
 
+  it("opens no fence on a line that closes its backticks as inline code", () => {
+    expect(advanceFence("```npm install```", null)).toEqual({
+      openFence: null,
+      isFenceDelimiter: false,
+      lineIsCode: false,
+    })
+  })
+
+  it("opens a tilde fence whose info string holds a backtick", () => {
+    expect(advanceFence("~~~ a`b", null)).toEqual({
+      openFence: fence("~~~"),
+      isFenceDelimiter: true,
+      lineIsCode: true,
+    })
+  })
+
+  it("keeps the fence open for an interior line of inline code", () => {
+    expect(advanceFence("```npm install```", fence("```"))).toEqual({
+      openFence: fence("```"),
+      isFenceDelimiter: false,
+      lineIsCode: true,
+    })
+  })
+
   it("opens a fence indented up to three spaces (CommonMark §4.5)", () => {
     expect(advanceFence("   ```", null)).toEqual({
       openFence: fence("```"),

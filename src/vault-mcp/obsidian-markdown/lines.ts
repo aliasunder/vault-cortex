@@ -232,9 +232,10 @@ const stripBlockquotePrefix = (
 // ── Fenced-code state machine ───────────────────────────────────
 
 /** Matches fenced code block openers: 0-3 spaces indent + 3+ backticks or tildes
- *  (CommonMark §4.5). Applied to the inner content after blockquote markers are
- *  stripped. */
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
+ *  (CommonMark §4.5). No backtick may follow on a backtick fence's line, because
+ *  ```` ```npm install``` ```` on one line is inline code. Applied to the inner
+ *  content after blockquote markers are stripped. */
+const FENCE_OPEN = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/
 
 /** The currently-open fence: its delimiter run (e.g. "```") plus the blockquote
  *  depth it opened at, or null when not inside a fenced code block. A fence
