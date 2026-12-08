@@ -85,7 +85,7 @@ describe("check-pr-title.sh", () => {
     { label: "an unknown type", title: "infra: larger server" },
     { label: "a capitalized type", title: "Feat: file moves" },
     { label: "no space after the colon", title: "feat:file moves" },
-    { label: "shell syntax", title: '$(exit 3) `exit 4` "; exit 5' },
+    { label: "shell syntax in place of the type", title: '$(exit 3) `exit 4` "; exit 5' },
   ])("fails a title with $label and names the accepted types", ({ title }) => {
     expect(checkTitle(title)).toEqual(failureFor(title))
   })
