@@ -226,16 +226,12 @@ The server, and the `:remote` image's setup mode, set these headers:
 - Atomic writes: temp-then-rename — readers never see partial content
 - Per-file mutex: three modes (serializing, fail-fast, multi-file)
   prevent concurrent writes from corrupting each other
-- Properties-block guard: a body or task edit writes the properties block
-  back as written, a property update changes only the properties it is
-  given, and a move changes only the links. A property update refuses a
-  block it cannot merge into (invalid YAML, or a list or a single value
-  instead of key-value properties) and a new value for a property with an
-  explicit YAML tag such as `!!str`. A write that would turn body text into
-  a properties block the server cannot read is refused too, so no write
-  silently drops a block's properties.
-  `vault_update_properties` with `replace: true` replaces the whole block
-  with the properties it is given, and drops its YAML comments
+- Properties-block guard: a write leaves the text of every property it does
+  not change. A property update refuses a block it cannot merge into, and a
+  write that would turn body text into a properties block the server cannot
+  keep is refused, so no write silently drops a block's properties.
+  `vault_update_properties` with `replace: true` replaces the whole block by
+  design, YAML comments included
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so in two-way sync memory bootstrap
   can never race an incoming sync (`pull-only` and `mirror-remote` never
