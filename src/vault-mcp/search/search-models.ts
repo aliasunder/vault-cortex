@@ -32,9 +32,7 @@ export const createSearchModels = async (
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
 
   // Set the cache folder and the pinned commits process-wide, because transformers.js ignores a
-  // per-call cache_dir and revision in two reads:
-  // - pipeline() reading config.json
-  // - pipeline() and AutoTokenizer checking for tokenizer_config.json
+  // per-call cache_dir and revision when AutoTokenizer checks for tokenizer_config.json.
   try {
     const { env } = await import("@huggingface/transformers")
     env.cacheDir = modelCacheDir

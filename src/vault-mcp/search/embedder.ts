@@ -58,26 +58,40 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
   const { model, dimensions, queryPrefix, passagePrefix } = settings
   const vectorSettings: VectorSettings = { model, dimensions, passagePrefix }
 
-  type TransformersPipeline = Awaited<
-    ReturnType<typeof import("@huggingface/transformers").pipeline<"feature-extraction">>
-  >
+  type TransformersModule = typeof import("@huggingface/transformers")
+  type Tokenizer = Awaited<ReturnType<TransformersModule["AutoTokenizer"]["from_pretrained"]>>
+  type LoadedModel = {
+    tokenizer: Tokenizer
+    runModel: Awaited<ReturnType<TransformersModule["AutoModel"]["from_pretrained"]>>
+    meanPooling: TransformersModule["mean_pooling"]
+  }
 
-  let pipelineInstance: TransformersPipeline | null = null
+  // Kept apart from the rest of the model, so a retry after the weights failed to load doesn't
+  // parse the tokenizer again. A multilingual one takes about 100 MB of heap to parse, and the
+  // background pass retries for every note.
+  let loadedTokenizer: Tokenizer | null = null
+  let loadedModel: LoadedModel | null = null
   // Guards against concurrent callers both triggering a model download —
   // the second caller awaits the first's promise instead of loading again.
-  let pipelineLoading: Promise<TransformersPipeline> | null = null
+  let modelLoading: Promise<LoadedModel> | null = null
   // A wrong width fails every call the same way, so only the first is logged as an error.
   let widthMismatchLogged = false
 
-  const getPipeline = async (): Promise<TransformersPipeline> => {
-    if (pipelineInstance) return pipelineInstance
-    if (pipelineLoading) return pipelineLoading
+  const getModel = async (): Promise<LoadedModel> => {
+    if (loadedModel) return loadedModel
+    if (modelLoading) return modelLoading
 
-    pipelineLoading = (async () => {
+    modelLoading = (async () => {
       try {
         const startMs = performance.now()
-        const { pipeline } = await import("@huggingface/transformers")
-        const instance = await pipeline("feature-extraction", model, {
+        const {
+          AutoModel,
+          AutoTokenizer,
+          mean_pooling: meanPooling,
+        } = await import("@huggingface/transformers")
+        const tokenizer = loadedTokenizer ?? (await AutoTokenizer.from_pretrained(model))
+        loadedTokenizer = tokenizer
+        const runModel = await AutoModel.from_pretrained(model, {
           dtype: "q8",
           // Pin ONNX to 1 thread — the default model is too small for
           // intra-op parallelism to offset thread dispatch overhead, and the
@@ -86,8 +100,8 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
         })
         const elapsedMs = Math.round(performance.now() - startMs)
         logger.info("embedding model loaded", { model, elapsedMs })
-        pipelineInstance = instance
-        return instance
+        loadedModel = { tokenizer, runModel, meanPooling }
+        return loadedModel
       } catch (error) {
         logger.warn("embedding model failed to load", {
           model,
@@ -97,12 +111,12 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)
-        pipelineLoading = null
+        modelLoading = null
         throw error
       }
     })()
 
-    return pipelineLoading
+    return modelLoading
   }
 
   /** Names a value's class, or its type when it has no class to name. */
@@ -123,9 +137,7 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
    *  runtime rather than using an `as` cast. */
   const toFloat32Array = (data: unknown): Float32Array => {
     if (data instanceof Float32Array) return data
-    throw new Error(
-      `expected Float32Array from embedding pipeline, got ${describeReceivedType(data)}`,
-    )
+    throw new Error(`expected Float32Array from embedding model, got ${describeReceivedType(data)}`)
   }
 
   /** Compares the whole output with the width, before anything slices it: slicing a wider model's
@@ -151,18 +163,16 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
    *  - Inference runs on the calling thread (onnxruntime-node, one intra-op thread), and the
    *    returned promise settles on a later event-loop turn, so a call holds the thread for one
    *    inference and pending I/O callbacks run between two calls.
-   *  - The tokenizer and model are called directly because calling the pipeline itself takes no
-   *    token limit. */
+   *  - The library's feature-extraction pipeline does the same steps, but takes no token limit. */
   const computeVectors = async (texts: readonly string[]): Promise<Float32Array> => {
-    const pipe = await getPipeline()
-    const { mean_pooling: meanPooling } = await import("@huggingface/transformers")
-    const modelInputs = pipe.tokenizer([...texts], {
+    const { tokenizer, runModel, meanPooling } = await getModel()
+    const modelInputs = tokenizer([...texts], {
       padding: true,
       truncation: true,
       max_length: MAX_INPUT_TOKENS,
     })
-    const outputs = await pipe.model(modelInputs)
-    // The same choice the pipeline makes, since exported models name this output differently
+    const outputs = await runModel(modelInputs)
+    // The choice the library's pipeline makes, since exported models name this output differently
     const tokenVectors = outputs.last_hidden_state ?? outputs.logits ?? outputs.token_embeddings
     const textVectors = meanPooling(tokenVectors, modelInputs.attention_mask).normalize(2, -1)
     const vectorData = toFloat32Array(textVectors.data)

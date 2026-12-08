@@ -26,15 +26,15 @@ const library = vi.hoisted(() => {
   const meanPooling = vi.fn((tokenVectors: { textCount: number }, _attentionMask: unknown) => {
     return { normalize: () => normalize(tokenVectors.textCount) }
   })
-  const pipeline = vi.fn(async (_task: string, _model: string, _options: unknown) => {
-    return { tokenizer, model }
-  })
+  const loadTokenizer = vi.fn(async (_model: string) => tokenizer)
+  const loadWeights = vi.fn(async (_model: string, _options: unknown) => model)
 
-  return { fakeModel, tokenizer, normalize, meanPooling, pipeline }
+  return { fakeModel, tokenizer, normalize, meanPooling, loadTokenizer, loadWeights }
 })
 
 vi.mock("@huggingface/transformers", () => ({
-  pipeline: library.pipeline,
+  AutoTokenizer: { from_pretrained: library.loadTokenizer },
+  AutoModel: { from_pretrained: library.loadWeights },
   mean_pooling: library.meanPooling,
 }))
 
@@ -70,8 +70,8 @@ describe("createEmbedder", () => {
 
       await embedder.embedPassage("trigger load")
 
-      expect(library.pipeline).toHaveBeenCalledTimes(1)
-      expect(library.pipeline).toHaveBeenCalledWith("feature-extraction", "example/e5-model", {
+      expect(library.loadTokenizer).toHaveBeenCalledExactlyOnceWith("example/e5-model")
+      expect(library.loadWeights).toHaveBeenCalledExactlyOnceWith("example/e5-model", {
         dtype: "q8",
         session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
       })
@@ -108,7 +108,7 @@ describe("createEmbedder", () => {
         loggedSource: { model: "example/e5-model", commit: "main" },
       },
     ])("names $label when the load fails", async ({ settings, loggedSource }) => {
-      library.pipeline.mockRejectedValueOnce(new Error("model download failed"))
+      library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
       const embedder = createEmbedder(settings, logger)
@@ -123,8 +123,10 @@ describe("createEmbedder", () => {
       })
     })
 
-    it("retries after a load failure", async () => {
-      library.pipeline.mockRejectedValueOnce(new Error("model download failed"))
+    // Parsing a large tokenizer again for every note of a background pass runs the server out of
+    // memory.
+    it("retries the weights after they fail to load, without loading the tokenizer again", async () => {
+      library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))
       const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
 
       await expect(embedder.embedPassage("test")).rejects.toThrow(
@@ -132,6 +134,29 @@ describe("createEmbedder", () => {
       )
 
       expect(await embedder.embedPassage("retry text")).toEqual(new Float32Array(384).fill(0.1))
+      expect(library.loadWeights).toHaveBeenCalledTimes(2)
+      expect(library.loadTokenizer).toHaveBeenCalledTimes(1)
+    })
+
+    it("retries after the tokenizer fails to load", async () => {
+      library.loadTokenizer.mockRejectedValueOnce(new Error("tokenizer download failed"))
+      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
+
+      await expect(embedder.embedPassage("test")).rejects.toThrow(
+        new Error("tokenizer download failed"),
+      )
+
+      expect(await embedder.embedPassage("retry text")).toEqual(new Float32Array(384).fill(0.1))
+      expect(library.loadTokenizer).toHaveBeenCalledTimes(2)
+    })
+
+    it("loads the model once for concurrent first calls", async () => {
+      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
+
+      await Promise.all([embedder.embedPassage("first"), embedder.embedQuery("second")])
+
+      expect(library.loadTokenizer).toHaveBeenCalledTimes(1)
+      expect(library.loadWeights).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -214,7 +239,8 @@ describe("createEmbedder", () => {
       const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
 
       expect(await embedder.embedPassages([])).toEqual([])
-      expect(library.pipeline).not.toHaveBeenCalled()
+      expect(library.loadTokenizer).not.toHaveBeenCalled()
+      expect(library.loadWeights).not.toHaveBeenCalled()
     })
 
     it("pools over the tokens the tokenizer marked as text, so padding never counts", async () => {
@@ -256,7 +282,7 @@ describe("createEmbedder", () => {
         const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
 
         await expect(embedder.embedPassage("test")).rejects.toThrow(
-          new Error(`expected Float32Array from embedding pipeline, got ${receivedType}`),
+          new Error(`expected Float32Array from embedding model, got ${receivedType}`),
         )
       },
     )

@@ -21,6 +21,17 @@ const PINNED_EMBEDDER_URL =
 const PINNED_RERANKER_URL =
   "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec"
 
+// The smallest tokenizer file the library can load. The embedder loads the tokenizer before the
+// weights, so without one it never requests the weights.
+const TOKENIZER_JSON = JSON.stringify({
+  added_tokens: [],
+  normalizer: null,
+  pre_tokenizer: null,
+  post_processor: null,
+  decoder: null,
+  model: { type: "WordPiece", unk_token: "[UNK]", vocab: { "[UNK]": 0 } },
+})
+
 const LIBRARY_DEFAULT_CACHE_DIR = "/library-default-cache/"
 
 type LibraryFetch = (input: string | URL, init?: RequestInit) => Promise<unknown>
@@ -222,6 +233,7 @@ describe("createSearchModels", () => {
       requestedUrls.add(String(url))
       // The library requests the tokenizer and the weights only after it has read the configs.
       if (String(url).endsWith("config.json")) return Response.json({ model_type: "bert" })
+      if (String(url).endsWith("tokenizer.json")) return new Response(TOKENIZER_JSON)
       return new Response(null, { status: 404 })
     }
     const createSearchModels = await loadCreateSearchModels()
@@ -279,9 +291,10 @@ describe("createSearchModels", () => {
       onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
       for (const model of ["Xenova/bge-small-en-v1.5", "Xenova/ms-marco-MiniLM-L-6-v2"]) {
         await mkdir(join(modelCacheDir, model), { recursive: true })
-        for (const fileName of ["config.json", "tokenizer_config.json", "tokenizer.json"]) {
+        for (const fileName of ["config.json", "tokenizer_config.json"]) {
           await writeFile(join(modelCacheDir, model, fileName), '{"model_type":"bert"}')
         }
+        await writeFile(join(modelCacheDir, model, "tokenizer.json"), TOKENIZER_JSON)
       }
       const searchModelsUrl = new URL("../search-models.ts", import.meta.url).href
       const loggerUrl = new URL("../../../logger.ts", import.meta.url).href
