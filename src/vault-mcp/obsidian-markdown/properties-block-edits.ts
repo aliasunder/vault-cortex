@@ -60,37 +60,41 @@ const assertNoExplicitTag = (nodeOrDocument: Node | Document): void => {
 
 // ── A property's own lines ──────────────────────────────────────
 
-/** The tokens that hold no part of a key or a value. */
-const NON_CONTENT_TOKENS: ReadonlySet<CST.Token["type"]> = new Set(["space", "newline", "comment"])
-
-/** The offset just past the last content in `tokens`, or 0 when they hold none. */
-const findContentEnd = (tokens: ReadonlyArray<CST.Token | null | undefined>): number => {
+/** The offset just past the last content in `tokens`, or undefined when they hold none. */
+const findContentEnd = (
+  tokens: ReadonlyArray<CST.Token | null | undefined>,
+): number | undefined => {
   // Tokens are in source order, so the last one with content ends last
   for (const token of tokens.toReversed()) {
-    const contentEnd = token ? findTokenContentEnd(token) : 0
+    const contentEnd = token ? findTokenContentEnd(token) : undefined
 
-    if (contentEnd > 0) return contentEnd
+    if (contentEnd !== undefined) return contentEnd
   }
-  return 0
+  return undefined
 }
 
-const findTokenContentEnd = (token: CST.Token): number => {
+const findTokenContentEnd = (token: CST.Token): number | undefined => {
   switch (token.type) {
     case "block-map":
     case "block-seq":
-      return findContentEnd(token.items.flatMap(listItemTokens))
+      return findContentEnd(token.items.flatMap(getItemTokens))
     case "flow-collection":
       return findContentEnd(token.end)
     case "block-scalar":
       return token.offset + CST.stringify(token).length
+    // These hold no part of a key or a value. A document is never inside one.
+    case "space":
+    case "newline":
+    case "comment":
+    case "document":
+      return undefined
     default:
-      if (NON_CONTENT_TOKENS.has(token.type) || !("source" in token)) return 0
       return token.offset + token.source.length
   }
 }
 
 /** A mapping or list item's tokens in source order. */
-const listItemTokens = (item: CST.CollectionItem): Array<CST.Token | null | undefined> => {
+const getItemTokens = (item: CST.CollectionItem): Array<CST.Token | null | undefined> => {
   return [...item.start, item.key, ...(item.sep ?? []), item.value]
 }
 
@@ -107,15 +111,15 @@ type OwnLines = { start: number; end: number; colonOffset: number }
 const findOwnLines = (pair: Pair, blockLines: string): OwnLines | undefined => {
   const item = pair.srcToken
   const colon = item?.sep?.find((token) => token.type === "map-value-ind")
+  const contentEnd = item ? findContentEnd(getItemTokens(item)) : undefined
 
-  if (!item || !colon || !isNode(pair.key) || !pair.key.range) return undefined
+  if (!colon || contentEnd === undefined || !isNode(pair.key) || !pair.key.range) return undefined
 
   const keyOffset = pair.key.range[0]
-  const lastContentOffset = findContentEnd(listItemTokens(item)) - 1
   return {
     start: blockLines.lastIndexOf("\n", keyOffset - 1) + 1,
     // Every line ends in a line break. A block text's last content is its own.
-    end: blockLines.indexOf("\n", lastContentOffset) + 1,
+    end: blockLines.indexOf("\n", contentEnd - 1) + 1,
     colonOffset: colon.offset,
   }
 }
@@ -197,14 +201,57 @@ const LEADING_COMMENT_LINES = /^(?:[ \t]*(?:#.*)?\n)+/
 /** Matches the spaces before a comment that has a line of its own. */
 const COMMENT_INDENT = /^[ \t]+(?=#)/gm
 
+/** Dumps one property, with every line after its first indented by `blockIndent`. */
+const dumpProperty = (params: {
+  name: string
+  value: unknown
+  valueStyle: ValueStyle
+  blockIndent: string
+}): string => {
+  const { name, value, valueStyle, blockIndent } = params
+  return stringifyYaml({ [name]: value }, valueStyle).replaceAll(/\n(?=.)/g, `\n${blockIndent}`)
+}
+
+const buildRemovalEdit = (params: {
+  blockLines: string
+  ownLines: OwnLines
+  blockIndent: string
+}): TextEdit => {
+  const { blockLines, ownLines, blockIndent } = params
+  const { start, end } = ownLines
+
+  // An indented comment below the removed lines would become part of a block
+  // text above them, so it moves to the block's own indentation
+  const commentLines = LEADING_COMMENT_LINES.exec(blockLines.slice(end))?.[0] ?? ""
+  const replacement = commentLines.replaceAll(COMMENT_INDENT, blockIndent)
+  return { start, end: end + commentLines.length, replacement }
+}
+
+const buildReplacementEdit = (params: {
+  blockLines: string
+  pair: Pair
+  ownLines: OwnLines
+  newColonAndValue: string
+}): TextEdit => {
+  const { blockLines, pair, ownLines, newColonAndValue } = params
+  const { start, end, colonOffset } = ownLines
+  const keyText = blockLines.slice(start, colonOffset)
+  const comment = findOwnComment(pair, ownLines)
+  const firstLineEnd = newColonAndValue.indexOf("\n")
+  const firstLine = newColonAndValue.slice(0, firstLineEnd)
+  const laterLines = newColonAndValue.slice(firstLineEnd)
+  return { start, end, replacement: `${keyText}${firstLine}${comment}${laterLines}` }
+}
+
 /** Writes `changes` into the block's lines: a changed property in its place, a
- *  new one at the end. */
+ *  new one at the end. Undefined for a block with an alias key, and when
+ *  findOwnLines finds no lines for a changed property. */
 const editPropertyLines = (params: {
   blockLines: string
   document: Document
   changes: PropertyChanges
   valueStyle: ValueStyle
-}): string => {
+}): string | undefined => {
   const { blockLines, document, changes, valueStyle } = params
   const map = isMap(document.contents) ? document.contents : undefined
   const namedPairs = (map?.items ?? []).map((pair) => {
@@ -214,41 +261,34 @@ const editPropertyLines = (params: {
   // A block can be indented as a whole, and every line of a value has to be too
   const mapToken = map?.srcToken
   const blockIndent = " ".repeat(mapToken && "indent" in mapToken ? mapToken.indent : 0)
-  const indentLaterLines = (text: string): string => {
-    return text.replaceAll(/\n(?=.)/g, `\n${blockIndent}`)
-  }
 
-  const edits = namedPairs.flatMap(({ pair, name }): TextEdit[] => {
-    if (name === undefined || !changes.has(name)) return []
+  const edits: TextEdit[] = []
+  for (const { pair, name } of namedPairs) {
+    // findPropertyName gives an alias key no name, so a change to its property
+    // would be added as a second property with that name
+    if (isAlias(pair.key)) return undefined
+    if (name === undefined || !changes.has(name)) continue
     const ownLines = findOwnLines(pair, blockLines)
 
-    if (!ownLines) return []
-    const { start, end, colonOffset } = ownLines
-    const newValue = changes.get(name)
+    if (!ownLines) return undefined
+    const value = changes.get(name)
 
-    if (newValue === null) {
-      // An indented comment below the removed lines would become part of a block
-      // text above them, so it moves to the block's own indentation
-      const commentLines = LEADING_COMMENT_LINES.exec(blockLines.slice(end))?.[0] ?? ""
-      const replacement = commentLines.replaceAll(COMMENT_INDENT, blockIndent)
-      return [{ start, end: end + commentLines.length, replacement }]
+    if (value === null) {
+      edits.push(buildRemovalEdit({ blockLines, ownLines, blockIndent }))
+      continue
     }
 
     // Dumped under a one-letter key, so the text after it starts at the colon
-    const colonAndValue = stringifyYaml({ k: newValue }, valueStyle).slice(1)
-    const firstLineEnd = colonAndValue.indexOf("\n")
-    const firstLine = colonAndValue.slice(0, firstLineEnd)
-    const laterLines = indentLaterLines(colonAndValue.slice(firstLineEnd))
-    const keyText = blockLines.slice(start, colonOffset)
-    const comment = findOwnComment(pair, ownLines)
-    return [{ start, end, replacement: `${keyText}${firstLine}${comment}${laterLines}` }]
-  })
+    const dumpedProperty = dumpProperty({ name: "k", value, valueStyle, blockIndent })
+    const newColonAndValue = dumpedProperty.slice(1)
+    edits.push(buildReplacementEdit({ blockLines, pair, ownLines, newColonAndValue }))
+  }
 
   const existingNames = new Set(namedPairs.map(({ name }) => name))
   const newPropertyLines = [...changes]
     .filter(([name, value]) => value !== null && !existingNames.has(name))
-    .map(([name, value]) => stringifyYaml({ [name]: value }, valueStyle))
-    .map((propertyText) => `${blockIndent}${indentLaterLines(propertyText)}`)
+    .map(([name, value]) => dumpProperty({ name, value, valueStyle, blockIndent }))
+    .map((dumpedProperty) => `${blockIndent}${dumpedProperty}`)
 
   return `${applyTextEdits(blockLines, edits)}${newPropertyLines.join("")}`
 }
@@ -276,8 +316,8 @@ const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
   return `${blockLines.slice(0, mapStart)}${propertyLines.join("\n")}${blockLines.slice(mapEnd)}`
 }
 
-/** The block's lines with `changes` written into them, or undefined when no
- *  style reads back as `mergedData`. */
+/** The block's lines with `changes` written into them, or undefined when
+ *  editPropertyLines cannot write them or no style reads back as `mergedData`. */
 const findEditThatReadsBack = (params: {
   blockLines: string
   changes: PropertyChanges
@@ -289,19 +329,10 @@ const findEditThatReadsBack = (params: {
   if (reading.status !== "properties") return undefined
   const { document } = reading
 
-  // findPropertyName gives an alias key no name, so a change to its property
-  // would be added as a second property with that name
-  if (isMap(document.contents) && document.contents.items.some(({ key }) => isAlias(key))) {
-    return undefined
-  }
-
   for (const valueStyle of VALUE_STYLES) {
-    const editedLines = editPropertyLines({
-      blockLines,
-      document,
-      changes,
-      valueStyle,
-    })
+    const editedLines = editPropertyLines({ blockLines, document, changes, valueStyle })
+
+    if (editedLines === undefined) return undefined
     const editedReading = readPropertiesBlock(editedLines)
     const readsBack =
       editedReading.status === "properties" && isDeepStrictEqual(editedReading.data, mergedData)
@@ -337,20 +368,20 @@ export const mergePropertiesIntoBlock = (params: {
 
   // Read without the line break before the closer, as every read splits it, so
   // a refusal gives the same line and column as a read of the note
-  const reading = readPropertiesBlock(blockLines.slice(0, -1))
+  const noteReading = readPropertiesBlock(blockLines.slice(0, -1))
 
-  if (reading.status !== "properties") throw reading.error
-  const changes = findPropertyChanges({ currentData: reading.data, updates })
+  if (noteReading.status !== "properties") throw noteReading.error
+  const changes = findPropertyChanges({ currentData: noteReading.data, updates })
 
   if (changes.size === 0) return textBeforeBody
 
   // With that line break, a text that keeps its trailing blank lines (`|+`)
   // reads the same whether or not another property follows it, so the edited
   // block can be compared with this reading
-  const fullReading = readPropertiesBlock(blockLines)
+  const baselineReading = readPropertiesBlock(blockLines)
 
-  if (fullReading.status !== "properties") throw fullReading.error
-  const { document } = fullReading
+  if (baselineReading.status !== "properties") throw baselineReading.error
+  const { document } = baselineReading
   const map = isMap(document.contents) ? document.contents : undefined
 
   for (const pair of map?.items ?? []) {
@@ -360,12 +391,9 @@ export const mergePropertiesIntoBlock = (params: {
     if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)
   }
 
-  const mergedData = mergeFrontmatter(fullReading.data, Object.fromEntries(changes))
-  const editedLines = findEditThatReadsBack({
-    blockLines: map?.flow ? splitFlowMapIntoLines(map, blockLines) : blockLines,
-    changes,
-    mergedData,
-  })
+  const mergedData = mergeFrontmatter(baselineReading.data, Object.fromEntries(changes))
+  const linesToEdit = map?.flow ? splitFlowMapIntoLines(map, blockLines) : blockLines
+  const editedLines = findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
 
   if (editedLines === undefined) {
     assertNoExplicitTag(document)
@@ -381,6 +409,10 @@ export const mergePropertiesIntoBlock = (params: {
 
 /** Matches up to a comment that only blank lines come before, capturing its indentation. */
 const NEXT_COMMENT_INDENT = /^(?:[ \t]*\n)*( *)#/
+
+/** How many spaces deeper than its parent CST.setScalarValue indents a block
+ *  text with `afterKey`. The library does not export the number. */
+const AFTER_KEY_INDENT = 2
 
 /**
  * Replaces text values in the block in the text before a note's body, as
@@ -423,7 +455,7 @@ export const rewritePropertyTexts = (
       // The text can have been indented deeper before. A comment below it that is
       // indented at least as far as the new text would become part of it, so the
       // text goes in double quotes.
-      if (srcToken.type === "block-scalar" && commentIndent >= srcToken.indent + 2) {
+      if (srcToken.type === "block-scalar" && commentIndent >= srcToken.indent + AFTER_KEY_INDENT) {
         CST.setScalarValue(srcToken, rewrittenText, { afterKey: true, type: "QUOTE_DOUBLE" })
       }
       edits.push({ start, end, replacement: CST.stringify(srcToken) })

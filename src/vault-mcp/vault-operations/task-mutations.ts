@@ -1630,10 +1630,10 @@ const KANBAN_PLUGIN_LINE = /^kanban-plugin:/m
  *  and no block ids on indented lines. A board whose block is not valid YAML
  *  keeps them, because the plugin reads the note as a board again once the
  *  block is repaired. */
-const isKanbanBoardNote = (params: { fileContent: string; textBeforeBody: string }): boolean => {
-  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(params.fileContent)
+const isKanbanBoardNote = (textBeforeBody: string): boolean => {
+  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(textBeforeBody)
 
-  if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(params.textBeforeBody)
+  if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(textBeforeBody)
   return Boolean(data["kanban-plugin"])
 }
 
@@ -1652,7 +1652,7 @@ const readNoteForTaskEdit = async (params: {
     fileContent,
     textBeforeBody,
     bodyLines: splitIntoLines(body),
-    isKanbanBoard: isKanbanBoardNote({ fileContent, textBeforeBody }),
+    isKanbanBoard: isKanbanBoardNote(textBeforeBody),
     readBodyStartLine: findBodyStartLine(fileContent),
     writtenBodyStartLine: findJoinedBodyStartLine(textBeforeBody),
   }

@@ -628,12 +628,9 @@ const rewritePropertyLinks = (
 
   const rewrittenTextBeforeBody = rewritePropertyTexts(textBeforeBody, (value) => {
     // Frontmatter has no code fences/spans, so every wikilink match is live.
-    const edits = links.matchWikilinks(value).flatMap((linkMatch): TextEdit[] => {
-      const replacement = rewriteWikilinkText(linkMatch.text, rewriteLink)
-
-      if (replacement === null) return []
-      return [{ start: linkMatch.start, end: linkMatch.end, replacement }]
-    })
+    const edits = links
+      .matchWikilinks(value)
+      .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
     linksRewritten += edits.length
     return applyTextEdits(value, edits)
   })
