@@ -19,6 +19,7 @@ import { describe, expect, it, onTestFinished } from "vitest"
 const ALL_SHELL_SCRIPTS = [
   ".claude/hooks/install-deps.sh",
   ".claude/hooks/prepare-command.sh",
+  ".github/scripts/check-pr-title.sh",
   ".github/scripts/generate-cli-notes.sh",
   ".github/scripts/generate-notes.sh",
   ".github/scripts/update-changelog.sh",

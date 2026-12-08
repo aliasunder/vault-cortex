@@ -251,9 +251,26 @@ updating each doc or generated file the change affects.
    npm test && npm run build
    ```
 
-4. **Fill out the PR template** — its checklist repeats step 3
-5. **Required checks must pass** — the `main` ruleset requires all seven;
+4. **Start the PR title with a type** — `type: description` or
+   `type(scope): description`. A squash merge makes the title the commit
+   subject, and the [release notes](#release-process) file each commit by its
+   type, so the `pr-title` check fails a title without one. Pick the type by
+   the PR's main change:
+
+   | Type            | Use it when the PR                                                              |
+   | --------------- | ------------------------------------------------------------------------------- |
+   | `feat` / `fix`  | Adds or repairs something in the server or the CLI                              |
+   | `perf`          | Makes the server or the CLI faster with the same behavior                       |
+   | `refactor`      | Restructures code with the same behavior                                        |
+   | `docs`          | Changes what a reader learns from the documentation                             |
+   | `ci` / `build`  | Changes CI or the AWS setup (`ci`), or how the code or image is built (`build`) |
+   | `test` / `eval` | Changes only tests, or only the search eval                                     |
+   | `chore`         | Does upkeep, such as dependency bumps, agent hooks or dev scripts               |
+
+5. **Fill out the PR template** — its checklist repeats step 3
+6. **Required checks must pass** — the `main` ruleset requires these;
    each blocks the merge and the finding details are in its job log:
+   - `pr-title` — the PR title starts with a type (step 4)
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
      build
    - `cli-smoke (22)` / `cli-smoke (24)` — builds the
@@ -346,6 +363,7 @@ What each release's notes list:
     change only `devDependencies` or `overrides` in the root `package.json`,
     and in `package-lock.json` only packages marked `"dev": true`
   - Claude Code hook changes (commit scope `hooks`)
+  - test changes (commit type `test`)
   - commits that change only these files:
     - `AGENTS.md` and `CHANGELOG.md`
     - dotfiles at the repository root, such as `.gitignore` and

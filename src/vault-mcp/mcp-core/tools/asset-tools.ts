@@ -120,6 +120,16 @@ export const registerAssetTools = ({
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
 
+  // Each remedy in this module names its tool only while that tool is served,
+  // and keeps a remedy that needs no tool otherwise. readFileNotFoundRemedy
+  // and fileNotFoundRemedy differ only in their tools' established wording.
+  const readMarkdownNoteRemedy = isToolEnabled("vault_read_note")
+    ? "read notes with vault_read_note"
+    : "ask the vault's owner for the note's text"
+  const readFileNotFoundRemedy = isToolEnabled("vault_list_files")
+    ? "discover valid paths via vault_list_files"
+    : "check the path's spelling and letter case"
+
   registerTool(
     TOOL_NAMES.VAULT_READ_FILE,
     {
@@ -141,8 +151,8 @@ Parameters:
 Behavior: A paged window comes back with \\n line endings and no trailing newline, preceded by a metadata line stating the window, the total line count, and where to continue ("data.csv — lines 51–100 of 400 (continue with start_line: 101)"); an unpaged read of a text file returns the file byte-exact.
 
 Errors:
-- "not a file: … is a markdown note" — the path ends in .md${whenToolEnabledText("vault_read_note", "; read notes with vault_read_note")}
-- "file not found" — no file exists at that path (a folder is not a file)${whenToolEnabledText("vault_list_files", "; discover valid paths via vault_list_files")}
+- "not a file: … is a markdown note" — the path ends in .md; ${readMarkdownNoteRemedy}
+- "file not found" — no file exists at that path (a folder is not a file); ${readFileNotFoundRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "file too large" — the file exceeds the file-size cap (MAX_FILE_BYTES, default 50 MiB), which the server's operator can raise
 - "text output too large" — a text file, canvas, or PDF renders past the text output cap; page it with start_line and limit, or reduce limit when a single window overflows
@@ -252,6 +262,10 @@ Returns: by file type:
     },
   )
 
+  const writeMarkdownNoteRemedy = isToolEnabled("vault_write_note")
+    ? "write notes with vault_write_note"
+    : "ask the vault's owner to write it in Obsidian"
+
   registerTool(
     TOOL_NAMES.VAULT_WRITE_FILE,
     {
@@ -267,7 +281,7 @@ Behavior: content is saved as given, encoded as UTF-8. An overwrite keeps no cop
 
 Errors:
 - "file already exists" — set overwrite: true to replace it
-- "not a file: … is a markdown note" — the path ends in .md${whenToolEnabledText("vault_write_note", "; write notes with vault_write_note")}
+- "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
 - "cannot write … as text" — the path names an image or a PDF; save it outside the server
 - "cannot write file …: that path is not a file" — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
@@ -346,9 +360,7 @@ Returns: "Wrote <path>".`,
         returns: `Confirmation message naming the outcome — "Deleted <path>" for permanent removal, "Moved <path> to trash (<.trash/ path>)" when the file landed in .trash/.`,
       }
   const protectedPathsText = describeProtectedPaths({ config, whenToolEnabledText })
-  // Each remedy names its tool only while that tool is served, and keeps a
-  // remedy that needs no tool otherwise.
-  const markdownNoteRemedy = isToolEnabled("vault_delete_note")
+  const deleteMarkdownNoteRemedy = isToolEnabled("vault_delete_note")
     ? "delete a note with vault_delete_note, and ask the vault's owner to delete a .MD file in Obsidian"
     : "ask the vault's owner to delete it in Obsidian"
   const fileNotFoundRemedy = isToolEnabled("vault_list_files")
@@ -374,7 +386,7 @@ Parameters:
 
 Errors:
 - "cannot delete protected path" — the path sits under a protected folder; ask the vault's owner to delete the file in Obsidian
-- "not a file: … is a markdown note" — the path ends in .md in any letter case; ${markdownNoteRemedy}
+- "not a file: … is a markdown note" — the path ends in .md in any letter case; ${deleteMarkdownNoteRemedy}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write to this file is in flight; retry
 - "file not found: …" — no file exists at that path (a folder is not a file); ${fileNotFoundRemedy}${deleteFileText.trashMoveErrorEntries}
@@ -426,7 +438,6 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
     },
   )
 
-  // Each remedy names its tool only while that tool is served.
   const moveNoteRouting = whenToolEnabledText(
     "vault_move_note",
     " For .md notes use vault_move_note.",
