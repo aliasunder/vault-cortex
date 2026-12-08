@@ -120,10 +120,10 @@ A module's folder is decided by **what it depends on**, not just its topic:
   - **Line walks:** `lines.ts` is the single home of the
     [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
     fence state machine and of the `%%` comment rule.
-    - Headings, tasks and memory entries call `findLineKinds` or
-      `advanceLineState`.
-    - Links call `classifyLines`, which ignores comments, because Obsidian
-      stores the links inside them.
+    - Code that reads headings, tasks or memory entries calls `findLineKinds`
+      or `advanceLineState`.
+    - Code that reads links calls `classifyLines`, which tracks fences only,
+      because Obsidian also stores the links inside comments.
     - Two readers find comments on their own: body tags in
       `obsidian-remark-parser.ts`, and embedding text in `plaintext.ts`.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
