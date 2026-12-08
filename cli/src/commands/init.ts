@@ -5,13 +5,7 @@ import { envFile, type EnvWriteStatus } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { validateVaultPath } from "../adapters/vault.js"
-import {
-  applyInstanceIdentity,
-  applyOptionalSettings,
-  describeStrandedCarriedPublicUrl,
-  describeStrandedPublicUrl,
-  withPublicUrlOverride,
-} from "../rules/env-edits.js"
+import { applyInstanceIdentity, applyPickedSettings } from "../rules/env-edits.js"
 import { buildLocalEnv, buildRemoteEnv } from "../rules/env-templates.js"
 import {
   detectMode,
@@ -358,31 +352,26 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   // user asked for a full re-run — the answers land in the regenerated file
   // when they overwrite at the conflict prompt (keeping it discards them,
   // which the write report states). In-place edits stay configure's job.
-  const templateEnvContent = buildLocalEnv({ mcpAuthToken: token, vaultPath })
-  const generatedEnvContent = applyInstanceIdentity(templateEnvContent, identityResult.identity)
-  const optionalOverrides = flags.yes
+  const identityEnv = applyInstanceIdentity(
+    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
+    identityResult.identity,
+  )
+  const pickedSettings = flags.yes
     ? {}
     : await askOptionalSettings(
         {
           mode: "local",
-          envContent: generatedEnvContent,
+          envContent: identityEnv.envContent,
           portsInUse: identityResult.portsInUse,
         },
         prompts,
       )
-  const appliedOverrides = withPublicUrlOverride({
-    overrides: optionalOverrides,
-    envContent: generatedEnvContent,
-  })
-  const envContent = applyOptionalSettings(generatedEnvContent, appliedOverrides)
-  // Both checks give the same warning, so it prints once. Only a local re-run
-  // carries its PUBLIC_URL, so the remote flow has no carried check.
-  const publicUrlWarning =
-    describeStrandedPublicUrl({
-      envContent: generatedEnvContent,
-      pickedOverrides: optionalOverrides,
-      appliedOverrides,
-    }) ?? describeStrandedCarriedPublicUrl(templateEnvContent, identityResult.identity)
+  const pickedEnv = applyPickedSettings(identityEnv.envContent, pickedSettings)
+  const { envContent } = pickedEnv
+  // Both steps warn about the same PUBLIC_URL, so one warning prints: the
+  // picked port's, which is the port the install ends up on. Only a local
+  // re-run carries its PUBLIC_URL, so the remote flow has no identity warning.
+  const publicUrlWarning = pickedEnv.publicUrlWarning ?? identityEnv.publicUrlWarning
 
   // Conflict policy: an identical existing .env is skipped silently; a
   // differing one prompts (default keep). --yes never overwrites — a
@@ -486,7 +475,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   // .env passed the re-init guard — a consented re-run gets the full setup,
   // chooser included (see the local flow's comment for the overwrite/keep
   // semantics).
-  const generatedEnvContent = applyInstanceIdentity(
+  const identityEnv = applyInstanceIdentity(
     buildRemoteEnv({
       mcpAuthToken: token,
       publicUrl,
@@ -496,20 +485,18 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     }),
     identityResult.identity,
   )
-  const optionalOverrides = await askOptionalSettings(
-    { mode: "remote", envContent: generatedEnvContent, portsInUse: identityResult.portsInUse },
+  const pickedSettings = await askOptionalSettings(
+    {
+      mode: "remote",
+      envContent: identityEnv.envContent,
+      portsInUse: identityResult.portsInUse,
+    },
     prompts,
   )
-  const appliedOverrides = withPublicUrlOverride({
-    overrides: optionalOverrides,
-    envContent: generatedEnvContent,
-  })
-  const envContent = applyOptionalSettings(generatedEnvContent, appliedOverrides)
-  const publicUrlWarning = describeStrandedPublicUrl({
-    envContent: generatedEnvContent,
-    pickedOverrides: optionalOverrides,
-    appliedOverrides,
-  })
+  const { envContent, publicUrlWarning } = applyPickedSettings(
+    identityEnv.envContent,
+    pickedSettings,
+  )
   const writeStatus = await envFile.write({ targetDir, envContent }, confirmOverwrite(prompts))
   reportEnvWrite({ targetDir, writeStatus }, prompts)
 

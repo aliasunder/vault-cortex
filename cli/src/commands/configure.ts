@@ -1,11 +1,7 @@
 import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import {
-  applyOptionalSettings,
-  describeStrandedPublicUrl,
-  withPublicUrlOverride,
-} from "../rules/env-edits.js"
+import { applyPickedSettings } from "../rules/env-edits.js"
 import { buildSettingsSavedWithoutRuntimeMessage, vaultCortexCommand } from "../rules/messages.js"
 import { portsOfOtherContainers } from "../rules/ports.js"
 import { containerStart } from "../steps/container-start.js"
@@ -45,9 +41,9 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
     daemonStatus === "running" ? docker.publishedHostPorts() : [],
     instanceName,
   )
-  const pickedOverrides = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
+  const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 
-  if (Object.keys(pickedOverrides).length === 0) {
+  if (Object.keys(pickedSettings).length === 0) {
     // Nothing picked in the chooser and every pick kept both end here. A kept
     // pick has already logged its own "Kept the current value" or "Left unset"
     // line, so this message must not contradict it.
@@ -59,21 +55,11 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   // The .env may have been edited while the prompts were open, so it is read
   // again and the new settings apply on top of what it holds now.
   const currentEnvContent = envFile.read(envFilePath) ?? envContent
-  const overrides = withPublicUrlOverride({
-    overrides: pickedOverrides,
-    envContent: currentEnvContent,
-  })
-  const changedNames = Object.keys(overrides)
-  envFile.replace(envFilePath, applyOptionalSettings(currentEnvContent, overrides))
-  prompts.log(`Updated ${changedNames.join(", ")} in ${targetDir}/.env.`)
+  const editedEnv = applyPickedSettings(currentEnvContent, pickedSettings)
+  envFile.replace(envFilePath, editedEnv.envContent)
+  prompts.log(`Updated ${editedEnv.changedNames.join(", ")} in ${targetDir}/.env.`)
 
-  const publicUrlWarning = describeStrandedPublicUrl({
-    envContent: currentEnvContent,
-    pickedOverrides,
-    appliedOverrides: overrides,
-  })
-
-  if (publicUrlWarning) prompts.warn(publicUrlWarning)
+  if (editedEnv.publicUrlWarning) prompts.warn(editedEnv.publicUrlWarning)
 
   const restartCommand = vaultCortexCommand("restart", targetDir)
   const restartHint = `Apply the new settings with: ${restartCommand}`

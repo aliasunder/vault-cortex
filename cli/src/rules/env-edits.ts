@@ -90,81 +90,92 @@ export const withPublicUrlOverride = (params: {
  * withPublicUrlOverride never rewrites a custom URL, so it may still name
  * the old port. Returns undefined when there is nothing to warn about.
  */
-export const describeStrandedPublicUrl = (params: {
+const describeStrandedPublicUrl = (params: {
   envContent: string
-  pickedOverrides: Record<string, string>
-  appliedOverrides: Record<string, string>
+  pickedSettings: Record<string, string>
+  appliedSettings: Record<string, string>
 }): string | undefined => {
-  const { envContent, pickedOverrides, appliedOverrides } = params
+  const { envContent, pickedSettings, appliedSettings } = params
   const envValues = parseEnvValues(envContent)
   const currentPublicUrl = readEnvValue(envValues, "PUBLIC_URL")
 
   // Picking PORT and accepting its pre-filled current value changes nothing.
   const currentPort = readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
-  const portChanged = Boolean(pickedOverrides.PORT) && pickedOverrides.PORT !== currentPort
+  const portChanged = Boolean(pickedSettings.PORT) && pickedSettings.PORT !== currentPort
 
-  if (!portChanged || appliedOverrides.PUBLIC_URL || !currentPublicUrl) return undefined
+  if (!portChanged || appliedSettings.PUBLIC_URL || !currentPublicUrl) return undefined
   // A localhost URL that already names the new port still reaches the server.
-  const publicUrlNamesNewPort = currentPublicUrl === `http://localhost:${pickedOverrides.PORT}`
+  const publicUrlNamesNewPort = currentPublicUrl === `http://localhost:${pickedSettings.PORT}`
 
   if (publicUrlNamesNewPort) return undefined
   return `PORT changed — make sure PUBLIC_URL (${currentPublicUrl}) still reaches the server.`
 }
 
+/** The .env text after an edit, and what to warn the user about once it is written. */
+type EditedEnv = {
+  envContent: string
+  /** Set when PUBLIC_URL may no longer reach the server. */
+  publicUrlWarning: string | undefined
+}
+
 /**
- * Writes the identity into freshly generated .env content, before the
- * optional-settings chooser reads it, so the chooser shows the identity's port
- * as current. A `http://localhost:<port>` PUBLIC_URL follows a carried or a
- * chosen port; a carried PUBLIC_URL is the user's own and lands verbatim.
+ * Applies the settings the user picked. A `http://localhost:<port>` PUBLIC_URL
+ * follows a picked PORT, and any other PUBLIC_URL stays and gets a warning.
+ * `changedNames` lists every setting written, PUBLIC_URL included.
  */
-export const applyInstanceIdentity = (envContent: string, identity: InstanceIdentity): string => {
-  const carriedSettings = identity.carried.PUBLIC_URL
-    ? identity.carried
-    : withPublicUrlOverride({ overrides: identity.carried, envContent })
-  const withCarried = applyOptionalSettings(envContent, carriedSettings)
-  const chosenSettings = withPublicUrlOverride({
-    overrides: identity.chosen,
-    envContent: withCarried,
-  })
-  return applyOptionalSettings(withCarried, chosenSettings)
+export const applyPickedSettings = (
+  envContent: string,
+  pickedSettings: Record<string, string>,
+): EditedEnv & { changedNames: string[] } => {
+  const appliedSettings = withPublicUrlOverride({ overrides: pickedSettings, envContent })
+  return {
+    envContent: applyOptionalSettings(envContent, appliedSettings),
+    publicUrlWarning: describeStrandedPublicUrl({ envContent, pickedSettings, appliedSettings }),
+    changedNames: Object.keys(appliedSettings),
+  }
 }
 
 /** Matches a `http://localhost:<port>` URL, capturing the port. */
 const LOCALHOST_URL = /^http:\/\/localhost:(?<port>\d+)$/
 
 /**
- * Warns when a re-run's carried PUBLIC_URL may no longer reach the server:
- * - --port changed the port, and applyInstanceIdentity moves only a
- *   `http://localhost:<port>` URL, never a custom one;
- * - the carried URL is a `http://localhost:<port>` URL naming a port the
- *   install no longer uses, such as after its PORT line was removed. The URL
- *   is kept as written, since its owner may have chosen it.
- * Returns undefined when there is nothing to warn about.
+ * Warns when a `http://localhost:<port>` PUBLIC_URL names a port the install
+ * does not use, such as after its PORT line was removed.
  */
-export const describeStrandedCarriedPublicUrl = (
-  envContent: string,
-  identity: InstanceIdentity,
-): string | undefined => {
-  if (!identity.carried.PUBLIC_URL) return undefined
-  const withCarried = applyOptionalSettings(envContent, identity.carried)
-  const chosenPortWarning = describeStrandedPublicUrl({
-    envContent: withCarried,
-    pickedOverrides: identity.chosen,
-    appliedOverrides: withPublicUrlOverride({
-      overrides: identity.chosen,
-      envContent: withCarried,
-    }),
-  })
-
-  if (chosenPortWarning) return chosenPortWarning
-  const writtenValues = parseEnvValues(applyInstanceIdentity(envContent, identity))
+const describeLocalhostPortMismatch = (envContent: string): string | undefined => {
+  const envValues = parseEnvValues(envContent)
   // An empty or missing PORT line leaves the default port in effect, as readEnvPort reads it.
-  const port = readEnvValue(writtenValues, "PORT") || String(DEFAULT_PORT)
-  const publicUrl = readEnvValue(writtenValues, "PUBLIC_URL")
+  const port = readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
+  const publicUrl = readEnvValue(envValues, "PUBLIC_URL")
 
   if (!publicUrl) return undefined
   const publicUrlPort = LOCALHOST_URL.exec(publicUrl)?.groups?.port
 
   if (!publicUrlPort || publicUrlPort === port) return undefined
   return `PUBLIC_URL (${publicUrl}) names port ${publicUrlPort}, but this install uses port ${port} — make sure it still reaches the server.`
+}
+
+/**
+ * Writes the identity into freshly generated .env content, before the
+ * optional-settings chooser reads it, so the chooser shows the identity's port
+ * as current. A `http://localhost:<port>` PUBLIC_URL follows a carried or a
+ * chosen port; a carried PUBLIC_URL is the user's own, so a carried port never
+ * rewrites it, and the result warns when it may no longer reach the server.
+ */
+export const applyInstanceIdentity = (
+  generatedEnvContent: string,
+  identity: InstanceIdentity,
+): EditedEnv => {
+  const carriedSettings = identity.carried.PUBLIC_URL
+    ? identity.carried
+    : withPublicUrlOverride({ overrides: identity.carried, envContent: generatedEnvContent })
+  const withCarried = applyOptionalSettings(generatedEnvContent, carriedSettings)
+  const { envContent, publicUrlWarning } = applyPickedSettings(withCarried, identity.chosen)
+
+  // Without a carried PUBLIC_URL, the URL was generated or typed in this run, so it is current.
+  if (!identity.carried.PUBLIC_URL) return { envContent, publicUrlWarning: undefined }
+  return {
+    envContent,
+    publicUrlWarning: publicUrlWarning ?? describeLocalhostPortMismatch(envContent),
+  }
 }
