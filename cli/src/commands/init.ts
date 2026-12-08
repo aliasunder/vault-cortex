@@ -123,6 +123,31 @@ const askVaultPath = async (prompts: Prompts): Promise<string> => {
   return validation.path
 }
 
+/**
+ * The vault path from --vault-path, or from the prompt when the flag is
+ * missing or unusable. Undefined when --yes got an unusable path: there is no
+ * prompt to fall back to, so the run stops on the reported error. runInit has
+ * already refused --yes without --vault-path.
+ */
+const resolveVaultPath = async (
+  flags: InitFlags,
+  prompts: Prompts,
+): Promise<string | undefined> => {
+  if (flags.vaultPath === undefined) return askVaultPath(prompts)
+  const validation = validateVaultPath(flags.vaultPath)
+
+  // A warn-level flag path (no .obsidian/) is accepted without the confirm a
+  // prompted path gets — passing the flag is already an explicit choice.
+  if (validation.kind !== "error") return validation.path
+  if (flags.yes) {
+    prompts.error(validation.message)
+    return undefined
+  }
+  // Reported before the prompt, or the flag would look silently ignored.
+  prompts.error(`--vault-path: ${validation.message}`)
+  return askVaultPath(prompts)
+}
+
 const askTargetDir = async (prompts: Prompts): Promise<string> => {
   return await prompts.text("Where should I put the config files?", {
     defaultValue: DEFAULT_TARGET_DIR,
@@ -295,37 +320,12 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
 // Local flow: resolve vault path → resolve target dir → generate token →
 // write .env → optionally start the container → print connect instructions.
 // Returns a process exit code.
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
+
 const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts } = deps
+  const vaultPath = await resolveVaultPath(flags, prompts)
 
-  // Vault path comes from --vault-path when given and valid; interactive
-  // runs fall back to prompting on a bad flag, while --yes must fail hard
-  // because there is no prompt to fall back to.
-  const vaultPathResult =
-    flags.vaultPath === undefined ? undefined : validateVaultPath(flags.vaultPath)
-
-  if (flags.yes) {
-    if (!vaultPathResult || vaultPathResult.kind === "error") {
-      // runInit rejects --yes without --vault-path before calling this, so the
-      // fallback message is unreachable; it covers vaultPathResult's undefined type.
-      prompts.error(vaultPathResult?.message ?? "--yes requires --vault-path.")
-      return 1
-    }
-  }
-  // Interactive: surface a bad flag before falling back to the prompt —
-  // otherwise the flag appears silently ignored.
-  if (!flags.yes && vaultPathResult?.kind === "error") {
-    prompts.error(`--vault-path: ${vaultPathResult.message}`)
-  }
-
-  // A warn-level flag path (no .obsidian/) is accepted without the confirm a
-  // prompted path gets — passing the flag is already an explicit choice.
-  const vaultPath =
-    vaultPathResult && vaultPathResult.kind !== "error"
-      ? vaultPathResult.path
-      : await askVaultPath(prompts)
-
+  if (!vaultPath) return 1
   const requestedTargetDir =
     flags.dir ?? (flags.yes ? DEFAULT_TARGET_DIR : await askTargetDir(prompts))
   const targetDir = resolveTargetDir(requestedTargetDir)
