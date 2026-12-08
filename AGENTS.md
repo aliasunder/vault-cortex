@@ -123,8 +123,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   fence opens.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
     with side effects: it resolves `pdfjs-dist` paths from disk and sets the
-    pdfjs build unpdf uses for the whole process. It stays here because it is
-    the bootstrap `pdf.ts`'s extraction needs.
+    pdfjs build unpdf uses for the whole process. It stays here as the
+    bootstrap for the `pdf.ts` extraction pipeline.
   - **Dual-format task mutations:** `tasks.ts` reads **and writes** both emoji
     signifiers (`✅`, `📅`, `⏫`) and Dataview inline fields
     (`[completion:: date]`, `[priority:: high]`). A mutation that removes a
@@ -185,7 +185,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
   and `utils/`; nothing lower imports it (lint-enforced: each lower layer's
   `no-restricted-imports` bans `setup/` and `oauth/`).
-  The container starts its `setup-server.ts` instead of `server.ts` when the
+  The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
 - **`utils/`** (at `src/`) — generic cross-cutting helpers.
 
@@ -361,8 +361,8 @@ root logger (src/logger.ts)
   `RequestHandlerExtra`) + `tool` name (from the shared `TOOL_NAMES`
   constant in `tool-registry.ts`)
 - Background modules (`file-watcher`) take the logger through their entry
-  point. Startup wiring in `server.ts` has no
-  request context, so it passes the root logger
+  point. Startup wiring in `server.ts` has no request context, so it passes
+  the root logger
 
 **Two-arg `(params, logger)` pattern:**
 
@@ -573,8 +573,8 @@ The rest are the author's responsibility at write time.
   parameter a function only forwards is a wrong seam (compile config into
   a closure); files that only import each other need an independent
   consumer.
-- A helper copied into a second file is real duplication, so
-  before pushing, search for the body of each helper the PR adds.
+- A helper copied into a second file is real duplication: before pushing,
+  search for the body of each helper the PR adds.
 - Plain values over thunks: when every caller passes
   `() => alreadyComputed`, accept the value.
 - Named records over positional tuples (`{ start, end }` over
@@ -596,8 +596,8 @@ The rest are the author's responsibility at write time.
   lock file with a takeover; in-process concurrency uses the language's
   own primitives.
 - A module reads top to bottom in the order the work happens: leaf
-  helpers before their callers, a queue or lifecycle in one place, and
-  one outcome settled in one place.
+  helpers before their callers, and one place that owns each queue,
+  lifecycle and outcome.
 - Prefer simple over clever; working is the floor, not the bar. Before
   settling, ask whether fewer moving parts and fewer lines do the job.
   Each line says what it does on its own.
@@ -834,10 +834,10 @@ the description and each parameter's Zod `.describe()` text.
    says. Write the description and input schema to the rules in "MCP tool
    definitions" above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
-   as "MCP path conventions" below says, then check the names its entries
-   are stored under (some mounts open one entry under several spellings)
-   before the first read or write, inside the write lock
-   (`utils/file-write-lock.ts`) for a write:
+   as "MCP path conventions" below says. Some mounts open one entry under
+   several spellings, so before the first read or write, inside the write
+   lock (`utils/file-write-lock.ts`) for a write, check the names its
+   entries are stored under:
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
      which refuses hidden entries, or `assertVisibleStoredPath` when the
@@ -1080,9 +1080,9 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   tick-by-tick schedule.
 - A speed check compares CPU growth between two input sizes
   (`assertLinearGrowth` in `obsidian-markdown/__tests__/helpers/linear-timing.ts`),
-  not a fixed time bound, which misses a regression on a fast machine when
-  it is loose enough for a slow one. A fixed CPU ceiling fits only when the
-  broken code takes many times longer than the ceiling on any machine.
+  not a fixed time bound: a bound loose enough for a slow machine misses a
+  regression on a fast one. A fixed CPU ceiling fits only when the broken
+  code takes many times longer than the ceiling on any machine.
 - Production type rules apply in tests: no `!`, but `?.` and
   `?? fallback` are legitimate narrowing, and callback params are spelled
   out (`entry` not `e`).
@@ -1191,8 +1191,8 @@ state (such as the deletion-storm guard). Run via `npm run test:remote-boot`,
 which uses a separate vitest config excluded from `npm test`; that config's
 global setup builds the image unless `REMOTE_IMAGE` names one.
 
-Tests in a `describe` block share one booted container. A scenario that
-needs its own environment or its own exit outcome boots its own.
+Tests in a `describe` block share one booted container. A scenario with
+its own environment or exit outcome boots its own container.
 
 **Always add:**
 
@@ -1462,15 +1462,15 @@ Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
 Several files outside `src/` reflect the project's feature surface and
-need updating alongside code changes. Use this list as a checklist, not a
-mandate to touch every file.
+need updating alongside code changes. Use the lists below as a checklist,
+not a mandate to touch every file.
 
 Common changes:
 
 - A new tool in an existing category updates the tool tables in `README.md`
   and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), and the tool-surface
-  snapshot. A new file tool also joins the file-tool lists in the settings
-  docs (`git grep vault_move_file`).
+  snapshot. A new file tool also joins each `FILE_TOOLS_ENABLED` tool
+  list (`git grep vault_move_file`).
 - A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 
 By file:
