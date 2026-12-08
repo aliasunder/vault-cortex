@@ -140,8 +140,8 @@ known_sync_files() {
 #
 # Directories alone are not content: a wipe that deletes files but leaves
 # the folder tree in place (`find -type f -delete`, a restore that kept
-# empty directories) must still read as an empty vault, or the guard would
-# let the engine push every recorded file as a deletion.
+# empty directories) must still read as an empty vault, so the guard stops
+# for it too.
 vault_has_content() {
   find "$VAULT_PATH" -mindepth 1 \
     \( -path "$VAULT_PATH/.obsidian/.sync.lock" -prune \) -o \
@@ -247,13 +247,13 @@ queue_absent_files() {
     // composed Unicode, with a plain space for each no-break space.
     const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
 
-    // Every path below a vault folder. It does not enter linked folders, so a
-    // link that leads back up cannot loop. It leaves out a link whose target is
-    // missing, because the engine does too and drops the record of that path.
+    // Every path below a vault folder, except links. existsSync has found each
+    // link that works, the engine ignores one whose target is missing, and a
+    // link that leads back up would loop.
     const listPaths = (folder) => {
       return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
         const path = join(folder, entry.name)
-        if (entry.isSymbolicLink() && !existsSync(join(vaultPath, path))) {
+        if (entry.isSymbolicLink()) {
           return []
         }
         return entry.isDirectory() ? [path, ...listPaths(path)] : [path]
