@@ -3501,6 +3501,22 @@ describe("moveNote — guards", () => {
     expect((await lstat(join(vault, "foo.md"))).isSymbolicLink()).toBe(true)
   })
 
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a letter-case rename onto a broken symlink and leaves the note in place",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Foo.md", "content\n")
+      await symlink("missing.md", join(vault, "foo.md"))
+      stubRenameWait()
+
+      await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+        new Error('destination exists: "foo.md"'),
+      )
+      expect((await readdir(vault)).toSorted()).toEqual(["Foo.md", "foo.md"])
+      expect(await readNote("Foo.md")).toBe("content\n")
+    },
+  )
+
   it("refuses to rename a hard-linked note onto its case-variant twin", async (testContext) => {
     const { vault, writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Foo.md", "content\n")

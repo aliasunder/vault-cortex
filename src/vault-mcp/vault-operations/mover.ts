@@ -72,7 +72,7 @@ import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
-import { fileExists, readFileOrNull, statOrNull } from "../../utils/fs.js"
+import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
@@ -1572,7 +1572,9 @@ const moveNoteOrFile = async (
         if (movedKind === "file") {
           await assertSymlinkKeepsItsTarget({ oldFullPath, oldPath: listedOldPath, newPath })
         }
-        if (!destinationIsSource && (await fileExists(newFullPath))) {
+        // lstat, so a broken symlink counts as taken. A letter-case rename would
+        // otherwise find it only after parking the source in .trash/.
+        if (!destinationIsSource && (await lstatOrNull(newFullPath))) {
           throw new Error(`destination exists: "${newPath}"`)
         }
 
