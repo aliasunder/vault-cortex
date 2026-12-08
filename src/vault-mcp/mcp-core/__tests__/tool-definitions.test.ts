@@ -3735,6 +3735,63 @@ describe("DISABLED_TOOLS", () => {
     )
   })
 
+  it.each([
+    {
+      label:
+        "vault_read_file's markdown-note entry keeps a remedy when vault_read_note is disabled",
+      toolName: TOOL_NAMES.VAULT_READ_FILE,
+      disabledTool: "vault_read_note",
+      linePrefix: '- "not a file',
+      servedEntry:
+        '- "not a file: … is a markdown note" — the path ends in .md; read notes with vault_read_note',
+      disabledEntry:
+        "- \"not a file: … is a markdown note\" — the path ends in .md; ask the vault's owner for the note's text",
+    },
+    {
+      label: "vault_read_file's not-found entry keeps a remedy when vault_list_files is disabled",
+      toolName: TOOL_NAMES.VAULT_READ_FILE,
+      disabledTool: "vault_list_files",
+      linePrefix: '- "file not found"',
+      servedEntry:
+        '- "file not found" — no file exists at that path (a folder is not a file); discover valid paths via vault_list_files',
+      disabledEntry:
+        '- "file not found" — no file exists at that path (a folder is not a file); check the path\'s spelling and letter case',
+    },
+    {
+      label:
+        "vault_write_file's markdown-note entry keeps a remedy when vault_write_note is disabled",
+      toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+      disabledTool: "vault_write_note",
+      linePrefix: '- "not a file',
+      servedEntry:
+        '- "not a file: … is a markdown note" — the path ends in .md; write notes with vault_write_note',
+      disabledEntry:
+        '- "not a file: … is a markdown note" — the path ends in .md; ask the vault\'s owner to write it in Obsidian',
+    },
+    {
+      label:
+        "vault_move_file's markdown-note entry keeps a remedy when vault_move_note is disabled",
+      toolName: TOOL_NAMES.VAULT_MOVE_FILE,
+      disabledTool: "vault_move_note",
+      linePrefix: '- "not a file',
+      servedEntry:
+        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; move a note with vault_move_note, and ask the vault\'s owner to move a .MD file in Obsidian.',
+      disabledEntry:
+        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; ask the vault\'s owner to move it in Obsidian.',
+    },
+  ])("$label", ({ toolName, disabledTool, linePrefix, servedEntry, disabledEntry }) => {
+    const errorEntry = (disabledTools: string): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerWithConfig({ DISABLED_TOOLS: disabledTools }),
+        toolName,
+        linePrefix,
+      })
+    }
+
+    expect(errorEntry("")).toBe(servedEntry)
+    expect(errorEntry(disabledTool)).toBe(disabledEntry)
+  })
+
   it("vault_get_backlinks' empty-result remedy names only served path-finding tools", () => {
     const emptyResultEntry = (disabledTools: string): string | undefined => {
       return findDescriptionLine({
