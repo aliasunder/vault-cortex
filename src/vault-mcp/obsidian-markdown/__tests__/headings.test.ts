@@ -323,6 +323,14 @@ describe("parseHeadings", () => {
     ])
   })
 
+  it("reads a line of four million rule characters and text as a setext heading", () => {
+    const headings = parseHeadings([`${"*".repeat(4_000_000)}x`, "---", "## Next"])
+    expect(headings.map(({ level, startLine }) => ({ level, startLine }))).toEqual([
+      { level: 2, startLine: 0 },
+      { level: 2, startLine: 2 },
+    ])
+  })
+
   it("does not parse --- after a blank line as setext (thematic break)", () => {
     expect(parseHeadings(["Text", "", "---"])).toEqual([])
   })

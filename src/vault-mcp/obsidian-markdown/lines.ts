@@ -201,6 +201,18 @@ export const collapseEmptyLineRunsAtEdits = (params: {
   return lines.filter((_, index) => !droppedIndexes.has(index))
 }
 
+// ── Thematic breaks ─────────────────────────────────────────────
+
+/** Matches a thematic break's marks once the spaces and tabs between them are
+ *  removed: three or more of one character from `-`, `*` and `_`. */
+const THEMATIC_BREAK_MARKS = /^(?:-{3,}|\*{3,}|_{3,})$/
+
+/** Whether a line is a thematic break per CommonMark §4.1: `***`, `---` or
+ *  `_ _ _`, indented by at most three spaces. */
+export const isThematicBreak = (line: string): boolean => {
+  return /^ {0,3}[-*_]/.test(line) && THEMATIC_BREAK_MARKS.test(line.replace(/[ \t]/g, ""))
+}
+
 // ── Blockquote prefix stripping ─────────────────────────────────
 
 /** Matches one blockquote marker: up to 3 spaces indent + `>` + optional
@@ -338,12 +350,9 @@ const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
 const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
 
-/** Matches a line that ends the list item right above it even with no blank line
- *  between them: a list marker, a heading, a code fence, `%%` or a rule. The rule
- *  part repeats its group a fixed number of times, because an open-ended repeat
- *  overflows the stack on a line of millions of `*`. */
-const LIST_ITEM_END =
-  /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|`{3,}[^`]*$|~{3}|%%|([-*_])(?:[ \t]*\1){2}[-*_ \t]*$)/
+/** Matches a line that starts something new right below a list item, with no
+ *  blank line between them: a list marker, a heading, a code fence or `%%`. */
+const LIST_ITEM_END = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|`{3,}[^`]*$|~{3}|%%)/
 
 /** Matches a line indented by four or more columns. Outside a list, Obsidian
  *  opens no comment on one. */
@@ -393,7 +402,8 @@ const countIndent = (text: string): number => text.length - text.trimStart().len
  *  Obsidian allows one inside an item's comment too, so a wrapped line there does
  *  not end the comment. */
 const isLazyContinuation = (text: string, state: LineState): boolean => {
-  return state.isListOpen && !state.isLastLineBlank && !LIST_ITEM_END.test(text)
+  const endsItem = LIST_ITEM_END.test(text) || isThematicBreak(text)
+  return state.isListOpen && !state.isLastLineBlank && !endsItem
 }
 
 /** The comment open after a line inside `openComment`. The first `%%` closes the

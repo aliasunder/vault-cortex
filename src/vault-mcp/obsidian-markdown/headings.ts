@@ -6,7 +6,7 @@
  * parser: "read section X" and "edit section X" resolve to the exact same span.
  */
 
-import { advanceLineState, findLineKinds, INITIAL_LINE_STATE } from "./lines.js"
+import { advanceLineState, findLineKinds, INITIAL_LINE_STATE, isThematicBreak } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -65,15 +65,6 @@ const SETEXT_UNDERLINE_REGEX = /^ {0,3}(=+|-+)[ \t]*$/
  *  setext heading content per CommonMark §4.3 — only paragraph text qualifies.
  *  A space, a tab or the line's end follows a list marker. */
 const BLOCK_LEVEL_LINE_REGEX = /^(?:[-*+]|\d+[.)])(?:[ \t]|$)|^>/
-
-/** Matches a thematic break per CommonMark §4.1: 0-3 leading spaces, then three
- *  or more of one character from `-`, `*` and `_`, with optional spaces or tabs
- *  between and after them. A break is never a setext heading's text. */
-const THEMATIC_BREAK_REGEX = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
-
-/** Whether a line is a thematic break (`***`, `---`, `_ _ _`), which can never
- *  be a setext heading's text. */
-const isThematicBreak = (line: string): boolean => THEMATIC_BREAK_REGEX.test(line)
 
 /** Matches a line that starts and ends with a comment, such as `%% note %%`.
  *  Text between two comments on the line counts as part of them. */
