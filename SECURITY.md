@@ -245,7 +245,8 @@ The server, and the `:remote` image's setup mode, set these headers:
   record lists files but the vault volume has no content (notes or
   synced `.obsidian/` settings), the container refuses to start,
   preventing the sync engine from interpreting the empty vault as mass
-  local deletions
+  local deletions. When only some recorded files are missing, two-way sync
+  downloads them again instead of deleting them on every device
 - Sync vault check (remote image): before `ob sync-setup` writes anything,
   the init chain asks the Sync client which vault it would sync into the
   vault folder. When that is a vault other than `VAULT_NAME`, or a Sync

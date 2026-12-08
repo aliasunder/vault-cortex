@@ -511,23 +511,31 @@ re-verify each contract against the new source before merging:
   a deletion.
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
-  once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
+  once. The stub's `sync-record` and `sync-forget` verbs mirror the two, the
+  second with the deletion already uploaded.
 - `init-first-sync` queues every file the engine knows about but this
-  device has no local record of (its header explains why). That step
-  relies on five engine behaviours. The remote-boot oracle
+  device does not hold: one with no local record and, in two-way sync, one
+  whose recorded path is gone from disk (its header explains why). That step
+  relies on six engine behaviours. The remote-boot oracle
   (`fixtures/sync-engine-oracle.ts`) runs the image's own engine on the
-  first; re-check the other four by hand in the new `cli.js`:
+  first two; re-check the naming half of 2 and the other four by hand in the
+  new `cli.js`:
   1. The deletion scan pushes a deletion for a `server_files` row with no
      `local_files` row, and only two-way sync runs it: `pull-only` and
      `mirror-remote` return first. The pending loop runs before the scan,
      and a one-shot `sync` stops at the first failed download, before it.
-  2. `server_files` and `pending_files` rows share one record shape
+  2. At startup, `sync()` drops the local record of each path its vault
+     listing lacks, before the pending loop runs ("lost from disk, not
+     queued" and "lost from disk, queued"). The listing holds names in
+     composed Unicode with U+00A0 and U+202F as plain spaces, which the
+     script's `toRecordedPath` repeats.
+  3. `server_files` and `pending_files` rows share one record shape
      (`addPendingFile` writes `uid, path, data`), and the three tables keep
      the columns the script's schema check lists.
-  3. `sync --continuous` backs off a failed download and still runs the scan.
-  4. Skipping a superseded queued entry deletes every queued row for that
+  4. `sync --continuous` backs off a failed download and still runs the scan.
+  5. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
-  5. The oracle's minified names are unchanged: the closing `x.parse();`
+  6. The oracle's minified names are unchanged: the closing `x.parse();`
      call, and `is` as the engine class's name.
 - In `pull-only`, `init-first-sync` also drops a queued download whose
   `hash` equals the local record's `synchash`, which would replay the synced

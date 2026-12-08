@@ -509,8 +509,15 @@ docker stop vault-cortex
 > **Never delete the vault volume, or the `vault` directory of a single
 > volume, while keeping the Sync setup** in `obsidian_config` or the `config`
 > directory. If you do, the container refuses to start, so the sync engine
-> can't push mass deletions to every connected device. Restore the vault, or
-> delete everything together to start fresh.
+> can't push mass deletions to every connected device.
+>
+> - **To start fresh,** delete everything together with the commands above.
+>   The server then downloads the vault from Obsidian Sync.
+> - **To restore a backup,** restore the vault and the Sync setup from the
+>   same one. An older vault next to a newer Sync setup uploads old versions
+>   of your notes over newer ones.
+> - **To delete a note,** use Obsidian or your AI agent. Files you remove from
+>   the volume by hand come back from Obsidian Sync when the container starts.
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused

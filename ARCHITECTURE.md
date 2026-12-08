@@ -1148,13 +1148,16 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
      the version an edit through Vault Cortex replaced. Every boot re-applies
      the file-type filter, which queues downloaded files again, and a
      `pull-only` edit has no copy in Sync.
-  3. **Filtered-out file queue** (before each attempt, and once after the
-     last): the script queues for download every file the Sync client knows
-     is in the vault but has no local record of, so widening a filter
-     (`SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, `SYNC_CONFIGS`) cannot
-     delete the files it kept out. A file deleted through Vault Cortex that
-     has not uploaded when the container restarts looks the same to this
-     step, so it downloads again.
+  3. **Missing-file queue** (before each attempt, and once after the last):
+     the script queues for download every file the Sync client knows is in
+     the vault but this server does not hold, so the first sync brings it in
+     instead of deleting it on every device:
+     - a file a filter kept out, so widening `SYNC_FILE_TYPES`,
+       `SYNC_EXCLUDED_FOLDERS` or `SYNC_CONFIGS` cannot delete it;
+     - under two-way sync, a file this server had synced that is gone from
+       the vault folder, such as after a restore that left some files out;
+     - a file deleted through Vault Cortex whose deletion had not uploaded
+       when the container restarted, because it looks the same to this step.
   4. **Failure policy:** the first sync runs to completion before any
      service starts. When it fails, the container stops if files are still
      queued for download under two-way sync, because continuous sync would
