@@ -25,7 +25,7 @@ import { parseFrontmatterTags } from "../obsidian-markdown/tags.js"
 import { parseFrontmatterAliases } from "../obsidian-markdown/aliases.js"
 import { DEFAULT_STATUS_REGISTRY, tasks } from "../obsidian-markdown/tasks.js"
 import type { StatusClassification, TaskPriority, TaskStatus } from "../obsidian-markdown/tasks.js"
-import { contentHash, type Embedder } from "./embedder.js"
+import { contentHash, type Embedder, type VectorSettings } from "./embedder.js"
 import type { Reranker } from "./reranker.js"
 import { buildChunkMetadataPrefix, chunkContent, memoryEntryModelText } from "./chunker.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-extractor.js"
@@ -636,59 +636,115 @@ const prepareFileContentStatements = (db: Database.Database) => {
 
 // ── Vector tables ───────────────────────────────────────────────
 
+/** What made the vectors of a database that has no record of it. Such a database comes from a
+ *  release that ran this model only, so the value stays as it is when the default model changes. */
+const UNRECORDED_VECTOR_SETTINGS: VectorSettings = {
+  model: "Xenova/bge-small-en-v1.5",
+  dimensions: 384,
+  passagePrefix: "",
+}
+
+/** The search_settings row that records the settings the stored vectors were made with. */
+const VECTOR_SETTINGS_KEY = "vector_settings"
+
+const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
+  const { model, dimensions, passagePrefix } = vectorSettings
+  return JSON.stringify({ model, dimensions, passagePrefix })
+}
+
 /** Creates the tables that hold embedded text and its vectors, for notes always and for memory
- *  entries and files while their feature is on. */
+ *  entries and files while their feature is on. When the stored vectors were made with other
+ *  settings, it first empties the tables by dropping them, and the embedding pass then embeds the
+ *  whole vault again. One transaction covers it all, so the recorded settings always describe the
+ *  stored vectors. */
 const createVectorTables = (
   db: Database.Database,
-  features: { memoryEnabled: boolean; fileToolsEnabled: boolean },
+  params: { vectorSettings: VectorSettings; memoryEnabled: boolean; fileToolsEnabled: boolean },
 ): void => {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS note_chunks (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      note_path    TEXT NOT NULL,
-      chunk_index  INTEGER NOT NULL,
-      chunk_text   TEXT NOT NULL,
-      content_hash TEXT NOT NULL,
-      UNIQUE(note_path, chunk_index)
-    );
-    CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
+  const { vectorSettings, memoryEnabled, fileToolsEnabled } = params
+  const vectorColumn = `embedding float[${String(vectorSettings.dimensions)}]`
+  const currentSettings = serializeVectorSettings(vectorSettings)
 
-    CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
-      chunk_id  INTEGER PRIMARY KEY,
-      embedding float[384]
-    );
-  `)
-
-  if (features.memoryEnabled) {
-    // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
-    // identical on L2-normalized vectors, but memoryRecall's fallback
-    // cut is a distance margin, which needs the interpretable cosine scale.
+  const createTables = db.transaction(() => {
     db.exec(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
-        entry_id  INTEGER PRIMARY KEY,
-        embedding float[384] distance_metric=cosine
+      CREATE TABLE IF NOT EXISTS search_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
     `)
-  }
+    const settingsRow = db
+      .prepare<[string], { value: string }>("SELECT value FROM search_settings WHERE key = ?")
+      .get(VECTOR_SETTINGS_KEY)
+    const recordedSettings =
+      settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
-  if (features.fileToolsEnabled) {
+    // The tables of a feature that is off are dropped too. Otherwise its old vectors would be
+    // searched again when the feature comes back on.
+    if (recordedSettings !== currentSettings) {
+      db.exec(`
+        DROP TABLE IF EXISTS note_vectors;
+        DROP TABLE IF EXISTS note_chunks;
+        DROP TABLE IF EXISTS memory_entry_vectors;
+        DROP TABLE IF EXISTS file_content_vectors;
+        DROP TABLE IF EXISTS file_content_chunks;
+      `)
+    }
+
     db.exec(`
-      CREATE TABLE IF NOT EXISTS file_content_chunks (
+      CREATE TABLE IF NOT EXISTS note_chunks (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        file_path    TEXT NOT NULL,
+        note_path    TEXT NOT NULL,
         chunk_index  INTEGER NOT NULL,
         chunk_text   TEXT NOT NULL,
         content_hash TEXT NOT NULL,
-        UNIQUE(file_path, chunk_index)
+        UNIQUE(note_path, chunk_index)
       );
-      CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
+      CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
 
-      CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
+      CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
         chunk_id  INTEGER PRIMARY KEY,
-        embedding float[384]
+        ${vectorColumn}
       );
     `)
-  }
+
+    if (memoryEnabled) {
+      // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
+      // identical on L2-normalized vectors, but memoryRecall's fallback
+      // cut is a distance margin, which needs the interpretable cosine scale.
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
+          entry_id  INTEGER PRIMARY KEY,
+          ${vectorColumn} distance_metric=cosine
+        );
+      `)
+    }
+
+    if (fileToolsEnabled) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS file_content_chunks (
+          id           INTEGER PRIMARY KEY AUTOINCREMENT,
+          file_path    TEXT NOT NULL,
+          chunk_index  INTEGER NOT NULL,
+          chunk_text   TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          UNIQUE(file_path, chunk_index)
+        );
+        CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
+          chunk_id  INTEGER PRIMARY KEY,
+          ${vectorColumn}
+        );
+      `)
+    }
+
+    db.prepare("INSERT OR REPLACE INTO search_settings (key, value) VALUES (?, ?)").run(
+      VECTOR_SETTINGS_KEY,
+      currentSettings,
+    )
+  })
+
+  createTables.immediate()
 }
 
 // ── Startup rebuild reads ───────────────────────────────────────
@@ -991,7 +1047,11 @@ export const createSearchIndex = (
   // Without an embedder, the search index operates in FTS5-only mode with no
   // model download or vector storage.
   if (embedder) {
-    createVectorTables(db, { memoryEnabled: memoryDir !== undefined, fileToolsEnabled })
+    createVectorTables(db, {
+      vectorSettings: embedder.vectorSettings,
+      memoryEnabled: memoryDir !== undefined,
+      fileToolsEnabled,
+    })
   }
 
   // ── Memory-entry tables (vault_memory_recall) ──────────────────

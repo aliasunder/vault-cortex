@@ -482,6 +482,87 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("embedding model settings", () => {
+    const DEFAULT_EMBEDDER_SETTINGS = {
+      model: "Xenova/bge-small-en-v1.5",
+      dimensions: 384,
+      queryPrefix: "",
+      passagePrefix: "",
+    }
+
+    it("defaults to the shipped model when unset", () => {
+      expect(loadConfig(EMPTY_ENV).embedderSettings).toEqual(DEFAULT_EMBEDDER_SETTINGS)
+    })
+
+    it("reads a blank value as the default, as compose passes an unset setting", () => {
+      const config = loadConfig({
+        EMBEDDING_MODEL: "",
+        EMBEDDING_DIMENSIONS: " ",
+        EMBEDDING_QUERY_PREFIX: "",
+        EMBEDDING_PASSAGE_PREFIX: " ",
+      })
+
+      expect(config.embedderSettings).toEqual(DEFAULT_EMBEDDER_SETTINGS)
+    })
+
+    it("reads the configured model", () => {
+      const config = loadConfig({
+        EMBEDDING_MODEL: "example-org/Some_Model.v2",
+        EMBEDDING_DIMENSIONS: "256",
+        EMBEDDING_QUERY_PREFIX: "query:",
+        EMBEDDING_PASSAGE_PREFIX: "passage:",
+      })
+
+      expect(config.embedderSettings).toEqual({
+        model: "example-org/Some_Model.v2",
+        dimensions: 256,
+        queryPrefix: "query:",
+        passagePrefix: "passage:",
+      })
+    })
+
+    it("trims the prefixes, because launchers disagree on whether a trailing space survives", () => {
+      const config = loadConfig({
+        EMBEDDING_QUERY_PREFIX: "Represent this sentence: ",
+        EMBEDDING_PASSAGE_PREFIX: " passage: ",
+      })
+
+      expect(config.embedderSettings).toEqual({
+        ...DEFAULT_EMBEDDER_SETTINGS,
+        queryPrefix: "Represent this sentence:",
+        passagePrefix: "passage:",
+      })
+    })
+
+    it.each([
+      { label: "no owner", model: "bge-small-en-v1.5" },
+      { label: "a path out of the model folder", model: "../models" },
+      { label: "a parent folder as the name", model: "owner/.." },
+      { label: "a third part", model: "owner/name/onnx" },
+      { label: "a URL", model: "https://huggingface.co/owner/name" },
+      { label: "an absolute path", model: "/data/models" },
+      { label: "a second line", model: "owner/name\nother" },
+    ])("refuses a model id with $label", ({ model }) => {
+      expect(() => loadConfig({ EMBEDDING_MODEL: model })).toThrow(
+        new Error(
+          `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+        ),
+      )
+    })
+
+    it("refuses a width of 0", () => {
+      expect(() => loadConfig({ EMBEDDING_DIMENSIONS: "0" })).toThrow(
+        new Error('env-var: "EMBEDDING_DIMENSIONS" must be greater than 0'),
+      )
+    })
+
+    it.each(["-1", "abc", "384.5"])("refuses a width of %s", (dimensions) => {
+      expect(() => loadConfig({ EMBEDDING_DIMENSIONS: dimensions })).toThrow(
+        /env-var: "EMBEDDING_DIMENSIONS" should be a/,
+      )
+    })
+  })
+
   describe("MEMORY_ENABLED", () => {
     it("defaults to true when unset", () => {
       const config = loadConfig(EMPTY_ENV)

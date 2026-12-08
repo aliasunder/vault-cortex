@@ -173,6 +173,8 @@ export const startServer = async (): Promise<void> => {
     disabledTools: config.disabledTools.size > 0 ? [...config.disabledTools] : "none",
     memoryDir: config.memoryDir,
     embeddingEnabled: config.embeddingEnabled,
+    embeddingModel: config.embedderSettings.model,
+    embeddingDimensions: config.embedderSettings.dimensions,
     rerankMode: config.rerankMode,
     windowsBindMount: config.windowsBindMount,
     trustProxyHops: config.trustProxyHops,
@@ -181,7 +183,12 @@ export const startServer = async (): Promise<void> => {
   })
 
   const { embedder, reranker } = await createSearchModels(
-    { embeddingEnabled: config.embeddingEnabled, rerankMode: config.rerankMode, modelCacheDir },
+    {
+      embeddingEnabled: config.embeddingEnabled,
+      embedderSettings: config.embedderSettings,
+      rerankMode: config.rerankMode,
+      modelCacheDir,
+    },
     logger,
   )
 

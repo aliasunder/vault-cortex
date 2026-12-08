@@ -7,6 +7,14 @@ import {
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { logger } from "../../../logger.js"
+import { DEFAULT_EMBEDDER_SETTINGS } from "../embedder.js"
+
+const CONFIGURED_EMBEDDER_SETTINGS = {
+  model: "example/unpinned-model",
+  dimensions: 256,
+  queryPrefix: "query:",
+  passagePrefix: "passage:",
+}
 
 const PINNED_EMBEDDER_URL =
   "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3"
@@ -50,6 +58,7 @@ const EMBEDDER_API = {
   embedQuery: expect.any(Function),
   embedPassage: expect.any(Function),
   embedPassages: expect.any(Function),
+  vectorSettings: { model: "Xenova/bge-small-en-v1.5", dimensions: 384, passagePrefix: "" },
 }
 const RERANKER_API = { rerankPairs: expect.any(Function) }
 
@@ -73,7 +82,12 @@ describe("createSearchModels", () => {
     const createSearchModels = await loadCreateSearchModels()
 
     const models = await createSearchModels(
-      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: "/test-data/models" },
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        modelCacheDir: "/test-data/models",
+      },
       logger,
     )
 
@@ -86,18 +100,48 @@ describe("createSearchModels", () => {
     const createSearchModels = await loadCreateSearchModels()
 
     const models = await createSearchModels(
-      { embeddingEnabled: true, rerankMode: "none", modelCacheDir: "/test-data/models" },
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "none",
+        modelCacheDir: "/test-data/models",
+      },
       logger,
     )
 
     expect(models).toEqual({ embedder: EMBEDDER_API, reranker: undefined })
   })
 
+  it("builds the embedder from the configured settings", async () => {
+    const createSearchModels = await loadCreateSearchModels()
+
+    const { embedder } = await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: CONFIGURED_EMBEDDER_SETTINGS,
+        rerankMode: "none",
+        modelCacheDir: "/test-data/models",
+      },
+      logger,
+    )
+
+    expect(embedder?.vectorSettings).toEqual({
+      model: "example/unpinned-model",
+      dimensions: 256,
+      passagePrefix: "passage:",
+    })
+  })
+
   it("imports nothing and builds no models with embeddings off", async () => {
     const createSearchModels = await loadCreateSearchModels()
 
     const models = await createSearchModels(
-      { embeddingEnabled: false, rerankMode: "blended", modelCacheDir: "/test-data/models" },
+      {
+        embeddingEnabled: false,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        modelCacheDir: "/test-data/models",
+      },
       logger,
     )
 
@@ -117,7 +161,12 @@ describe("createSearchModels", () => {
     const createSearchModels = await loadCreateSearchModels()
 
     const models = await createSearchModels(
-      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: "/test-data/models" },
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        modelCacheDir: "/test-data/models",
+      },
       logger,
     )
 
@@ -141,7 +190,12 @@ describe("createSearchModels", () => {
     transformersState.fetch = libraryFetch
 
     await createSearchModels(
-      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: "/test-data/models" },
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        modelCacheDir: "/test-data/models",
+      },
       logger,
     )
     await transformersState.fetch(
@@ -157,8 +211,8 @@ describe("createSearchModels", () => {
   })
 
   // Loads the real library, so an update that builds its URLs differently fails here. One test
-  // covers both models, because the library remembers what it read for the life of the process.
-  it("requests every file of both models at its pinned commit with the real library", async () => {
+  // covers every model, because the library remembers what it read for the life of the process.
+  it("requests a pinned model's files at its commit and a configured model's at main with the real library", async () => {
     vi.doUnmock("@huggingface/transformers")
     const modelCacheDir = await mkdtemp(join(tmpdir(), "search-models-"))
     onTestFinished(() => rm(modelCacheDir, { recursive: true, force: true }))
@@ -171,15 +225,30 @@ describe("createSearchModels", () => {
       return new Response(null, { status: 404 })
     }
     const createSearchModels = await loadCreateSearchModels()
-    const { embedder, reranker } = await createSearchModels(
-      { embeddingEnabled: true, rerankMode: "blended", modelCacheDir },
+    const pinnedModels = await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+        rerankMode: "blended",
+        modelCacheDir,
+      },
+      logger,
+    )
+    const configuredModels = await createSearchModels(
+      {
+        embeddingEnabled: true,
+        embedderSettings: CONFIGURED_EMBEDDER_SETTINGS,
+        rerankMode: "none",
+        modelCacheDir,
+      },
       logger,
     )
 
-    // Both loads fail on the first 404, while the library is still requesting other files.
+    // Each load fails on the first 404, while the library is still requesting other files.
     await Promise.allSettled([
-      embedder?.embedQuery("text"),
-      reranker?.rerankPairs("query", ["document"]),
+      pinnedModels.embedder?.embedQuery("text"),
+      pinnedModels.reranker?.rerankPairs("query", ["document"]),
+      configuredModels.embedder?.embedQuery("text"),
     ])
 
     await vi.waitFor(() => {
@@ -192,6 +261,10 @@ describe("createSearchModels", () => {
         `${PINNED_RERANKER_URL}/onnx/model_quantized.onnx`,
         `${PINNED_RERANKER_URL}/tokenizer.json`,
         `${PINNED_RERANKER_URL}/tokenizer_config.json`,
+        "https://huggingface.co/example/unpinned-model/resolve/main/config.json",
+        "https://huggingface.co/example/unpinned-model/resolve/main/onnx/model_quantized.onnx",
+        "https://huggingface.co/example/unpinned-model/resolve/main/tokenizer.json",
+        "https://huggingface.co/example/unpinned-model/resolve/main/tokenizer_config.json",
       ])
     })
   })
@@ -224,7 +297,12 @@ describe("createSearchModels", () => {
         };
         process.on("exit", () => process.stdout.write(JSON.stringify(requestedUrls.toSorted())));
         const { embedder, reranker } = await createSearchModels(
-          { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: ${JSON.stringify(modelCacheDir)} },
+          {
+            embeddingEnabled: true,
+            embedderSettings: ${JSON.stringify(DEFAULT_EMBEDDER_SETTINGS)},
+            rerankMode: "blended",
+            modelCacheDir: ${JSON.stringify(modelCacheDir)},
+          },
           logger,
         );
         await Promise.allSettled([

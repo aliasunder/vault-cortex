@@ -17,14 +17,16 @@ const pinHubUrl = (url: string): string => {
   return url.replace("/resolve/main/", `/resolve/${pin.commit}/`)
 }
 
-/** Builds the search models the config turns on, after setting transformers.js to download them
- *  from their pinned commits into `modelCacheDir`. Builds neither model when transformers.js fails
- *  to import. */
+/** Builds the search models the config turns on, after setting transformers.js to download models
+ *  into `modelCacheDir`, the pinned ones from their commits. Builds neither model when
+ *  transformers.js fails to import. */
 export const createSearchModels = async (
-  params: Pick<VaultConfig, "embeddingEnabled" | "rerankMode"> & { modelCacheDir: string },
+  params: Pick<VaultConfig, "embeddingEnabled" | "embedderSettings" | "rerankMode"> & {
+    modelCacheDir: string
+  },
   logger: Logger,
 ): Promise<SearchModels> => {
-  const { embeddingEnabled, rerankMode, modelCacheDir } = params
+  const { embeddingEnabled, embedderSettings, rerankMode, modelCacheDir } = params
 
   // Return before importing transformers.js, because that import loads the ONNX runtime.
   if (!embeddingEnabled) return { embedder: undefined, reranker: undefined }
@@ -53,7 +55,7 @@ export const createSearchModels = async (
   }
 
   return {
-    embedder: createEmbedder(logger),
+    embedder: createEmbedder(embedderSettings, logger),
     reranker: rerankMode === "blended" ? createReranker(logger) : undefined,
   }
 }

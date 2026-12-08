@@ -72,6 +72,7 @@ import { createVaultSnapshot, snapshotMatchesProvenance } from "./search-eval-sn
 import type { Logger } from "../src/logger.js"
 import { loadConfig } from "../src/vault-mcp/config.js"
 import { createPdfExtractor } from "../src/vault-mcp/vault-operations/pdf-extractor.js"
+import { DEFAULT_EMBEDDER_SETTINGS } from "../src/vault-mcp/search/embedder.js"
 import { createSearchModels } from "../src/vault-mcp/search/search-models.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import {
@@ -221,7 +222,12 @@ const main = async (): Promise<void> => {
 
   // The work dir outlives each run, so later runs reuse the downloaded models.
   const { embedder, reranker } = await createSearchModels(
-    { embeddingEnabled: true, rerankMode: "blended", modelCacheDir: join(workDir, "models") },
+    {
+      embeddingEnabled: true,
+      embedderSettings: DEFAULT_EMBEDDER_SETTINGS,
+      rerankMode: "blended",
+      modelCacheDir: join(workDir, "models"),
+    },
     logger,
   )
   const search = createSearchIndex(indexDbPath, embedder, reranker, {

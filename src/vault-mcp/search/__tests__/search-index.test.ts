@@ -21,6 +21,7 @@ import { decodeTextBuffer } from "../../../utils/decode-text-buffer.js"
 import { extractPdfText, type PdfTextResult } from "../../obsidian-markdown/pdf.js"
 import { buildPdf } from "../../obsidian-markdown/__tests__/pdf-fixture.js"
 import type { BodyTagParser, BodyTagParseResult } from "../body-tag-parser.js"
+import type { VectorSettings } from "../embedder.js"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import {
   createHeldPdfExtractor,
@@ -15761,5 +15762,223 @@ describe("body tags", () => {
         .recentNotes({}, logger)
         .map(({ path, tags, body_tags }) => ({ path, tags, body_tags })),
     ).toEqual([{ path: "old.md", tags: [], body_tags: undefined }])
+  })
+})
+
+describe("stored vectors when the embedding settings change", () => {
+  const DEFAULT_VECTOR_SETTINGS = {
+    model: "Xenova/bge-small-en-v1.5",
+    dimensions: 384,
+    passagePrefix: "",
+  }
+  const ALL_FEATURES = { memoryDir: "About Me", fileToolsEnabled: true }
+
+  /** What the vault below embeds: a chunk per note and file, and the memory entry. */
+  const ALL_PASSAGES = [
+    "Me\n\nPreferences\n\n- 2026-01-05: Prefers early mornings.",
+    "Me > Preferences\n- **2026-01-05**: Prefers early mornings.",
+    "garden\n\nWater the tomatoes.",
+    "shopping\n\nBuy a new lamp.",
+  ]
+
+  /** An embedder with the given settings that records the passages it embeds. Texts about the
+   *  tomatoes share the query's vector and every other text is orthogonal to it. */
+  const createSettingsEmbedder = (vectorSettings: VectorSettings) => {
+    const embeddedPassages: string[] = []
+    const unitVector = (axis: number): Float32Array => {
+      const vector = new Float32Array(vectorSettings.dimensions).fill(0)
+      vector[axis] = 1
+      return vector
+    }
+    const embedPassage = vi.fn(async (passage: string): Promise<Float32Array> => {
+      embeddedPassages.push(passage)
+      return unitVector(passage.includes("tomatoes") ? 0 : 1)
+    })
+    return {
+      embeddedPassages,
+      embedder: {
+        vectorSettings,
+        embedQuery: async (): Promise<Float32Array> => unitVector(0),
+        embedPassage,
+        embedPassages: (passages: readonly string[]) => Promise.all(passages.map(embedPassage)),
+      },
+    }
+  }
+
+  const createVaultAndDatabase = async () => {
+    const directory = await mkdtemp(join(tmpdir(), "embedding-settings-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const vaultPath = join(directory, "vault")
+    await mkdir(join(vaultPath, "About Me"), { recursive: true })
+    await writeFile(join(vaultPath, "garden.md"), "Water the tomatoes.\n")
+    await writeFile(join(vaultPath, "shopping.txt"), "Buy a new lamp.\n")
+    await writeFile(
+      join(vaultPath, "About Me", "Me.md"),
+      "## Preferences\n\n- **2026-01-05**: Prefers early mornings.\n",
+    )
+    return { vaultPath, dbPath: join(directory, "index.db") }
+  }
+
+  /** Opens the index and runs a whole startup rebuild, as a server start does. */
+  const startIndex = async (
+    paths: { vaultPath: string; dbPath: string },
+    vectorSettings: VectorSettings,
+    features: { memoryDir?: string; fileToolsEnabled: boolean } = ALL_FEATURES,
+  ) => {
+    const { embedder, embeddedPassages } = createSettingsEmbedder(vectorSettings)
+    const searchIndex = createSearchIndex(paths.dbPath, embedder, undefined, features)
+    const rebuilt = await searchIndex.rebuildFromVault(
+      {
+        vaultPath: paths.vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await rebuilt.embedding
+    return { searchIndex, embeddedPassages: embeddedPassages.toSorted() }
+  }
+
+  /** Leaves the database as a release that recorded no settings did. */
+  const removeSettingsRecord = (dbPath: string): void => {
+    const database = new Database(dbPath)
+    database.exec("DROP TABLE search_settings")
+    database.close()
+  }
+
+  it("embeds every note, file and memory entry once and nothing on a restart", async () => {
+    const paths = await createVaultAndDatabase()
+
+    const firstStart = await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    const restart = await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+
+    expect(firstStart.embeddedPassages).toEqual(ALL_PASSAGES)
+    expect(restart.embeddedPassages).toEqual([])
+  })
+
+  it("embeds nothing when an earlier release's database opens with the default model", async () => {
+    const paths = await createVaultAndDatabase()
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    removeSettingsRecord(paths.dbPath)
+
+    const upgraded = await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+
+    expect(upgraded.embeddedPassages).toEqual([])
+    expect(await hybridSearchPaths(upgraded.searchIndex, "zzqq")).toEqual([
+      "garden.md",
+      "About Me/Me.md",
+      "shopping.txt",
+    ])
+  })
+
+  it("embeds everything again when an earlier release's database opens with another model", async () => {
+    const paths = await createVaultAndDatabase()
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    removeSettingsRecord(paths.dbPath)
+
+    const upgraded = await startIndex(paths, {
+      ...DEFAULT_VECTOR_SETTINGS,
+      model: "example/other-model",
+    })
+
+    expect(upgraded.embeddedPassages).toEqual(ALL_PASSAGES)
+  })
+
+  it.each([
+    { label: "model", change: { model: "example/other-model" } },
+    { label: "width", change: { dimensions: 256 } },
+    { label: "passage prefix", change: { passagePrefix: "passage:" } },
+  ])(
+    "embeds everything again after a changed $label, then nothing on the next start",
+    async ({ change }) => {
+      const paths = await createVaultAndDatabase()
+      const changedSettings = { ...DEFAULT_VECTOR_SETTINGS, ...change }
+      await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+
+      const changed = await startIndex(paths, changedSettings)
+      const restart = await startIndex(paths, changedSettings)
+
+      expect(changed.embeddedPassages).toEqual(ALL_PASSAGES)
+      expect(restart.embeddedPassages).toEqual([])
+      expect(await hybridSearchPaths(restart.searchIndex, "zzqq")).toEqual([
+        "garden.md",
+        "About Me/Me.md",
+        "shopping.txt",
+      ])
+    },
+  )
+
+  it("drops the old model's memory and file vectors even when the change happens with both features off", async () => {
+    const paths = await createVaultAndDatabase()
+    const changedSettings = { ...DEFAULT_VECTOR_SETTINGS, model: "example/other-model" }
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+
+    const changedWithFeaturesOff = await startIndex(paths, changedSettings, {
+      fileToolsEnabled: false,
+    })
+    const featuresBackOn = await startIndex(paths, changedSettings)
+
+    expect(changedWithFeaturesOff.embeddedPassages).toEqual([
+      "Me\n\nPreferences\n\n- 2026-01-05: Prefers early mornings.",
+      "garden\n\nWater the tomatoes.",
+    ])
+    expect(featuresBackOn.embeddedPassages).toEqual([
+      "Me > Preferences\n- **2026-01-05**: Prefers early mornings.",
+      "shopping\n\nBuy a new lamp.",
+    ])
+  })
+
+  it("keeps the vectors a stopped re-embed already stored", async () => {
+    const paths = await createVaultAndDatabase()
+    const changedSettings = { ...DEFAULT_VECTOR_SETTINGS, dimensions: 256 }
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    // The model fails on every text but the garden note's, as if the server stopped after it
+    const { embedder } = createSettingsEmbedder(changedSettings)
+    const interruptedEmbedder = {
+      ...embedder,
+      embedPassage: async (passage: string): Promise<Float32Array> => {
+        if (!passage.includes("tomatoes")) throw new Error("server stopped")
+        return embedder.embedPassage(passage)
+      },
+      embedPassages: async (): Promise<Float32Array[]> => {
+        throw new Error("server stopped")
+      },
+    }
+    const interruptedIndex = createSearchIndex(
+      paths.dbPath,
+      interruptedEmbedder,
+      undefined,
+      ALL_FEATURES,
+    )
+    const interrupted = await interruptedIndex.rebuildFromVault(
+      {
+        vaultPath: paths.vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(paths.vaultPath),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await interrupted.embedding
+
+    const resumed = await startIndex(paths, changedSettings)
+
+    expect(resumed.embeddedPassages).toEqual(
+      ALL_PASSAGES.filter((passage) => !passage.includes("tomatoes")),
+    )
+  })
+
+  it("leaves the old vectors and their record in place when the new width is refused", async () => {
+    const paths = await createVaultAndDatabase()
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    const { embedder } = createSettingsEmbedder({ ...DEFAULT_VECTOR_SETTINGS, dimensions: 8193 })
+
+    expect(() => createSearchIndex(paths.dbPath, embedder, undefined, ALL_FEATURES)).toThrow(
+      "vec0 constructor error: Dimension on vector column too large, provided 8193, maximum 8192",
+    )
+
+    const restored = await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    expect(restored.embeddedPassages).toEqual([])
   })
 })
