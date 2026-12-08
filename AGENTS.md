@@ -850,8 +850,9 @@ the description and each parameter's Zod `.describe()` text.
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
    when to add"). Cover the handler's behavior, not just the schema.
-   - For a path guard, in the data-layer function's test file: a test that makes `lstat` report the same entry for a
-     second spelling (`stubLstatAliases` in
+   - For a path guard, in the data-layer function's test file: a test that
+     makes `lstat` report the same entry for a second spelling
+     (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
 5. **Availability keying** — if the tool's description names other
