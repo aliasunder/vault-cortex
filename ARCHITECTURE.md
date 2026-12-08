@@ -589,7 +589,7 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 `EMBEDDING_MODEL` replaces the embedding model, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)):
 
 - **Width:** a vector that is not `EMBEDDING_DIMENSIONS` wide is refused, which leaves search on keywords.
-- **Prefixes** are added as the model is called, so stored chunks, snippets and the reranker never see them.
+- **Prefixes:** `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` are added as the model is called, so stored chunks, snippets and the reranker never see them.
 - **Version:** not pinned. An install keeps the version it first downloaded from `main`.
 - **Reranker:** not replaceable. The multilingual ones Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its scores.
 

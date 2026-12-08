@@ -56,8 +56,8 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
-      # The server holds these four defaults (see .env.example), because a new
-      # default model would change them together.
+      # Left empty, these four take the server's defaults (see .env.example), so
+      # an image update can change the default model without an edit here.
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}

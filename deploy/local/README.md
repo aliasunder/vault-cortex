@@ -438,7 +438,8 @@ another language, you can set one trained on that language or on many:
 1. Pick a model from Hugging Face's
    [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
    It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
-   tokens.
+   tokens. A larger model needs more memory than the default one, which takes
+   about 200 MB.
 2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
    page. Leave out a prefix the model doesn't use:
 
@@ -450,7 +451,8 @@ another language, you can set one trained on that language or on many:
    RERANK_MODE=none
    ```
 
-   `RERANK_MODE=none` turns off the reranker, which is trained on English too.
+   If your `.env` already has a `RERANK_MODE` line, change that one. `none`
+   turns off the reranker, which is trained on English too.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server embeds the vault again in the background, and search finds
@@ -459,9 +461,8 @@ another language, you can set one trained on that language or on many:
    An `embedding model failed to load` or `embedding width mismatch` line says
    what to fix.
 
-A larger model needs more memory than the default one's 200 MB. In Japanese,
-Chinese and Thai, which put no spaces between words, keyword search finds only
-whole phrases and semantic search reads only the start of a long note.
+In Japanese, Chinese and Thai, keyword search finds only whole phrases and
+semantic search reads only the start of a long note.
 
 ## Configuration
 
