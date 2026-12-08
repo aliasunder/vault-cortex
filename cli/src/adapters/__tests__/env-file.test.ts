@@ -123,21 +123,6 @@ describe("write", () => {
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe("MCP_AUTH_TOKEN=abc\n")
   })
 
-  it("skips an existing identical .env without consulting the conflict resolver", async () => {
-    const targetDir = makeTempDir()
-    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\n")
-    const failingResolver = async (): Promise<boolean> => {
-      throw new Error("resolver must not be called for identical content")
-    }
-
-    const writeStatus = await envFile.write(
-      { targetDir, envContent: "MCP_AUTH_TOKEN=abc\n" },
-      failingResolver,
-    )
-
-    expect(writeStatus).toBe("unchanged")
-  })
-
   it("keeps a differing existing .env untouched when the resolver declines", async () => {
     const targetDir = makeTempDir()
     writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=old\n")

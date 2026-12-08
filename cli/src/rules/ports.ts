@@ -33,13 +33,11 @@ export type PortDecision =
  * 8000.
  */
 export const isValidPort = (value: string): boolean => {
-  if (!/^[1-9]\d*$/.test(value)) return false
-  const port = Number(value)
-  return port >= 1 && port <= HIGHEST_PORT
+  return /^[1-9]\d*$/.test(value) && Number(value) <= HIGHEST_PORT
 }
 
 /** What isValidPort accepts, in the words every invalid-port error uses. */
-export const VALID_PORT_RANGE = "a whole number between 1 and 65535, with no leading zero"
+export const VALID_PORT_RANGE = `a whole number between 1 and ${HIGHEST_PORT}, with no leading zero`
 
 /** The error for a .env PORT value that isn't a port; callers add where to fix it. */
 export const describeInvalidEnvPort = (portValue: string): string => {
@@ -73,12 +71,12 @@ export const buildPortsInUse = (publishedPorts: ReadonlyArray<PublishedPort>): P
  */
 export const portsOfOtherContainers = (
   publishedPorts: ReadonlyArray<PublishedPort>,
-  containerName: string,
+  ownContainerName: string,
 ): PortsInUse => {
   // buildPortsInUse keeps one container per port, so filtering first keeps a
   // port taken when this container and another one both publish it.
   const otherContainersPorts = publishedPorts.filter((publishedPort) => {
-    return publishedPort.containerName !== containerName
+    return publishedPort.containerName !== ownContainerName
   })
   return buildPortsInUse(otherContainersPorts)
 }
