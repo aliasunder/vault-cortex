@@ -84,22 +84,27 @@ export const readEnvValue = (envValues: EnvValues, name: string): string | undef
   return stripSurroundingQuotes(rawValue)
 }
 
+/**
+ * The PORT text in effect, which may not be a valid port. An empty or missing
+ * line leaves the default port in effect.
+ */
+export const readPortText = (envValues: EnvValues): string => {
+  return readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
+}
+
 export type PortRead = { kind: "ok"; port: number } | { kind: "invalid"; message: string }
 
 /**
- * Reads the host port:
- * - a missing line or empty value means DEFAULT_PORT;
- * - any other value that is not a port is reported, never corrected, because
- *   the CLI would map one port while PUBLIC_URL names another.
+ * Reads the host port in effect. A value that is not a port is reported, never
+ * corrected, because the CLI would map one port while PUBLIC_URL names another.
  */
 export const readEnvPort = (envValues: EnvValues): PortRead => {
-  const portValue = readEnvValue(envValues, "PORT")
+  const portText = readPortText(envValues)
 
-  if (!portValue) return { kind: "ok", port: DEFAULT_PORT }
-  if (!isValidPort(portValue)) {
-    return { kind: "invalid", message: describeInvalidEnvPort(portValue) }
+  if (!isValidPort(portText)) {
+    return { kind: "invalid", message: describeInvalidEnvPort(portText) }
   }
-  return { kind: "ok", port: Number(portValue) }
+  return { kind: "ok", port: Number(portText) }
 }
 
 export type BindAddressRead =

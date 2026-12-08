@@ -252,16 +252,30 @@ const ENV_WRITE_VERBS: Readonly<Record<EnvWriteStatus, string>> = {
   kept: "kept existing file (new content NOT written)",
 }
 
-const reportEnvWrite = (
-  params: { targetDir: string; writeStatus: EnvWriteStatus },
+/**
+ * Writes this run's .env and reports what happened. Returns false when an
+ * existing .env was kept: the server reads only the file on disk, so this run's
+ * generated token was never saved, and a client given it would fail auth.
+ */
+const writeGeneratedEnv = async (
+  params: {
+    targetDir: string
+    envContent: string
+    publicUrlWarning: string | undefined
+    resolveConflict: () => Promise<boolean>
+  },
   prompts: Prompts,
-): void => {
-  prompts.log(`${params.targetDir}/.env — ${ENV_WRITE_VERBS[params.writeStatus]}`)
-}
+): Promise<boolean> => {
+  const { targetDir, envContent, publicUrlWarning, resolveConflict } = params
+  const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
+  prompts.log(`${targetDir}/.env — ${ENV_WRITE_VERBS[writeStatus]}`)
 
-/** Whether this run's .env landed on disk, carrying its generated token. */
-const isEnvWritten = (writeStatus: EnvWriteStatus): boolean => {
-  return writeStatus === "created" || writeStatus === "overwritten"
+  // Only a written .env carries the picked port, so a kept one needs no warning.
+  if (writeStatus === "kept") return false
+  prompts.log("Generated MCP auth token (saved to .env).")
+
+  if (publicUrlWarning) prompts.warn(publicUrlWarning)
+  return true
 }
 
 /**
@@ -370,22 +384,16 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   // Conflict policy: an existing .env prompts (default keep). --yes never
   // overwrites — an existing .env becomes an exit-1 below, leaving it untouched.
   const resolveConflict = flags.yes ? keepExisting : confirmOverwrite(prompts)
-  const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
-  reportEnvWrite({ targetDir, writeStatus }, prompts)
+  const tokenWritten = await writeGeneratedEnv(
+    { targetDir, envContent, publicUrlWarning, resolveConflict },
+    prompts,
+  )
 
-  if (flags.yes && writeStatus === "kept") {
+  if (flags.yes && !tokenWritten) {
     prompts.error("The existing .env differs — refusing to overwrite in --yes mode.")
     return 1
   }
 
-  // When an existing .env was kept, this run's generated token was never
-  // saved — the connect message must point at the token (and PUBLIC_URL)
-  // actually on disk, or a pasted token fails auth with no hint why.
-  const tokenWritten = isEnvWritten(writeStatus)
-
-  if (tokenWritten) prompts.log("Generated MCP auth token (saved to .env).")
-  // Only a written .env carries the picked port, so a kept one needs no warning.
-  if (tokenWritten && publicUrlWarning) prompts.warn(publicUrlWarning)
   // The .env on disk decides what starts, with start's own checks: a kept
   // file may hold another name, port, vault folder or PUBLIC_URL than this run's.
   const deployment = resolveDeployment(targetDir, prompts)
@@ -486,16 +494,11 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     prompts,
   )
   const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
-  const writeStatus = await envFile.write({ targetDir, envContent }, confirmOverwrite(prompts))
-  reportEnvWrite({ targetDir, writeStatus }, prompts)
+  const tokenWritten = await writeGeneratedEnv(
+    { targetDir, envContent, publicUrlWarning, resolveConflict: confirmOverwrite(prompts) },
+    prompts,
+  )
 
-  // Same kept-.env handling as the local flow: the server only reads config
-  // from the .env on disk, so when an existing file was kept, this run's
-  // generated token was never saved, and a client given it would fail auth.
-  const tokenWritten = isEnvWritten(writeStatus)
-
-  if (tokenWritten) prompts.log("Generated MCP auth token (saved to .env).")
-  if (tokenWritten && publicUrlWarning) prompts.warn(publicUrlWarning)
   if (capturedToken && !tokenWritten) {
     prompts.warn(
       `The Sync token from this sign-in wasn't saved, because ${targetDir}/.env was kept. To add it, run:\n` +

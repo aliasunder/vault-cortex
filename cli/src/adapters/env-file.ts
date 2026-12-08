@@ -196,9 +196,8 @@ const write = async (
   const { targetDir, envContent } = params
   createInstallFolder(targetDir)
   const envFilePath = join(targetDir, ".env")
-  const existingContent = read(envFilePath)
 
-  if (existingContent === undefined) {
+  if (!existsSync(envFilePath)) {
     writeOwnerOnly(envFilePath, envContent)
     return "created"
   }

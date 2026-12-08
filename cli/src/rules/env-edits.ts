@@ -2,7 +2,7 @@ import {
   assertSingleLineEnvValues,
   parseEnvValues,
   readEnvValue,
-  type EnvValues,
+  readPortText,
 } from "./env-values.js"
 import { DEFAULT_PORT, isValidPort } from "./ports.js"
 
@@ -50,14 +50,6 @@ export const withEnvValues = (envContent: string, newValues: Record<string, stri
     }
     return `${content.trimEnd()}\n\n${name}=${value}\n`
   }, envContent)
-}
-
-/**
- * The PORT text in effect, which may not be a valid port. An empty or missing
- * line leaves the default port in effect, as readEnvPort reads it.
- */
-const readPortText = (envValues: EnvValues): string => {
-  return readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
 }
 
 const buildLocalhostUrl = (port: string): string => `http://localhost:${port}`
