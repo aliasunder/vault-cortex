@@ -219,7 +219,7 @@ const takeWithinChunkLimits = (chunkTexts: Iterable<string>, maxCharacters: numb
   return keptTexts
 }
 
-const indexChunks = (chunkTexts: readonly string[]): NoteChunk[] => {
+const toNoteChunks = (chunkTexts: readonly string[]): NoteChunk[] => {
   return chunkTexts.map((chunkText, index) => ({
     index,
     text: truncateModelInput(chunkText),
@@ -534,8 +534,8 @@ export const chunkContent = (params: {
     const exceedsBudgetWithPrefix =
       Boolean(prefixMetadata) && bodyTokenCount > budgetAfterBasePrefix
 
-    if (!exceedsBudgetWithPrefix) return indexChunks([prefixFragment(basePrefix, strippedBody)])
-    return indexChunks(
+    if (!exceedsBudgetWithPrefix) return toNoteChunks([prefixFragment(basePrefix, strippedBody)])
+    return toNoteChunks(
       takeWithinChunkLimits(sectionChunkTexts([], strippedBody), maxChunkTextCharacters),
     )
   }
@@ -552,7 +552,7 @@ export const chunkContent = (params: {
 
   // No headings — split at paragraph boundaries
   if (!firstHeading) {
-    return indexChunks(
+    return toNoteChunks(
       takeWithinChunkLimits(sectionChunkTexts([], strippedBody), maxChunkTextCharacters),
     )
   }
@@ -612,7 +612,7 @@ export const chunkContent = (params: {
   // A note whose split yields nothing (no preamble, every section empty, and
   // no heading name fits the TOC's budget) keeps the whole-body fallback so it
   // never silently leaves the vector index.
-  if (chunkTexts.length === 0) return indexChunks([prefixFragment(basePrefix, strippedBody)])
+  if (chunkTexts.length === 0) return toNoteChunks([prefixFragment(basePrefix, strippedBody)])
 
-  return indexChunks(chunkTexts)
+  return toNoteChunks(chunkTexts)
 }

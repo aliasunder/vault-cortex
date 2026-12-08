@@ -125,10 +125,11 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
     )
   }
 
+  const dimensionsRaw = env.EMBEDDING_DIMENSIONS?.trim() || undefined
   const dimensions = requireNonZero(
     "EMBEDDING_DIMENSIONS",
     envVar
-      .from({ EMBEDDING_DIMENSIONS: env.EMBEDDING_DIMENSIONS?.trim() || undefined })
+      .from({ EMBEDDING_DIMENSIONS: dimensionsRaw })
       .get("EMBEDDING_DIMENSIONS")
       .default(DEFAULT_EMBEDDER_SETTINGS.dimensions)
       .asIntPositive(),

@@ -34,11 +34,9 @@ export const createReranker = (logger: Logger) => {
     ReturnType<TransformersModule["AutoModelForSequenceClassification"]["from_pretrained"]>
   >
 
-  let tokenizer: TokenizerInstance | null = null
-  let model: ModelInstance | null = null
-  // Guards against concurrent callers both triggering a model download —
-  // the second caller awaits the first's promise instead of loading again.
-  let modelLoading: Promise<{
+  // Set by the first call and kept once the model loads, so concurrent and
+  // later callers share one load.
+  let modelLoad: Promise<{
     tokenizer: TokenizerInstance
     model: ModelInstance
   }> | null = null
@@ -47,15 +45,14 @@ export const createReranker = (logger: Logger) => {
     tokenizer: TokenizerInstance
     model: ModelInstance
   }> => {
-    if (tokenizer && model) return { tokenizer, model }
-    if (modelLoading) return modelLoading
+    if (modelLoad) return modelLoad
 
-    modelLoading = (async () => {
+    modelLoad = (async () => {
       try {
         const startMs = performance.now()
         const { AutoTokenizer, AutoModelForSequenceClassification } =
           await import("@huggingface/transformers")
-        const [loadedTokenizer, loadedModel] = await Promise.all([
+        const [tokenizer, model] = await Promise.all([
           AutoTokenizer.from_pretrained(RERANKER_MODEL),
           // INT8 quantization — a quarter of the full-precision model file (~23MB
           // vs ~91MB), with negligible quality loss for cross-encoders
@@ -74,9 +71,7 @@ export const createReranker = (logger: Logger) => {
           model: RERANKER_MODEL,
           elapsedMs,
         })
-        tokenizer = loadedTokenizer
-        model = loadedModel
-        return { tokenizer: loadedTokenizer, model: loadedModel }
+        return { tokenizer, model }
       } catch (error) {
         logger.warn("reranker model failed to load", {
           model: RERANKER_MODEL,
@@ -86,12 +81,12 @@ export const createReranker = (logger: Logger) => {
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)
-        modelLoading = null
+        modelLoad = null
         throw error
       }
     })()
 
-    return modelLoading
+    return modelLoad
   }
 
   /** Score (query, document) pairs for relevance. Returns one raw logit

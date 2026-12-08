@@ -642,11 +642,11 @@ const buildMemoryRecallResult = ({
   searchMode: "hybrid" | "fts"
   reranked: boolean
 }): MemoryRecallResult => {
-  const byRelevanceDescending = [...keptCandidates].sort((a, b) => relevance(b) - relevance(a))
+  const byRelevanceDescending = keptCandidates.toSorted((a, b) => relevance(b) - relevance(a))
   const survivors = byRelevanceDescending.slice(0, limit)
   const entries = survivors
     .map((candidate) => candidate.row)
-    .sort(compareMemoryEntriesChronologically)
+    .toSorted(compareMemoryEntriesChronologically)
     .map(memoryEntryRowToWireEntry)
   return {
     entries,
@@ -895,17 +895,17 @@ export const searchByFolder = (
   const recursive = params.recursive ?? true
   const limit = Math.max(0, Math.floor(params.limit ?? 20))
 
-  const escapedFolder = escapeLikeWildcards(stripTrailingSlashes(params.folder))
+  const folderPathPattern = folderLikePattern(params.folder)
 
   /** LIKE's % crosses slashes, so nonrecursive browsing must exclude a second
    * slash after the folder prefix to keep subfolder notes out. */
   const condition = recursive
-    ? "path LIKE ? || '/%' ESCAPE '\\'"
-    : "path LIKE ? || '/%' ESCAPE '\\' AND path NOT LIKE ? || '/%/%' ESCAPE '\\'"
+    ? "path LIKE ? ESCAPE '\\'"
+    : "path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'"
 
   const queryParams: unknown[] = recursive
-    ? [escapedFolder, limit]
-    : [escapedFolder, escapedFolder, limit]
+    ? [folderPathPattern, limit]
+    : [folderPathPattern, `${folderPathPattern}/%`, limit]
 
   const sql = `
     SELECT ${NOTE_METADATA_COLUMNS_SQL}

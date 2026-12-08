@@ -1741,14 +1741,13 @@ export const createSearchIndex = (
    *    path lists when the transaction rolls back. */
   const indexNonMarkdownFiles = (
     files: ReadonlyArray<{ relativePath: string; sizeBytes: number }>,
-  ): number => {
+  ): void => {
     for (const file of files) {
       const basePath = links.stripExtension(file.relativePath)
       const baseFilename = links.stripExtension(basename(file.relativePath))
       upsertNonMdFileStmt.run(file.relativePath, basePath, baseFilename, file.sizeBytes)
     }
     cachedNonMarkdownPaths = undefined
-    return files.length
   }
 
   /** Adds or updates one non-markdown file. Called by the file watcher on add
@@ -3082,8 +3081,8 @@ export const createSearchIndex = (
       db.transaction(() => {
         // Index non-markdown files so extensionless wikilinks to .canvas, .base,
         // etc. are recognized as file references rather than broken note links.
-        const nonMdCount = indexNonMarkdownFiles(nonMarkdownFileStats)
-        logger.debug("indexed non-md files", { count: nonMdCount })
+        indexNonMarkdownFiles(nonMarkdownFileStats)
+        logger.debug("indexed non-md files", { count: nonMarkdownFileStats.length })
 
         // Pass 1 indexes note content before links can resolve against the complete path list.
         // Queue every successful upsert for embedding, even if its later link pass fails.

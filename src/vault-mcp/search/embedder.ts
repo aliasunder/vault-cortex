@@ -70,18 +70,16 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
   // parse the tokenizer again. A multilingual one takes about 100 MB of heap to parse, and the
   // background pass retries for every note.
   let loadedTokenizer: Tokenizer | null = null
-  let loadedModel: LoadedModel | null = null
-  // Guards against concurrent callers both triggering a model download —
-  // the second caller awaits the first's promise instead of loading again.
-  let modelLoading: Promise<LoadedModel> | null = null
+  // Set by the first call and kept once the model loads, so concurrent and later callers share
+  // one load.
+  let modelLoad: Promise<LoadedModel> | null = null
   // A wrong width fails every call the same way, so only the first is logged as an error.
   let widthMismatchLogged = false
 
   const getModel = async (): Promise<LoadedModel> => {
-    if (loadedModel) return loadedModel
-    if (modelLoading) return modelLoading
+    if (modelLoad) return modelLoad
 
-    modelLoading = (async () => {
+    modelLoad = (async () => {
       try {
         const startMs = performance.now()
         const {
@@ -100,8 +98,7 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
         })
         const elapsedMs = Math.round(performance.now() - startMs)
         logger.info("embedding model loaded", { model, elapsedMs })
-        loadedModel = { tokenizer, runModel, meanPooling }
-        return loadedModel
+        return { tokenizer, runModel, meanPooling }
       } catch (error) {
         logger.warn("embedding model failed to load", {
           model,
@@ -111,12 +108,12 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)
-        modelLoading = null
+        modelLoad = null
         throw error
       }
     })()
 
-    return modelLoading
+    return modelLoad
   }
 
   /** Names a value's class, or its type when it has no class to name. */

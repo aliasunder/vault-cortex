@@ -73,7 +73,7 @@ const fileKindLabel = (filePath: string): string => {
 
 /** Embeds the query text and returns the Buffer for KNN queries. Null when
  *  no embedder is available or the embedding fails. */
-const embedQuery = async (
+const getQueryEmbeddingBuffer = async (
   context: SearchQueryContext,
   query: string,
   logger: Logger,
@@ -273,14 +273,14 @@ const runFileContentFts = (
 const tryRerank = async (params: {
   reranker: Reranker
   query: string
-  mergedResults: readonly SearchResult[]
+  rerankCandidates: readonly SearchResult[]
   vectorHitsByPath: ReadonlyMap<string, VectorHit>
   fileContentVectorHitsByPath: ReadonlyMap<string, VectorHit>
   rerankKindPrefix: boolean
   selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   logger: Logger
-}): Promise<{ results: SearchResult[] } | null> => {
+}): Promise<SearchResult[] | null> => {
   try {
     // Cascade through sources to find the best document text for reranking
     const collectDocumentText = (result: SearchResult): string => {
@@ -314,7 +314,7 @@ const tryRerank = async (params: {
       return result.snippet || result.title
     }
 
-    const documentTexts = params.mergedResults.map((result) => {
+    const documentTexts = params.rerankCandidates.map((result) => {
       // Each document is cut as every chunk is, because a snippet keeps whole
       // words and one long word can run past the limit
       const documentText = collectDocumentText(result)
@@ -329,20 +329,20 @@ const tryRerank = async (params: {
 
     const rerankScores = await params.reranker.rerankPairs(params.query, documentTexts)
 
-    if (rerankScores.length !== params.mergedResults.length) {
+    if (rerankScores.length !== params.rerankCandidates.length) {
       params.logger.warn("reranker returned mismatched score count", {
-        expected: params.mergedResults.length,
+        expected: params.rerankCandidates.length,
         received: rerankScores.length,
       })
       return null
     }
 
-    const rrfScores = params.mergedResults.map((result) => result.score)
-    const rrfRanks = params.mergedResults.map((_result, index) => index + 1)
+    const rrfScores = params.rerankCandidates.map((result) => result.score)
+    const rrfRanks = params.rerankCandidates.map((_result, index) => index + 1)
 
     const blendedScores = blendScores({ rrfScores, rerankScores, rrfRanks })
 
-    const scoredResults = params.mergedResults.map((result, index) => {
+    const scoredResults = params.rerankCandidates.map((result, index) => {
       const score = blendedScores[index]
 
       if (score === undefined) {
@@ -351,18 +351,16 @@ const tryRerank = async (params: {
       return { ...result, score }
     })
 
-    return {
-      // The path tie-break arm is defense in depth. With the current blend
-      // weights, candidates whose blended scores tie also tied in RRF and
-      // arrive already path-sorted — the arm exists so a future weight
-      // change cannot silently reintroduce row-order-dependent output.
-      results: scoredResults.toSorted((resultA, resultB) => {
-        if (resultA.score !== resultB.score) {
-          return resultB.score - resultA.score
-        }
-        return compareByUtf8Bytes(resultA.path, resultB.path)
-      }),
-    }
+    // The path tie-break arm is defense in depth. With the current blend
+    // weights, candidates whose blended scores tie also tied in RRF and
+    // arrive already path-sorted — the arm exists so a future weight
+    // change cannot silently reintroduce row-order-dependent output.
+    return scoredResults.toSorted((resultA, resultB) => {
+      if (resultA.score !== resultB.score) {
+        return resultB.score - resultA.score
+      }
+      return compareByUtf8Bytes(resultA.path, resultB.path)
+    })
   } catch (error) {
     params.logger.warn("reranker failed, using RRF-only ordering", {
       error: describeError(error),
@@ -432,7 +430,7 @@ export const hybridSearch = async (
       })
 
   // Embed the query once — shared by note and file content vector searches
-  const queryEmbeddingBuffer = await embedQuery(context, params.query, logger)
+  const queryEmbeddingBuffer = await getQueryEmbeddingBuffer(context, params.query, logger)
 
   // Attempt vector search — returns [] when embedding or KNN is unavailable
   const vectorHits = queryEmbeddingBuffer
@@ -593,15 +591,15 @@ export const hybridSearch = async (
   }
 
   // Apply cross-encoder reranking with position-aware score blending.
-  // Cap the rerank window at userLimit — results beyond that are sliced
-  // off anyway, and the cross-encoder scores sequentially (~10ms/pair).
+  // The slice applies the caller's limit before reranking, because the
+  // cross-encoder scores sequentially (~10ms/pair).
   const rerankCandidates = mergedResults.slice(0, userLimit)
-  const rerankedResult =
+  const rerankedResults =
     context.reranker && rerankCandidates.length > 1
       ? await tryRerank({
           reranker: context.reranker,
           query: params.query,
-          mergedResults: rerankCandidates,
+          rerankCandidates,
           vectorHitsByPath,
           fileContentVectorHitsByPath,
           rerankKindPrefix,
@@ -611,8 +609,8 @@ export const hybridSearch = async (
         })
       : null
 
-  const finalResults = rerankedResult?.results ?? rerankCandidates
-  const reranked = Boolean(rerankedResult)
+  const finalResults = rerankedResults ?? rerankCandidates
+  const reranked = Boolean(rerankedResults)
 
   logger.info("hybrid search", {
     query: params.query,
@@ -623,10 +621,10 @@ export const hybridSearch = async (
     fileContentVectorHits: fileContentVectorHits.length,
     fileContentResults: fileContentResults.length,
     mergedResults: mergedResults.length,
-    returnedResults: Math.min(finalResults.length, userLimit),
+    returnedResults: finalResults.length,
   })
   return {
-    results: finalResults.slice(0, userLimit),
+    results: finalResults,
     search_mode: "hybrid",
     reranked,
   }
