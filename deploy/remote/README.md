@@ -518,8 +518,8 @@ docker stop vault-cortex
 >   same one. An older vault next to a newer Sync setup uploads old versions
 >   of your notes over newer ones.
 > - **To delete a note,** use Obsidian or your AI agent. If you remove only
->   some files from the volume by hand, they come back from Obsidian Sync when
->   the container starts.
+>   some files from the volume by hand while the container is stopped, they
+>   come back from Obsidian Sync when it starts.
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused

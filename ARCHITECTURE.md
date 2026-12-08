@@ -1139,10 +1139,10 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   branch. Its steps, in order:
   1. **Deletion-storm guard** (before sync runs): the container refuses to
      start when the Sync client's own record of the files this device holds
-     lists files but the vault has no content, because at startup the Sync
-     client pushes every recorded file missing from disk as a deletion. A
-     record that cannot be read also stops the container; no record means a
-     fresh device, which downloads without deleting.
+     lists files but the vault has no content. The vault volume was then
+     wiped, detached or replaced, and its owner should see that before
+     anything syncs. A record that cannot be read also stops the container; no
+     record means a fresh device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
      the version an edit through Vault Cortex replaced. Every boot re-applies
