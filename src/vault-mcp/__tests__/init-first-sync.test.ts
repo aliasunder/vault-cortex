@@ -956,7 +956,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.stdout).toBe(
-      "[obsidian-sync] Queued 1 file(s) or folder(s) to download in total.\n" +
+      "[obsidian-sync] Queued 1 file(s) or folder(s) in total that are not on this device.\n" +
         "[obsidian-sync] First sync (attempt 1/3) — waiting for completion before starting services...\n" +
         "[obsidian-sync] First sync complete.\n",
     )
@@ -1182,7 +1182,7 @@ describe("init-first-sync gate script", () => {
     expect(run.status).toBe(0)
     expect(run.stderr).toBe(lostFilesWarning(3))
     expect(run.stdout).toBe(
-      "[obsidian-sync] Queued 3 file(s) or folder(s) to download in total.\n" +
+      "[obsidian-sync] Queued 3 file(s) or folder(s) in total that are not on this device.\n" +
         attemptLine(1) +
         SYNC_COMPLETE,
     )
@@ -1205,7 +1205,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.stderr).toBe(lostFilesWarning(1))
     expect(run.stdout).toBe(
-      "[obsidian-sync] Queued 2 file(s) or folder(s) to download in total.\n" +
+      "[obsidian-sync] Queued 2 file(s) or folder(s) in total that are not on this device.\n" +
         attemptLine(1) +
         SYNC_COMPLETE,
     )

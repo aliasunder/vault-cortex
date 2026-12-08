@@ -342,7 +342,7 @@ queue_absent_files_or_exit() {
     exit 1
   fi
   if [ "$QUEUED_FILES" -gt 0 ]; then
-    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) or folder(s) to download in total."
+    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) or folder(s) in total that are not on this device."
   fi
 }
 
