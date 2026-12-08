@@ -10,9 +10,10 @@
 import Database from "better-sqlite3"
 import { toPlainSpaces } from "../obsidian-markdown/vault-paths.js"
 
-/** How long a read waits for the client's write to finish. The caller reads
- *  again every few dozen milliseconds, so a long wait would only block the
- *  server. */
+/** How long a read waits while the database is locked, before it throws. The
+ *  client keeps it readable during a write (WAL mode), so only the client's start
+ *  or stop locks it, for a moment. The wait blocks the whole server, so it is far
+ *  below better-sqlite3's default of 5 seconds. */
 const BUSY_TIMEOUT_MS = 100
 
 export type SyncClientRecord = {
