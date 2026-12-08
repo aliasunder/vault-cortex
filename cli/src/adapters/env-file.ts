@@ -132,11 +132,6 @@ const writeOwnerOnly = (envFilePath: string, envContent: string): void => {
   }
 }
 
-/** Replaces an existing .env's text, leaving it readable by its owner only. */
-const replace = (envFilePath: string, envContent: string): void => {
-  writeOwnerOnly(envFilePath, envContent)
-}
-
 /**
  * Strips surrounding quotes from env values in the file. `docker run
  * --env-file` passes quotes literally (`VAULT_NAME="My Vault"` becomes
@@ -267,7 +262,7 @@ const trustedOwnerIds = (): ReadonlyArray<number> | undefined => {
 export const envFile = {
   folderOwnership,
   read,
-  replace,
+  replace: writeOwnerOnly,
   stripQuotedValues,
   trustedOwnerIds,
   write,

@@ -33,9 +33,7 @@ export type PortDecision =
  * 8000.
  */
 export const isValidPort = (value: string): boolean => {
-  if (!/^[1-9]\d*$/.test(value)) return false
-  const port = Number(value)
-  return port >= 1 && port <= HIGHEST_PORT
+  return /^[1-9]\d*$/.test(value) && Number(value) <= HIGHEST_PORT
 }
 
 /** What isValidPort accepts, in the words every invalid-port error uses. */
