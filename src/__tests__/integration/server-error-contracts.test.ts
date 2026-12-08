@@ -14,7 +14,6 @@ import {
   writeFile,
 } from "node:fs/promises"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
@@ -3919,12 +3918,10 @@ describe("isolated PDF extraction error contracts", () => {
   }, 60_000)
 
   it("returns the start failure when a replacement child dies before it is ready, then recovers", async () => {
-    const preloadPath = fileURLToPath(
-      new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url),
-    )
+    const preloadUrl = new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url)
     const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(
       ["Stopped.pdf", "Start.pdf"],
-      { NODE_OPTIONS: `--import=${JSON.stringify(preloadPath)}` },
+      { NODE_OPTIONS: `--import=${preloadUrl.href}` },
     )
     // The warmed child is reaped under an active read, so the next read must start a replacement.
     signalPdfChild(childPid, "SIGSTOP")
@@ -3981,11 +3978,9 @@ describe("isolated PDF extraction error contracts", () => {
 
   it("returns retry later for a read that spends sixty seconds queued", async () => {
     const paths = ["Blocker1.pdf", "Blocker2.pdf", "Blocker3.pdf", "Blocker4.pdf", "Expired.pdf"]
-    const preloadPath = fileURLToPath(
-      new URL("./helpers/stop-ready-pdf-replacements.ts", import.meta.url),
-    )
+    const preloadUrl = new URL("./helpers/stop-ready-pdf-replacements.ts", import.meta.url)
     const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(paths, {
-      NODE_OPTIONS: `--import=${JSON.stringify(preloadPath)}`,
+      NODE_OPTIONS: `--import=${preloadUrl.href}`,
     })
     signalPdfChild(childPid, "SIGSTOP")
     const blockers: Promise<ToolResult>[] = []
