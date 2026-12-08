@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Other languages](#search-in-another-language) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -430,6 +430,54 @@ wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
 `vault_get_daily_note` return an error, so change the format in Obsidian or
 set `DAILY_NOTES_FORMAT` to one without them.
 
+## Search in another language
+
+Semantic search uses an embedding model trained on English. For a vault in
+another language, a model trained on that language can match meaning better.
+Which one is best depends on your vault, and Vault Cortex tests its ranking
+with the default model only.
+
+1. Choose a public embedding model on Hugging Face that:
+   - has an `onnx/model_quantized.onnx` file that
+     [Transformers.js](https://huggingface.co/docs/transformers.js) can load
+   - uses mean pooling
+   - accepts at least 512 tokens of text
+2. Set these in your `.env`, with the values from the model's page:
+
+   ```bash
+   EMBEDDING_MODEL=owner/name
+   EMBEDDING_DIMENSIONS=384
+   EMBEDDING_QUERY_PREFIX=query:
+   EMBEDDING_PASSAGE_PREFIX=passage:
+   RERANK_MODE=none
+   ```
+
+   Leave out a prefix the model doesn't use. `RERANK_MODE=none` turns off the
+   reranker, which is trained on English too.
+
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says. The server downloads the model and embeds the whole vault again in
+   the background. Until a note's turn comes, search finds it by keyword only.
+4. Check the [server logs](#verify):
+   - `embedding model loaded` names your model.
+   - `embedding pass complete` without `embedErrors` means every note is
+     embedded.
+   - `embedding width mismatch` gives the number `EMBEDDING_DIMENSIONS` should
+     have.
+   - `embedding model failed to load` gives the reason.
+
+Before you switch:
+
+- **A larger model needs more memory** than the default one, and makes each
+  search slower.
+- **The model's files stay in the Docker volume.** The server keeps the
+  version it first downloaded, and the files of a model you replace are not
+  deleted.
+- **Japanese, Chinese and Thai**, which don't put spaces between words, have
+  two limits with any model. Keyword search finds a whole phrase, not a word
+  inside it, and semantic search reads only the start of a long note or
+  section.
+
 ## Configuration
 
 Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
@@ -444,7 +492,11 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                  |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                               |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                     |
-| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking for lower latency. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                |
+| `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                           |
+| `EMBEDDING_DIMENSIONS`      | `384`                                         | The width of the model's vectors, from the model's page. With a wrong width, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                 |
+| `EMBEDDING_QUERY_PREFIX`    | none                                          | The words the model expects before a search, such as `query:`. The server adds the space after them                                                                                                                                                                                                                                                                                  |
+| `EMBEDDING_PASSAGE_PREFIX`  | none                                          | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                            |
+| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking, for lower latency or for a vault in another language, because the reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                |
 | `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                |
 | `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                     |
 | `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                 |

@@ -52,8 +52,8 @@ These change only in a major release:
   change in any release
 - **Settings** — environment variable names, their accepted values, what
   each value does, and their defaults, except that a numeric limit's
-  default may rise and `SYNC_FILE_TYPES`'s default may gain a file type, as
-  "Not covered" says
+  default may rise, `SYNC_FILE_TYPES`'s default may gain a file type, and
+  the default embedding model may change, as "Not covered" says
 - **Deployment contract** — the image name, its Docker Hub mirror and the
   tags (`:latest` is the server alone, `:remote` bundles Obsidian Sync,
   `:vX.Y.Z` and `:vX.Y.Z-remote` pin a release), the container's port
@@ -79,9 +79,11 @@ These may change in any release:
 - The wording of tool descriptions and parameter descriptions
 - The text of MCP prompts, and the instructions the server sends a client
   when it connects
-- Search result order: ranking weights, fusion tuning, and the embedding
-  and reranking models may change, so notes may rank differently, while
-  each result's fields stay as covered above
+- Search result order: ranking weights, fusion tuning, and the default
+  embedding and reranking models may change, so notes may rank differently,
+  while each result's fields stay as covered above. The defaults of
+  `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` and the two embedding prefixes
+  change with the model; the model you set yourself stays in use
 - Raising a numeric limit's default, because a raise refuses nothing that
   worked before; lowering one is a breaking change
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file

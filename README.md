@@ -217,6 +217,8 @@ Hybrid search fuses the keyword and vector rankings via Reciprocal Rank Fusion, 
 
 All models run locally (~59MB total, no external API). Set `EMBEDDING_ENABLED=false` for keyword-only search, or `RERANK_MODE=none` to skip reranking for lower latency.
 
+Both models are trained on English. For a vault in another language, you can choose the embedding model with `EMBEDDING_MODEL` and turn reranking off; the [local](./deploy/local/README.md#search-in-another-language) and [remote](./deploy/remote/README.md#search-in-another-language) guides have the steps.
+
 See [ARCHITECTURE.md → Hybrid Search](./ARCHITECTURE.md#hybrid-search) for model details, blend weights, and the full pipeline breakdown.
 
 ---

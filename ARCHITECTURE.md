@@ -584,7 +584,14 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 | **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | <1ms                   | negligible  |
 | **RRF fusion** | application-layer                                                                        | —        | <1ms                   | negligible  |
 
-Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model from a pinned Hugging Face commit, so every install runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
+Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
+
+**Another embedding model:** the default embedding model is trained on English, so `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` can replace it for a vault in another language.
+
+- **Width:** it is a setting because a model's config can't supply it: a projection layer can change it. The embedder refuses a vector of any other width, so a wrong setting leaves search on keywords instead of storing vectors cut at the wrong place.
+- **Prefixes:** the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
+- **Version:** a configured model downloads from its `main` branch, with no pinned commit. A downloaded file is never fetched again, so an install keeps the version it first downloaded.
+- **Reranker:** it stays fixed. The multilingual cross-encoders that Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its score scale.
 
 ### Query fusion
 
@@ -669,6 +676,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Before the reset, the rebuild drops vectors whose chunk or memory-entry row is gone, so they take no nearest-neighbour slots from live vectors. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector; a chunk whose text already has a vector elsewhere in the same note or file gets that vector copied, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
+- **Changed embedding settings:** vectors from two models can't be compared, so the index records the model, width and passage prefix its vectors were made with. A start with different ones empties every vector and chunk table, and pass 3 embeds the whole vault again. The query prefix is not recorded, because no query's vector is stored.
 - **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it writes a changed PDF's row with `upsertFileNameOnly`, which removes its chunks and vectors.
 - **PDFs left with only their file-name row:** the rebuild indexes a PDF over `MAX_FILE_BYTES` by its name only, which removes its chunks and vectors, and one whose extraction or publication fails loses them in the PDF pass.
 
@@ -692,15 +700,16 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - **Sub-splitting:** an oversized section splits at paragraph boundaries within the chunk budget (450 words, `MAX_CHUNK_TOKENS`, minus the prefix's cost), and a trailing fragment under 50 words (`MIN_CHUNK_TOKENS`) merges into the one before it
 - **Prefix part length:** the title, the metadata line and each heading name are cut to 2,000 code points (`MAX_CHUNK_PREFIX_PART_CODE_POINTS`) before joining a prefix, about 370 of the model's 512 tokens in English, so a long title cannot push the body out of view; the TOC chunk keeps them whole
 - **Chunk limits:** a note's or file's chunks stop at 16,384 (`MAX_NOTE_CHUNKS`), or once their text reaches 50 times the stripped body's length (`MAX_CHUNK_TEXT_TO_BODY_RATIO`) or 50 million characters (`MAX_NOTE_CHUNK_TEXT_CHARACTERS`), whichever comes first, so embedding work stays proportional to note length; the first chunk and the TOC chunk always stay, and full-text search covers a note past the limit in full. The constants in `chunker.ts` carry the measurements behind them
-- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both models read only the first 512 tokens, so the cut changes no vector or score for ordinary text
+- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; the embedder (whichever model is set, `MAX_INPUT_TOKENS`) and the reranker read only the first 512 tokens, so the cut changes no vector or score for ordinary text
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
 - `file_content` + `file_content_fts`: each indexed file's text and its FTS5 index, name-only rows included
 - `note_chunks`: chunk text, position index and content hash per note
-- `note_vectors` (vec0): 384-dim Float32 embeddings keyed by chunk ID
+- `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
-- `file_content_vectors` (vec0): 384-dim Float32 embeddings keyed by chunk ID
+- `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
+- `search_settings`: the embedding settings the stored vectors were made with
 
 **New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
 

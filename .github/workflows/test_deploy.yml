@@ -273,6 +273,10 @@ jobs:
           MAX_FILE_BYTES: ${{ vars.MAX_FILE_BYTES }}
           MAX_IMAGE_OUTPUT_BYTES: ${{ vars.MAX_IMAGE_OUTPUT_BYTES }}
           MAX_PDF_RENDER_PAGES: ${{ vars.MAX_PDF_RENDER_PAGES }}
+          EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+          EMBEDDING_DIMENSIONS: ${{ vars.EMBEDDING_DIMENSIONS }}
+          EMBEDDING_QUERY_PREFIX: ${{ vars.EMBEDDING_QUERY_PREFIX }}
+          EMBEDDING_PASSAGE_PREFIX: ${{ vars.EMBEDDING_PASSAGE_PREFIX }}
         run: |
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
@@ -318,6 +322,10 @@ jobs:
           if [ -n "$MAX_FILE_BYTES" ]; then echo "MAX_FILE_BYTES=$MAX_FILE_BYTES" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MAX_IMAGE_OUTPUT_BYTES" ]; then echo "MAX_IMAGE_OUTPUT_BYTES=$MAX_IMAGE_OUTPUT_BYTES" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MAX_PDF_RENDER_PAGES" ]; then echo "MAX_PDF_RENDER_PAGES=$MAX_PDF_RENDER_PAGES" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_MODEL" ]; then echo "EMBEDDING_MODEL=$EMBEDDING_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_DIMENSIONS" ]; then echo "EMBEDDING_DIMENSIONS=$EMBEDDING_DIMENSIONS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_QUERY_PREFIX" ]; then echo "EMBEDDING_QUERY_PREFIX=$EMBEDDING_QUERY_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_PASSAGE_PREFIX" ]; then echo "EMBEDDING_PASSAGE_PREFIX=$EMBEDDING_PASSAGE_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
 
       - name: Ship compose + .env to instance
         env:
