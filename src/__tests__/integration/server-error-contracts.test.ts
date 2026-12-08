@@ -16,7 +16,6 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
@@ -2503,6 +2502,136 @@ describe("parameter combinations", () => {
   })
 })
 
+// ── Concurrent writes ────────────────────────────────────────
+
+describe("concurrent write in progress", () => {
+  // The tests share one server, because a refused write changes nothing and so
+  // cannot affect another test.
+  let lockedClient: Client
+  let stopLockedServer: (() => Promise<void>) | undefined
+
+  beforeAll(async () => {
+    const preloadUrl = new URL("./helpers/hold-write-locks.ts", import.meta.url)
+    const port = await freePort()
+    const server = await startServer(port, {
+      // tsx comes first, because without it the preload cannot import
+      // file-write-lock.ts. The server loads that same module, and the locks
+      // live in its memory, so the server sees the ones the preload took.
+      NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
+    })
+    stopLockedServer = server.cleanup
+    lockedClient = await createTestClient(port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (lockedClient) await lockedClient.close()
+    } finally {
+      if (stopLockedServer) await stopLockedServer()
+    }
+  })
+
+  // These are the two paths that hold-write-locks.ts keeps locked.
+  const lockedNote = "Projects/alpha.md"
+  const lockedFile = "test-data.txt"
+
+  // Without the lock, each of these calls would succeed on the fixture vault,
+  // so the lock is the only reason for its refusal.
+  const refusedWrites: { toolName: string; args: Record<string, unknown> }[] = [
+    {
+      toolName: "vault_write_note",
+      args: { path: lockedNote, body: "# Replaced", overwrite: true },
+    },
+    {
+      toolName: "vault_patch_note",
+      args: { path: lockedNote, operation: "append", heading: "Notes", content: "More." },
+    },
+    {
+      toolName: "vault_replace_in_note",
+      args: { path: lockedNote, old_text: "Some notes", new_text: "Other notes" },
+    },
+    {
+      toolName: "vault_replace_span",
+      args: { path: lockedNote, start_anchor: "Some notes", content: "Other notes." },
+    },
+    {
+      toolName: "vault_insert_at_anchor",
+      args: { path: lockedNote, anchor: "Some notes", position: "after", content: "More." },
+    },
+    {
+      toolName: "vault_delete_span",
+      args: { path: lockedNote, start_anchor: "Some notes" },
+    },
+    {
+      toolName: "vault_update_properties",
+      args: { path: lockedNote, properties: { status: "paused" } },
+    },
+    { toolName: "vault_delete_note", args: { path: lockedNote } },
+    {
+      toolName: "vault_move_note",
+      args: { old_path: lockedNote, new_path: "Projects/alpha-moved.md" },
+    },
+    {
+      toolName: "vault_create_task",
+      args: {
+        path: lockedNote,
+        description: "Third task",
+        block_id: "alpha-task-3",
+        heading: "Tasks",
+      },
+    },
+    {
+      toolName: "vault_update_task",
+      args: { path: lockedNote, block_id: "alpha-task-1", status: "done" },
+    },
+    {
+      toolName: "vault_write_file",
+      args: { path: lockedFile, content: "Replaced.", overwrite: true },
+    },
+    { toolName: "vault_delete_file", args: { path: lockedFile } },
+    {
+      toolName: "vault_move_file",
+      args: { old_path: lockedFile, new_path: "test-data-moved.txt" },
+    },
+  ]
+
+  it.each(refusedWrites)(
+    "$toolName refuses a path another write holds",
+    async ({ toolName, args }) => {
+      const result = await callTool({ client: lockedClient, name: toolName, args })
+      expect(result).toEqual({
+        content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+        isError: true,
+      })
+    },
+  )
+
+  // replace: true saves through a different function than the merge tested
+  // above, and that function takes its own lock.
+  it("vault_update_properties with replace: true refuses a path another write holds", async () => {
+    const result = await callTool({
+      client: lockedClient,
+      name: "vault_update_properties",
+      args: { path: lockedNote, properties: { status: "paused" }, replace: true },
+    })
+    expect(result).toEqual({
+      content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+      isError: true,
+    })
+  })
+
+  it("the tools tested above are exactly those whose description lists the concurrent-write error", async () => {
+    const errorAsQuotedInDescriptions = '"concurrent write in progress"'
+    const { tools } = await lockedClient.listTools()
+    const toolsListingTheError = tools.filter((tool) => {
+      return tool.description?.includes(errorAsQuotedInDescriptions)
+    })
+    expect(toolsListingTheError.map((tool) => tool.name).toSorted()).toEqual(
+      refusedWrites.map(({ toolName }) => toolName).toSorted(),
+    )
+  })
+})
+
 // ── Move aborts ──────────────────────────────────────────────
 
 describe("move aborts", () => {
@@ -4022,12 +4151,10 @@ describe("isolated PDF extraction error contracts", () => {
   }, 60_000)
 
   it("returns the start failure when a replacement child dies before it is ready, then recovers", async () => {
-    const preloadPath = fileURLToPath(
-      new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url),
-    )
+    const preloadUrl = new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url)
     const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(
       ["Stopped.pdf", "Start.pdf"],
-      { NODE_OPTIONS: `--import=${JSON.stringify(preloadPath)}` },
+      { NODE_OPTIONS: `--import=${preloadUrl.href}` },
     )
     // The warmed child is reaped under an active read, so the next read must start a replacement.
     signalPdfChild(childPid, "SIGSTOP")
@@ -4084,11 +4211,9 @@ describe("isolated PDF extraction error contracts", () => {
 
   it("returns retry later for a read that spends sixty seconds queued", async () => {
     const paths = ["Blocker1.pdf", "Blocker2.pdf", "Blocker3.pdf", "Blocker4.pdf", "Expired.pdf"]
-    const preloadPath = fileURLToPath(
-      new URL("./helpers/stop-ready-pdf-replacements.ts", import.meta.url),
-    )
+    const preloadUrl = new URL("./helpers/stop-ready-pdf-replacements.ts", import.meta.url)
     const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(paths, {
-      NODE_OPTIONS: `--import=${JSON.stringify(preloadPath)}`,
+      NODE_OPTIONS: `--import=${preloadUrl.href}`,
     })
     signalPdfChild(childPid, "SIGSTOP")
     const blockers: Promise<ToolResult>[] = []
