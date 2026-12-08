@@ -251,44 +251,12 @@ queue_absent_files() {
   # Sync client.
   # shellcheck disable=SC2016 # the JavaScript's "$.uid" and "$.deleted" must reach node unexpanded
   s6-setuidgid obsidian node --no-warnings -e '
-    const { existsSync, readdirSync } = require("node:fs")
+    const { existsSync } = require("node:fs")
     const { join } = require("node:path")
     const { DatabaseSync } = require("node:sqlite")
     const [stateDbPath, vaultPath, syncMode] = process.argv.slice(1)
     const db = new DatabaseSync(stateDbPath)
   '"$CHECK_SYNC_STATE_COLUMNS_JS"'
-    // The form the engine records a name in, whatever form it has on disk:
-    // composed Unicode, with a plain space for each no-break space.
-    const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
-
-    // Lists every path below a vault folder except links. The engine ignores a
-    // link whose target is missing, and following one that leads back up would
-    // loop. The recursive option of readdirSync follows links.
-    const listPaths = (folder) => {
-      return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
-        if (entry.isSymbolicLink()) {
-          return []
-        }
-
-        const path = join(folder, entry.name)
-        return entry.isDirectory() ? [path, ...listPaths(path)] : [path]
-      })
-    }
-
-    // existsSync finds most paths, and follows links. The listing is read only
-    // when a path is not found, for names stored in another form. A file wrongly
-    // taken for lost is safe: two-way sync keeps the local copy.
-    const findLostPaths = (recordedPaths) => {
-      const pathsNotFound = recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
-
-      if (pathsNotFound.length === 0) {
-        return []
-      }
-
-      const pathsOnDisk = new Set(listPaths("").map(toRecordedPath))
-      return pathsNotFound.filter((path) => !pathsOnDisk.has(path))
-    }
-
     db.exec("BEGIN IMMEDIATE")
 
     // Every live server row with no queued entry. The subquery leaves out NULL
@@ -310,9 +278,16 @@ queue_absent_files() {
     const recordedPaths = unqueuedServerRows
       .filter((serverRow) => serverRow.hasLocalRecord)
       .map((serverRow) => serverRow.path)
-    const lostPaths = syncMode === "bidirectional" ? findLostPaths(recordedPaths) : []
 
-    // OR IGNORE skips a row whose uid is already queued (uid is the PK).
+    // A present file stored under another Unicode form of its name also reads
+    // as lost. Queueing it is safe, because two-way sync keeps the local copy.
+    const lostPaths =
+      syncMode === "bidirectional"
+        ? recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
+        : []
+
+    // OR IGNORE skips a row whose uid (the PK) is already queued. A folder this
+    // device uploaded has uid 0 until the server confirms it, so two can match.
     const queueServerRow = db.prepare(`
       INSERT OR IGNORE INTO pending_files (uid, path, data)
       SELECT json_extract(data, ?), path, data FROM server_files WHERE path = ?

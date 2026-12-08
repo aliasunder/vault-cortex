@@ -504,11 +504,7 @@ re-verify each contract against the new source before merging:
   nothing but `.sync.lock` as an empty vault.
 - The device's file record is
   `obsidian-headless/sync/<vaultId>/state.db` under `$XDG_CONFIG_HOME`,
-  table `local_files`. The engine loads this record at startup and compares
-  it against the files on disk. The deletion-storm guard in `init-first-sync`
-  reads the same table: it stops the container when the record lists files
-  but the vault is empty, because the engine would push each missing file as
-  a deletion.
+  table `local_files`. The deletion-storm guard in `init-first-sync` reads it.
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two, the
@@ -518,17 +514,14 @@ re-verify each contract against the new source before merging:
   whose recorded path is gone from disk (its header explains why). That step
   relies on six engine behaviours. The remote-boot oracle
   (`fixtures/sync-engine-oracle.ts`) runs the image's own engine on the
-  first two; re-check the naming half of 2 and the other four by hand in the
-  new `cli.js`:
+  first two; re-check the other four by hand in the new `cli.js`:
   1. The deletion scan pushes a deletion for a `server_files` row with no
      `local_files` row, and only two-way sync runs it: `pull-only` and
      `mirror-remote` return first. The pending loop runs before the scan,
      and a one-shot `sync` stops at the first failed download, before it.
   2. At startup, `sync()` drops the local record of each path its vault
      listing lacks, before the pending loop runs ("lost from disk, not
-     queued" and "lost from disk, queued"). The listing holds names in
-     composed Unicode with U+00A0 and U+202F as plain spaces, which the
-     script's `toRecordedPath` repeats.
+     queued" and "lost from disk, queued").
   3. `server_files` and `pending_files` rows share one record shape
      (`addPendingFile` writes `uid, path, data`), and the three tables keep
      the columns the script's schema check lists.

@@ -1271,43 +1271,6 @@ describe("init-first-sync gate script", () => {
     expect(readPendingRows(run.activeStateDbPath)).toEqual([])
   })
 
-  // The Sync client records composed Unicode and plain spaces, whatever form
-  // the name has on disk, so these files are not lost.
-  it.each([
-    {
-      label: "in decomposed Unicode",
-      recordedPath: "Notes/Caf\u00E9.md",
-      pathOnDisk: "Notes/Cafe\u0301.md",
-    },
-    {
-      label: "with a folder name in decomposed Unicode",
-      recordedPath: "Caf\u00E9/Plan.md",
-      pathOnDisk: "Cafe\u0301/Plan.md",
-    },
-    {
-      label: "with a no-break space",
-      recordedPath: "Notes/Call at 5 PM.md",
-      pathOnDisk: "Notes/Call at 5\u00A0PM.md",
-    },
-    {
-      label: "with a narrow no-break space",
-      recordedPath: "Notes/Call at 5 PM.md",
-      pathOnDisk: "Notes/Call at 5\u202FPM.md",
-    },
-  ])("finds a file whose path is stored $label", ({ recordedPath, pathOnDisk }) => {
-    const run = runGateScript({
-      syncOutcomes: [0],
-      vaultName: "Test",
-      vaultFiles: [pathOnDisk],
-      serverRecords: [{ path: recordedPath, uid: 31 }],
-      localPaths: [recordedPath],
-    })
-
-    expect(run.syncCalls).toBe(1)
-    expect(run.stderr).toBe("")
-    expect(readPendingRows(run.activeStateDbPath)).toEqual([])
-  })
-
   it("finds a file inside a folder that is a symbolic link", () => {
     const run = runGateScript({
       syncOutcomes: [0],
@@ -1322,67 +1285,6 @@ describe("init-first-sync gate script", () => {
     expect(run.stderr).toBe("")
     expect(readPendingRows(run.activeStateDbPath)).toEqual([])
   })
-
-  it("queues a synced file that is now a symbolic link to a missing target", () => {
-    const run = runGateScript({
-      syncOutcomes: [0],
-      vaultName: "Test",
-      vaultFiles: ["Notes/kept.md"],
-      vaultSymlinks: [{ path: "Projects/Plan.md", target: "../../elsewhere/Plan.md" }],
-      serverRecords: [LOST_NOTE],
-      localPaths: ["Projects/Plan.md"],
-    })
-
-    expect(run.syncCalls).toBe(1)
-    expect(run.stderr).toBe(lostFilesWarning(1))
-    expect(readPendingRows(run.activeStateDbPath)).toEqual([
-      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
-    ])
-  })
-
-  it.skipIf(runsAsRoot)("looks for a lost note without listing linked folders", () => {
-    // Listing linked folders would never end when links lead back up the
-    // vault. Here the linked folder can't be listed, so entering it would stop
-    // the script instead.
-    const run = runGateScript({
-      syncOutcomes: [0],
-      vaultName: "Test",
-      vaultDirs: ["../elsewhere"],
-      vaultFiles: ["Notes/kept.md"],
-      vaultSymlinks: [{ path: "Linked", target: "../elsewhere" }],
-      lockedVaultDirs: ["../elsewhere"],
-      serverRecords: [LOST_NOTE],
-      localPaths: ["Projects/Plan.md"],
-    })
-
-    expect(run.syncCalls).toBe(1)
-    expect(run.stderr).toBe(lostFilesWarning(1))
-    expect(readPendingRows(run.activeStateDbPath)).toEqual([
-      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
-    ])
-  })
-
-  it.skipIf(runsAsRoot)(
-    "refuses to sync when a file is not found and the vault folder can't be listed",
-    () => {
-      const run = runGateScript({
-        syncOutcomes: [0],
-        vaultName: "Test",
-        vaultFiles: ["Notes/kept.md", "Locked/inside.md"],
-        lockedVaultDirs: ["Locked"],
-        serverRecords: [{ path: "Locked/inside.md", uid: 31 }],
-        localPaths: ["Locked/inside.md"],
-      })
-
-      expect(run.status).toBe(1)
-      expect(run.syncCalls).toBe(0)
-      // Node prints the failed listing's stack first, and its paths vary.
-      expect(scriptLinesFrom(run.stderr)).toBe(
-        `[obsidian-sync] ERROR: Could not queue the files missing from this device (${run.activeStateDbPath}).\n` +
-          "[obsidian-sync] Refusing to sync: without that step, a sync could delete those files from Obsidian Sync and your other devices.\n",
-      )
-    },
-  )
 
   it("warns once about a lost file when the first attempt fails", () => {
     const run = runGateScript({
