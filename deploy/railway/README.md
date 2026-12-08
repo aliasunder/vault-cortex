@@ -206,9 +206,7 @@ The same three steps in every app:
    finished. Leave Client ID and Secret empty.
 2. A consent page opens in your browser. Approve it with the
    `MCP_AUTH_TOKEN` Railway generated.
-3. Done — the client renews its own access from then on. Under the hood that
-   is full OAuth 2.1, with PKCE, dynamic client registration, and
-   refresh-token rotation on a 60-day sliding expiry.
+3. Done — the client renews its own access from then on.
 
 **Other clients:**
 
