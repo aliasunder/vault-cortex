@@ -516,10 +516,8 @@ docker stop vault-cortex
 >   The server then downloads the vault from Obsidian Sync.
 > - **To restore a backup,** restore the vault and the Sync setup from the
 >   same one. An older vault next to a newer Sync setup uploads old versions
->   of your notes over newer ones.
-> - **To delete a note,** use Obsidian or your AI agent. If you remove only
->   some files from the volume by hand while the container is stopped, they
->   come back from Obsidian Sync when it starts.
+>   of your notes over newer ones, which you would then have to recover from
+>   Obsidian Sync's version history.
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
@@ -718,6 +716,10 @@ In the other two modes nothing uploads, so a deleted note or file comes back:
 - under `SYNC_MODE=pull-only`, at the next restart;
 - under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
 
+To delete a note or file, use Obsidian or your AI agent. Files you remove from
+the vault volume by hand while the container is stopped come back from
+Obsidian Sync.
+
 ## Daily notes
 
 `vault_get_daily_note` uses the folder and date format set in Obsidian's
@@ -862,12 +864,15 @@ Obsidian Sync.
   `docker start` keeps the old volumes.
 - **The vault is gone:** delete the Sync setup too, and the server downloads
   the vault from Obsidian Sync:
-  1. Run `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`.
-     Your MCP clients stay connected. With a single volume, use its **Stop and
-     delete all volumes** command under [Stop](#stop) instead, then remove and
-     re-add the server in each MCP client.
-  2. Start the container again the way you set it up.
+  1. Remove the container and its Sync setup:
+     - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
+     - Single volume: the single-volume command under **Stop and delete all
+       volumes** in [Stop](#stop)
+  2. Start the container again. The end of [Stop](#stop) gives the command for
+     each setup method.
   3. If you signed in on the `/setup` page, sign in there again.
+  4. With a single volume, remove and re-add the server in each MCP client.
+     With three volumes, your clients stay connected.
 - **You have a backup:** the note under [Stop](#stop) says what to restore
   together.
 

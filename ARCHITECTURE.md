@@ -1139,8 +1139,8 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   branch. Its steps, in order:
   1. **Deletion-storm guard** (before sync runs): the container refuses to
      start when the Sync client's own record of the files this device holds
-     lists files but the vault has no content. The vault volume was then
-     wiped, detached or replaced, and its owner should see that before
+     lists files but the vault has no content. That means the vault volume
+     was wiped, detached or replaced, and its owner should see that before
      anything syncs. A record that cannot be read also stops the container; no
      record means a fresh device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
@@ -1150,8 +1150,8 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
      `pull-only` edit has no copy in Sync.
   3. **Missing-file queue** (before each attempt, and once after the last):
      the script queues for download every file the Sync client knows is in
-     the vault but this server does not hold, so the first sync brings it in
-     instead of deleting it on every device:
+     the vault but this server does not hold, so the first sync does not
+     delete it on every device:
      - a file a filter kept out, so widening `SYNC_FILE_TYPES`,
        `SYNC_EXCLUDED_FOLDERS` or `SYNC_CONFIGS` cannot delete it;
      - under two-way sync, a file this server had synced that is gone from

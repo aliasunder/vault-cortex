@@ -507,29 +507,19 @@ re-verify each contract against the new source before merging:
   table `local_files`. The deletion-storm guard in `init-first-sync` reads it.
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
-  once. The stub's `sync-record` and `sync-forget` verbs mirror the two, the
-  second with the deletion already uploaded.
+  once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - `init-first-sync` queues every file the engine knows about but this
-  device does not hold: one with no local record and, in two-way sync, one
-  whose recorded path is gone from disk (its header explains why). That step
-  relies on six engine behaviours. The remote-boot oracle
-  (`fixtures/sync-engine-oracle.ts`) runs the image's own engine on the
-  first two; re-check the other four by hand in the new `cli.js`:
-  1. The deletion scan pushes a deletion for a `server_files` row with no
-     `local_files` row, and only two-way sync runs it: `pull-only` and
-     `mirror-remote` return first. The pending loop runs before the scan,
-     and a one-shot `sync` stops at the first failed download, before it.
-  2. At startup, `sync()` drops the local record of each path its vault
-     listing lacks, before the pending loop runs ("lost from disk, not
-     queued" and "lost from disk, queued").
-  3. `server_files` and `pending_files` rows share one record shape
+  device does not hold, so that each one downloads before the engine's
+  deletion scan. The script's header lists the steps of a sync in order and
+  explains why. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  runs the image's own engine through those steps. Re-check these by hand in
+  the new `cli.js`:
+  1. `server_files` and `pending_files` rows share one record shape
      (`addPendingFile` writes `uid, path, data`), and the three tables keep
      the columns the script's schema check lists.
-  4. `sync --continuous` backs off a failed download and still runs the scan.
-  5. Skipping a superseded queued entry deletes every queued row for that
+  2. `sync --continuous` backs off a failed download and still runs the scan.
+  3. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
-  6. The oracle's minified names are unchanged: the closing `x.parse();`
-     call, and `is` as the engine class's name.
 - In `pull-only`, `init-first-sync` also drops a queued download whose
   `hash` equals the local record's `synchash`, which would replay the synced
   version over a local edit. The oracle scenarios named in parentheses cover
@@ -566,11 +556,13 @@ because the stub still behaves the old way. Only the sync-engine oracle runs
 the image's real engine. After updating the pinned version:
 
 1. Update the stub to match the new behaviour, and the oracle's minified
-   names if they changed.
+   names if they changed: the closing `x.parse();` call, and `is` as the
+   engine class's name.
 2. Run the remote-boot tests (the oracle among them) and the init-script
    tests.
-3. Boot the new image once against real Obsidian Sync and confirm the
-   first sync, the guard's file count, and continuous sync in the logs.
+3. Boot the new image once against real Obsidian Sync. Confirm the first
+   sync and continuous sync in the logs, and check that `local_files`, the
+   table the guard counts, lists the synced files.
 
 ## Railway template
 
