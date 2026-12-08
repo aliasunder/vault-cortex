@@ -43,11 +43,11 @@ const DOCKER_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Path of the real obsidian-headless CLI inside the image — the target of
  *  the `.bin/ob` symlink on PATH. Mounting the stub here (not over the
  *  symlink) keeps the override explicit about which file it replaces. */
-const OB_CLI_PATH_IN_IMAGE = "/opt/obsidian-headless/node_modules/obsidian-headless/cli.js"
+export const OB_CLI_PATH_IN_IMAGE = "/opt/obsidian-headless/node_modules/obsidian-headless/cli.js"
 
 const OB_STUB_PATH = resolve(import.meta.dirname, "fixtures/ob")
 
-const SYNC_ENGINE_ORACLE_PATH = resolve(import.meta.dirname, "fixtures/sync-engine-oracle.ts")
+export const FIXTURES_PATH = resolve(import.meta.dirname, "fixtures")
 
 /** Run fixtures/sync-engine-oracle.ts inside the image against the image's
  *  own obsidian-headless CLI, and return what it prints: one JSON line per
@@ -62,10 +62,10 @@ export const runSyncEngineOracle = async (image: string): Promise<string> => {
     "--entrypoint",
     "node",
     "-v",
-    `${SYNC_ENGINE_ORACLE_PATH}:/tmp/sync-engine-oracle.ts:ro`,
+    `${FIXTURES_PATH}:/fixtures:ro`,
     image,
     "--no-warnings",
-    "/tmp/sync-engine-oracle.ts",
+    "/fixtures/sync-engine-oracle.ts",
     OB_CLI_PATH_IN_IMAGE,
   ])
 }

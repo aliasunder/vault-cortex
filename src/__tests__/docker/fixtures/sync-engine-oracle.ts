@@ -6,8 +6,8 @@
  *   step);
  * - a downloaded file edited here and then queued again in pull-only (the
  *   drop step).
- * The other remote-boot tests replace the Sync CLI with a stub, so this script
- * is the only check against the engine itself.
+ * The boot tests replace the Sync CLI with a stub, so they never run the engine.
+ * first-sync-with-engine.test.ts runs it together with the script.
  *
  * For each scenario in SCENARIOS below, it runs one sync pass (the engine's
  * `_sync()` method) and prints one JSON line. A lost-file scenario runs the
@@ -25,15 +25,10 @@
  * init-first-sync queues or drops" check every line exactly.
  *
  * Runs inside the `:remote` image (`node sync-engine-oracle.ts <cli.js>`),
- * so the engine under test is the exact one the image ships. The bundle has
- * no exports, so it is compiled with its closing CLI call (`x.parse();`)
- * replaced by an export of the engine class (`is`). Both names are minified
- * identifiers of obsidian-headless 0.0.14 — CONTRIBUTING.md → "Upgrading
- * obsidian-headless" lists them for re-checking on a bump.
- *
- * The bundle resolves its config root from HOME and XDG_CONFIG_HOME once, as
- * it loads, so each scenario points both at a fresh temp directory and then
- * loads its own copy. Nothing is written under the real home directory.
+ * so the engine under test is the exact one the image ships
+ * (load-sync-engine.ts loads it). Each scenario points HOME and
+ * XDG_CONFIG_HOME at a fresh temp directory and then loads its own copy, so
+ * nothing is written under the real home directory.
  *
  * A stand-in replaces the server. Its `pull` returns the requested version's
  * bytes, or nothing to fail the download, and its `push` records the call, so
@@ -41,16 +36,14 @@
  */
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-/** The bundle's closing CLI call, which starts the command-line parser. */
-const BUNDLE_ENTRY_CALL = /x\.parse\(\);\s*$/
-
-/** A shebang line at the top of the bundle, which `new Function` rejects. */
-const SHEBANG_LINE = /^#!.*\n/
+// A variable, because Node needs the `.ts` name here and TypeScript refuses it
+// in an import.
+const loaderPath = "./load-sync-engine.ts"
+const { loadSyncEngine }: typeof import("./load-sync-engine.js") = await import(loaderPath)
 
 type ServerRecord = {
   path: string
@@ -109,48 +102,6 @@ type SyncEngine = {
     /** The store's better-sqlite3 connection; `name` is the file path. */
     db: { name: string }
   }
-}
-
-type SyncEngineConstructor = new (options: unknown) => SyncEngine
-
-const isSyncEngineConstructor = (value: unknown): value is SyncEngineConstructor => {
-  return typeof value === "function"
-}
-
-const loadSyncEngine = (cliPath: string): SyncEngineConstructor => {
-  const bundleSource = readFileSync(cliPath, "utf8").replace(SHEBANG_LINE, "")
-  // `is` is the engine class's minified name in the bundle.
-  const exportingSource = bundleSource.replace(BUNDLE_ENTRY_CALL, "module.exports={Engine:is};")
-
-  if (exportingSource === bundleSource) {
-    throw new Error(`no closing x.parse() call in ${cliPath}`)
-  }
-
-  const bundleModule: { exports: { Engine?: unknown } } = { exports: {} }
-  // Simulates a CJS module scope (require, module, exports, __filename,
-  // __dirname). The source is the pinned vendor bundle, never user input.
-  const compileBundle = new Function(
-    "require",
-    "module",
-    "exports",
-    "__filename",
-    "__dirname",
-    exportingSource,
-  )
-  compileBundle(
-    createRequire(cliPath),
-    bundleModule,
-    bundleModule.exports,
-    cliPath,
-    dirname(cliPath),
-  )
-
-  const { Engine } = bundleModule.exports
-
-  if (!isSyncEngineConstructor(Engine)) {
-    throw new Error(`the bundle's engine class (is) is missing from ${cliPath}`)
-  }
-  return Engine
 }
 
 type Scenario = {
@@ -434,7 +385,7 @@ const runScenario = async ({
   // Scenarios run sequentially (the top-level loop awaits each), so global mutation is safe.
   process.env.HOME = scenarioRoot
   process.env.XDG_CONFIG_HOME = join(scenarioRoot, "config")
-  const SyncEngine = loadSyncEngine(cliPath)
+  const SyncEngine = loadSyncEngine<SyncEngine>(cliPath)
   const vaultPath = join(scenarioRoot, "vault")
   mkdirSync(vaultPath)
   // A whole sync would upload this file, and the stand-in server never

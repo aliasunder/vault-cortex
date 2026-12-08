@@ -511,16 +511,14 @@ re-verify each contract against the new source before merging:
 - `init-first-sync` queues every file the engine knows about but this
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
-  explains why. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
-  runs the image's own engine through those steps. It does not cover these
-  four, so re-check them by hand in the new `cli.js`:
-  1. `server_files` and `pending_files` rows share one record shape
-     (`addPendingFile` writes `uid, path, data`), and the three tables keep
-     the columns the script's schema check lists.
-  2. `sync --continuous` backs off a failed download and still runs the scan.
-  3. Skipping a superseded queued entry deletes every queued row for that
+  explains why. Two remote-boot tests run the image's own engine: the oracle
+  (`fixtures/sync-engine-oracle.ts`) takes it through those steps, and
+  `first-sync-with-engine.test.ts` runs the script and the engine together.
+  They do not cover these three, so re-check them by hand in the new `cli.js`:
+  1. `sync --continuous` backs off a failed download and still runs the scan.
+  2. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
-  4. A folder's `server_files` row can have `uid` 0 (`_sync()` writes it when
+  3. A folder's `server_files` row can have `uid` 0 (`_sync()` writes it when
      it uploads a folder), and a file's row never does. The queue step skips a
      second row with the same `uid`.
 - In `pull-only`, `init-first-sync` also drops a queued download whose
@@ -555,13 +553,14 @@ re-verify each contract against the new source before merging:
 The remote-boot scenarios never run the real CLI — they run the stub
 (`src/__tests__/docker/fixtures/ob`), which imitates the behaviour listed
 above. So if a new CLI version behaves differently, those tests still pass,
-because the stub still behaves the old way. Only the sync-engine oracle runs
-the image's real engine. After updating the pinned version:
+because the stub still behaves the old way. Only the sync-engine oracle and
+`first-sync-with-engine.test.ts` run the image's real engine. After updating
+the pinned version:
 
-1. Update the stub to match the new behaviour, and the oracle's minified
-   names if they changed: the closing `x.parse();` call, and `is` as the
-   engine class's name.
-2. Run the remote-boot tests (the oracle among them) and the init-script
+1. Update the stub to match the new behaviour, and the minified names in
+   `fixtures/load-sync-engine.ts` if they changed: the closing `x.parse();`
+   call, and `is` as the engine class's name.
+2. Run the remote-boot tests (those two among them) and the init-script
    tests.
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
