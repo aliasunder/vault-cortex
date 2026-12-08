@@ -3,10 +3,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it, expect, onTestFinished } from "vitest"
 import {
+  headingsIn,
   listedTagNames,
   loadObsidianTagOracle,
   readOracleInputs,
   storedLinksIn,
+  taskLinesIn,
 } from "../obsidian-tag-oracle.js"
 
 /** A file holding `content` in a temporary folder removed when the test finishes. */
@@ -61,6 +63,12 @@ describe("loadObsidianTagOracle", () => {
     { label: "links that are a falsy non-list", reply: { links: 0 } },
     { label: "a link entry without a text link", reply: { links: [{ link: "a" }, { link: 3 }] } },
     { label: "an embed entry without a text link", reply: { embeds: [{ link: 3 }] } },
+    { label: "a heading entry without a level", reply: { headings: [{ heading: "Plan" }] } },
+    { label: "a list item without a line", reply: { listItems: [{ task: " ", position: {} }] } },
+    {
+      label: "a list item whose checkbox is not text",
+      reply: { listItems: [{ task: 1, position: { start: { line: 0 } } }] },
+    },
   ])("throws on a reply with $label", async ({ reply }) => {
     const { workerPath, readTags } = await loadEchoingOracle()
     const replyText = JSON.stringify(reply)
@@ -95,6 +103,47 @@ describe("storedLinksIn", () => {
     { label: "a reply whose links and embeds are null", reply: { links: null, embeds: null } },
   ])("reads $label as no links", ({ reply }) => {
     expect(storedLinksIn(reply)).toEqual([])
+  })
+})
+
+describe("headingsIn", () => {
+  it("writes each heading with its level in hashes, in the reply's order", () => {
+    const reply = {
+      headings: [
+        { heading: "Plan %%draft%%", level: 2 },
+        { heading: "Top", level: 1 },
+      ],
+    }
+
+    expect(headingsIn(reply)).toEqual(["## Plan %%draft%%", "# Top"])
+  })
+
+  it.each([
+    { label: "a null reply", reply: null },
+    { label: "a reply whose headings are null", reply: { headings: null } },
+  ])("reads $label as no headings", ({ reply }) => {
+    expect(headingsIn(reply)).toEqual([])
+  })
+})
+
+describe("taskLinesIn", () => {
+  it("returns the 1-based lines of the items with a checkbox, leaving out plain bullets", () => {
+    const reply = {
+      listItems: [
+        { task: " ", position: { start: { line: 0 } } },
+        { position: { start: { line: 1 } } },
+        { task: "x", position: { start: { line: 4 } } },
+      ],
+    }
+
+    expect(taskLinesIn(reply)).toEqual([1, 5])
+  })
+
+  it.each([
+    { label: "a null reply", reply: null },
+    { label: "a reply whose list items are null", reply: { listItems: null } },
+  ])("reads $label as no tasks", ({ reply }) => {
+    expect(taskLinesIn(reply)).toEqual([])
   })
 })
 

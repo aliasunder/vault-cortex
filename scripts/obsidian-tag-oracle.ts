@@ -1,35 +1,43 @@
 /**
- * Asks Obsidian's own metadata worker which body tags and links a note holds,
- * so the body-tag parser and the link scanner can be checked against Obsidian
- * rather than against themselves.
+ * Asks Obsidian's own metadata worker which body tags, links, headings and tasks
+ * a note holds, so the body-tag parser, the link scanner and the comment rule can
+ * be checked against Obsidian rather than against themselves.
  *
  * Obsidian computes each note's tags, links and headings in `worker.js`, a
  * bundle inside the app. This script loads a copy of that bundle as a black
  * box: it feeds a note's text in through the worker's message handler and reads
  * back the tags it reports, in the order and spelling Obsidian reports them
- * (`#tag`, a trailing `/` kept), and the links it stores. Nothing from the
- * bundle is copied into this repo; the caller supplies the path to a
- * `worker.js` extracted from an installed Obsidian app (CONTRIBUTING.md →
- * "Upgrading remark-parse").
+ * (`#tag`, a trailing `/` kept), the links it stores, and the headings and tasks
+ * it finds. Nothing from the bundle is copied into this repo; the caller supplies
+ * the path to a `worker.js` extracted from an installed Obsidian app
+ * (CONTRIBUTING.md → "Upgrading remark-parse").
  *
  * Run directly as `tsx scripts/obsidian-tag-oracle.ts <worker.js> <inputs.json>`,
  * it prints, for each input in the file (an array of strings or of
  * `{ label, input }` records), Obsidian's raw tags, the names its Tags view
- * lists for them, and the links it stores.
+ * lists for them, the links it stores, and the headings and task lines it finds.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { isRecord } from "../src/utils/is-record.js"
 
 type WorkerTagEntry = { tag: string }
 
 type WorkerLinkEntry = { link: string }
+
+type WorkerHeadingEntry = { heading: string; level: number }
+
+/** A list item. `task` is its checkbox character, absent on a plain bullet. */
+type WorkerListItemEntry = { task?: string; position: { start: { line: number } } }
 
 /** The parts of the worker's reply for one note that this script reads. */
 type WorkerReply = {
   tags?: ReadonlyArray<WorkerTagEntry> | null
   links?: ReadonlyArray<WorkerLinkEntry> | null
   embeds?: ReadonlyArray<WorkerLinkEntry> | null
+  headings?: ReadonlyArray<WorkerHeadingEntry> | null
+  listItems?: ReadonlyArray<WorkerListItemEntry> | null
 } | null
 
 /** The global the bundle installs its message handler on, as a web worker would. */
@@ -50,6 +58,17 @@ const isWorkerLinkEntry = (value: unknown): value is WorkerLinkEntry => {
   )
 }
 
+const isWorkerHeadingEntry = (value: unknown): value is WorkerHeadingEntry => {
+  if (!isRecord(value)) return false
+  return typeof value.heading === "string" && typeof value.level === "number"
+}
+
+const isWorkerListItemEntry = (value: unknown): value is WorkerListItemEntry => {
+  if (!isRecord(value) || !isRecord(value.position) || !isRecord(value.position.start)) return false
+  const hasValidTask = value.task === undefined || typeof value.task === "string"
+  return hasValidTask && typeof value.position.start.line === "number"
+}
+
 /**
  * True for a missing or null list, which means none, or for a list whose
  * entries all pass `isEntry`. A falsy value such as 0 is malformed.
@@ -66,10 +85,14 @@ const isWorkerReply = (value: unknown): value is WorkerReply => {
   const tags = "tags" in value ? value.tags : undefined
   const links = "links" in value ? value.links : undefined
   const embeds = "embeds" in value ? value.embeds : undefined
+  const headings = "headings" in value ? value.headings : undefined
+  const listItems = "listItems" in value ? value.listItems : undefined
   return (
     isEntryListOrNone(tags, isWorkerTagEntry) &&
     isEntryListOrNone(links, isWorkerLinkEntry) &&
-    isEntryListOrNone(embeds, isWorkerLinkEntry)
+    isEntryListOrNone(embeds, isWorkerLinkEntry) &&
+    isEntryListOrNone(headings, isWorkerHeadingEntry) &&
+    isEntryListOrNone(listItems, isWorkerListItemEntry)
   )
 }
 
@@ -126,6 +149,23 @@ const rawTagsIn = (reply: WorkerReply): string[] => {
 export const storedLinksIn = (reply: WorkerReply): string[] => {
   const entries = [...(reply?.links ?? []), ...(reply?.embeds ?? [])]
   return entries.map((entry) => entry.link)
+}
+
+/**
+ * The headings a reply holds, each written as `## Plan`: the `obsidian` field of
+ * the comment rows in headings.test.ts.
+ */
+export const headingsIn = (reply: WorkerReply): string[] => {
+  return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)
+}
+
+/**
+ * The 1-based lines of the tasks a reply holds: the `obsidian` field of the
+ * comment rows in tasks.test.ts.
+ */
+export const taskLinesIn = (reply: WorkerReply): number[] => {
+  const taskItems = (reply?.listItems ?? []).filter((item) => item.task !== undefined)
+  return taskItems.map((item) => item.position.start.line + 1)
 }
 
 /**
@@ -207,6 +247,8 @@ if (isMainModule) {
       rawTags,
       listedNames: listedTagNames(rawTags),
       storedLinks: storedLinksIn(reply),
+      headings: headingsIn(reply),
+      taskLines: taskLinesIn(reply),
     }
   })
   console.log(JSON.stringify(results, null, 2))
