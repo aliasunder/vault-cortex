@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
+import { EnvVarError } from "env-var"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
 
@@ -534,6 +535,19 @@ describe("loadConfig", () => {
       })
     })
 
+    it("ignores spaces around the model id and the width", () => {
+      const config = loadConfig({
+        EMBEDDING_MODEL: " example-org/other-model ",
+        EMBEDDING_DIMENSIONS: " 256 ",
+      })
+
+      expect(config.embedderSettings).toEqual({
+        ...DEFAULT_EMBEDDER_SETTINGS,
+        model: "example-org/other-model",
+        dimensions: 256,
+      })
+    })
+
     it.each([
       { label: "no owner", model: "bge-small-en-v1.5" },
       { label: "a path out of the model folder", model: "../models" },
@@ -556,9 +570,13 @@ describe("loadConfig", () => {
       )
     })
 
-    it.each(["-1", "abc", "384.5"])("refuses a width of %s", (dimensions) => {
+    it.each([
+      { dimensions: "-1", requirement: "should be a positive integer" },
+      { dimensions: "abc", requirement: "should be a valid integer" },
+      { dimensions: "384.5", requirement: "should be a valid integer" },
+    ])("refuses a width of $dimensions", ({ dimensions, requirement }) => {
       expect(() => loadConfig({ EMBEDDING_DIMENSIONS: dimensions })).toThrow(
-        /env-var: "EMBEDDING_DIMENSIONS" should be a/,
+        new EnvVarError(`"EMBEDDING_DIMENSIONS" ${requirement}`),
       )
     })
   })

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest"
 import type { Mock } from "vitest"
 import { createHash } from "node:crypto"
+import { once } from "node:events"
+import { createRequire } from "node:module"
+import { Worker } from "node:worker_threads"
 import { mkdtemp, rm, writeFile, mkdir, symlink, readFile } from "node:fs/promises"
 import { execFileSync } from "node:child_process"
 import { dirname, join, posix } from "node:path"
@@ -2766,6 +2769,23 @@ describe("searchByFolder", () => {
     expect(results.map((note) => note.path)).toEqual(["Projects/notes.md"])
   })
 
+  it.each([
+    { label: "recursive", recursive: true },
+    { label: "non-recursive", recursive: false },
+  ])("$label mode treats LIKE wildcards in the folder as literal characters", ({ recursive }) => {
+    // An unescaped "_" would match the "x" in "axb".
+    for (const filePath of ["a_b/literal.md", "axb/decoy.md"]) {
+      index.upsertNote(
+        withBodyTags({ filePath, rawContent: "body\n", fileStat: testStat(4000) }),
+        logger,
+      )
+    }
+
+    const results = index.searchByFolder({ folder: "a_b", recursive }, logger)
+
+    expect(results.map((note) => note.path)).toEqual(["a_b/literal.md"])
+  })
+
   it("ignores ASCII letter case in folder", () => {
     const results = index.searchByFolder({ folder: "about me" }, logger)
     expect(results.map((note) => note.path)).toEqual([
@@ -4363,11 +4383,16 @@ describe("rebuildFromVault deferred PDF content", () => {
         vector[0] = 1
         return vector
       }
+      // The decoy is a little closer to either query than the report's other text is, so the
+      // report ranks first only with the vector of the text the query is about.
+      vector[0] = 0.1
+      vector[1] = 0.1
       vector[2] = 1
       return vector
     }
     const embedder = {
       ...DEFAULT_MODEL_STUB,
+      embedQuery: async (query: string) => vectorFor(query),
       embedPassage: vi.fn(async (text: string) => vectorFor(text)),
       embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(vectorFor)),
     }
@@ -15975,10 +16000,52 @@ describe("stored vectors when the embedding settings change", () => {
     const { embedder } = createSettingsEmbedder({ ...DEFAULT_VECTOR_SETTINGS, dimensions: 8193 })
 
     expect(() => createSearchIndex(paths.dbPath, embedder, undefined, ALL_FEATURES)).toThrow(
-      "vec0 constructor error: Dimension on vector column too large, provided 8193, maximum 8192",
+      new Database.SqliteError(
+        "vec0 constructor error: Dimension on vector column too large, provided 8193, maximum 8192",
+        "SQLITE_ERROR",
+      ),
     )
 
     const restored = await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
     expect(restored.embeddedPassages).toEqual([])
+  })
+
+  it("waits for another server's write to finish instead of failing to open", async () => {
+    const paths = await createVaultAndDatabase()
+    await startIndex(paths, DEFAULT_VECTOR_SETTINGS)
+    // Opening the index blocks this thread, so another one holds the write lock. It lets go after
+    // 500 ms, well inside the 5 seconds the index waits for a lock.
+    const lockHolder = new Worker(
+      `
+        const { parentPort, workerData } = require("node:worker_threads")
+        const Database = require(workerData.databaseModule)
+        const database = new Database(workerData.dbPath)
+        database.exec("BEGIN IMMEDIATE")
+        parentPort.postMessage("locked")
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+        database.exec("COMMIT")
+        database.close()
+      `,
+      {
+        eval: true,
+        workerData: {
+          databaseModule: createRequire(import.meta.url).resolve("better-sqlite3"),
+          dbPath: paths.dbPath,
+        },
+      },
+    )
+    onTestFinished(async () => {
+      await lockHolder.terminate()
+    })
+    await once(lockHolder, "message")
+
+    const { embedder } = createSettingsEmbedder(DEFAULT_VECTOR_SETTINGS)
+    const searchIndex = createSearchIndex(paths.dbPath, embedder, undefined, ALL_FEATURES)
+
+    expect(await hybridSearchPaths(searchIndex, "zzqq")).toEqual([
+      "garden.md",
+      "About Me/Me.md",
+      "shopping.txt",
+    ])
   })
 })

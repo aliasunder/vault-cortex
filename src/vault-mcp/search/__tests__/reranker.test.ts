@@ -297,6 +297,22 @@ describe("createReranker", () => {
       expect(scores).toEqual([0.95])
     })
 
+    it("loads the model once for concurrent first calls", async () => {
+      const transformers = await import("@huggingface/transformers")
+      const reranker = await loadReranker()
+
+      const scores = await Promise.all([
+        reranker.rerankPairs("first", ["doc"]),
+        reranker.rerankPairs("second", ["doc"]),
+      ])
+
+      expect(scores).toEqual([[0.95], [0.95]])
+      expect(transformers.AutoTokenizer.from_pretrained).toHaveBeenCalledTimes(1)
+      expect(transformers.AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledTimes(
+        1,
+      )
+    })
+
     it("scores each document independently", async () => {
       // A distinct score per model call shows each document gets its own
       // call. The scores are out of order, so sorting them either way fails.

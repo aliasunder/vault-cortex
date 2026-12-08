@@ -324,15 +324,20 @@ the Lightsail budget estimates for next quarter.
       // Query that doesn't match any note via FTS — results are vector-only
       const { results } = await hybridIndex.hybridSearch({ query: "zzz_no_fts_match" }, logger)
 
-      // a.md should appear (closest vector match) with a snippet from its chunk
-      const noteA = results.find((result) => result.path === "a.md")
-
-      if (!noteA) throw new Error("expected a.md in results")
-      // Default snippet_tokens is 30 — chunk text is title-prefixed body,
-      // well under 30 words, so no truncation
-      expect(noteA.snippet).toBe(
-        "Career Goals I aspire to build meaningful products and grow as a technical leader. My targets include shipping a major open source project.",
-      )
+      // a.md ranks first as the closest vector match. Default snippet_tokens is
+      // 30 — each chunk text is title-prefixed body, under 30 words, so no truncation
+      expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+        {
+          path: "a.md",
+          snippet:
+            "Career Goals I aspire to build meaningful products and grow as a technical leader. My targets include shipping a major open source project.",
+        },
+        {
+          path: "c.md",
+          snippet:
+            "Meeting Notes Discussed the deployment timeline and infrastructure costs. Need to follow up on the Lightsail budget estimates for next quarter.",
+        },
+      ])
     })
   })
 

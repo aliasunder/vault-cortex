@@ -10,26 +10,38 @@ const library = vi.hoisted(() => {
   // A test sets the width to make the model disagree with the settings
   const fakeModel = { returnedDimensions: 384 }
 
+  type TokenVectors = { textCount: number; outputName?: string }
+
   const tokenizer = vi.fn((texts: string[]) => {
     return { attention_mask: "attention mask", textCount: texts.length }
   })
-  const model = vi.fn(async (modelInputs: { textCount: number }) => {
-    return { last_hidden_state: { textCount: modelInputs.textCount } }
-  })
-  const normalizedVectors = (textCount: number): { data: unknown } => {
+  const model = vi.fn(
+    async (modelInputs: { textCount: number }): Promise<Record<string, TokenVectors>> => {
+      return { last_hidden_state: { textCount: modelInputs.textCount } }
+    },
+  )
+  const normalizedVectors = (
+    textCount: number,
+    _normOrder: number,
+    _axis: number,
+  ): { data: unknown } => {
     const vectors = Array.from({ length: textCount }, (_, textIndex) => {
       return new Array<number>(fakeModel.returnedDimensions).fill(0.1 * (textIndex + 1))
     })
     return { data: Float32Array.from(vectors.flat()) }
   }
   const normalize = vi.fn(normalizedVectors)
-  const meanPooling = vi.fn((tokenVectors: { textCount: number }, _attentionMask: unknown) => {
-    return { normalize: () => normalize(tokenVectors.textCount) }
+  const meanPooling = vi.fn((tokenVectors: TokenVectors, _attentionMask: unknown) => {
+    return {
+      normalize: (normOrder: number, axis: number) => {
+        return normalize(tokenVectors.textCount, normOrder, axis)
+      },
+    }
   })
   const loadTokenizer = vi.fn(async (_model: string) => tokenizer)
   const loadWeights = vi.fn(async (_model: string, _options: unknown) => model)
 
-  return { fakeModel, tokenizer, normalize, meanPooling, loadTokenizer, loadWeights }
+  return { fakeModel, tokenizer, model, normalize, meanPooling, loadTokenizer, loadWeights }
 })
 
 vi.mock("@huggingface/transformers", () => ({
@@ -250,6 +262,49 @@ describe("createEmbedder", () => {
 
       expect(library.meanPooling).toHaveBeenCalledTimes(1)
       expect(library.meanPooling).toHaveBeenCalledWith({ textCount: 2 }, "attention mask")
+    })
+
+    it("scales each vector to length 1 by its L2 norm", async () => {
+      const embedder = createEmbedder(DEFAULT_EMBEDDER_SETTINGS, logger)
+
+      await embedder.embedPassages(["first", "second"])
+
+      const textCount = 2
+      const normOrder = 2
+      const lastAxis = -1
+      expect(library.normalize).toHaveBeenCalledExactlyOnceWith(textCount, normOrder, lastAxis)
+    })
+
+    it.each([
+      {
+        label: "last_hidden_state before any other output",
+        outputNames: ["token_embeddings", "logits", "last_hidden_state"],
+        pooledOutput: "last_hidden_state",
+      },
+      {
+        label: "logits from a model with no last_hidden_state",
+        outputNames: ["token_embeddings", "logits"],
+        pooledOutput: "logits",
+      },
+      {
+        label: "token_embeddings from a model with neither",
+        outputNames: ["token_embeddings"],
+        pooledOutput: "token_embeddings",
+      },
+    ])("pools $label", async ({ outputNames, pooledOutput }) => {
+      library.model.mockResolvedValueOnce(
+        Object.fromEntries(
+          outputNames.map((outputName) => [outputName, { textCount: 1, outputName }]),
+        ),
+      )
+      const embedder = createEmbedder(E5_SETTINGS, logger)
+
+      await embedder.embedPassage("Water the garden.")
+
+      expect(library.meanPooling).toHaveBeenCalledExactlyOnceWith(
+        { textCount: 1, outputName: pooledOutput },
+        "attention mask",
+      )
     })
 
     it.each([
