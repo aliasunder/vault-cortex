@@ -589,7 +589,7 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 **Another embedding model:** the default embedding model is trained on English, so `EMBEDDING_MODEL` can replace it for a vault in another language ([steps](./deploy/remote/README.md#search-in-another-language)).
 
 - **Width:** the embedder refuses a vector that is not `EMBEDDING_DIMENSIONS` wide, so a wrong setting leaves search on keywords.
-- **Query and passage prefixes:** the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
+- **Query and passage prefixes** (`EMBEDDING_QUERY_PREFIX`, `EMBEDDING_PASSAGE_PREFIX`): the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
 - **Version:** a configured model has no pinned commit. It downloads from its `main` branch once, so an install keeps the version it first downloaded.
 - **Reranker:** it stays fixed. The multilingual cross-encoders that Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its score scale.
 
@@ -651,7 +651,7 @@ flowchart LR
 
 ### Graceful fallback
 
-When no embedder is configured (`EMBEDDING_ENABLED=false`), the embedding model is still loading after 5 s, no vectors are indexed yet (startup), or both vector searches return empty, `hybridSearch` returns FTS-only results silently. The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so clients know which ranking produced the scores. The tool description is also conditional — hybrid-aware when embeddings are enabled, keyword-only when disabled.
+When no embedder is configured (`EMBEDDING_ENABLED=false`), the embedding model is still loading after the search has waited 5 s for it, no vectors are indexed yet (startup), or both vector searches return empty, `hybridSearch` returns FTS-only results silently. The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so clients know which ranking produced the scores. The tool description is also conditional — hybrid-aware when embeddings are enabled, keyword-only when disabled.
 
 ### Indexing
 

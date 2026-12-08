@@ -769,8 +769,9 @@ To switch:
    - an `onnx/model_quantized.onnx` file
    - mean pooling; a model made for another kind loads but may match worse
    - room for at least 512 tokens (a token is a word or part of one)
-2. In your `.env`, set these to the values on the model's page, changing any
-   line that is already there. Leave out a prefix the model doesn't use:
+2. In your `.env`, set these lines, with the `EMBEDDING_*` values from the
+   model's page. Change a line that is already there, and leave out a prefix the
+   model doesn't use:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -791,8 +792,8 @@ To switch:
      a missing file. Fix it and repeat step 3.
    - `embedding width mismatch` gives the number `EMBEDDING_DIMENSIONS` should
      have. Change it and repeat step 3.
-   - `embedding pass complete` without `embedErrors` means every note is
-     embedded.
+   - `embedding pass complete` means every note is embedded. If that line has
+     `embedErrors`, [restart the server](#restart) to try the failed notes again.
 
 To go back to the default model, remove the `EMBEDDING_*` lines you set in
 step 2, set `RERANK_MODE=blended` and repeat step 3.
