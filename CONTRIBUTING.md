@@ -270,6 +270,7 @@ updating each doc or generated file the change affects.
 5. **Fill out the PR template** — its checklist repeats step 3
 6. **Required checks must pass** — the `main` ruleset requires these;
    each blocks the merge and the finding details are in its job log:
+   - `pr-title` — the PR title starts with a type (step 4)
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
      build
    - `cli-smoke (22)` / `cli-smoke (24)` — builds the

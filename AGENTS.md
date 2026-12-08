@@ -9,9 +9,7 @@ Dockerfile builds the `ghcr.io/aliasunder/vault-cortex` image: the `local`
 target (`:latest`, the default stage) is tini + the MCP server alone; the
 `remote` target (`:remote`) adds s6-overlay supervising both obsidian-sync
 (bidirectional Obsidian Sync via the `obsidian-headless` npm CLI) and the MCP
-server in a single container — s6 service definitions live in `rootfs/`, and
-the init chain registers the initial Sync device under the `DEVICE_NAME` env
-var, or the container hostname when unset. Both
+server in a single container (s6 service definitions live in `rootfs/`). Both
 processes run as UID 1000 (PUID/PGID-adjustable). Production runs the
 `:remote` image on Lightsail as a single Compose service, fronted by API
 Gateway: OAuth endpoints and `/healthz` pass straight through, and every
@@ -24,10 +22,9 @@ vector results fused by Reciprocal Rank Fusion, then reranked by a
 cross-encoder; the vector and rerank stages are optional via
 `EMBEDDING_ENABLED` and `RERANK_MODE`; see ARCHITECTURE.md → Hybrid Search),
 and an optional memory layer (dated-entry notes in the vault's `About Me/`
-folder by default, set by `MEMORY_DIR`). The Docker image uses Debian
-slim (`node:24-trixie-slim`) because `onnxruntime-node` requires glibc,
-and specifically trixie because better-sqlite3 v13's bundled linux-arm64
-prebuild needs glibc >= 2.38 (bookworm's 2.36 crash-loops arm64 images).
+folder by default, set by `MEMORY_DIR`). The image's Debian base
+(`node:24-trixie-slim`) is fixed by the glibc versions its native packages
+need; the `Dockerfile` comments give them.
 
 All solutions must be portable — they can't rely on one-off manual fixes,
 hardcoded paths, or user-specific configuration. If it works only on
@@ -63,9 +60,7 @@ on a folder for the full list.
 server.json # MCP server registry manifest
 render.yaml # Render Blueprint; stays at the repo root, the only place Render reads it
 Dockerfile # Two-target build: local (default) + remote
-.claude/ # Committed dependency hooks (the rest is gitignored); settings.json registers Claude Code setup
-  hooks/install-deps.sh # Claude session/worktree setup; loads the checkout's Node and installs dependencies/SST types when needed
-  hooks/prepare-command.sh # Optional command interface: environment selects Node; prepare also runs dependency setup
+.claude/ # Committed dependency hooks (the rest is gitignored): settings.json runs hooks/install-deps.sh for Claude Code, and other clients can opt in through hooks/prepare-command.sh
 obsidian-headless/ # Lockfile-pinned obsidian-headless Sync CLI for the :remote image
 rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and services in etc/s6-overlay/, and usr/local/bin/get-sync-token, an in-container terminal sign-in to Obsidian that prints the Sync token for .env
 templates/memory/ # About Me/ memory file templates for new vaults
@@ -90,8 +85,8 @@ src/
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
-  __tests__/docker/ # :remote image boot tests (npm run test:remote-boot): docker-harness, helpers/remote-boot-global-setup (builds the run's image unless REMOTE_IMAGE names one, and removes what the run created), and fixtures/ob, a stub of the obsidian-headless CLI
-  __tests__/embedding/ # Embedding tests (npm run test:embedding): the server with the real embedding model and reranker over fixtures/vault, scored against fixtures/judgment.json by the helpers npm run eval:search uses (scripts/search-eval-plan.ts)
+  __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
+  __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
@@ -127,78 +122,60 @@ A module's folder is decided by **what it depends on**, not just its topic:
   and tracks code fences calls it, so they can't disagree about where a
   fence opens.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
-    that performs side effects — it resolves `pdfjs-dist` package paths from
-    disk via `createRequire` and sets the pdfjs build unpdf uses for the whole
-    process (`definePDFJSModule`). It lives here because it is PDF domain
-    logic: the bootstrap that configures pdfjs so `pdf.ts`'s extraction
-    pipeline works. The two PDF
-    modules are a unit and belong together in the parser layer.
-    `pdf.ts` imports it as a sibling for the `extractPdfText` pipeline.
+    with side effects: it resolves `pdfjs-dist` paths from disk and sets the
+    pdfjs build unpdf uses for the whole process. It stays here as the
+    bootstrap for the `pdf.ts` extraction pipeline.
   - **Dual-format task mutations:** `tasks.ts` reads **and writes** both emoji
     signifiers (`✅`, `📅`, `⏫`) and Dataview inline fields
-    (`[completion:: date]`, `[priority:: high]`). Mutation functions must strip
-    both formats when removing a field (a Dataview-formatted task must not get
-    fields orphaned). `tasks.ts` takes the format as a parameter;
-    `vault-operations/task-format-config.ts` decides it from the user's Tasks
-    plugin settings (`taskFormat` in
-    `.obsidian/plugins/obsidian-tasks-plugin/data.json`, emoji by default), and
-    its `setDoneDate`/`setCancelledDate` switches control whether completion
-    dates are stamped at all. When `.obsidian/` is not synced to the server,
-    `task-format-config.ts` falls back to emoji.
+    (`[completion:: date]`, `[priority:: high]`). A mutation that removes a
+    field strips both formats, or a Dataview task keeps an orphaned field. The
+    format is a parameter; `vault-operations/task-format-config.ts` reads it
+    from the user's Tasks plugin settings, and from the plugin's defaults
+    (emoji) when `.obsidian/` is not synced to the server.
 - **`vault-operations/`** — everything that reads/writes the vault.
   `vault-filesystem.ts` is the base I/O primitive (atomic writes, path-safety,
-  read/list/delete); `vault-patcher`, `mover`, `memory-store`, and
-  `daily-notes` are use-cases composing it with the parsers. The line between
+  read/list/delete); `vault-patcher`, `mover` and `memory-store` are
+  use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
   `statOrNull`), while anything that encodes _how the vault is written or guarded_
   — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
-  stays in `vault-filesystem.ts`. "Mechanically generic" (an atomic write works on
-  any file) isn't enough to demote something to `utils/` if it's load-bearing
-  vault-I/O policy.
-- **`mcp-core/`** — the MCP protocol surface. `tool-registry.ts` is the
-  declarative registry: every tool's wire name, feature group, and MCP
-  annotations in one leaf module with zero imports (config validation and
-  tests consume it without loading the tool layer). `tool-definitions.ts` is
-  the orchestrator: it computes the enabled tool set by filtering the
-  registry through one AND-chain of predicates — group flags
-  (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), read-only mode via each tool's
-  own `readOnlyHint` annotation, and the subtractive `DISABLED_TOOLS` list —
-  then invokes each group's register function with a gated `registerTool`
-  wrapper that skips disabled names and injects the registry's annotations
-  (the wrapper's config type has no `annotations` key, so restating them
-  inline is a compile error). A new gating axis is one new predicate, never
-  new branching in group modules. `tool-availability.ts` is where "given the
-  enabled set, how do you talk about tools" lives — `isToolEnabled`,
-  `whenToolEnabledText`, and `formatEnabledToolList` (which narrows a list of tool
-  names to the served ones and renders it as prose, empty when none survives).
-  All three text surfaces — tool descriptions, prompt steps, and the router's
-  server metadata — build on that one view, so a cross-reference disappears
-  whenever its target does. It sits at `mcp-core/` root precisely because
-  `tools/` and `prompts/` both need it and cannot import each other. Each group
-  module is self-contained: one register function and its data-layer imports,
-  with tool names imported from the registry. Shared helpers
-  (`createSafeHandlers`, `formatNoteMetadata`, `ToolRegistrationContext`
-  type) live in `tool-helpers.ts`; text that two or more tool descriptions
-  state word for word, and the `describe*` builders for text that depends on
-  the config or the enabled tool set, live in `tool-description-text.ts`.
-  `describe*` names description text built at registration and `format*`
-  names result text built per call. Group modules take `safeHandler` and
-  `safeHandlerContent` from the registration context; `createSafeHandlers`
-  builds them per server from the enabled tools and the vault path.
-  **Tool handlers stay thin**: schema, wire mapping (snake_case ↔ camelCase),
-  one data-layer call, and content-block/JSON formatting. Multi-step
-  composition — filtering, counting, pagination, dispatching across parsers
-  and I/O — is a _use-case_ and belongs in `vault-operations/`
-  (`asset-operations.ts` is the worked example). The
-  smell: a handler importing a parser to orchestrate between two data-layer
-  calls; the fix is a use-case module, not a bigger handler.
-  `prompt-definitions.ts` is the orchestrator that composes `PROMPT_NAMES` from
-  three group modules under `mcp-core/prompts/` (vault-orientation, memory-review,
-  daily-review) — mirroring the `tools/` pattern. Shared helpers
-  (`PromptRegistrationContext` type, `textResult`, and `wrapWithDataMarkers`,
-  which wraps vault content in `<vault-content>` tags so the model treats it as
-  data) live in `prompt-helpers.ts`.
+  stays in `vault-filesystem.ts`, even when it would work on any file, as an
+  atomic write does.
+- **`mcp-core/`** — the MCP protocol surface.
+  - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
+    annotations in one leaf module with zero imports, so config validation and
+    tests read it without loading the tool layer.
+  - **`tool-definitions.ts`** computes the enabled tool set by filtering the
+    registry through one AND-chain of predicates: group flags
+    (`MEMORY_ENABLED`, `FILE_TOOLS_ENABLED`), read-only mode via each tool's
+    own `readOnlyHint`, and the subtractive `DISABLED_TOOLS` list. Each group
+    registers through its gated `registerTool`, which skips disabled names and
+    injects the annotations. A new gating axis is one new predicate, never new
+    branching in group modules.
+  - **`tool-availability.ts`** says how text may name a tool, given the enabled
+    set: `isToolEnabled`, `whenToolEnabledText` and `formatEnabledToolList`.
+    Tool descriptions, prompt steps and the router's server metadata all build
+    on it, so a cross-reference disappears whenever its target does.
+  - **Tool group modules** (`tools/`) are self-contained: one register function
+    and its data-layer imports, with tool names from the registry and
+    `safeHandler` / `safeHandlerContent` from the registration context.
+    `tool-helpers.ts` holds the registration plumbing and the `format*`
+    helpers for result text built per call. `tool-description-text.ts` holds
+    text that two or more descriptions state word for word, and the
+    `describe*` builders for description text that depends on the config or
+    the enabled set.
+  - **Tool handlers stay thin**: schema, wire mapping (snake_case ↔ camelCase),
+    one data-layer call, and content-block/JSON formatting. Multi-step
+    composition — filtering, counting, pagination, dispatching across parsers
+    and I/O — is a _use-case_ and belongs in `vault-operations/`
+    (`asset-operations.ts` is the worked example). The
+    smell: a handler importing a parser to orchestrate between two data-layer
+    calls; the fix is a use-case module, not a bigger handler.
+  - **Prompts** mirror the tools: `prompt-definitions.ts` composes
+    `PROMPT_NAMES` from the modules in `prompts/`, and `prompt-helpers.ts`
+    holds what they share, including `wrapWithDataMarkers`, which wraps vault
+    content in `<vault-content>` tags so the model treats it as data.
 - **`search/`** — SQLite FTS5 + sqlite-vec index, embedding pipeline, file watcher.
 - **`oauth/`** — the OAuth 2.1 server (distinct from the shared `src/auth.ts`
   token utilities).
@@ -208,10 +185,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
   and `utils/`; nothing lower imports it (lint-enforced: each lower layer's
   `no-restricted-imports` bans `setup/` and `oauth/`).
-  `rootfs/etc/s6-overlay/s6-rc.d/svc-vault-mcp/run` starts `setup-server.ts`
-  instead of `server.ts` when the init chain sets `SETUP_MODE`:
-  `init-check-auth` when no token exists, `init-obsidian-login` when
-  logging in with the token file keeps failing.
+  The container starts `setup-server.ts` instead of `server.ts` when the
+  init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
 - **`utils/`** (at `src/`) — generic cross-cutting helpers.
 
 Three rules keep this honest:
@@ -245,17 +220,14 @@ and gating is derived once rather than re-decided per call site:
 
 - **`config.readOnlyMode` is banned throughout `mcp-core/`** except
   `tool-definitions.ts`, which is where the predicate lives. Everything
-  downstream — descriptions, prompt steps, router metadata — keys on the enabled
-  set through `isToolEnabled` / `whenToolEnabledText`. The flag knows nothing about
+  downstream keys on the enabled set. The flag knows nothing about
   `DISABLED_TOOLS` or any axis added later, so branching on it is how a prompt
-  ends up naming a tool the server never registered. Banned as a member access
-  and as a destructured binding.
+  ends up naming a tool the server never registered.
 - **A local `TOOL_NAMES` in `mcp-core/tools/` or `mcp-core/prompts/` is an
-  error** — import it from `tool-registry.ts`. A local copy compiles and passes
-  tests while drifting.
-- **`prompts/` and `tools/` cannot import each other at runtime.** They are
-  sibling surfaces, not a layer stack; a helper both need is either generic
-  enough for `utils/` or belongs in that group's own helpers module.
+  error** — import it from `tool-registry.ts`.
+- **`prompts/` and `tools/` cannot import each other at runtime.** A helper
+  both need goes in `utils/` when it is generic, and otherwise at the
+  `mcp-core/` root, where `tool-availability.ts` sits.
 
 Before editing these lint rules, read the comments in `eslint.config.ts`:
 a narrower config block's rule options replace the wider block's instead of
@@ -277,11 +249,6 @@ Premature-abstraction guard: if the only way to explain the helper is "the part 
 `someFunction` that does X," it fails bar (2) — it's a _fragment_, not a primitive,
 so keep it private until a second caller appears. Markdown logic is domain — it
 goes in `obsidian-markdown/`, never `utils/`.
-
-`import type` from infrastructure modules (`Logger`, config types) is fine in
-`utils/` — type-only imports are erased at compile time and don't create runtime
-coupling. Don't reinvent a type with a structural stand-in when the real type
-exists.
 
 **Export style** depends on what kind of module it is:
 
@@ -305,8 +272,7 @@ exists.
   neither is an operation surface.
 - **`links.ts` is the deliberate edge case** — a pure parser that nonetheless
   exports a single `links` namespace to keep link recognition private behind
-  position-safe methods. Its scanners own their cursors per call; its `/g`
-  regexes reach text only through `replaceAllInBatches`, which copies them.
+  position-safe methods.
 
 `vault-filesystem.ts` illustrates the nuance within one module: its high-level
 data API is grouped under `vaultFs`, but its low-level shared primitives
@@ -394,16 +360,13 @@ root logger (src/logger.ts)
   logger** per tool call, adding `requestId` (from the MCP SDK's
   `RequestHandlerExtra`) + `tool` name (from the shared `TOOL_NAMES`
   constant in `tool-registry.ts`)
-- Data-layer functions (`vault-filesystem`, `vault-patcher`,
-  `mover`, `memory-store`, `search-index`) take the logger as a
-  **required** second argument (two-arg pattern: `(params, logger)`)
-- Background modules (`file-watcher`) take the logger the same way,
-  through their entry point. Startup wiring in `server.ts` has no
-  request context, so it passes the root logger
+- Background modules (`file-watcher`) take the logger through their entry
+  point. Startup wiring in `server.ts` has no request context, so it passes
+  the root logger
 
 **Two-arg `(params, logger)` pattern:**
 
-All data-layer functions use named params + required logger:
+All data-layer functions take named params and a **required** logger:
 
 ```typescript
 vaultFs.readNote({ vaultPath, path }, reqLogger)
@@ -474,7 +437,7 @@ Before integrating agent command setup, read [Agent command setup](./CONTRIBUTIN
 
 ## Code style
 
-<!-- distilled from vault Reference/code-standards-* on 2026-11-03; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
+<!-- distilled from vault Reference/code-standards-* on 2026-12-08; refresh (merges, keeps hand edits): run the sync-code-standards skill -->
 
 These rules are authoring guidance, not a review checklist. Apply them
 while writing, not after, and only after the design step they cannot
@@ -598,6 +561,10 @@ The rest are the author's responsibility at write time.
   args. Keep a clear one- or two-arg call positional.
 - A boolean mode param means the function does two things: split it;
   the caller owns the gating.
+- A parameter takes the general shape when it costs the same as the
+  special case: a maximum heading level over a top-level-only switch. A
+  tool input with only two meanings (`replace_all_occurrences`) stays a
+  boolean.
 - A function marked `eslint-disable-next-line complexity` takes no new
   branch, and a function that a new branch pushes over the limit gets no
   new disable. Split out the part being changed first, in its own commit.
@@ -606,6 +573,8 @@ The rest are the author's responsibility at write time.
   parameter a function only forwards is a wrong seam (compile config into
   a closure); files that only import each other need an independent
   consumer.
+- A helper copied into a second file is real duplication: before pushing,
+  search for the body of each helper the PR adds.
 - Plain values over thunks: when every caller passes
   `() => alreadyComputed`, accept the value.
 - Named records over positional tuples (`{ start, end }` over
@@ -626,6 +595,9 @@ The rest are the author's responsibility at write time.
 - Cross-process locks use a kernel-released primitive (`flock`), never a
   lock file with a takeover; in-process concurrency uses the language's
   own primitives.
+- A module reads top to bottom in the order the work happens: leaf
+  helpers before their callers, and one place that owns each queue,
+  lifecycle and outcome.
 - Prefer simple over clever; working is the floor, not the bar. Before
   settling, ask whether fewer moving parts and fewer lines do the job.
   Each line says what it does on its own.
@@ -721,7 +693,11 @@ The rest are the author's responsibility at write time.
   behaviour when it traces small.
 - Prevent a failure rather than document its remedy: make the input
   impossible to get wrong, or accept it, so no `Errors:` entry is needed.
-  Code whose only effect is a clearer message for a rare, non-default
+- When a description promises more than the code keeps for malformed
+  input, narrow the promise ("saved as given, encoded as UTF-8"); add a
+  refusal and an `Errors:` entry only when the input would damage data or
+  a file's format.
+- Code whose only effect is a clearer message for a rare, non-default
   misconfiguration earns no place when it prevents no failure and removes
   no documented error text.
 
@@ -783,7 +759,8 @@ The rest are the author's responsibility at write time.
   retracing an abandoned error is rationale, not history. OSS boundary:
   issue/PR numbers, incident dates, deployment names, task-board IDs,
   remediation narration and investigation chronology never enter any
-  public artifact (committed files, PR descriptions or comments).
+  public artifact (committed files, PR descriptions or comments). A PR
+  description still links the issue it answers (`Closes #123`).
 
 ### MCP tool definitions
 
@@ -802,11 +779,10 @@ the description and each parameter's Zod `.describe()` text.
   `server-error-contracts.test.ts` makes that call; a message the input
   schema rejects first is not listed, and a quoted message is the exact
   text the server sends.
-- **Errors sharing a remedy share one bullet.** The message carries the
-  remedy, so the bullet names which reading needs which fix and lists
-  only the messages that tool can raise (`"absolute path blocked"`,
-  `"path traversal blocked"`, `"hidden path blocked"`). Every bullet
-  still keeps a remedy.
+- **Errors sharing a remedy share one bullet.** The bullet lists only the
+  messages that tool can raise (`"absolute path blocked"`,
+  `"path traversal blocked"`, `"hidden path blocked"`), then the remedy they
+  share. Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
@@ -836,8 +812,8 @@ the description and each parameter's Zod `.describe()` text.
 - **Tool input schemas stay at `.min(1)` — no `.refine`.** Rich
   validation (format, date validity, mutual exclusivity) lives in the
   data layer or handler, where failures flow through `safeHandler` as
-  structured tool errors with remediation text and are logged as
-  `tool_error`. A Zod failure surfaces as a protocol-level invalid-params
+  structured tool errors, with any remedy added by the tool layer, and are
+  logged as `tool_error`. A Zod failure surfaces as a protocol-level invalid-params
   error that bypasses both, and `.refine` does not serialize into the
   JSON schema clients see; `.min(1)` does (`minLength`).
 - **Edit only the tools a change is meant for.** A grader re-scores
@@ -853,30 +829,36 @@ the description and each parameter's Zod `.describe()` text.
 ### Adding a new tool
 
 1. **Registry entry** — add the name to `TOOL_NAMES`, then an entry to
-   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations. The
-   registry is a leaf module with zero imports.
+   `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
-   module. The `registerTool` wrapper auto-injects annotations from
-   the registry and enforces the enabled-tool gate. Write the
-   description and input schema to the rules in "MCP tool definitions"
-   above.
+   module. It calls one data-layer function, placed as "Module layering"
+   says. Write the description and input schema to the rules in "MCP tool
+   definitions" above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
-   as "MCP path conventions" below says, then judge its stored names before
-   the first read or write, inside the write lock for a write:
+   as "MCP path conventions" below says. Some mounts open one entry under
+   several spellings, so before the first read or write, inside the write
+   lock (`utils/file-write-lock.ts`) for a write, check the names its
+   entries are stored under:
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
-     or `assertVisibleStoredPath` when the names aren't needed;
+     which refuses hidden entries, or `assertVisibleStoredPath` when the
+     names aren't needed;
    - a write that can create a note, file or folder: also
      `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`) instead
      of `mkdir`, so a second spelling of an existing name is refused;
-   - a file tool: also `assertNotMarkdownNote` on the stored names;
-   - a delete or move: also `isInsideProtectedFolderEntry`.
-4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
-   `server-integration.test.ts` (see "Integration tests — when to add").
-   Cover the handler's behavior, not just the schema.
-   - For a path guard: a test that gives a second spelling the entry's
-     identity (`vault-operations/__tests__/helpers/stub-entry-identity.ts`)
-     and asserts the refusal and that the operation never ran. For
+   - a file tool: also `assertNotMarkdownNote` on the stored names,
+     lowercased unless the tool only reads;
+   - a delete or move: also `isInsideProtectedFolderEntry` (the
+     `PROTECTED_PATHS` folders).
+4. **Tests** — unit tests for the data-layer function beside its module,
+   handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
+   happy-path case in `server-integration.test.ts` (see "Integration tests —
+   when to add"). Cover the handler's behavior, not just the schema.
+   - For a path guard, in the data-layer function's test file: a test that
+     makes `lstat` report the same entry for a second spelling
+     (`stubLstatAliases` in
+     `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
+     the refusal and that the operation never ran. For
      `assertNoSecondSpellingAndCreateParents`, create one name, ask for it in
      another letter case, and mark the test
      `it.skipIf(tempDiskIgnoresLetterCase)`.
@@ -889,9 +871,8 @@ the description and each parameter's Zod `.describe()` text.
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-7. **Feature-surface docs** — see the "Files that track feature
-   surface" list below for which files to update (README tools table,
-   ARCHITECTURE.md, DOCKERHUB regen, etc.).
+7. **Feature-surface docs** — update the files listed for a new tool under
+   "Files that track feature surface" below.
 
 ### Adding a new prompt
 
@@ -904,8 +885,10 @@ the description and each parameter's Zod `.describe()` text.
 2. **Registration** — add the register call in
    `prompt-definitions.ts`. If the prompt depends on a specific tool,
    gate it on `context.isToolEnabled(TOOL_NAMES.*)`.
-3. **Tests** — co-located at `prompts/__tests__/`. Use the shared
-   `prompt-test-harness.ts` in that folder for registration capture.
+3. **Tests** — unit tests in `prompts/__tests__/`, and an assembly test in
+   `server-integration.test.ts` (see "Integration tests — when to add"). Use
+   the shared `prompt-test-harness.ts` in `prompts/__tests__/` for
+   registration capture.
    Add a foreground tracking test, like the existing prompts' ones, that
    spies on `trackForegroundWork` and fails when the handler skips the
    wrapper.
@@ -915,8 +898,9 @@ the description and each parameter's Zod `.describe()` text.
 5. **Snapshot baseline** — run `npm run snapshot:update` and commit the
    regenerated `__snapshots__/tool-surface/` files (prompts are part of
    the captured surface).
-6. **Feature-surface docs** — update the README prompts table and
-   regenerate DOCKERHUB.md.
+6. **Feature-surface docs** — update the prompt tables in `README.md` and
+   `ARCHITECTURE.md`, the "Prompt Reference" page in `.devin/wiki.json` and
+   the prompt list in `llms-install.md`, and regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
@@ -945,13 +929,11 @@ from tools:
 
 Two naming layers — MCP (JSON wire format) and TypeScript (internal):
 
-- **MCP inputs and outputs** use `snake_case` — this is the JSON
-  shape clients see. Examples: `old_text`, `heading_level`,
-  `snippet_tokens`, `additional_properties`, `sample_values`,
-  `outgoing_links`, `exclude_folders`, `sort_by`.
-- **Internal TypeScript** uses `camelCase` — function params,
-  local variables, internal types that never reach the wire.
-  Examples: `oldText`, `headingLevel`, `snippetTokens`.
+- **MCP inputs and outputs** use `snake_case`, the JSON shape clients see
+  (`old_text`, `heading_level`, `outgoing_links`).
+- **Internal TypeScript** uses `camelCase` for function params, local
+  variables and types that never reach the wire (`oldText`,
+  `headingLevel`).
 - The mapping happens in each tool group module's handlers
   (`mcp-core/tools/*.ts`): `replaceAllOccurrences: replace_all_occurrences`.
 - Types that ARE the JSON response shape (`PropertyKeyInfo`,
@@ -1038,7 +1020,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   deterministic output tolerate drift, so reserve them for a genuine
   fragment-only check. A looser neighboring test is never the standard:
   fix loose siblings in a file the PR already edits as a separate
-  test-only commit; in a file the PR does not touch, card them.
+  test-only commit; in a file the PR does not touch, report them.
 - Never decompose: `toHaveLength(1)` plus index checks is weaker than
   `expect(results.map(result => result.path)).toEqual(["foo"])`.
   Ordered collections get positional assertions; deterministic error
@@ -1062,35 +1044,18 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   just to mock differently; use `vi.mock(path, { spy: true })` to keep
   the real implementation.
 
-  **Exception — shell scripts outside vitest's include paths.** These
-  scripts are not TypeScript modules, and vitest's include paths (`src/`,
-  `cli/src/`, `scripts/`) reach none of their folders, so their tests
-  live in folders vitest reaches:
-  - the remote image's s6 init scripts in
-    `rootfs/etc/s6-overlay/scripts/` (the `vault-mcp` server's boot chain
-    for the `:remote` target) → `src/vault-mcp/__tests__/`:
-    `init-check-auth.test.ts`, `init-obsidian-login.test.ts`,
-    `init-first-sync.test.ts`, `init-setup-user.test.ts`,
-    `init-setup-vault.test.ts`, `check-sync-vault.test.ts` (the vault
-    check `init-setup-vault` runs), and `print-derived-env.test.ts` (the
-    derivation that `init-derive-env` publishes)
-  - the dependency hooks in `.claude/hooks/` →
-    `src/__tests__/install-deps.test.ts`
-  - the release scripts in `.github/scripts/` → `src/__tests__/`:
-    `generate-notes.test.ts`, `generate-cli-notes.test.ts`,
-    `update-changelog.test.ts`
+  **Exception — shell scripts outside vitest's include paths** (`src/`,
+  `cli/src/`, `scripts/`). Each script's tests live in a folder vitest
+  reaches, in a file named for the script:
+  - `rootfs/etc/s6-overlay/scripts/` (the `:remote` image's init scripts) →
+    `src/vault-mcp/__tests__/`
+  - `.claude/hooks/` (`install-deps.test.ts` covers both hooks) and
+    `.github/scripts/` → `src/__tests__/`
 
-  These script tests run the real script under its own shell (`sh` for
-  the init scripts, `bash` for the others) with stub binaries on `PATH`
-  or, for `generate-notes.sh` and `generate-cli-notes.sh`, a temporary
-  git repository, and name the script they cover — don't move them next
-  to the scripts or widen vitest's include for them.
-
-  Whole-image behaviour (the init chain's ordering, the
-  `container_environment` files the chain publishes, the volume layout,
-  and the checks that stop the container) belongs in the remote-boot test
-  suite (`src/__tests__/docker/`, see "Remote image boot tests — when to
-  add"); the branches inside one script stay in that script's test file.
+  These tests run the real script under its own shell (`sh` for the init
+  scripts, `bash` for the others) with stub binaries on `PATH` or a temporary
+  git repository. Don't move them next to the scripts or widen vitest's
+  include for them.
 
 - New test support files go in subfolders of their `__tests__/` folder:
   a module that a test imports or runs (a harness, an input generator,
@@ -1104,7 +1069,8 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
 - Vitest helpers (`onTestFinished`, `vi.mocked`, `vi.restoreAllMocks`)
   before hand-rolled plumbing. No cleanup after assertions: register it
   in `afterEach`/`onTestFinished` at creation time, because trailing
-  `rm`/`close()` is skipped when an assertion throws.
+  `rm`/`close()` is skipped when an assertion throws. Remove a folder only
+  after the processes writing to it have exited.
 - Every test abstraction justifies its existence by removing real
   duplication. A mock must not create a condition production cannot
   produce, and it preserves the dimension under test (order, timing,
@@ -1119,6 +1085,11 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   (debounce, TTL, deadline expiry) or a wrapper seam would exist only for
   tests; assert outcomes after advancing the clock, never the
   tick-by-tick schedule.
+- A speed check compares CPU growth between two input sizes
+  (`assertLinearGrowth` in `obsidian-markdown/__tests__/helpers/linear-timing.ts`),
+  not a fixed time bound: a bound loose enough for a slow machine misses a
+  regression on a fast one. A fixed CPU ceiling fits only when the broken
+  code takes many times longer than the ceiling on any machine.
 - Production type rules apply in tests: no `!`, but `?.` and
   `?? fallback` are legitimate narrowing, and callback params are spelled
   out (`entry` not `e`).
@@ -1150,8 +1121,8 @@ Integration tests (`src/__tests__/integration/`) boot a real server
 and call tools over real HTTP via the MCP SDK Client, catching handler
 miscalls, config-gated surface mismatches and transport-layer bugs. The
 deciding question: **would this bug survive unit tests but break in
-production?** If the unit test already uses real I/O (temp dirs, real
-SQLite), skip the integration test.
+production?** Unless "Always add" names the change, skip the integration
+test when the unit test already uses real I/O (temp dirs, real SQLite).
 
 **Always add:**
 
@@ -1160,7 +1131,7 @@ SQLite), skip the integration test.
 - New error path in a tool's `Errors:` section → test in
   `server-error-contracts.test.ts` asserting the distinctive message
   prefix (include test-controlled variable parts like paths and
-  section names).
+  section names). The unit test asserts the whole message.
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
@@ -1186,14 +1157,11 @@ SQLite), skip the integration test.
 - `server-oauth-integration.test.ts` — OAuth flows: token rotation,
   client sweep, reuse detection, scope widening.
 - `test-harness.ts` — shared server lifecycle + client factory.
-- `fixtures/vault/` — committed fixture vault; a PR that adds a tool
-  also adds fixture data and a test case.
+- `fixtures/vault/` — committed fixture vault.
 
-**When to split a test file:** when navigating the file requires
-scrolling past unrelated test groups to find what you need — the
-file has multiple distinct concerns that don't share setup or
-context. Split along concern boundaries (happy path vs error
-contracts, by tool group, by config combo), not arbitrary size.
+**When to split a test file:** when it holds distinct concerns that share
+no setup or context. Split along those concerns (happy path vs error
+contracts, by tool group, by config combo), not at an arbitrary size.
 
 ### CLI PTY tests — when to add
 
@@ -1230,11 +1198,8 @@ state (such as the deletion-storm guard). Run via `npm run test:remote-boot`,
 which uses a separate vitest config excluded from `npm test`; that config's
 global setup builds the image unless `REMOTE_IMAGE` names one.
 
-Tests in a `describe` block share one booted container. Two places boot
-more often, because each scenario sets a different environment or
-expects a different exit outcome: every guard scenario boots inside its
-own `it()`, and the failing-sync block boots once per sub-`describe`
-(memory on, memory off).
+Tests in a `describe` block share one booted container. A scenario with
+its own environment or exit outcome boots its own container.
 
 **Always add:**
 
@@ -1317,23 +1282,15 @@ keywords whatever the vectors do.
 
 `Resource.McpAuthToken` (used by `src/functions/authorizer.ts`) is
 typed via `sst-env.d.ts` at the project root, which SST writes when
-it runs the resource graph. The file is committed but auto-generated
-— on a fresh clone it may be stale, and `npm run build` can fail with
-`Property 'McpAuthToken' does not exist on type 'Resource'` until
-you've run `npm run deploy` once for your stage.
-`npm run deploy` requires `~/.config/vault-cortex/.env`; create it from
-`.env.example` as shown in `DEPLOY.md` one-time setup step 2.
-
-If you add or rename a secret in `sst.config.ts`, re-run `npm run deploy`
-to regenerate `sst-env.d.ts`.
+it runs the resource graph. The file is committed, so a fresh clone builds
+without a deploy. If you add or rename a secret in `sst.config.ts`, run
+`npm run deploy` (setup: `DEPLOY.md` → One-time setup) to regenerate it.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
-`npm run build`) through its own `tsconfig.sst.json`. It cannot share
-`tsconfig.json`: its globals come from `.sst/platform/config.d.ts`, which
-pulls SST's platform source into the program, and that source does not
-compile under the repo's stricter checks. `.sst/platform` exists only after
-`npx sst install` — CI runs it before the build; run it once locally on a
-fresh clone.
+`npm run build`) through its own `tsconfig.sst.json`, whose comment says why
+it cannot share `tsconfig.json`. The typecheck needs `.sst/platform`, which
+exists only after `npx sst install` — CI runs it before the build; run it once
+locally on a fresh clone.
 
 ## Upgrading pinned dependencies
 
@@ -1357,10 +1314,9 @@ CONTRIBUTING.md's "Upgrading remark-parse" do.
 
 ## Operational docs
 
-The README is the front door — humans land there first. The full AWS/SST
-deployment walkthrough lives in [`DEPLOY.md`](./DEPLOY.md); the local and
-Obsidian-Sync quickstarts live under [`deploy/`](./deploy/). Keep this
-file focused on conventions; don't duplicate procedure here.
+Keep this file focused on conventions. Contributor and release procedure
+lives in `CONTRIBUTING.md`, and setup and deployment procedure in the
+`deploy/` guides and `DEPLOY.md`.
 
 **Write for each doc's reader.** The main docs serve these readers:
 
@@ -1456,6 +1412,9 @@ match their siblings' length and shape.
   data-flow descriptions are verified against the code; conditional
   capabilities are stated conditionally (the reader rule on feature
   claims above covers failure states).
+  - A claim is wrong only when its doc's reader, in a case they meet, would
+    act on it and get a different result. Never qualify a sentence, or file
+    a finding on it, for a code case that reader does not meet.
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
   for every first mention, a bare protocol name, or a broad capability
@@ -1472,6 +1431,9 @@ match their siblings' length and shape.
   current design directly, never a walk-back parenthetical explaining
   what "actually" handles it; in inventory-style sections, one
   mechanism per bullet.
+- A note for setups older than a change stays only when following the
+  current doc would break that deployment or overwrite its settings.
+  One-time upgrade steps go in the PR description.
 - Before cutting copy that survived earlier reviews as redundant,
   check why it exists. Preserve a useful explanation or replace it
   with a plainer one that carries the same information.
@@ -1485,10 +1447,9 @@ match their siblings' length and shape.
   its disable switch inline in that section, not only in the config
   reference.
 
-Contributor and release conventions live in
-[`CONTRIBUTING.md`](./CONTRIBUTING.md). Flag a **breaking change** with a
-`BREAKING CHANGE:` footer in the PR description, so the generated release
-notes list it (other accepted flags are in `CONTRIBUTING.md`).
+Flag a **breaking change** with a `BREAKING CHANGE:` footer in the PR
+description, so the generated release notes list it (other accepted flags are
+in [`CONTRIBUTING.md`](./CONTRIBUTING.md#breaking-changes)).
 
 Pick a commit's conventional-commit type by what it changes in what this
 repo ships: the server's Docker images and the `vault-cortex` npm CLI.
@@ -1503,16 +1464,23 @@ lands the PR title, so the title takes the type of the PR's main purpose.
 write a specific number of tools or prompts in README, server.json,
 the social preview, `.devin/wiki.json`, the image descriptions (in the
 `Dockerfile`, `deploy.yml`, and `dockerhub-description.yml`), or any other
-surface an end user or registry sees. Use category names or capability
-descriptions instead. Counts go stale on every tool addition and the drift compounds
-across surfaces. The README's Tools and Prompts tables are the source of
-truth; a reader counts from those. Internal docs (AGENTS.md, code
-comments) may include counts where they help agents gauge
-module size — these are agent-facing and not propagated externally.
+surface an end user or registry sees: a count goes stale on the next tool.
+Use category names or capability descriptions. Internal docs (AGENTS.md,
+code comments) may give counts where they help agents gauge module size.
 
 Several files outside `src/` reflect the project's feature surface and
-need updating alongside code changes. What to check depends on what
-changed:
+need updating alongside code changes. Use the lists below as a checklist,
+not a mandate to touch every file.
+
+Common changes:
+
+- A new tool in an existing category updates the tool tables in `README.md`
+  and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), and the tool-surface
+  snapshot. A new file tool also joins each `FILE_TOOLS_ENABLED` tool
+  list (`git grep vault_move_file`).
+- A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
+
+By file:
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
@@ -1520,12 +1488,13 @@ changed:
 - `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
-- `.devin/wiki.json`: New architectural area (new page), module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values; DeepWiki derives capability narratives from the README and tuning values from ARCHITECTURE.md at index time.
-- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — run `npm run snapshot:update` and commit the regenerated baseline in the same PR (the drift test fails until it matches). A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
+- `.devin/wiki.json`: New architectural area (new page), new prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values; DeepWiki derives capability narratives from the README and tuning values from ARCHITECTURE.md at index time.
+- `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 6 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
 - `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
-- `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`; only the maintainer can re-publish the Railway template from the two definition tables in `CONTRIBUTING.md` (settings and variables), and no test checks the live template, so a PR that edits either table (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step — existing deployments keep their settings until their owners redeploy
+- `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
+- `llms-install.md`: New tool category or prompt — its connection check names both
 - `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
@@ -1534,7 +1503,7 @@ changed:
 - `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed. Reviewers judge a snapshot diff against its Covered and Not covered lists, so a surface missing from them is a surface nobody guards
 - `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. `npm run publish:lobehub` regenerates it from the live tool/prompt registry and publishes the LobeHub listing; that command is the only thing that needs running when tools, prompts, the `server.json` description, or the `package.json` keywords change (keywords become the listing's tags).
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. After a release that changes tools, prompts, the `server.json` description, or the `package.json` keywords (the listing's tags), `npm run publish:lobehub` regenerates it and publishes the LobeHub listing; it needs the maintainer's LobeHub login.
 
 **Env var update checklist** — when adding, removing, or changing an
 env var that the server reads (defined in `config.ts`, `server.ts`,
@@ -1544,8 +1513,7 @@ in compose and skip .env.example and the guides' Configuration tables; remote-on
 PUID, etc.) only go in the remote surfaces. Use existing entries as a
 pattern:
 
-1. **Server source** (`config.ts`, `server.ts`, `setup/setup-server.ts`, or
-   `logger.ts`) — authoritative definition via the `env-var` package
+1. **Server source** — authoritative definition via the `env-var` package
    (`logger.ts` reads `LOG_*` from `node:process` `env` directly)
 2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
    `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
@@ -1573,17 +1541,12 @@ pattern:
    `CONTRIBUTING.md`) — only for a var the
    image needs at boot or that has no derivation; optional vars are
    documented in both guides' Configuration sections by reference to
-   the remote guide's table. A PR that edits the Railway table says so in its
-   description; the maintainer re-publishes the template at merge time.
+   the remote guide's table.
+9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
+   for a setting the `:latest` image reads, container-internal vars excepted.
+   No drift test checks it.
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
 fact and pin the committed hosted templates (step 8);
 following the checklist avoids the omissions in the first place.
-
-Not every PR touches these. A new tool in an existing category updates
-the README tools table, `DOCKERHUB.md` (regenerated), and the tool-surface
-snapshot. Update the
-`server.json` description only when the category description changes. A
-module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`. Use the
-list as a checklist, not a mandate to touch every file.
