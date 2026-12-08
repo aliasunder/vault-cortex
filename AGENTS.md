@@ -703,8 +703,9 @@ The rest are the author's responsibility at write time.
 - Required inputs are enforced at every entry point: fail fast at
   boot/load, not only the friendliest launcher. Making an
   already-expected value mandatory is a bug fix, not a breaking change.
-  Breaking means a documented, supported call or read stops working;
-  accidental behaviour and undocumented wire fields can change.
+  Breaking means a documented, supported call or read stops working, outside
+  the exceptions [VERSIONING.md](./VERSIONING.md) lists; accidental behaviour
+  and undocumented wire fields can change.
 - A declared schema and the runtime say the same thing: never advertise
   a rejection the runtime doesn't perform. A stricter contract is a
   runtime change first, then the schema.
@@ -875,7 +876,10 @@ the description and each parameter's Zod `.describe()` text.
    Cover the handler's behavior, not just the schema.
    - For a path guard: a test that gives a second spelling the entry's
      identity (`vault-operations/__tests__/helpers/stub-entry-identity.ts`)
-     and asserts the refusal and that the operation never ran.
+     and asserts the refusal and that the operation never ran. For
+     `assertNoSecondSpellingAndCreateParents`, create one name, ask for it in
+     another letter case, and mark the test
+     `it.skipIf(tempDiskIgnoresLetterCase)`.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
@@ -1177,8 +1181,8 @@ SQLite), skip the integration test.
 
 - `server-integration.test.ts` — happy paths + config gating (one
   server per config combo).
-- `server-error-contracts.test.ts` — error paths, default config only
-  (errors are config-independent).
+- `server-error-contracts.test.ts` — error paths, on the default config
+  unless only another setting raises the error.
 - `server-oauth-integration.test.ts` — OAuth flows: token rotation,
   client sweep, reuse detection, scope widening.
 - `test-harness.ts` — shared server lifecycle + client factory.

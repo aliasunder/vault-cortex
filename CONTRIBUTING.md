@@ -490,9 +490,9 @@ prints Obsidian's raw tags, listed names and stored links for each input.
 
 The Sync CLI's [documentation](https://obsidian.md/help/sync/headless)
 covers usage, not internals, so the `:remote` init chain and the server's
-letter-case renames depend on behaviour observed in the pinned `cli.js`. Treat every bump
-of `obsidian-headless/package.json` as a potential regression and
-re-verify each contract against the new source before merging:
+letter-case renames depend on behaviour observed in the pinned `cli.js`.
+Treat every bump of `obsidian-headless/package.json` as a potential
+regression and re-verify each contract against the new source before merging:
 
 - Verbs and flags the scripts call: `login`, `sync-config` (including
   `--mode` and `--json`), `sync`, `sync --continuous`,

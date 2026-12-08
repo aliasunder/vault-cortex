@@ -15,7 +15,7 @@ no compatibility promise.
 | Release | May contain                                                                                                                                                                                                                               |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Major   | Breaking changes to a covered part, each listed under ⚠ BREAKING CHANGES in the release notes                                                                                                                                             |
-| Minor   | New tools, prompts (the guided workflows a client lists), optional parameters and prompt arguments, response fields and settings, a required parameter, prompt argument or setting made optional, and support for a call that was refused |
+| Minor   | New tools, prompts (the guided workflows a client lists), optional parameters and prompt arguments, response fields and settings; a required parameter, prompt argument or setting made optional; and support for a call that was refused |
 | Patch   | Bug fixes and dependency updates                                                                                                                                                                                                          |
 
 Each row may also contain what the rows below it list, and any change the

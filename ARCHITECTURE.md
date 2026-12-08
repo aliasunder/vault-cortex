@@ -1405,11 +1405,11 @@ Docker hardening, and durability seatbelts above.
   - **The source goes last.** The destination is written first by exclusive
     create and the source deleted last, so a failure at any step leaves both
     copies rather than losing content. A rename that changes only letter case
-    is the exception, for the reason below.
-- **Names that differ only in letter case** (`letter-case-renamer.ts`): a Mac
-  or a Windows PC holds `Spec.md` and `spec.md` as one file. When a synced
-  vault has both, even for an instant, Obsidian Sync can delete the note on
-  every device or replace its text.
+    is the exception (see **Names that differ only in letter case**).
+- **Names that differ only in letter case** (`vault-filesystem.ts`, and
+  `letter-case-renamer.ts` for a rename): a Mac or a Windows PC holds `Spec.md`
+  and `spec.md` as one file. When a synced vault has both, even for an instant,
+  Obsidian Sync can delete the note on every device or replace its text.
   - **The server never creates a second spelling** of a note, file or folder.
     The write or move is refused. A pair that already exists stays usable.
   - **A case-only rename takes the old name away first.** The note or file
@@ -1418,8 +1418,8 @@ Docker hardening, and durability seatbelts above.
     the links in it.
     - **`:remote`** reads the Sync client's own list of files.
     - **The local image** can't see what the Obsidian app has noticed, so it
-      waits 5 seconds. An app that takes longer can still delete the file on
-      every device, and Sync's version history then has it.
+      waits 5 seconds. An app that takes longer can still delete the note or
+      file on every device, and Sync's version history then has it.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating
