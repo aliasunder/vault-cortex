@@ -26,16 +26,17 @@ import { mtimeToIso } from "../../utils/mtime-to-iso.js"
 import { withExclusiveFileLock, withFileLock } from "../../utils/file-write-lock.js"
 import {
   findBodyStartLine,
+  joinNoteKeepingBlock,
   OverwriteBlockedError,
   parseNote,
-  parseNoteForRewrite,
   replacePropertiesBlock,
+  splitNoteKeepingBlock,
   splitPropertiesBlock,
   stringifyNote,
   mergeFrontmatter,
   UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
-import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
+import { mergePropertiesIntoBlock } from "../obsidian-markdown/properties-block-edits.js"
 import {
   parseHeadings,
   findHeading,
@@ -628,20 +629,23 @@ export const readExistingNote = async ({
   return content
 }
 
-/** Parses a note an overwrite will merge into. A refused properties block
- *  becomes an OverwriteBlockedError. The tool layer answers it with repair
- *  steps that skip moving the block's text into the body, since the
- *  overwrite replaces that body. */
-const parseNoteForOverwrite = (existing: string): ParsedNote => {
+/** Merges properties into the block of a note an overwrite replaces the body
+ *  of. A refused block becomes an OverwriteBlockedError. The tool layer answers
+ *  it with repair steps that skip moving the block's text into the body, since
+ *  the overwrite replaces that body. */
+const mergePropertiesForOverwrite = (params: {
+  textBeforeBody: string
+  updates: Record<string, unknown>
+}): string => {
   try {
-    return parseNoteForRewrite(existing)
+    return mergePropertiesIntoBlock(params)
   } catch (error) {
     if (!(error instanceof UnsupportedPropertiesBlockError)) throw error
     throw new OverwriteBlockedError({ message: error.message, kind: error.kind, cause: error })
   }
 }
 
-/** Combines body + frontmatter into a note string. Merges with existing frontmatter if file already exists; keys set to null are removed. */
+/** Combines body + frontmatter into a note string. When the file already exists, its properties block is kept, with any frontmatter merged into it; keys set to null are removed. */
 const serializeNote = (
   existing: string | null,
   body: string,
@@ -651,9 +655,12 @@ const serializeNote = (
   // the caller set to null rather than writing them as empty properties
   if (!existing) return stringifyNote(body, mergeFrontmatter({}, frontmatter ?? {}))
 
-  const parsed = parseNoteForOverwrite(existing)
-  const mergedData = frontmatter ? mergeFrontmatter(parsed.data, frontmatter) : parsed.data
-  return stringifyNote(body, mergedData)
+  const { textBeforeBody } = splitNoteKeepingBlock(existing)
+
+  if (!frontmatter) return joinNoteKeepingBlock({ textBeforeBody, body })
+
+  const mergedTextBeforeBody = mergePropertiesForOverwrite({ textBeforeBody, updates: frontmatter })
+  return joinNoteKeepingBlock({ textBeforeBody: mergedTextBeforeBody, body })
 }
 
 // ── Exported functions ──────────────────────────────────────────
@@ -847,9 +854,10 @@ const writeNote = async (
   })
 }
 
-/** Merges properties into an existing note's YAML frontmatter. Keys set to
- *  null are removed. The body's text is kept, and the note ends with a
- *  newline as every rewrite does; replaceProperties adds none. */
+/** Merges properties into an existing note's YAML frontmatter, leaving the
+ *  lines of every other property as they are. Keys set to null are removed.
+ *  The body's text is kept, and the note ends with a newline as every rewrite
+ *  does; replaceProperties adds none. */
 const updateProperties = async (
   params: {
     vaultPath: string
@@ -866,9 +874,11 @@ const updateProperties = async (
       fullPath,
       path: params.path,
     })
-    const parsed = parseNoteForRewrite(existing)
-    const mergedProperties = mergeFrontmatter(parsed.data, params.properties)
-    const serialized = stringifyNote(parsed.content, mergedProperties)
+    const { textBeforeBody, body } = splitNoteKeepingBlock(existing)
+    const serialized = joinNoteKeepingBlock({
+      textBeforeBody: mergePropertiesIntoBlock({ textBeforeBody, updates: params.properties }),
+      body,
+    })
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
     logger.info("updated properties", {
       path: params.path,

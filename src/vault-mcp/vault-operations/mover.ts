@@ -40,13 +40,11 @@ import {
 import { dirname, posix } from "node:path"
 import {
   joinNoteKeepingBlock,
-  parseNoteForRewrite,
   parseNoteSkippingUnreadableBlock,
   splitNoteKeepingBlock,
-  stringifyNote,
   UnkeepableOpeningBlockError,
-  UnsupportedPropertiesBlockError,
 } from "../obsidian-markdown/frontmatter.js"
+import { rewritePropertyTexts } from "../obsidian-markdown/properties-block-edits.js"
 import {
   resolveStoredPath,
   resolveSafePath,
@@ -72,6 +70,7 @@ import { links } from "../obsidian-markdown/links.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
 import { extractCanvasLinks, rewriteCanvasLinks } from "../obsidian-markdown/canvas.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
+import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
 import { caseFoldPath } from "../../utils/case-fold-path.js"
@@ -429,8 +428,6 @@ const resolveLinkAfterMove = (params: {
 
 // ── Body rewriting ──────────────────────────────────────────────
 
-type LinkEdit = { start: number; end: number; replacement: string }
-
 type LinkMatch = ReturnType<typeof links.matchLinksInLine>[number]
 
 /** Takes a raw link target (with its original extension state and grammar) and
@@ -444,24 +441,6 @@ type RewriteLinkParams = {
   originalExtension: string
   grammar: LinkGrammar
   readsBack: (candidate: string) => boolean
-}
-
-/** Splices link replacements into text in start order. Shared by body-line and
- *  frontmatter-string rewriting. The edits never overlap, because each one
- *  covers a part of a different link match. */
-const applyLinkEdits = (text: string, edits: LinkEdit[]): string => {
-  if (edits.length === 0) return text
-  const orderedEdits = edits.toSorted((left, right) => left.start - right.start)
-
-  // Splice replacements left-to-right; the cursor state is sequential, so a
-  // plain loop.
-  let result = ""
-  let cursor = 0
-  for (const edit of orderedEdits) {
-    result += text.slice(cursor, edit.start) + edit.replacement
-    cursor = edit.end
-  }
-  return result + text.slice(cursor)
 }
 
 /** Rewrites one matched wikilink, preserving the embed marker, heading, and
@@ -519,7 +498,7 @@ const markdownLinkReadsBackAs = (
 const rewriteMarkdownDestination = (params: {
   linkText: string
   rewriteLink: RewriteLink
-}): LinkEdit | null => {
+}): TextEdit | null => {
   const { linkText, rewriteLink } = params
   const parts = links.splitMarkdownLink(linkText)
 
@@ -573,7 +552,7 @@ const rewriteMarkdownDestination = (params: {
 const rewriteLinkMatch = (params: {
   linkMatch: LinkMatch
   rewriteLink: RewriteLink
-}): LinkEdit[] => {
+}): TextEdit[] => {
   const { linkMatch, rewriteLink } = params
 
   if (linkMatch.kind === "wikilink") {
@@ -606,7 +585,7 @@ const rewriteBodyLine = (
   const edits = links
     .matchLinksInLine(line)
     .flatMap((linkMatch) => rewriteLinkMatch({ linkMatch, rewriteLink }))
-  return { line: applyLinkEdits(line, edits), linksRewritten: edits.length }
+  return { line: applyTextEdits(line, edits), linksRewritten: edits.length }
 }
 
 /** Rewrites every link in a note body, skipping fenced code blocks. */
@@ -635,94 +614,52 @@ const rewriteBody = (
 
 // ── Frontmatter rewriting ───────────────────────────────────────
 
-type FrontmatterRewrite = { value: unknown; linksRewritten: number }
+/** Rewrites the wikilinks in a note's property values, in the text before its
+ *  body, and leaves the rest of that text as it is. Markdown links are body-only
+ *  and left untouched. A block that is not valid YAML reads as no properties, as
+ *  Obsidian's metadata cache reads it, so its links stay as they are. */
+const rewritePropertyLinks = (
+  textBeforeBody: string,
+  rewriteLink: RewriteLink,
+): { textBeforeBody: string; linksRewritten: number } => {
+  // rewritePropertyTexts passes the values to a callback, so the tally is a
+  // counter the callback adds to
+  let linksRewritten = 0
 
-/** Total links rewritten across a set of child results. */
-const totalLinksRewritten = (rewrites: ReadonlyArray<FrontmatterRewrite>): number => {
-  return rewrites.reduce((runningTotal, child) => runningTotal + child.linksRewritten, 0)
-}
-
-/** Rewrites wikilinks inside a frontmatter value, recursing into arrays and
- *  objects. Markdown links are body-only and left untouched. */
-const rewriteFrontmatterValue = (value: unknown, rewriteLink: RewriteLink): FrontmatterRewrite => {
-  if (typeof value === "string") {
+  const rewrittenTextBeforeBody = rewritePropertyTexts(textBeforeBody, (value) => {
     // Frontmatter has no code fences/spans, so every wikilink match is live.
-    const edits = links.matchWikilinks(value).flatMap((linkMatch) => {
+    const edits = links.matchWikilinks(value).flatMap((linkMatch): TextEdit[] => {
       const replacement = rewriteWikilinkText(linkMatch.text, rewriteLink)
 
       if (replacement === null) return []
       return [{ start: linkMatch.start, end: linkMatch.end, replacement }]
     })
-    return { value: applyLinkEdits(value, edits), linksRewritten: edits.length }
-  }
-
-  if (Array.isArray(value)) {
-    const rewrittenItems = value.map((item) => rewriteFrontmatterValue(item, rewriteLink))
-    return {
-      value: rewrittenItems.map((item) => item.value),
-      linksRewritten: totalLinksRewritten(rewrittenItems),
-    }
-  }
-
-  if (value !== null && typeof value === "object") {
-    const rewrittenEntries = Object.entries(value).map(([key, nestedValue]) => ({
-      key,
-      result: rewriteFrontmatterValue(nestedValue, rewriteLink),
-    }))
-    return {
-      value: Object.fromEntries(rewrittenEntries.map(({ key, result }) => [key, result.value])),
-      linksRewritten: totalLinksRewritten(rewrittenEntries.map(({ result }) => result)),
-    }
-  }
-
-  return { value, linksRewritten: 0 }
+    linksRewritten += edits.length
+    return applyTextEdits(value, edits)
+  })
+  return { textBeforeBody: rewrittenTextBeforeBody, linksRewritten }
 }
 
 // ── Whole-note rewriting ────────────────────────────────────────
 
 /** Rewrites all links (body + frontmatter) in a note's raw content. Returns the
- *  serialized note only when something changed, so callers can skip no-op writes.
- *  - No link inside the properties block changes: the block goes back as written.
- *  - A block that is not valid YAML reads as no properties, as Obsidian's
- *    metadata cache reads it, so its links stay as they are and it goes back
- *    as written.
- *  - A link inside the block changes: the block is rewritten from its values.
- *  In every case the block gets LF line breaks and the body keeps its own, so
- *  a CRLF note comes back with mixed line endings. */
+ *  rewritten note only when something changed, so callers can skip no-op writes.
+ *  The properties block gets LF line breaks and the body keeps its own, so a
+ *  CRLF note comes back with mixed line endings. */
 const rewriteNoteContent = (
   rawContent: string,
   rewriteLink: RewriteLink,
 ): { content: string; linksRewritten: number } | null => {
-  const parsed = parseNoteSkippingUnreadableBlock(rawContent)
-  const frontmatter: Record<string, unknown> = parsed.data
-
-  const bodyResult = rewriteBody(parsed.content, rewriteLink)
-  const frontmatterResult = rewriteFrontmatterValue(frontmatter, rewriteLink)
-  const linksRewritten = bodyResult.linksRewritten + frontmatterResult.linksRewritten
+  const { textBeforeBody, body } = splitNoteKeepingBlock(rawContent)
+  const bodyResult = rewriteBody(body, rewriteLink)
+  const propertiesResult = rewritePropertyLinks(textBeforeBody, rewriteLink)
+  const linksRewritten = bodyResult.linksRewritten + propertiesResult.linksRewritten
 
   if (linksRewritten === 0) return null
-
-  if (frontmatterResult.linksRewritten === 0) {
-    const { textBeforeBody } = splitNoteKeepingBlock(rawContent)
-    return {
-      content: joinNoteKeepingBlock({ textBeforeBody, body: bodyResult.body }),
-      linksRewritten,
-    }
-  }
-
-  // Called only for the error it throws on a value with an explicit YAML tag,
-  // which stringifyNote below would drop. Its other refusals cannot fire here:
-  // a link inside the block changed, so the block reads as key-value
-  // properties, and an unreadable, list or single-value block reads as none,
-  // which returned above.
-  parseNoteForRewrite(rawContent)
-
-  const rewrittenData = frontmatterResult.value
-
-  if (typeof rewrittenData !== "object" || rewrittenData === null) {
-    throw new Error("rewriteFrontmatterValue returned non-object after rewriting links")
-  }
-  const content = stringifyNote(bodyResult.body, rewrittenData)
+  const content = joinNoteKeepingBlock({
+    textBeforeBody: propertiesResult.textBeforeBody,
+    body: bodyResult.body,
+  })
   return { content, linksRewritten }
 }
 
@@ -746,12 +683,11 @@ const rewriteCanvasContent = (params: {
 
 /** The error a move aborts with when a note or Canvas it must rewrite cannot be
  *  planned. The message says which step failed:
- *  - "could not read": any failure that is not a properties-block refusal.
- *  - "could not rewrite": a link inside a block the rewrite would lose, or a
- *    rewrite that would leave `---` lines at the top of the note.
- *
- *  A properties-block refusal keeps its class (and kind), because the tool
- *  layer picks the remedy it appends by that class (tool-helpers.ts). */
+ *  - "could not rewrite": the rewrite would leave `---` lines at the top of
+ *    the note that the server cannot keep as properties. The error keeps its
+ *    class, because the tool layer picks the remedy it appends by that class
+ *    (tool-helpers.ts).
+ *  - "could not read": any other failure. */
 const buildMoveAbortError = (params: { subject: string; error: unknown }): Error => {
   const { subject, error } = params
 
@@ -760,16 +696,6 @@ const buildMoveAbortError = (params: { subject: string; error: unknown }): Error
       `move aborted: could not rewrite ${subject}: ${error.message}. Nothing was written.`,
       { cause: error },
     )
-  }
-  // The message names the rewrite: a refusal here always comes from rewriting
-  // a link inside a readable block, because an unreadable block reads as no
-  // properties and never refuses.
-  if (error instanceof UnsupportedPropertiesBlockError) {
-    return new UnsupportedPropertiesBlockError({
-      message: `move aborted: could not rewrite ${subject}: ${error.message}. Nothing was written.`,
-      kind: error.kind,
-      cause: error,
-    })
   }
   return new Error(`move aborted: could not read ${subject}. Nothing was written.`, {
     cause: error,
