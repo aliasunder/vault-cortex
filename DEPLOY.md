@@ -859,7 +859,7 @@ curl https://mcp.example.com/healthz
 
 ## Troubleshooting
 
-- **`npm run build` fails with `Property 'McpAuthToken' does not exist`** — your copy of `sst-env.d.ts` has lost that secret's type. The file is committed, so restore it with `git restore sst-env.d.ts`. After adding or renaming a secret in `sst.config.ts`, run `npm run deploy` to regenerate it.
+- **`npm run build` fails with `Property 'McpAuthToken' does not exist`** — `sst-env.d.ts`, the committed file that holds this type, is missing or changed. Restore it with `git restore sst-env.d.ts`.
 - **Every request gets `403` at the gateway while the instance is healthy** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <apiUrl>/mcp`.
   - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda derives its value at `sst deploy` (the `PUBLIC_URL` env var, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
   - **`401` or `403` — the token is rejected too:** the `McpAuthToken` secret and the instance `.env` hold different tokens. Give all four copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value.
