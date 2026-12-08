@@ -60,7 +60,7 @@ on a folder for the full list.
 server.json # MCP server registry manifest
 render.yaml # Render Blueprint; stays at the repo root, the only place Render reads it
 Dockerfile # Two-target build: local (default) + remote
-.claude/ # Committed dependency hooks (the rest is gitignored): settings.json runs hooks/install-deps.sh for Claude Code, and other clients call hooks/prepare-command.sh
+.claude/ # Committed dependency hooks (the rest is gitignored): settings.json runs hooks/install-deps.sh for Claude Code, and other clients can opt in through hooks/prepare-command.sh
 obsidian-headless/ # Lockfile-pinned obsidian-headless Sync CLI for the :remote image
 rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and services in etc/s6-overlay/, and usr/local/bin/get-sync-token, an in-container terminal sign-in to Obsidian that prints the Sync token for .env
 templates/memory/ # About Me/ memory file templates for new vaults
