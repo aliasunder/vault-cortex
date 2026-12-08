@@ -1403,16 +1403,15 @@ rules follow from each doc's readers:
   keeps is not a gloss.
 - **One home per fact; other docs link to it**, because a second copy
   goes stale when the first is edited. Windows setup lives in
-  `deploy/local/`, and the README links there. The Configuration table
-  in `deploy/local/README.md` and the one in `deploy/remote/README.md`
-  are each the full settings reference for that setup; the env var
-  checklist's step 3 says which rows the root README keeps. Deliberate
-  copies stay: registry descriptions, the generated
-  DOCKERHUB.md, each doc's env var table, the clause the first rule
-  keeps beside a protection, an opt-out stated in its feature's section,
-  the recovery path beside a destructive-outcome claim, and the README
-  Development section's quick path (the dev commands and the MCP
-  Inspector block) beside CONTRIBUTING.md's full setup.
+  `deploy/local/`. Each setup's full settings reference is the
+  Configuration table in its guide (`deploy/local/README.md`,
+  `deploy/remote/README.md`). The README links to them. Deliberate
+  copies stay: registry descriptions, the generated DOCKERHUB.md, each
+  doc's env var table, the clause the first rule keeps beside a
+  protection, an opt-out stated in its feature's section, the recovery
+  path beside a destructive-outcome claim, and the README Development
+  section's quick path (the dev commands and the MCP Inspector block)
+  beside CONTRIBUTING.md's full setup.
 - **Moving a section's settings to a deploy guide leaves the section
   stating what the reader can do.** A feature section cut to one
   sentence and a link answers no reader's question; the capability
@@ -1545,13 +1544,12 @@ pattern:
    in `environment:`
 3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
    `deploy/remote/`):
-   - document the var in that folder's `.env.example` with a comment and
-     its default; these files are the source of truth for optional var
-     documentation, and step 4 syncs from them
-   - add its row to the Configuration table in that folder's `README.md`;
-     no drift test checks the table rows
-   - a required var or a switch most installs change also gets a row in
-     the root `README.md`'s Configuration table
+   - `.env.example`: the var with a comment and its default; these files
+     are the source of truth for optional var documentation
+   - the guide's `README.md`: a Configuration table row, which no drift
+     test checks
+   - the root `README.md`: a Configuration table row, only for a required
+     var or a switch most installs change
 4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
    step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
    `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.

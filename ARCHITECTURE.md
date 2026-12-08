@@ -486,12 +486,12 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB be
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
-**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
+**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
 
-- **Limits:** a 512 MiB V8 heap; on Linux a data limit of 512 MiB above the child's startup footprint, applied with `prlimit` before the first request, and a best-effort `oom_score_adj=1000` so the kernel prefers the child to the server; a 20 s deadline per request. Neither the heap limit nor the data limit is an RSS ceiling, and the data limit does not apply on macOS. The server checks `MAX_FILE_BYTES` before queueing an index extraction and the child's bounded read checks again.
-- **Environment:** the child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG`, so no token or vault setting reaches the child that extracts PDF text; its own output is discarded, and it reports each failure to the server, which logs it.
-- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing and expire after 60 s in the queue; index requests wait until the server listens, and a new one for a path replaces the one still queued for it.
-- **Failures:** a crashed child is reaped before its replacement starts, and the request it was serving fails; shutdown kills the child before the server drains requests. When `prlimit` cannot apply the data limit, every PDF request fails rather than run unlimited.
+- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every PDF request fails rather than run unlimited.
+- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it.
+- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing, and indexing waits until the server listens.
+- **Failures:** when the child crashes, the request it was serving fails and the next request starts a new child.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
@@ -1058,7 +1058,7 @@ OAuth session:
 
 `sst.config.ts` takes three optional groups of settings, each walked through in `DEPLOY.md`:
 
-- **Close port 8000** ([Port 8000 hardening](./DEPLOY.md#port-8000-hardening-optional)): `ORIGIN_URL` routes API Gateway through a tunnel or reverse proxy that terminates on the instance and forwards to `localhost:8000`, and `MCP_PORT_CIDRS=none` blocks direct access. `BIND_ADDRESS=127.0.0.1` also publishes the container's port on loopback only, which closes it on VPN interfaces such as Tailscale that the Lightsail firewall does not filter, and `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` locks the tunnel host to the gateway. With port 8000 closed, bearer tokens travel in plaintext on no network segment, because every hop is HTTPS or tunnel-encrypted and the proxy-to-server hop stays on loopback; a proxy on a separate host forwarding plain HTTP would reopen a plaintext hop.
+- **Close port 8000** ([Port 8000 hardening](./DEPLOY.md#port-8000-hardening-optional)): `ORIGIN_URL` routes API Gateway through a tunnel or reverse proxy that terminates on the instance, and `MCP_PORT_CIDRS=none` closes the port on the Lightsail firewall, so no bearer token crosses a network in plaintext. `BIND_ADDRESS=127.0.0.1` also closes the port on interfaces that firewall does not filter, and `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` locks the tunnel host to the gateway.
 - **Restrict SSH** ([SSH hardening](./DEPLOY.md#ssh-hardening-with-tailscale-optional)): `SSH_CIDRS=none` blocks public SSH, and the instance is reached over a Tailscale mesh, whose traffic bypasses the public-IP firewall.
 - **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside SST.
 
@@ -1179,34 +1179,24 @@ Setup mode is the smallest server that can take a sign-in, because the page
 must be up seconds after a platform deploy, not after a vault download. Each
 piece of the boot has one job in it:
 
-- **`init-check-auth`** publishes `SETUP_MODE=1` to
-  `/run/s6/container_environment/`, so `init-obsidian-login`,
-  `init-setup-vault` and `init-first-sync` skip, `svc-obsidian-sync` holds its slot without running the Sync
-  client, and `svc-vault-mcp` runs `setup-server.ts` instead of `server.ts`.
+- **`init-check-auth`** publishes `SETUP_MODE=1`, so the later init steps
+  skip, `svc-obsidian-sync` holds its slot without running the Sync client,
+  and `svc-vault-mcp` runs `setup-server.ts` instead of `server.ts`.
 - **`setup-server.ts`** serves `/setup` and `/healthz` only, with no index,
-  watcher or OAuth. `/healthz` reports `mode: "setup"` so the completion
-  page can tell when the full server is back, and every other path
-  redirects a browser to `/setup` or answers 503 with the setup URL.
+  watcher or OAuth, and points every other request at `/setup`.
 - **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
   anything else, so only the owner can sign the server in to an Obsidian
-  account, then signs in through the same account API request `ob login`
-  makes, two-factor included.
-- **`runVaultPreflight`** checks, before the token is written, the settings
-  the next boot would fail on (`VAULT_NAME` against the account's vault
-  list, and `VAULT_PASSWORD` against an end-to-end encrypted vault's key),
-  so the owner fixes them from the page rather than from a crash-looping
-  container's log. A definite answer blocks the sign-in: a missing vault
-  name, no matching vault or more than one, an encrypted vault with no
-  `VAULT_PASSWORD`, a key Obsidian rejects, or a key the server cannot
-  derive, such as one with an encryption version the pinned Sync client
-  does not support. A check that cannot reach Obsidian is advisory, and the
-  boot chain reports any problem.
+  account, then makes the same account API request `ob login` makes.
+- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+  the account before the token is written, so the owner fixes a wrong value
+  from the page rather than from a crash-looping container's log. A check
+  that cannot reach Obsidian does not block the sign-in.
 - **`sync-token-store.ts`** writes the token where the Sync client reads
-  it, readable by the owner alone, and the setup server exits.
+  it, and the setup server exits.
 - **`svc-vault-mcp/finish`** halts the container, so the restart policy
-  runs a normal boot with the token on the volume. It halts with exit code
-  1 rather than 0, because Railway's default policy treats 0 as finished
-  and leaves the container down.
+  runs a normal boot with the token on the volume. The exit code is 1,
+  because Railway's default policy treats 0 as finished and leaves the
+  container down.
 
 **When login keeps failing.** `init-obsidian-login` tries `ob login` five
 times over about 75 seconds, so a short Obsidian outage does not fail the
@@ -1371,44 +1361,35 @@ Docker hardening, and durability seatbelts above.
   [Vault read/write](#vault-readwrite) gives the full rules and the
   repair path.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
-  `trash-sweeper.ts`): on a server without Obsidian Sync, a delete under
-  Obsidian's `system` (default) or `local` trash setting moves the note or
-  file into `.trash/` and never overwrites an existing trash copy. On a
-  server running Obsidian Sync (the `:remote` image), a delete skips
-  `.trash/` and is permanent once it has uploaded, because a server-side
-  `.trash/` never syncs back and Sync's version history is the recovery
-  path.
-  - **A delete that has not uploaded** can return:
-    - **At the next start, in any mode:** the file downloads again (the
-      **Filtered-out file queue** under [Container startup](#container-startup)).
-      `pull-only` never uploads, so every delete it makes returns this way.
-    - **In `mirror-remote`, while the server runs:** the next sync pass
-      restores the file.
-  - **Retention sweep:** the server records `system` moves with the
-    trashed file's identity, and its daily retention sweep deletes only
-    those recorded files once they pass `TRASH_RETENTION_DAYS`. Before
-    deleting, it checks that the file still sits inside `.trash/` and is
-    still the unchanged file it trashed, so a corrupted record, a symlink,
-    or an entry Obsidian later trashed under the same name is left alone.
-  - A name already taken in `.trash/` gets Obsidian's suffixes (`Plan 1.md`,
-    `Plan 2.md`, …); after 100 numbered names (`TRASH_NAME_SUFFIX_LIMIT`) the
-    delete fails with an error the vault owner can act on, instead of
-    trying names without end.
-  - Without Sync, the setting is read from `.obsidian/app.json` on every delete
-    (`trash-config.ts`). A missing file, or a missing or unknown `trashOption`, means
-    `system`; a file that exists but cannot be read or parsed refuses the
-    delete, because a `system` fallback could let the sweep remove a note
-    the user set to keep.
+  `trash-sweeper.ts`): what a delete does depends on whether the server
+  runs Obsidian Sync:
+  - **Without Obsidian Sync:** the delete follows Obsidian's trash setting,
+    read from `.obsidian/app.json` on every delete. Under `system` (the
+    default) or `local`, the note or file moves into `.trash/` and never
+    overwrites an existing trash copy. A settings file that exists but
+    cannot be read or parsed refuses the delete, because the user may have
+    chosen to keep trashed files.
+  - **With Obsidian Sync** (the `:remote` image): the delete skips
+    `.trash/`, which never syncs back, and is permanent once it has
+    uploaded; Sync's version history is the recovery path. A delete that
+    has not uploaded can return at the next start (the **Filtered-out file
+    queue** under [Container startup](#container-startup)) or, in
+    `mirror-remote`, on the next sync pass.
+  - **Retention sweep:** once a day the server deletes the files it trashed
+    under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
+    only while it is still the unchanged one the server trashed, so a file
+    Obsidian later trashed under the same name is left alone.
 - **Verify-then-preflight-then-commit move** (`note-mover.ts`): three rules
   keep a move from losing content or links:
   - **The backlink set is settled first.** Under the lock, `moveNote` scans
     notes and Canvas files for backlinks the search index missed, because
     the index can lag a recent write. New linking notes join the lock set
     and the scan repeats; a set still growing after 3 retries
-    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written. The scan reads what it can: a file it cannot read, or a Canvas
-    whose JSON does not parse, is skipped with a warning and aborts the move
-    only when the index lists it as a backlink, and a note whose properties
-    block is not valid YAML is scanned for its body links.
+    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
+    The scan reads what it can: a file it cannot read, or a Canvas whose
+    JSON does not parse, is skipped with a warning and aborts the move only
+    when the index lists it as a backlink, and a note whose properties block
+    is not valid YAML is scanned for its body links.
   - **Nothing is written until everything is computed.** The move reads
     every affected file and computes every rewrite first, so a failed read
     mutates no file.
