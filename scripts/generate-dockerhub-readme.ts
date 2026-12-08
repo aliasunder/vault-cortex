@@ -64,7 +64,8 @@ const REPLACED_H2: ReadonlyMap<string, readonly string[]> = new Map([
   ["License", LICENSE_REPLACEMENT],
 ])
 
-/** Docker Hub truncates a repository description past this many bytes. */
+/** Docker Hub truncates a repository description past this many bytes, so the
+ *  script refuses to write a longer page. */
 const DOCKER_HUB_CAP_BYTES = 25_000
 
 /** The run warns 1,000 bytes before the cap, so a README edit that brings the
@@ -247,8 +248,37 @@ const buildPage = (readme: string): string => {
   return collapsed.join("\n")
 }
 
+/** Matches the start of each H2 line, so a split there keeps the heading with its section. */
+const BEFORE_H2 = /^(?=## )/m
+
+/** Says where a page over the cap has the most to trim. */
+const describeLargestSections = (page: string): string => {
+  const sectionSizes = page.split(BEFORE_H2).map((section) => {
+    const [firstLine = ""] = section.split("\n", 1)
+    return {
+      title: parseHeading(firstLine)?.text ?? "the text above the first section",
+      bytes: Buffer.byteLength(section, "utf-8"),
+    }
+  })
+
+  return sectionSizes
+    .toSorted((first, second) => second.bytes - first.bytes)
+    .slice(0, 3)
+    .map(({ title, bytes }) => `${title} (${bytes} bytes)`)
+    .join(", ")
+}
+
 const page = buildPage(readFileSync(resolvePath("README.md"), "utf-8"))
 const pageBytes = Buffer.byteLength(page, "utf-8")
+
+if (pageBytes > DOCKER_HUB_CAP_BYTES) {
+  console.error(
+    `DOCKERHUB.md not written: the page is ${pageBytes} bytes, and Docker Hub cuts it at ${DOCKER_HUB_CAP_BYTES}.\n` +
+      `Largest sections: ${describeLargestSections(page)}.\n` +
+      "Shorten one in README.md, or drop it from the page with EXCLUDED_H2 or COMPACT_H2 in scripts/generate-dockerhub-readme.ts.",
+  )
+  process.exit(1)
+}
 
 writeFileSync(resolvePath("DOCKERHUB.md"), page, "utf-8")
 
