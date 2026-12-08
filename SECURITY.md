@@ -349,8 +349,8 @@ The server, and the `:remote` image's setup mode, set these headers:
 - Multi-stage build — build deps (`python3`, `make`, `g++`) never enter
   the runtime image
 - Digest-pinned base image (`node:24-trixie-slim@sha256:...`)
-- Debian security fixes applied at build time (`apt-get upgrade`); daily
-  layer-cache bust in CI keeps patches current between base image rebuilds
+- Debian security fixes applied at build time — every release build runs
+  `apt-get upgrade` again instead of reusing a cached layer
 - Graceful shutdown: SIGTERM handler drains in-flight requests (10s
   timeout) before exiting
 - Loopback by default: the local installs (the CLI, the local Compose file

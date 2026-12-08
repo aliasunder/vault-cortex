@@ -180,12 +180,14 @@ jobs:
 
       # The base stage's apt-get upgrade layer is content-addressed — it
       # caches indefinitely until the Dockerfile or base image changes.
-      # Passing today's date as APT_UPGRADE_DATE busts that layer so
-      # Debian security patches are always current in the released image.
-      - name: Cache-bust date for apt-get upgrade
+      # Passing the current time as APT_UPGRADE_DATE reruns the upgrade for
+      # every release. A date alone would let a release reuse the layer of an
+      # earlier build from the same day and miss a fix Debian published in
+      # between. Both targets get the same value, so they share one layer.
+      - name: Cache-bust time for apt-get upgrade
         if: ${{ !inputs.skip_build }}
         id: date
-        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+        run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       # The built-in GITHUB_TOKEN pushes to the repo-linked GHCR package
       # (packages: write above) — no PAT to expire or rotate.
