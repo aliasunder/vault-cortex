@@ -756,25 +756,21 @@ Before you switch:
 - **A larger model needs more memory** than the default one, which takes about
   200 MB of the 2 GiB under [Prerequisites](#prerequisites), and makes each
   search slower.
-- **The model's files stay on the data volume.** The server keeps the version
-  it first downloaded, and the files of a model you replace are not deleted.
-- **Japanese, Chinese and Thai**, which don't put spaces between words, have
-  two limits with any model. Keyword search finds a whole phrase, not a word
-  inside it, and semantic search reads only the start of a long note or
-  section.
+- **The files of a model you replace stay on disk**, beside the search index.
+- **Japanese, Chinese and Thai** put no spaces between words. With any model,
+  keyword search finds a whole phrase, not a word inside it, and semantic
+  search reads only the start of a long note or section.
 
 To switch:
 
 1. Choose a public embedding model on Hugging Face, such as one from its
    [list of models for Transformers.js](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction),
-   the library that runs it. Check that the model:
-   - has an `onnx/model_quantized.onnx` file
-   - uses mean pooling; a model made for another kind loads without an error
-     but may match worse
-   - accepts at least 512 tokens of text (a token is a word or part of one)
-2. Set these in your `.env`, replacing the `EMBEDDING_*` values with the ones on
-   the model's page. Change a line that is already there instead of adding a
-   second one:
+   the library that runs it. The model needs:
+   - an `onnx/model_quantized.onnx` file
+   - mean pooling; a model made for another kind loads but may match worse
+   - room for at least 512 tokens (a token is a word or part of one)
+2. In your `.env`, set these to the values on the model's page, changing any
+   line that is already there. Leave out a prefix the model doesn't use:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -784,24 +780,22 @@ To switch:
    RERANK_MODE=none
    ```
 
-   Leave out a prefix the model doesn't use. `RERANK_MODE=none` turns off the
-   reranker, which is trained on English too.
+   `RERANK_MODE=none` turns off the reranker, which is trained on English too.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says. The server downloads the model and embeds the whole vault again in
-   the background. Until a note's turn comes, search finds it by keyword only.
+   the background, and search finds a note by keyword only until its turn comes.
 4. Check the [server logs](#verify):
    - `embedding model loaded` names your model.
-   - `embedding pass complete` without `embedErrors` means every note is
-     embedded. With it, the `failed to embed note` lines give the reasons, and
-     the next restart tries those notes again.
+   - `embedding model failed to load` gives the reason, such as a mistyped id or
+     a missing file. Fix it and repeat step 3.
    - `embedding width mismatch` gives the number `EMBEDDING_DIMENSIONS` should
      have. Change it and repeat step 3.
-   - `embedding model failed to load` gives the reason. Search uses keywords
-     only until the model loads.
+   - `embedding pass complete` without `embedErrors` means every note is
+     embedded.
 
-To go back to the default model, remove the four `EMBEDDING_*` lines, set
-`RERANK_MODE=blended` and repeat step 3.
+To go back to the default model, remove the `EMBEDDING_*` lines you set in
+step 2, set `RERANK_MODE=blended` and repeat step 3.
 
 ## Configuration
 

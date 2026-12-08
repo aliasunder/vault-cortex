@@ -81,13 +81,15 @@ These may change in any release:
   when it connects
 - Search result order: ranking weights, fusion tuning, and the default
   embedding and reranking models may change, so notes may rank differently,
-  while each result's fields stay as covered above. The defaults of
-  `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` and the two embedding prefixes
-  change with the model; a value you set yourself stays in use
+  while each result's fields stay as covered above
 - Raising a numeric limit's default, because a raise refuses nothing that
   worked before; lowering one is a breaking change
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file
   that synced before still syncs; removing one is a breaking change
+- The defaults of `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`,
+  `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX`, which change
+  together with the default embedding model; a value you set yourself stays
+  in use
 - Log format and log fields
 - Internal module layout and the search index's schema. The server updates
   the index's schema itself when it starts, so a schema change needs nothing
