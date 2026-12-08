@@ -981,9 +981,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         const insertIndex = findEndBeforeTrailingComment(contentLines)
         const sectionLines = [`## ${newSection}`, bullet]
 
-        // At the end of the file, splitIntoLines leaves an empty last line when
-        // the body ends with a line break, so the new heading already follows a
-        // blank line. Above a comment block it needs one.
+        // - Above a comment block, the insert point is also above the block's
+        //   blank lines, so the heading needs a blank line of its own.
+        // - At the end of a body that ends in a line break, the empty last line
+        //   from splitIntoLines is that blank line.
+        // - A body with no final line break gets the heading on the next line.
         const isAboveCommentBlock = insertIndex < contentLines.length
         const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
         const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")

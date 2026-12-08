@@ -331,9 +331,9 @@ const resolveNotePath = ({ vaultPath, path }: { vaultPath: string; path: string 
   return resolveSafePath(vaultPath, path)
 }
 
-/** Collects contiguous sub-items below a task line — lines with deeper
- *  indentation than the task itself. Returns the exclusive end index
- *  (the first line that is NOT a sub-item). */
+/** Finds the exclusive end of a task's block: the task line and every
+ *  deeper-indented line below it, across blank lines. Blank lines at the
+ *  block's end are left out. */
 const findTaskBlockEnd = (lines: readonly string[], taskLineIndex: number): number => {
   const taskLine = lines[taskLineIndex]
 
@@ -513,9 +513,9 @@ const findLaneCards = ({
 }: {
   lines: readonly string[]
   heading: HeadingInfo
-  /** The line of the task this update edits. It counts as a card even when
-   *  the update moved it into a code block that never closes, because the
-   *  update already found it as a card. */
+  /** The line of the task this update edits. It counts as a card even inside a
+   *  code block that never closes, where a move to the bottom of the lane can
+   *  put it, because the update already found it as a card. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
@@ -524,10 +524,7 @@ const findLaneCards = ({
   const lineKinds = findLineKinds(lines)
   const cardStartIndices: number[] = []
 
-  // The walk starts at the heading's body. Starting at the insert slot would
-  // find the same cards, because that slot skips only blank lines and a
-  // **Complete** marker that leads the section. The walk jumps over each
-  // card's sub-item block, so its step varies.
+  // The walk jumps over each card's sub-item block, so its step varies.
   let walkIndex = heading.bodyStartLine
 
   while (walkIndex < walkEnd) {
@@ -634,7 +631,7 @@ const headingInsertIndex = ({
 }
 
 /** Resolves the effective insertion position for a new task under a heading.
- *  The explicit param wins, then the Kanban setting, then the context default. */
+ *  The explicit param wins, then the Kanban setting, then "bottom". */
 const resolveCreatePosition = ({
   explicitPosition,
   isKanbanBoard,

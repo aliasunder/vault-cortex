@@ -224,6 +224,15 @@ describe("parseHeadings", () => {
     )
   })
 
+  it.each([
+    { label: "a bullet with a tab after its marker", listLine: "-\tItem" },
+    { label: "a numbered item with a tab after its marker", listLine: "1.\tItem" },
+    { label: "an empty bullet", listLine: "-" },
+  ])("does not read $label above a --- rule as a setext heading", ({ listLine }) => {
+    const lines = [listLine, "---", "## Real"]
+    expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
+  })
+
   it("does not read a comment line above a --- rule as a setext heading", () => {
     const lines = ["- [ ] Task", "  %% private note %%", "---", "## Real"]
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])

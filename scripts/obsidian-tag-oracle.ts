@@ -148,16 +148,16 @@ export const storedLinksIn = (reply: WorkerReply): string[] => {
 }
 
 /**
- * The headings a reply holds, each written as `## Plan`: the `headings` field of
- * the rows in obsidian-comment-vectors.json.
+ * The headings a reply holds, each written as `## Plan`, to copy by hand into the
+ * `headings` field of a row in obsidian-comment-vectors.json.
  */
 export const headingsIn = (reply: WorkerReply): string[] => {
   return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)
 }
 
 /**
- * The 1-based lines of the tasks a reply holds: the `taskLines` field of the rows
- * in obsidian-comment-vectors.json.
+ * The 1-based lines of the tasks a reply holds, to copy by hand into the
+ * `taskLines` field of a row in obsidian-comment-vectors.json.
  */
 export const taskLinesIn = (reply: WorkerReply): number[] => {
   const taskItems = (reply?.listItems ?? []).filter((item) => item.task !== undefined)
@@ -182,7 +182,7 @@ const DIGITS_ONLY_RE = /^\d+$/
  * read through `app.metadataCache.getTags()`:
  * - the `#` and one trailing `/` are removed (`#a/` → `a`, `#b//` → `b/`);
  * - a name left empty or made of digits only is dropped (`#/`, `#123/`).
- * It does not import the production name test, so the scripts never take
+ * It does not import `isDigitsOnlyName` from tags.ts, so the scripts never take
  * their expected values from the code under test.
  */
 const listedTagName = (rawTag: string): string | null => {

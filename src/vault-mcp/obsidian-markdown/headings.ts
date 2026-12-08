@@ -62,8 +62,9 @@ const stripClosingHashes = (text: string): string => {
 const SETEXT_UNDERLINE_REGEX = /^ {0,3}(=+|-+)[ \t]*$/
 
 /** Matches block-level line openers (list items, blockquotes) that can't be
- *  setext heading content per CommonMark §4.3 — only paragraph text qualifies. */
-const BLOCK_LEVEL_LINE_REGEX = /^[-*+] |^\d+[.)] |^>/
+ *  setext heading content per CommonMark §4.3 — only paragraph text qualifies.
+ *  A space, a tab or the line's end follows a list marker. */
+const BLOCK_LEVEL_LINE_REGEX = /^(?:[-*+]|\d+[.)])(?:[ \t]|$)|^>/
 
 /** Matches a thematic break per CommonMark §4.1: 0-3 leading spaces, then three
  *  or more of one character from `-`, `*` and `_`, with optional spaces or tabs
@@ -72,15 +73,17 @@ const THEMATIC_BREAK_REGEX = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 
 /** Whether a line is a thematic break (`***`, `---`, `_ _ _`), which can never
  *  be a setext heading's text. */
-export const isThematicBreak = (line: string): boolean => THEMATIC_BREAK_REGEX.test(line)
+const isThematicBreak = (line: string): boolean => THEMATIC_BREAK_REGEX.test(line)
 
-/** Matches a line that starts and ends with a comment, such as `%% note %%`. */
+/** Matches a line that starts and ends with a comment, such as `%% note %%`.
+ *  Text between two comments on the line counts as part of them. */
 const WHOLE_LINE_COMMENT = /^\s*%%.*%%\s*$/
 
 /** Whether a line outside code and comments can be a setext heading's text,
- *  which only paragraph text can be. A line that is only a comment cannot, so a
- *  private note right above a `---` rule does not become a heading. */
-const canBeSetextHeadingText = (line: string): boolean => {
+ *  which only paragraph text can be. A line that is only a comment cannot, unlike
+ *  in Obsidian, so a private note right above a `---` rule does not become a
+ *  heading. */
+export const canBeSetextHeadingText = (line: string): boolean => {
   return (
     line.trim() !== "" &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
@@ -97,8 +100,8 @@ const TEXT_AFTER_DELIMITER = /%%\s*\S/
  * block. The blank lines right above the block are left out too. With no such
  * block, the end is `lines.length`, trailing blank lines included.
  *
- * A trailing block is a comment that opens its own line outside any blockquote
- * or list item, and that either never closes or has only blank lines after its
+ * A trailing block is a comment that starts a line outside any blockquote or
+ * list item, and that either never closes or has only blank lines after its
  * closing `%%`. A line that is an inline comment as a whole counts as one too.
  */
 export const findEndBeforeTrailingComment = (lines: readonly string[]): number => {
@@ -123,6 +126,8 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     }
 
     // A comment in a quote or list item is part of it, so it starts no block.
+    // The next unquoted, unindented line ends it, so text added below it is not
+    // hidden.
     const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
     const isWholeLineComment = lineKind === "text" && WHOLE_LINE_COMMENT.test(line)
     const startsBlock = !isInQuoteOrList && (lineKind === "comment" || isWholeLineComment)
@@ -145,9 +150,8 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
  * Section body = heading line(s)+1 through next same-or-higher heading (or EOF).
  */
 export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
-  // Phase 1: collect headings. Setext detection needs two-line lookahead
-  // (text line + underline), so the parser uses a for-loop with mutable
-  // state rather than a reduce.
+  // Phase 1: collect headings. A setext heading is a text line and the
+  // underline below it, so the loop carries the previous line.
   const collectedHeadings: Array<{
     text: string
     level: number

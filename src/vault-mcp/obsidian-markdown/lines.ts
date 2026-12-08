@@ -2,10 +2,12 @@
  *  grammar (links.ts), the heading/section parser (headings.ts), and — via
  *  splitIntoLines — the note-editing layer that turns raw note content into lines.
  *
- *  Two per-line state machines live here — advanceFence (CommonMark §4.5 fenced-code)
- *  and advanceLineState (fences plus Obsidian `%% %%` comments) — so every consumer
- *  threads the same logic and they can never disagree about where code or comments
- *  begin. findLineKinds runs the second over a whole body.
+ *  Two per-line state machines live here, so the consumers of one can never
+ *  disagree about which lines it hides:
+ *  - advanceLineState (fences plus Obsidian `%% %%` comments) for headings, tasks
+ *    and memory entries. findLineKinds runs it over a whole body.
+ *  - advanceFence (CommonMark §4.5 fenced code) alone for links, because Obsidian
+ *    stores the links inside comments.
  *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
@@ -31,8 +33,9 @@ export const splitIntoLines = (content: string): string[] => {
 
 // ── Line paging ────────────────────────────────────────────────
 
-/** The 1-based line window a paged text read covered, plus the rendition's
- *  total line count so the caller can tell a final page from a mid-file one. */
+/** The 1-based line window a paged text read covered, plus the total line count
+ *  of the rendition (the text being paged, such as a note or a canvas converted
+ *  to markdown) so the caller can tell a final page from a mid-file one. */
 export type LineWindow = Readonly<{
   startLine: number
   endLine: number
@@ -320,8 +323,8 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
 const COMMENT_DELIMITER = "%%"
 
 /** Matches text that opens a comment running past its own line: `%%` first, and
- *  no other `%`. Obsidian reads every other `%%` as part of its line, either an
- *  inline `%%note%%` or plain text such as `100%%`, so it hides nothing. */
+ *  no other `%`, single or doubled. Obsidian reads `%% 50% done`, an inline
+ *  `%%note%%` and `100%%` as part of their line, so they hide nothing. */
 const COMMENT_OPENER = /^\s*%%[^%]*$/
 
 /** Matches everything before a list item's own text: indentation, the list
@@ -366,7 +369,8 @@ export type LineStep = Readonly<{
 }>
 
 /** The comment open after a line inside `openComment`. The first `%%` closes the
- *  comment wherever it stands, and the text after it can open the next one. */
+ *  comment wherever it stands, and the text after it can open the next one in
+ *  the same quote or list item. */
 const advanceOpenComment = (line: string, openComment: OpenComment): OpenComment | null => {
   const closeIndex = line.indexOf(COMMENT_DELIMITER)
 
@@ -390,6 +394,8 @@ const findOpenedComment = ({
   listStaysOpen: boolean
 }): OpenComment | null => {
   if (listItemStart) {
+    // One character deeper than the marker, not the marker's width, because a
+    // tab counts as one character.
     const itemText = innerContent.slice(listItemStart.length)
     return COMMENT_OPENER.test(itemText) ? { quoteDepth, minIndent: indent + 1 } : null
   }
@@ -400,7 +406,8 @@ const findOpenedComment = ({
 }
 
 /** Advances the fence and comment state by one line, as Obsidian's metadata
- *  cache reads comments.
+ *  cache reads comments. The answers Obsidian gave are recorded in
+ *  obsidian-comment-vectors.json (CONTRIBUTING.md → "Upgrading remark-parse").
  *  - A comment ends with the blockquote or list item it opened in, and the line
  *    that ends it can open a fence or another comment.
  *  - A comment can open right after a list marker. The bullet or task on that
