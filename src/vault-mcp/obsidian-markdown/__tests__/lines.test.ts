@@ -312,6 +312,34 @@ describe("findLineKinds", () => {
     ])
   })
 
+  it("keeps an item's comment open through a quote indented into the item", () => {
+    expect(findLineKinds(["- item", "  %%", "  > hidden", "  %%", "- next"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("ends an item's comment at an unindented quote", () => {
+    expect(findLineKinds(["- item", "  %% open", "", "> after"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("keeps a list open through a quote indented into its item", () => {
+    expect(findLineKinds(["- item", "  > quote", "  %% open", "- next"])).toEqual([
+      "text",
+      "text",
+      "comment",
+      "text",
+    ])
+  })
+
   it("reads an indented comment after the list as one that indentation does not end", () => {
     expect(findLineKinds(["- item", "prose", "  %% open", "hidden", "%%", "after"])).toEqual([
       "text",

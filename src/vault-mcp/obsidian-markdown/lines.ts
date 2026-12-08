@@ -209,13 +209,17 @@ const BLOCKQUOTE_MARKER = /^ {0,3}>[ \t]?/
 
 /** Counts the blockquote nesting depth of a line and returns the content
  *  after all markers are stripped, so fence matching runs on the inner
- *  content — a `> \`\`\`` line has depth 1 and inner content `\`\`\``. */
-const stripBlockquotePrefix = (line: string): { depth: number; innerContent: string } => {
+ *  content — a `> \`\`\`` line has depth 1 and inner content `\`\`\``.
+ *  With `maxDepth`, markers past that many stay in the content. */
+const stripBlockquotePrefix = (
+  line: string,
+  maxDepth = Infinity,
+): { depth: number; innerContent: string } => {
   // Iterative prefix stripping — depth and remaining track the cursor across
   // successive `> ` markers.
   let depth = 0
   let remaining = line
-  for (;;) {
+  while (depth < maxDepth) {
     const match = BLOCKQUOTE_MARKER.exec(remaining)
 
     if (match === null) break
@@ -324,8 +328,10 @@ const COMMENT_DELIMITER = "%%"
 
 /** Matches text that opens a comment running past its own line: `%%` first, and
  *  no other `%`, single or doubled. Obsidian reads `%% 50% done`, an inline
- *  `%%note%%` and `100%%` as part of their line, so they hide nothing. */
-const COMMENT_OPENER = /^\s*%%[^%]*$/
+ *  `%%note%%` and `100%%` as part of their line, so they hide nothing. Only
+ *  spaces and tabs may come before it, because any other space, such as the
+ *  full-width U+3000, is text to Obsidian. */
+const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
 
 /** Matches everything before a list item's own text: indentation, the list
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
@@ -367,6 +373,18 @@ export type LineStep = Readonly<{
   /** Whether the line belongs to a comment opened on a line above it. */
   continuesComment: boolean
 }>
+
+const countIndent = (text: string): number => text.length - text.trimStart().length
+
+/** Whether a line belongs to an open comment. Only the quote markers the comment
+ *  itself is in are stripped. A quote inside a list item's comment (`  > text`)
+ *  keeps the indent before its own marker, which is what puts it in the item. */
+const isInsideComment = (line: string, { quoteDepth, minIndent }: OpenComment): boolean => {
+  const { depth, innerContent } = stripBlockquotePrefix(line, quoteDepth)
+
+  if (depth < quoteDepth) return false
+  return innerContent.trim() === "" || countIndent(innerContent) >= minIndent
+}
 
 /** The comment open after a line inside `openComment`. The first `%%` closes the
  *  comment wherever it stands, and the text after it can open the next one in
@@ -415,15 +433,8 @@ const findOpenedComment = ({
  *  - A list stays open until an unindented line without a list marker. While it
  *    is open, an indented `%%` line is taken to be inside an item. */
 export const advanceLineState = (line: string, state: LineState): LineStep => {
-  const { depth: quoteDepth, innerContent } = stripBlockquotePrefix(line)
-  const isBlank = innerContent.trim() === ""
-  const indent = innerContent.length - innerContent.trimStart().length
-
   const { openComment } = state
-  const continuesComment =
-    openComment !== null &&
-    quoteDepth >= openComment.quoteDepth &&
-    (isBlank || indent >= openComment.minIndent)
+  const continuesComment = openComment !== null && isInsideComment(line, openComment)
 
   if (continuesComment) {
     return {
@@ -434,7 +445,13 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
   }
 
   const { openFence, lineIsCode } = advanceFence(line, state.openFence)
-  const listStaysOpen = state.isListOpen && (isBlank || indent > 0)
+  const { depth: quoteDepth, innerContent } = stripBlockquotePrefix(line)
+  const indent = countIndent(innerContent)
+
+  // A quote inside a list item (`  > text`) is indented before its marker.
+  const isIndented = indent > 0 || countIndent(line) > 0
+  const isBlank = innerContent.trim() === ""
+  const listStaysOpen = state.isListOpen && (isBlank || isIndented)
 
   if (lineIsCode) {
     return {

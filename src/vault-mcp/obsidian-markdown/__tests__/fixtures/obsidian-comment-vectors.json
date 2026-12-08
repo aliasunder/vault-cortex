@@ -246,6 +246,30 @@
     "taskLines": [1, 6, 7]
   },
   {
+    "label": "a quote inside an item's comment",
+    "input": "- [ ] item\n  %%\n  > quote\n  %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a quoted task inside an item's comment",
+    "input": "- [ ] item\n  %% open\n  > - [ ] hidden\n  close %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a nested quote inside a quoted item's comment",
+    "input": "> - [ ] item\n>   %%\n>   > quote\n>   %%\n> - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5, 6]
+  },
+  {
+    "label": "a quote above an item's comment",
+    "input": "- [ ] item\n  > quote\n  %% open\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
     "label": "a comment opened right after a list marker",
     "input": "- %% open\n  - [ ] hidden\n  %%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
@@ -340,6 +364,12 @@
     "input": "para\n\n  \t%%time\n  \tx = 1\n\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [6]
+  },
+  {
+    "label": "a delimiter after a full-width space",
+    "input": "\u3000%% text\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2]
   },
   {
     "label": "a comment under an empty list item",
