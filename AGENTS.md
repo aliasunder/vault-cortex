@@ -777,10 +777,10 @@ the description and each parameter's Zod `.describe()` text.
   `server-error-contracts.test.ts` makes that call; a message the input
   schema rejects first is not listed, and a quoted message is the exact
   text the server sends.
-- **Errors sharing a remedy share one bullet.** The bullet names which reading needs which fix and lists
-  only the messages that tool can raise (`"absolute path blocked"`,
-  `"path traversal blocked"`, `"hidden path blocked"`). Every bullet
-  still keeps a remedy.
+- **Errors sharing a remedy share one bullet.** The bullet lists only the
+  messages that tool can raise (`"absolute path blocked"`,
+  `"path traversal blocked"`, `"hidden path blocked"`), then the remedy they
+  share. Every bullet still keeps a remedy.
 - **Split parameter facts between `.describe()` and the tool
   description.** The calling model receives `.describe()` inside the
   input schema, so the description earns its space (and its grader
@@ -1466,7 +1466,7 @@ rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes (roughly once or twice a year) that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered — that section is a static foundations sketch, not a changelog
-- `server.json`: Description changes, or a setting it lists under `environmentVariables` is added or changed. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
+- `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
 - `.devin/wiki.json`: New architectural area (new page), module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values; DeepWiki derives capability narratives from the README and tuning values from ARCHITECTURE.md at index time.
@@ -1522,6 +1522,9 @@ pattern:
    image needs at boot or that has no derivation; optional vars are
    documented in both guides' Configuration sections by reference to
    the remote guide's table.
+9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
+   for a setting the `:latest` image reads, container-internal vars excepted.
+   No drift test checks it.
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
