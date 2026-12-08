@@ -1069,7 +1069,7 @@ OAuth session:
 
 - **Close port 8000** ([Port 8000 hardening](./DEPLOY.md#port-8000-hardening-optional)): `ORIGIN_URL` routes API Gateway through a tunnel or reverse proxy that terminates on the instance, and `MCP_PORT_CIDRS=none` closes the port on the Lightsail firewall, so no bearer token crosses a network in plaintext. `BIND_ADDRESS=127.0.0.1` also closes the port on interfaces that firewall does not filter, and `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` locks the tunnel host to the gateway.
 - **Restrict SSH** ([SSH hardening](./DEPLOY.md#ssh-hardening-with-tailscale-optional)): `SSH_CIDRS=none` blocks public SSH, and the instance is reached over a Tailscale mesh, whose traffic bypasses the public-IP firewall.
-- **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside SST.
+- **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside SST. With a CDN in front, `CUSTOM_DOMAIN_TRUSTSTORE_URI` makes the domain refuse clients without the CDN's certificate (mutual TLS), so the CDN is the only way in.
 
 ### Container startup
 

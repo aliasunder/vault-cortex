@@ -94,9 +94,15 @@ export default $config({
 
     // DISABLE_EXECUTE_API_ENDPOINT=true: the gateway stops answering on its
     // default execute-api hostname, so clients must use the custom domain.
+    //
+    // CUSTOM_DOMAIN_TRUSTSTORE_URI: the custom domain accepts only clients with
+    // a certificate that an authority in this S3 file signed. A CDN that holds
+    // such a certificate is then the only way in (DEPLOY.md § Custom Domain,
+    // step 6).
     const gatewayDomain = resolveGatewayDomain({
       customDomain,
       customDomainCertArn: env("CUSTOM_DOMAIN_CERT_ARN").asString(),
+      customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),
       disableExecuteApiEndpoint: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),
     })
 
@@ -340,6 +346,7 @@ export default $config({
       accessLog: { retention: "1 year" },
       transform: {
         api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },
+        domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },
         stage: {
           defaultRouteSettings: {
             throttlingRateLimit: 20,

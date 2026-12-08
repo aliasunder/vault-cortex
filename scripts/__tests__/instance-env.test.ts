@@ -364,6 +364,23 @@ describe("deploy workflows", () => {
     },
   )
 
+  // A deploy without these values does not fail. It reopens the default
+  // hostname and lets clients without a certificate in again.
+  it.each([
+    { label: "deploy.yml", workflowFile: "deploy.yml" },
+    { label: "test_deploy.yml", workflowFile: "test_deploy.yml" },
+  ])("$label passes the settings that lock the custom domain to SST deploy", ({ workflowFile }) => {
+    const sstDeployEnv = findDeployStep({ workflowFile, stepName: "SST deploy" }).env
+
+    expect({
+      CUSTOM_DOMAIN_TRUSTSTORE_URI: sstDeployEnv?.CUSTOM_DOMAIN_TRUSTSTORE_URI,
+      DISABLE_EXECUTE_API_ENDPOINT: sstDeployEnv?.DISABLE_EXECUTE_API_ENDPOINT,
+    }).toEqual({
+      CUSTOM_DOMAIN_TRUSTSTORE_URI: "${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}",
+      DISABLE_EXECUTE_API_ENDPOINT: "${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}",
+    })
+  })
+
   // Each workflow writes the instance .env itself, so a setting added to only
   // one of them reaches only test deploys or only releases.
   it("write the same instance .env, apart from test_deploy.yml's image tag", () => {
