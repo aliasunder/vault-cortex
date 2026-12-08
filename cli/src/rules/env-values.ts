@@ -95,8 +95,9 @@ export const readPortText = (envValues: EnvValues): string => {
 export type PortRead = { kind: "ok"; port: number } | { kind: "invalid"; message: string }
 
 /**
- * Reads the host port in effect. A value that is not a port is reported, never
- * corrected, because the CLI would map one port while PUBLIC_URL names another.
+ * Reads the host port in effect. A non-empty value that is not a port is
+ * reported, never corrected, because the CLI would map one port while
+ * PUBLIC_URL names another.
  */
 export const readEnvPort = (envValues: EnvValues): PortRead => {
   const portText = readPortText(envValues)

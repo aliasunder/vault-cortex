@@ -254,8 +254,8 @@ const ENV_WRITE_VERBS: Readonly<Record<EnvWriteStatus, string>> = {
 
 /**
  * Writes this run's .env and reports what happened. Returns false when an
- * existing .env was kept: the server reads only the file on disk, so this run's
- * generated token was never saved, and a client given it would fail auth.
+ * existing .env was kept: this run's generated token was not saved, and the
+ * server reads only that file, so a client given the token would fail auth.
  */
 const writeGeneratedEnv = async (
   params: {
