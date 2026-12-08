@@ -484,5 +484,59 @@
     "input": "- [ ] item\n  %% open\n> note\nTitle\n---\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [1, 6]
+  },
+  {
+    "label": "an indented comment right below a quoted rule of spaced stars",
+    "input": "> * * *\n>   %% open\n> - [ ] hidden\n> %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a comment below a rule indented into an item",
+    "input": "- [ ] item\n  ***\n  %% open\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a tab-indented rule right below a nested item's open comment",
+    "input": "- a\n\t- [ ] b\n\t\t%% open\n\t***\n\t\t- [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2, 6]
+  },
+  {
+    "label": "a numbered item right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n1. number\n   - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 4, 5]
+  },
+  {
+    "label": "a line of inline code in three backticks inside an item's comment",
+    "input": "- [ ] item\n  %% open\n```npm install```\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a code block indented by four spaces right below a nested item's open comment",
+    "input": "- a\n  - b\n    - [ ] c\n      %% open\n    ```\n    code\n    ```\n      - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3, 8, 9]
+  },
+  {
+    "label": "a comment below a quote inside an item, after a blank line",
+    "input": "- item\n\n  > quote\n  %% open\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a comment two blank lines below its item",
+    "input": "- item\n\n\n  %% open\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "two blank lines inside an item's comment",
+    "input": "- item\n  %% open\n\n\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [6]
   }
 ]

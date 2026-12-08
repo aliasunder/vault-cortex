@@ -397,13 +397,16 @@ export type LineStep = Readonly<{
 
 const countIndent = (text: string): number => text.length - text.trimStart().length
 
-/** Whether a line continues the list item above it without being indented into
- *  it. CommonMark allows such a lazy continuation line for paragraph continuation
- *  text (§5.1 and §5.2, https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
- *  Obsidian allows one inside an item's comment too, so a wrapped line there does
- *  not end the comment. Unlike CommonMark, it also reads an unindented quote
- *  right below an item as part of it. */
+/** Whether a line continues the list item above it without being indented into it.
+ *  - CommonMark allows such a lazy continuation line for paragraph continuation
+ *    text (§5.1 and §5.2, https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
+ *  - Obsidian allows one inside an item's comment too, so a wrapped line there does
+ *    not end the comment.
+ *  - Obsidian, unlike CommonMark, also reads an unindented quote right below an
+ *    item as part of the item. */
 const isLazyContinuation = (text: string, state: LineState): boolean => {
+  // The rule check keeps the indentation: below a nested item, Obsidian reads a
+  // rule indented by a tab as part of the item.
   const endsItem =
     LIST_ITEM_END.test(text) || FENCE_OPEN.test(text.trimStart()) || isThematicBreak(text)
   return state.isListOpen && !state.isLastLineBlank && !endsItem

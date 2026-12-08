@@ -97,7 +97,7 @@ const TEXT_AFTER_DELIMITER = /%%\s*\S/
  *
  * A trailing block is a comment that starts a line outside any blockquote or
  * list item, and that either never closes or has only blank lines after its
- * closing `%%`. A line that is an inline comment as a whole counts as one too.
+ * closing `%%`. A line that holds only inline comments counts as one too.
  */
 export const findEndBeforeTrailingComment = (lines: readonly string[]): number => {
   // The walk carries the fence and comment state, and the start of the last

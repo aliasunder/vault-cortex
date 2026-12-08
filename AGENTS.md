@@ -116,13 +116,16 @@ A module's folder is decided by **what it depends on**, not just its topic:
   ([JSON Canvas 1.0](https://jsoncanvas.org/spec/1.0/)),
   but its text nodes and its linearized output are markdown, and it's the same
   pure parser layer — Obsidian format parsers belong here regardless of whether
-  the format is markdown, JSON, or YAML. `lines.ts` is the single home of the
-  [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
-  fence state machine and of the `%%` comment rule for every reader except
-  body tags, which use `obsidian-remark-parser.ts`. A function that walks a
-  note's lines calls `findLineKinds` or `advanceLineState` for headings, tasks
-  and memory entries, and `classifyLines` for links, because Obsidian stores
-  the links inside comments.
+  the format is markdown, JSON, or YAML.
+  - **Line walks:** `lines.ts` is the single home of the
+    [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
+    fence state machine and of the `%%` comment rule.
+    - Headings, tasks and memory entries call `findLineKinds` or
+      `advanceLineState`.
+    - Links call `classifyLines`, which ignores comments, because Obsidian
+      stores the links inside them.
+    - Two readers find comments on their own: body tags in
+      `obsidian-remark-parser.ts`, and embedding text in `plaintext.ts`.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
     with side effects: it resolves `pdfjs-dist` paths from disk and sets the
     pdfjs build unpdf uses for the whole process. It stays here as the

@@ -245,6 +245,8 @@ describe("parseHeadings", () => {
   it.each([
     { label: "an indented comment line", commentLine: "  %% private note %%" },
     { label: "a comment line with trailing spaces", commentLine: "%% private note %%  " },
+    { label: "a line of two comments", commentLine: "%% private %% %% note %%" },
+    { label: "a comment line with a percent sign in it", commentLine: "%% 50% done %%" },
   ])("does not read $label above a --- rule as a setext heading", ({ commentLine }) => {
     const lines = ["- [ ] Task", commentLine, "---", "## Real"]
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
@@ -346,6 +348,7 @@ describe("parseHeadings", () => {
     { label: "___", breakLine: "___" },
     { label: "---", breakLine: "---" },
     { label: "* * *", breakLine: "* * *" },
+    { label: "_ _ _", breakLine: "_ _ _" },
   ])("does not read a $label thematic break over a --- line as a heading", ({ breakLine }) => {
     expect(parseHeadings(["intro", "", breakLine, "---"])).toEqual([])
   })

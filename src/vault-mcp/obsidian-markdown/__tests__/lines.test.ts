@@ -6,6 +6,7 @@ import {
   advanceFence,
   classifyLines,
   findLineKinds,
+  isThematicBreak,
   pageTextByLines,
   type OpenFence,
 } from "../lines.js"
@@ -413,6 +414,36 @@ describe("findLineKinds", () => {
       "comment",
       "comment",
     ])
+  })
+})
+
+// ── isThematicBreak ──────────────────────────────────────────────
+
+describe("isThematicBreak", () => {
+  it.each([
+    { label: "three stars", line: "***" },
+    { label: "more than three stars", line: "*****" },
+    { label: "more than three dashes", line: "-----" },
+    { label: "more than three underscores", line: "_____" },
+    { label: "marks with spaces between them", line: "_ _ _" },
+    { label: "marks with tabs between them", line: "-\t-\t-" },
+    { label: "marks with spaces after them", line: "***  " },
+    { label: "marks indented by three spaces", line: "   ***" },
+  ])("reads $label as a thematic break", ({ line }) => {
+    expect(isThematicBreak(line)).toBe(true)
+  })
+
+  it.each([
+    { label: "two dashes", line: "--" },
+    { label: "two stars", line: "**" },
+    { label: "two underscores", line: "__" },
+    { label: "a mix of marks", line: "*-*" },
+    { label: "marks followed by text", line: "***x" },
+    { label: "marks with non-breaking spaces between them", line: "_\u00a0_\u00a0_" },
+    { label: "marks indented by four spaces", line: "    ***" },
+    { label: "marks indented by a tab", line: "\t***" },
+  ])("does not read $label as a thematic break", ({ line }) => {
+    expect(isThematicBreak(line)).toBe(false)
   })
 })
 

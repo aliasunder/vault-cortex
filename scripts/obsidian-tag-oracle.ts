@@ -1,7 +1,7 @@
 /**
  * Asks Obsidian's own metadata worker which body tags, links, headings and tasks
- * a note holds, so the body-tag parser, the link scanner and the comment rule can
- * be checked against Obsidian rather than against themselves.
+ * a note holds, so the body-tag parser, the link scanner and the `%%` comment
+ * rule can be checked against Obsidian rather than against themselves.
  *
  * Obsidian computes each note's tags, links and headings in `worker.js`, a
  * bundle inside the app. This script loads a copy of that bundle as a black

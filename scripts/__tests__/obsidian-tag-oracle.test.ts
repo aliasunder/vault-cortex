@@ -87,6 +87,27 @@ describe("loadObsidianTagOracle", () => {
     )
   })
 
+  it.each([
+    { label: "a list", reply: [] },
+    { label: "a number", reply: 0 },
+  ])("throws on a reply that is $label", async ({ reply }) => {
+    const { workerPath, readTags } = await loadEchoingOracle()
+    const replyText = JSON.stringify(reply)
+
+    expect(() => readTags(replyText)).toThrow(
+      new Error(`unexpected reply from ${workerPath}: ${replyText}`),
+    )
+  })
+
+  it("throws when the worker posts no reply", async () => {
+    const workerPath = await writeTempFile("mute-worker.js", "self.onmessage = () => {}\n")
+    const readTags = loadObsidianTagOracle(workerPath)
+
+    expect(() => readTags("#tag")).toThrow(
+      new Error(`unexpected reply from ${workerPath}: undefined`),
+    )
+  })
+
   it("throws when the bundle installs no message handler", async () => {
     const workerPath = await writeTempFile("silent-worker.js", "self.ready = true\n")
 
