@@ -95,6 +95,12 @@ describe("mergePropertiesIntoBlock", () => {
       mergedLines: "tags: c # topics\nlead: 007\n",
     },
     {
+      label: "a comment between the key and its list stays on its own line",
+      blockLines: "tags:\n# topics\n- a\nlead: 007\n",
+      updates: { tags: ["b"] },
+      mergedLines: "tags:\n# topics\n  - b\nlead: 007\n",
+    },
+    {
       label: "a text of several lines gets a new one, and the comment after its | stays",
       blockLines: "text: |  # summary\n  old\n  text\nlead: 007\n",
       updates: { text: "new\ntext" },

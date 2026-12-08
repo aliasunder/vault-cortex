@@ -120,9 +120,10 @@ const findOwnLines = (pair: Pair, blockLines: string): OwnLines | undefined => {
   }
 }
 
-/** The first comment after a property's colon on its own lines, with the space
- *  before it, or `""`: after a one-line value (`status: draft  # or done`),
- *  after the colon of a list or mapping, or after a block text's `|` or `>`. */
+/** The first comment after a property's colon on its own lines, or `""`. It can
+ *  follow a one-line value (`status: draft  # or done`), the colon of a list or
+ *  mapping, or a block text's `|` or `>`. The text starts with what separates
+ *  the comment from them: a space, or a line break at the block's first column. */
 const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
   const { sep = [], value } = pair.srcToken ?? {}
   const headerTokens = value?.type === "block-scalar" ? value.props : []
@@ -134,7 +135,7 @@ const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
 
   if (commentIndex === -1) return ""
 
-  // YAML starts a comment only after a space, which is the token before it
+  // The colon's own token comes first, so the comment has one before it
   return tokens
     .slice(commentIndex - 1, commentIndex + 1)
     .map((token) => CST.stringify(token))
