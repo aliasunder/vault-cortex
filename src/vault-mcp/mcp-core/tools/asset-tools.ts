@@ -119,6 +119,7 @@ export const registerAssetTools = ({
   const listFilesContrastSentence = noteDiscoveryToolsServed
     ? ` vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of ${SEARCHED_FILE_KINDS_TEXT}. List files here by folder, extension or glob.`
     : " This is the discovery surface for every file that is not a markdown note."
+
   // Each remedy in this module names its tool only while that tool is served,
   // and keeps a remedy that needs no tool otherwise. readFileNotFoundRemedy
   // and fileNotFoundRemedy differ only in their tools' established wording.
