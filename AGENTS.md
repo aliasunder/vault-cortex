@@ -865,6 +865,9 @@ the description and each parameter's Zod `.describe()` text.
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
      or `assertVisibleStoredPath` when the names aren't needed;
+   - a write that can create a note, file or folder: also
+     `createParentFolders` (`vault-filesystem.ts`) instead of `mkdir`, so a
+     second spelling of an existing name is refused;
    - a file tool: also `assertNotMarkdownNote` on the stored names;
    - a delete or move: also `isInsideProtectedFolderEntry`.
 4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
