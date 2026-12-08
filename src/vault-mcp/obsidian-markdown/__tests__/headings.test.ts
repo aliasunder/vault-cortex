@@ -227,14 +227,26 @@ describe("parseHeadings", () => {
   it.each([
     { label: "a bullet with a tab after its marker", listLine: "-\tItem" },
     { label: "a numbered item with a tab after its marker", listLine: "1.\tItem" },
+    { label: "a numbered item with a parenthesis", listLine: "1) Item" },
     { label: "an empty bullet", listLine: "-" },
   ])("does not read $label above a --- rule as a setext heading", ({ listLine }) => {
     const lines = [listLine, "---", "## Real"]
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
   })
 
-  it("does not read a comment line above a --- rule as a setext heading", () => {
-    const lines = ["- [ ] Task", "  %% private note %%", "---", "## Real"]
+  it.each([
+    { label: "bold text", textLine: "**Bold**" },
+    { label: "a number with a decimal point", textLine: "1.5 release" },
+  ])("reads $label above a --- line as a setext heading, not as a list item", ({ textLine }) => {
+    const lines = [textLine, "---", "## Real"]
+    expect(parseHeadings(lines).map((heading) => heading.text)).toEqual([textLine, "Real"])
+  })
+
+  it.each([
+    { label: "an indented comment line", commentLine: "  %% private note %%" },
+    { label: "a comment line with trailing spaces", commentLine: "%% private note %%  " },
+  ])("does not read $label above a --- rule as a setext heading", ({ commentLine }) => {
+    const lines = ["- [ ] Task", commentLine, "---", "## Real"]
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
   })
 
@@ -689,9 +701,14 @@ describe("findEndBeforeTrailingComment", () => {
     expect(findEndBeforeTrailingComment(lines)).toBe(4)
   })
 
-  it("ignores %% inside a fenced code block", () => {
-    const lines = ["## Section", "```", "%% not a comment %%", "```"]
-    expect(findEndBeforeTrailingComment(lines)).toBe(4)
+  it("ignores a %% line inside a fenced code block", () => {
+    const lines = ["## Section", "```", "%%", "not a comment", "```"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(5)
+  })
+
+  it("ignores a one-line comment at the end of a code block that never closes", () => {
+    const lines = ["## Section", "```", "%% not a comment %%"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(3)
   })
 
   it("detects a trailing block when it starts on the first line", () => {
@@ -701,6 +718,11 @@ describe("findEndBeforeTrailingComment", () => {
 
   it("detects the last trailing block when multiple comment blocks exist", () => {
     const lines = ["%% first %%", "content", "%% second %%"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
+  })
+
+  it("starts the block at the last of two comments in a row", () => {
+    const lines = ["## Notes", "%% reminder %%", "%% settings", "{}", "%%"]
     expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
@@ -729,13 +751,22 @@ describe("findEndBeforeTrailingComment", () => {
     expect(findEndBeforeTrailingComment(lines)).toBe(1)
   })
 
+  it("returns lines.length when the last line starts with an inline comment and continues with text", () => {
+    const lines = ["## Notes", "%% private %% visible text"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
+  })
+
   it("returns lines.length when a code block follows the comment", () => {
     const lines = ["## Notes", "body", "%% reminder %%", "```ts", "const result = 1", "```"]
     expect(findEndBeforeTrailingComment(lines)).toBe(6)
   })
 
-  it("counts a comment in a quote as part of the quote", () => {
-    const lines = ["## Notes", "> [!note] Title", "> %%", "> private", "> %%"]
+  it.each([
+    { label: "a quote", quoteIndent: "" },
+    { label: "an indented quote", quoteIndent: "  " },
+  ])("counts a comment in $label as part of the quote", ({ quoteIndent }) => {
+    const quoteLines = ["> [!note] Title", "> %%", "> private", "> %%"]
+    const lines = ["## Notes", ...quoteLines.map((quoteLine) => `${quoteIndent}${quoteLine}`)]
     expect(findEndBeforeTrailingComment(lines)).toBe(5)
   })
 

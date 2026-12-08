@@ -63,8 +63,17 @@ describe("loadObsidianTagOracle", () => {
     { label: "links that are a falsy non-list", reply: { links: 0 } },
     { label: "a link entry without a text link", reply: { links: [{ link: "a" }, { link: 3 }] } },
     { label: "an embed entry without a text link", reply: { embeds: [{ link: 3 }] } },
+    { label: "a heading entry without text", reply: { headings: [{ level: 2 }] } },
     { label: "a heading entry without a level", reply: { headings: [{ heading: "Plan" }] } },
-    { label: "a list item without a line", reply: { listItems: [{ task: " ", position: {} }] } },
+    { label: "a list item without a position", reply: { listItems: [{ task: " " }] } },
+    {
+      label: "a list item without a start",
+      reply: { listItems: [{ task: " ", position: {} }] },
+    },
+    {
+      label: "a list item without a line",
+      reply: { listItems: [{ task: " ", position: { start: {} } }] },
+    },
     {
       label: "a list item whose checkbox is not text",
       reply: { listItems: [{ task: 1, position: { start: { line: 0 } } }] },
@@ -177,11 +186,11 @@ describe("readOracleInputs", () => {
     )
   })
 
-  it("throws naming the position of an entry that is neither text nor a labelled record", async () => {
-    const inputsPath = await writeTempFile(
-      "inputs.json",
-      JSON.stringify(["#a", { label: "no input" }]),
-    )
+  it.each([
+    { label: "a label and no input", entry: { label: "no input" } },
+    { label: "an input and no label", entry: { input: "#b" } },
+  ])("throws naming the position of a record with $label", async ({ entry }) => {
+    const inputsPath = await writeTempFile("inputs.json", JSON.stringify(["#a", entry]))
 
     expect(() => readOracleInputs(inputsPath)).toThrow(
       new Error(`${inputsPath}[1] is neither a string nor { label, input }`),

@@ -4020,24 +4020,27 @@ kanban-plugin: board
         const prefix = `---\nkanban-plugin: board\n---\n## Active\n${hiddenCards}`
         const original = `${prefix}${cards.join("\n")}\n`
         await writeTestNote(vault, "board.md", original)
-        const originalAdvanceFence = lineParsers.advanceFence
+        const originalAdvanceLineState = lineParsers.advanceLineState
         const originalFindLineKinds = lineParsers.findLineKinds
         // Count actual parser work across the whole mutation, including its heading scans.
-        // A mutation makes about 15 passes over the note; a pass per card would make 1,000.
-        const maxLineVisits = 25 * original.split("\n").length
+        // The insertion makes about 6 passes over the note and the reorder about 21; a pass
+        // per card would make 1,000.
+        const maxLineVisits = 40 * original.split("\n").length
         let lineVisits = 0
-        const fenceSpy = vi
-          .spyOn(lineParsers, "advanceFence")
-          .mockImplementation((line, openFence) => {
+        // Sees only the calls from other modules, such as the trailing-comment scan.
+        // The calls findLineKinds makes itself are counted by its own spy below.
+        const lineStateSpy = vi
+          .spyOn(lineParsers, "advanceLineState")
+          .mockImplementation((line, state) => {
             lineVisits += 1
-            return originalAdvanceFence(line, openFence)
+            return originalAdvanceLineState(line, state)
           })
         const lineKindsSpy = vi.spyOn(lineParsers, "findLineKinds").mockImplementation((lines) => {
           lineVisits += lines.length
           return originalFindLineKinds(lines)
         })
         onTestFinished(() => {
-          fenceSpy.mockRestore()
+          lineStateSpy.mockRestore()
           lineKindsSpy.mockRestore()
         })
 
@@ -4065,9 +4068,11 @@ kanban-plugin: board
           changes: [`created: (none) → ${today()}`],
         })
         expect(await readTestNote(vault, "board.md")).toBe(afterInsertion)
+        expect(lineStateSpy).toHaveBeenCalled()
         expect(lineKindsSpy).toHaveBeenCalled()
         expect(lineVisits).toBeLessThan(maxLineVisits)
         lineVisits = 0
+        lineStateSpy.mockClear()
         lineKindsSpy.mockClear()
         const moved = await taskMutations.updateTask(
           {
@@ -4091,6 +4096,7 @@ kanban-plugin: board
           changes: ["position: 1001 → 2"],
         })
         expect(await readTestNote(vault, "board.md")).toBe(`${prefix}${afterMove.join("\n")}\n`)
+        expect(lineStateSpy).toHaveBeenCalled()
         expect(lineKindsSpy).toHaveBeenCalled()
         expect(lineVisits).toBeLessThan(maxLineVisits)
       })
@@ -9120,6 +9126,70 @@ title: Tasks
       )
     })
 
+    const COMMENTED_TASK_NOTE = `---\ntitle: Tasks\n---\n\n%%\n- [ ] Commented task ^commented\n%%\n\n- [ ] Real task ➕ 2026-07-01 ^real\n`
+
+    it("updateTask rejects a block id that is only inside a comment", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "tasks.md", COMMENTED_TASK_NOTE)
+
+      await expect(
+        taskMutations.updateTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "tasks.md",
+            blockId: "commented",
+            status: "done",
+          },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error('blockId "commented" is inside a fenced code block or comment in "tasks.md"'),
+      )
+      expect(await readTestNote(vault, "tasks.md")).toBe(COMMENTED_TASK_NOTE)
+    })
+
+    it("updateTask rejects a line-addressed task inside a comment", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "tasks.md", COMMENTED_TASK_NOTE)
+
+      await expect(
+        taskMutations.updateTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "tasks.md",
+            line: 6,
+            status: "done",
+          },
+          logger,
+        ),
+      ).rejects.toThrow(new Error("line 6 is inside a fenced code block or comment"))
+      expect(await readTestNote(vault, "tasks.md")).toBe(COMMENTED_TASK_NOTE)
+    })
+
+    it("createTask rejects a line-addressed parent inside a comment", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "tasks.md", COMMENTED_TASK_NOTE)
+
+      await expect(
+        taskMutations.createTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "tasks.md",
+            description: "Child",
+            blockId: "child",
+            parentLine: 6,
+          },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error("parent task not found: line 6 is inside a fenced code block or comment"),
+      )
+      expect(await readTestNote(vault, "tasks.md")).toBe(COMMENTED_TASK_NOTE)
+    })
+
     // Obsidian reads a `%%` at the end of a task as text, so a call can name the
     // task by its line.
     const TASK_ENDING_IN_DELIMITER_NOTE = `---\ntitle: Tasks\n---\n\n- [ ] Save 100%%\n- [ ] Real task ➕ 2026-07-01 ^real\n`
@@ -9181,7 +9251,13 @@ title: Tasks
 
       const created = await taskMutations.createTask(params, logger)
 
-      expect(created.line).toBe(2)
+      expect(created).toEqual({
+        path: "notes.md",
+        line: 2,
+        description: "New task",
+        block_id: "new-task",
+        changes: [`created: (none) → ${today()}`],
+      })
       const written = await readTestNote(vault, "notes.md")
       expect(written).toBe(
         `- [ ] First ^first\n- [ ] New task ➕ ${today()} ^new-task\n\n%% draft\nhidden\n`,
@@ -9210,7 +9286,13 @@ title: Tasks
         logger,
       )
 
-      expect(created.block_id).toBe("free")
+      expect(created).toEqual({
+        path: "tasks.md",
+        line: 10,
+        description: "New task",
+        block_id: "free",
+        changes: [`created: (none) → ${today()}`],
+      })
       expect(await readTestNote(vault, "tasks.md")).toBe(
         `${note}\n- [ ] New task ➕ ${today()} ^free\n`,
       )
