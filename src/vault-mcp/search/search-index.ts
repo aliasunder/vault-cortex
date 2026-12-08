@@ -634,6 +634,63 @@ const prepareFileContentStatements = (db: Database.Database) => {
   }
 }
 
+// ── Vector tables ───────────────────────────────────────────────
+
+/** Creates the tables that hold embedded text and its vectors, for notes always and for memory
+ *  entries and files while their feature is on. */
+const createVectorTables = (
+  db: Database.Database,
+  features: { memoryEnabled: boolean; fileToolsEnabled: boolean },
+): void => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS note_chunks (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      note_path    TEXT NOT NULL,
+      chunk_index  INTEGER NOT NULL,
+      chunk_text   TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      UNIQUE(note_path, chunk_index)
+    );
+    CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
+      chunk_id  INTEGER PRIMARY KEY,
+      embedding float[384]
+    );
+  `)
+
+  if (features.memoryEnabled) {
+    // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
+    // identical on L2-normalized vectors, but memoryRecall's fallback
+    // cut is a distance margin, which needs the interpretable cosine scale.
+    db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
+        entry_id  INTEGER PRIMARY KEY,
+        embedding float[384] distance_metric=cosine
+      );
+    `)
+  }
+
+  if (features.fileToolsEnabled) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS file_content_chunks (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        file_path    TEXT NOT NULL,
+        chunk_index  INTEGER NOT NULL,
+        chunk_text   TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        UNIQUE(file_path, chunk_index)
+      );
+      CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
+        chunk_id  INTEGER PRIMARY KEY,
+        embedding float[384]
+      );
+    `)
+  }
+}
+
 // ── Startup rebuild reads ───────────────────────────────────────
 
 /** A file the rebuild listed, by its vault-relative and absolute paths. */
@@ -931,33 +988,15 @@ export const createSearchIndex = (
     );
   `)
 
-  // ── Vector tables (embedding pipeline) ────────────────────────
-  // Created only when an embedder is provided — otherwise the search index
-  // operates in FTS5-only mode with no model download or vector storage.
+  // Without an embedder, the search index operates in FTS5-only mode with no
+  // model download or vector storage.
   if (embedder) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS note_chunks (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        note_path    TEXT NOT NULL,
-        chunk_index  INTEGER NOT NULL,
-        chunk_text   TEXT NOT NULL,
-        content_hash TEXT NOT NULL,
-        UNIQUE(note_path, chunk_index)
-      );
-      CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
-
-      CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
-        chunk_id  INTEGER PRIMARY KEY,
-        embedding float[384]
-      );
-    `)
+    createVectorTables(db, { memoryEnabled: memoryDir !== undefined, fileToolsEnabled })
   }
 
   // ── Memory-entry tables (vault_memory_recall) ──────────────────
   // Created whenever a memory dir is configured: the entry rows and their FTS
-  // index power the lexical leg, which must work even with embeddings off —
-  // the same split as the always-on notes_fts vs the embedder-gated
-  // note_chunks. Only the vector table additionally requires the embedder.
+  // index power the lexical leg, which must work even with embeddings off.
   //
   // No UNIQUE(file, entry_index): the hash reconcile in upsertMemoryEntries
   // UPDATEs indices in place as entries shift (memory appends insert at the
@@ -980,17 +1019,6 @@ export const createSearchIndex = (
         entry_id UNINDEXED, file UNINDEXED, section, entry_text, tokenize='porter unicode61'
       );
     `)
-    if (embedder) {
-      // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
-      // identical on L2-normalized bge vectors, but memoryRecall's fallback
-      // cut is a distance margin, which needs the interpretable cosine scale.
-      db.exec(`
-        CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
-          entry_id  INTEGER PRIMARY KEY,
-          embedding float[384] distance_metric=cosine
-        );
-      `)
-    }
   }
 
   // ── File content tables (gated behind fileToolsEnabled) ──────
@@ -1011,24 +1039,6 @@ export const createSearchIndex = (
         path UNINDEXED, title, content, tokenize='porter unicode61'
       );
     `)
-    if (embedder) {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS file_content_chunks (
-          id           INTEGER PRIMARY KEY AUTOINCREMENT,
-          file_path    TEXT NOT NULL,
-          chunk_index  INTEGER NOT NULL,
-          chunk_text   TEXT NOT NULL,
-          content_hash TEXT NOT NULL,
-          UNIQUE(file_path, chunk_index)
-        );
-        CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
-
-        CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
-          chunk_id  INTEGER PRIMARY KEY,
-          embedding float[384]
-        );
-      `)
-    }
   }
 
   // CREATE TABLE IF NOT EXISTS is a no-op on a pre-existing DB file, so a warm
