@@ -843,8 +843,8 @@ the description and each parameter's Zod `.describe()` text.
      names aren't needed;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
-   - a delete or move: also `isInsideProtectedFolderEntry` (the memory and
-     daily notes folders).
+   - a delete or move: also `isInsideProtectedFolderEntry` (the
+     `PROTECTED_PATHS` folders).
 4. **Tests** — handler tests in `mcp-core/__tests__/tool-definitions.test.ts`,
    plus a happy-path case in `server-integration.test.ts` (see "Integration
    tests — when to add"). Cover the handler's behavior, not just the schema.
@@ -862,8 +862,7 @@ the description and each parameter's Zod `.describe()` text.
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
 7. **Feature-surface docs** — update the files "Files that track feature
-   surface" below names for a new tool, and `ARCHITECTURE.md` when the tool
-   adds a design decision.
+   surface" below names for a new tool.
 
 ### Adding a new prompt
 
@@ -1272,7 +1271,7 @@ keywords whatever the vectors do.
 typed via `sst-env.d.ts` at the project root, which SST writes when
 it runs the resource graph. The file is committed, so a fresh clone builds
 without a deploy. If you add or rename a secret in `sst.config.ts`, run
-`npm run deploy` (setup: `DEPLOY.md` one-time setup step 2) to regenerate it.
+`npm run deploy` (setup: `DEPLOY.md` → One-time setup) to regenerate it.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
@@ -1459,13 +1458,15 @@ code comments) may give counts where they help agents gauge module size.
 Several files outside `src/` reflect the project's feature surface and
 need updating alongside code changes. Use this list as a checklist, not a
 mandate to touch every file. A new tool in an existing category updates the
-README tools table, `DOCKERHUB.md` (regenerated), and the tool-surface
-snapshot. A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
+tool tables in `README.md` and `ARCHITECTURE.md`, `DOCKERHUB.md`
+(regenerated), and the tool-surface snapshot. A new file tool also joins the
+file-tool lists in the settings docs (`git grep vault_move_file`). A module
+rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
 - `ROADMAP.md`: Direction genuinely changes — a priority shifts between Planned and Exploring, or a non-goal is decided. Refreshed in periodic passes (roughly once or twice a year) that remove completed Planned entries; not updated per feature PR, and shipped items are never promoted into Delivered — that section is a static foundations sketch, not a changelog
-- `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
+- `server.json`: Description changes, or a setting it lists under `environmentVariables` is added or changed. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
 - `.devin/wiki.json`: New architectural area (new page), module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values; DeepWiki derives capability narratives from the README and tuning values from ARCHITECTURE.md at index time.
