@@ -55,8 +55,9 @@ with open(sys.argv[1], "rb") as log_file:
     log_text = log_file.read().decode("utf-8", "replace")
 records = [record for record in log_text.split("\x00") if record.strip()]
 
-# Category config: (commit type, heading). check-pr-title.sh tells an author
-# which types a pull request title can have, so list a new one there too.
+# Category config: (commit type, heading). check-pr-title.sh and the type table
+# in CONTRIBUTING.md tell an author which types a pull request title can have,
+# so list a new one in both.
 categories = [
     ("feat", "Features"),
     ("fix", "Bug Fixes"),

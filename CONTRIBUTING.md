@@ -264,7 +264,7 @@ updating each doc or generated file the change affects.
    | `perf`          | Makes the server or the CLI faster with the same behavior   |
    | `refactor`      | Restructures code with the same behavior                    |
    | `docs`          | Changes what a reader learns from the documentation         |
-   | `ci` / `build`  | Changes the CI workflows, or the build and the Docker image |
+   | `ci` / `build`  | Changes the CI workflows, or how the code or image is built |
    | `test` / `eval` | Changes only tests, or only the search eval                 |
    | `chore`         | Is upkeep: dependency bumps, agent hooks, dev scripts       |
 
