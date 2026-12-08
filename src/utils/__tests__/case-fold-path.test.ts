@@ -10,7 +10,8 @@ describe("foldPathAsMacDisk", () => {
     { label: "a ligature and its letters", first: "ﬁnal.md", second: "final.md" },
     { label: "final and medial sigma", first: "Οδος.md", second: "ΟΔΟΣ.md" },
     { label: "long s and s", first: "ſpec.md", second: "spec.md" },
-    { label: "composed and decomposed accents", first: "Café.md", second: "Café.md" },
+    // Escapes, because an editor can save both literals in NFC
+    { label: "composed and decomposed accents", first: "Caf\u00e9.md", second: "Cafe\u0301.md" },
   ])("folds $label to one name", ({ first, second }) => {
     expect(foldPathAsMacDisk(first)).toBe(foldPathAsMacDisk(second))
   })

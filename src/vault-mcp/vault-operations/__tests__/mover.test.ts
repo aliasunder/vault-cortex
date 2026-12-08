@@ -3302,6 +3302,33 @@ describe("moveNote — guards", () => {
     expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
   })
 
+  it("clears the retention sweep's row for the trash path a letter-case rename uses", async () => {
+    const { vault, logger, writeFixture } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    stubLetterCaseRename(vault)
+    const clearStaleTrashEntry = vi.fn<(trashRelativePath: string) => void>()
+
+    await mover.moveNote(
+      {
+        vaultPath: vault,
+        oldPath: "Foo.md",
+        newPath: "foo.md",
+        protectedPaths: PROTECTED,
+        backlinkSources: [],
+        allNotePaths: ["Foo.md"],
+        allAssetPaths: [],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        syncClient: { kind: "unknown" },
+        clearStaleTrashEntry,
+      },
+      logger,
+    )
+
+    expect(clearStaleTrashEntry).toHaveBeenCalledTimes(1)
+    expect(clearStaleTrashEntry).toHaveBeenCalledWith(".trash/Foo.md")
+  })
+
   it("keeps an edit a linking note gets during the wait of a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
@@ -3346,6 +3373,66 @@ describe("moveNote — guards", () => {
       updated_notes: ["Hub.md"],
       pruned_empty_folders: 0,
     })
+  })
+
+  it("keeps a linking note's text when its link is removed during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Edited.md", "Links [[Foo]].\n")
+    await writeFixture("Hub.md", "Links [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeFixture("Edited.md", "Links nothing.\n"))
+
+    const result = await moveNote({
+      oldPath: "Foo.md",
+      newPath: "foo.md",
+      backlinkSources: ["Edited.md", "Hub.md"],
+    })
+
+    expect(await readNote("Edited.md")).toBe("Links nothing.\n")
+    expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a letter-case rename beside a third spelling before anything moves",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Foo.md", "# Foo\n")
+      await writeFixture("FOO.md", "# Other\n")
+      stubRenameWait()
+
+      await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+        new Error(
+          'EEXIST: a device that ignores letter case can\'t keep "foo.md" apart from the existing "FOO.md"; use that spelling, or a name that differs in more than letter case',
+        ),
+      )
+      expect((await readdir(vault)).toSorted()).toEqual(["FOO.md", "Foo.md"])
+      expect(await readNote("Foo.md")).toBe("# Foo\n")
+      expect(await readNote("FOO.md")).toBe("# Other\n")
+    },
+  )
+
+  it("moves a note between folders whose names differ in a dotless i", async () => {
+    // A Mac's disk keeps "ı" and "i" apart, so this is not a letter-case rename
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Sınır/Plan.md", "# Plan\n")
+
+    const result = await moveNote({ oldPath: "Sınır/Plan.md", newPath: "Sinir/Plan.md" })
+
+    expect(result).toEqual({
+      moved_to: "Sinir/Plan.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readdir(join(vault, "Sınır"))).toEqual([])
+    expect(await readNote("Sinir/Plan.md")).toBe("# Plan\n")
   })
 
   it("refuses to change the letter case of a folder's name and moves nothing", async () => {

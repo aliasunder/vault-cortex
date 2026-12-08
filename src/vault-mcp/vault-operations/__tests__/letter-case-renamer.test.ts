@@ -19,6 +19,8 @@ import { join, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { letterCaseRenamer } from "../letter-case-renamer.js"
 import type { SyncClient } from "../letter-case-renamer.js"
+import { trashDomainLockKey } from "../vault-filesystem.js"
+import { withFileLock } from "../../../utils/file-write-lock.js"
 import { logger } from "../../../logger.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
 
@@ -28,6 +30,8 @@ vi.mock("node:fs/promises", { spy: true })
 vi.mock("node:timers/promises", { spy: true })
 
 const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+const actualTimers =
+  await vi.importActual<typeof import("node:timers/promises")>("node:timers/promises")
 
 /** A temp vault holding "Notes/Spec.md", and a rename of it to "Notes/spec.md".
  *  Both are removed when the test ends. */
@@ -140,6 +144,15 @@ describe("renameLetterCase", () => {
     expect(await readdir(join(vault, ".trash"))).toEqual([])
   })
 
+  it("pauses five seconds when there is no list to show that the old name left", async () => {
+    const { renameSpec } = await setupVault()
+    stubRenameWait()
+
+    await renameSpec()
+
+    expect(vi.mocked(sleep).mock.calls).toEqual([[5_000]])
+  })
+
   it("finishes where a rename between the two spellings changes nothing", async () => {
     // A Docker Desktop mount and a FAT disk report success for such a rename
     // and keep the old name
@@ -173,29 +186,42 @@ describe("renameLetterCase", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 
-  it.each([
-    { label: "refuses hard links", prepare: refuseHardLinks, hardLinksSupported: true },
-    { label: "is a Windows drive", prepare: () => {}, hardLinksSupported: false },
-  ])("finishes on a disk that $label", async ({ prepare, hardLinksSupported }) => {
+  it("finishes on a disk that refuses hard links", async () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
-    prepare()
+    refuseHardLinks()
 
-    await renameSpec({ hardLinksSupported })
+    await renameSpec()
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
     expect(await readdir(join(vault, ".trash"))).toEqual([])
   })
 
-  it("keeps a symlink a symlink with its target unchanged", async () => {
+  it("finishes without trying a hard link on a Windows drive", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    vi.mocked(link).mockClear()
+
+    await renameSpec({ hardLinksSupported: false })
+
+    expect(link).not.toHaveBeenCalled()
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readdir(join(vault, ".trash"))).toEqual([])
+  })
+
+  it("renames a symlink without hard-linking it and keeps its target", async () => {
     const { vault, renameSpec } = await setupVault()
     await rm(join(vault, "Notes/Spec.md"))
     await writeFile(join(vault, "Notes/target.md"), "target text\n", "utf8")
     await symlink("target.md", join(vault, "Notes/Spec.md"))
     stubRenameWait()
+    vi.mocked(link).mockClear()
 
     await renameSpec()
 
+    // Whether a hard link follows a symlink depends on the system, so the
+    // listing alone would not show that none was tried
+    expect(link).not.toHaveBeenCalled()
     expect((await readdir(join(vault, "Notes"))).toSorted()).toEqual(["spec.md", "target.md"])
     expect(await readlink(join(vault, "Notes/spec.md"))).toBe("target.md")
   })
@@ -241,6 +267,36 @@ describe("renameLetterCase", () => {
       ".trash/Notes/Spec.md": "spec text\n",
       "Notes/spec.md": "spec text\n",
     })
+  })
+
+  it("cleans up .trash/ only after the delete or sweep that is working there", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const filesWhileLocked: Record<string, string>[] = []
+    const lockHolders: Promise<void>[] = []
+    // Taken during the wait, because parking the entry needs the lock too
+    stubRenameWait(async () => {
+      lockHolders.push(
+        withFileLock(trashDomainLockKey(vault), async () => {
+          await vi.waitFor(
+            async () => {
+              expect(await readdir(join(vault, "Notes"))).toEqual(["spec.md"])
+            },
+            { timeout: 4_000 },
+          )
+          // Long enough for a cleanup that ignores the lock to finish
+          await actualTimers.setTimeout(50)
+          filesWhileLocked.push(await readVaultFiles())
+        }),
+      )
+    })
+
+    await renameSpec()
+    await Promise.all(lockHolders)
+
+    expect(filesWhileLocked).toEqual([
+      { ".trash/Notes/Spec.md": "spec text\n", "Notes/spec.md": "spec text\n" },
+    ])
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 })
 
@@ -402,11 +458,14 @@ describe("renameLetterCase with the container's own Sync client", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 
-  it("puts the entry back when the list stops being readable", async () => {
+  it("gives a row the client adds during the pause one more second to leave", async () => {
     const { renameSpec, readVaultFiles } = await setupVault()
-    const { syncClient, clientDb } = createSyncList(["Notes/Spec.md"])
+    const { syncClient, addPath } = createSyncList([])
+    const waits: number[] = []
     stubRenameWait(async () => {
-      clientDb.exec("DROP TABLE IF EXISTS local_files")
+      waits.push(waits.length)
+
+      if (waits.length === 1) addPath("Notes/Spec.md")
     })
 
     await expect(renameSpec({ syncClient })).rejects.toThrow(
@@ -414,7 +473,61 @@ describe("renameLetterCase with the container's own Sync client", () => {
         'move aborted: Obsidian Sync has not noticed that "Notes/Spec.md" left, so the note is back under that name. Retry in a minute.',
       ),
     )
+    // The pause, then 20 polls of 50 ms
+    expect(vi.mocked(sleep).mock.calls).toEqual([
+      [5_000],
+      ...Array.from({ length: 20 }, () => [50]),
+    ])
     expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
+  })
+
+  it("puts the entry back as soon as the list stops being readable", async () => {
+    const { renameSpec, readVaultFiles } = await setupVault()
+    const { syncClient, clientDb } = createSyncList(["Notes/Spec.md"])
+    stubRenameWait(async () => {
+      clientDb.exec("DROP TABLE local_files")
+    })
+
+    await expect(renameSpec({ syncClient })).rejects.toThrow(
+      new Error(
+        'move aborted: Obsidian Sync has not noticed that "Notes/Spec.md" left, so the note is back under that name. Retry in a minute.',
+      ),
+    )
+    // One wait, so the failed read ended the polling and not its time limit
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
+  })
+
+  it("leaves both alone when the client never drops the old name and another program creates a spelling of it", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { syncClient } = createSyncList(["Notes/Spec.md"])
+    stubRenameWait(() => writeFile(join(vault, "Notes/SPEC.md"), "from another device\n", "utf8"))
+
+    await expect(renameSpec({ syncClient })).rejects.toThrow(
+      new Error(
+        'move incomplete: another program created "Notes/SPEC.md" during the rename, and it was left as it is. Ask the vault\'s owner to restore "Notes/Spec.md" from Obsidian Sync\'s deleted files; the server also holds it as ".trash/Notes/Spec.md".',
+      ),
+    )
+    expect(await readVaultFiles()).toEqual({
+      ".trash/Notes/Spec.md": "spec text\n",
+      "Notes/SPEC.md": "from another device\n",
+    })
+  })
+
+  it("closes the client's list when the rename fails", async () => {
+    const { renameSpec } = await setupVault()
+    const { syncClient, clientDb } = createSyncList(["Notes/Spec.md"])
+    stubRenameWait()
+
+    await expect(renameSpec({ syncClient })).rejects.toThrow(
+      new Error(
+        'move aborted: Obsidian Sync has not noticed that "Notes/Spec.md" left, so the note is back under that name. Retry in a minute.',
+      ),
+    )
+
+    // SQLite leaves WAL mode only when no other connection has the file open
+    clientDb.pragma("busy_timeout = 0")
+    expect(clientDb.pragma("journal_mode = DELETE", { simple: true })).toBe("delete")
   })
 
   it.each([

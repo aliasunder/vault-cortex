@@ -51,11 +51,11 @@ describe("openSyncClientRecord", () => {
   // The client stores each path composed (NFC) and with plain spaces, whatever
   // the disk holds.
   it.each([
-    { label: "a decomposed accent", diskPath: "Café.md", recordedPath: "Café.md" },
-    { label: "a no-break space", diskPath: "My Note.md", recordedPath: "My Note.md" },
+    { label: "a decomposed accent", diskPath: "Cafe\u0301.md", recordedPath: "Caf\u00e9.md" },
+    { label: "a no-break space", diskPath: "My\u00a0Note.md", recordedPath: "My Note.md" },
     {
       label: "a narrow no-break space",
-      diskPath: "At 9 AM.png",
+      diskPath: "At 9\u202fAM.png",
       recordedPath: "At 9 AM.png",
     },
   ])("finds a name stored with $label", ({ diskPath, recordedPath }) => {

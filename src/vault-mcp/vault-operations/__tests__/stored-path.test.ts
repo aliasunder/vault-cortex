@@ -34,6 +34,17 @@ const readIdentity = async (fullPath: string): Promise<EntryIdentity> => {
   return { dev: stats.dev, ino: stats.ino }
 }
 
+/** The error Node raises when a permission check refuses `syscall`. */
+const permissionDenied = (params: { syscall: string; path: string }): Error => {
+  const { syscall, path } = params
+  return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
+    errno: -13,
+    code: "EACCES",
+    syscall,
+    path,
+  })
+}
+
 describe("readStoredPath", () => {
   it("returns an exactly listed path's names and every segment's identity", async () => {
     const vault = await createVault({ "Projects/Plan.md": "plan" })
@@ -323,19 +334,50 @@ describe("findNewNameCollision", () => {
     ).toBeNull()
   })
 
-  it("skips the ignored name and still finds a third spelling", async () => {
+  it("skips the ignored name", async () => {
     const vault = await createVault({ "Plan.md": "plan" })
     const storedPath = { names: ["plan.md"], identities: [] }
 
-    stubFolderListing({ folderPath: vault, listedNames: ["Plan.md"] })
     expect(
       await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
     ).toBeNull()
+  })
 
+  it("finds a third spelling beside the ignored name", async () => {
+    const vault = await createVault({})
+    const storedPath = { names: ["plan.md"], identities: [] }
     stubFolderListing({ folderPath: vault, listedNames: ["Plan.md", "PLAN.md"] })
+
     expect(
       await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
     ).toEqual({ newPath: "plan.md", existingPath: "PLAN.md" })
+  })
+
+  it("finds nothing when the new name itself appeared after the walk", async () => {
+    const vault = await createVault({ "plan.md": "plan" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: { names: ["plan.md"], identities: [] },
+      }),
+    ).toBeNull()
+  })
+
+  it.skipIf(runsAsRoot)("fails closed when the new name's folder cannot be listed", async () => {
+    const vault = await createVault({ "Locked/Plan.md": "plan" })
+    const lockedFolder = join(vault, "Locked")
+    const storedPath = {
+      names: ["Locked", "plan.md"],
+      identities: [await readIdentity(lockedFolder)],
+    }
+    onTestFinished(() => chmod(lockedFolder, 0o755))
+    // Write and search permission alone, so a file could still be created there
+    await chmod(lockedFolder, 0o300)
+
+    await expect(findNewNameCollision({ rootPath: vault, storedPath })).rejects.toThrow(
+      permissionDenied({ syscall: "scandir", path: lockedFolder }),
+    )
   })
 
   it("finds nothing below a file, so the write fails with its own error", async () => {
@@ -369,17 +411,6 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     onTestFinished(() => chmod(lockedFolder, 0o755))
     await chmod(lockedFolder, mode)
     return { vault, lockedFolder, notePath: join(lockedFolder, "note.md") }
-  }
-
-  /** The error Node raises when a permission check refuses `syscall`. */
-  const permissionDenied = (params: { syscall: string; path: string }): Error => {
-    const { syscall, path } = params
-    return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
-      errno: -13,
-      code: "EACCES",
-      syscall,
-      path,
-    })
   }
 
   it.skipIf(runsAsRoot)("fails closed when an entry's identity cannot be read", async () => {
