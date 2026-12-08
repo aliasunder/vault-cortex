@@ -472,8 +472,8 @@ prints Obsidian's raw tags, listed names and stored links for each input.
 ### Upgrading obsidian-headless
 
 The Sync CLI's [documentation](https://obsidian.md/help/sync/headless)
-covers usage, not internals, so the `:remote` init chain depends on
-behaviour observed in the pinned `cli.js`. Treat every bump
+covers usage, not internals, so the `:remote` init chain and the server's
+letter-case renames depend on behaviour observed in the pinned `cli.js`. Treat every bump
 of `obsidian-headless/package.json` as a potential regression and
 re-verify each contract against the new source before merging:
 
@@ -512,6 +512,16 @@ re-verify each contract against the new source before merging:
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
+- A rename that changes only letter case waits for that removed row
+  (`letter-case-renamer.ts`) before it creates the new name, so it relies on
+  three engine behaviours. The remote-boot oracle runs the image's own rename
+  code against the engine for the first; re-check the other two by hand:
+  1. The engine pushes the deletion of a file whose row is gone before it
+     uploads a new file.
+  2. The row and the engine's in-memory entry for the file go in one step.
+  3. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
+     replaced by plain spaces (`sync-client-record.ts` looks paths up that
+     way).
 - `init-first-sync` queues every file the engine knows about but this
   device has no local record of (its header explains why). That step
   relies on five engine behaviours. The remote-boot oracle

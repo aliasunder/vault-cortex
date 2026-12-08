@@ -49,11 +49,17 @@ const OB_STUB_PATH = resolve(import.meta.dirname, "fixtures/ob")
 
 const SYNC_ENGINE_ORACLE_PATH = resolve(import.meta.dirname, "fixtures/sync-engine-oracle.ts")
 
+/** Path of the server's built move module inside the image. */
+const MOVER_PATH_IN_IMAGE = "/app/dist/src/vault-mcp/vault-operations/mover.js"
+
 /** Run fixtures/sync-engine-oracle.ts inside the image against the image's
  *  own obsidian-headless CLI, and return what it prints: one JSON line per
  *  scenario. Runs `node` with the entrypoint bypassed, so the s6 init chain
  *  never starts. */
-export const runSyncEngineOracle = async (image: string): Promise<string> => {
+const runOracleInImage = async (params: {
+  image: string
+  oracleArgs: string[]
+}): Promise<string> => {
   return dockerOrThrow([
     "run",
     "--rm",
@@ -63,11 +69,21 @@ export const runSyncEngineOracle = async (image: string): Promise<string> => {
     "node",
     "-v",
     `${SYNC_ENGINE_ORACLE_PATH}:/tmp/sync-engine-oracle.ts:ro`,
-    image,
+    params.image,
     "--no-warnings",
     "/tmp/sync-engine-oracle.ts",
-    OB_CLI_PATH_IN_IMAGE,
+    ...params.oracleArgs,
   ])
+}
+
+/** What the engine does with the files init-first-sync queues or drops. */
+export const runSyncEngineOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE] })
+}
+
+/** What the engine pushes while the image's own server code renames a note. */
+export const runRenameOracle = async (image: string): Promise<string> => {
+  return runOracleInImage({ image, oracleArgs: [OB_CLI_PATH_IN_IMAGE, MOVER_PATH_IN_IMAGE] })
 }
 
 /** Port the MCP server listens on inside the container (Dockerfile `PORT`). */
