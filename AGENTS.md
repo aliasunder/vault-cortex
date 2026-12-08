@@ -75,7 +75,7 @@ scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open 
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
   instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
-  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the `%%` comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
+  obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander), the only loose files; layers under "CLI layering"
   adapters/ # The outside world: docker, prompts, env-file (.env read and write), vault, token
   rules/ # Decisions and text, with no file, Docker or prompt I/O: env-values (.env parse and typed getters), env-edits (.env text edits), ports, bind-address, messages, env-templates, node-version
@@ -123,9 +123,10 @@ A module's folder is decided by **what it depends on**, not just its topic:
   pure parser layer — Obsidian format parsers belong here regardless of whether
   the format is markdown, JSON, or YAML. `lines.ts` is the single home of the
   [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
-  fence state machine (`advanceFence`) — every function that walks lines
-  and tracks code fences calls it, so they can't disagree about where a
-  fence opens.
+  fence state machine and of the `%%` comment rule. A function that walks a
+  note's lines calls `findLineKinds` or `advanceLineState` for headings, tasks
+  and memory entries, and `classifyLines` for links, because Obsidian stores
+  the links inside comments.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
     that performs side effects — it resolves `pdfjs-dist` package paths from
     disk via `createRequire` and sets the pdfjs build unpdf uses for the whole
@@ -1342,7 +1343,8 @@ and run that package's re-verification first.
 
 On any edit of `src/vault-mcp/obsidian-markdown/obsidian-remark-parser.ts`,
 `body-tags.ts`, `remark-ports/`, the markdown link grammar and destination
-encoder in `links.ts`, or the comment rule in `lines.ts`, not only an upgrade: NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`).
+encoder in `links.ts`, or the `%%` comment rule in `lines.ts`, not only an
+upgrade: NEVER open, read or copy Obsidian's app code (`worker.js`, `app.js`).
 Obsidian is proprietary and this repo is MIT, so that code is written from
 Obsidian's observed behaviour only. The only permitted contact is running
 `worker.js` as a black box and reading its answers, as the body-tag scripts in

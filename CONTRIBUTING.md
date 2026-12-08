@@ -425,17 +425,16 @@ parse-entities pin only together with remark-parse.
 
 Never open, read or copy Obsidian's app code (`worker.js`, `app.js`) when
 editing `obsidian-remark-parser.ts`, `body-tags.ts`, `remark-ports/`, the
-markdown link grammar and destination encoder in `links.ts`, or the comment
-rule in `lines.ts` (`advanceLineState`): Obsidian is
-proprietary and this repo is MIT, so that code is written from Obsidian's
-observed behaviour only. The only permitted contact is
-running `worker.js` as a black box and reading its answers, as the scripts
-below do.
+markdown link grammar and destination encoder in `links.ts`, or the `%%`
+comment rule in `lines.ts` (`advanceLineState`): Obsidian is proprietary and
+this repo is MIT, so that code is written from Obsidian's observed behaviour
+only. The only permitted contact is running `worker.js` as a black box and
+reading its answers, as the scripts below do.
 [AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) states the same rule
 for agents.
 
-Re-check the parser, the link scanner and the comment rule against Obsidian
-when remark-parse changes and when Obsidian ships a new release:
+Re-check the parser, the link scanner and the `%%` comment rule against
+Obsidian when remark-parse changes and when Obsidian ships a new release:
 
 1. Extract `worker.js` from the installed app:
    `npx -y @electron/asar extract "<app-dir>/obsidian-<version>.asar" <dir>`
