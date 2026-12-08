@@ -1397,10 +1397,10 @@ match their siblings' length and shape.
 - Factual claims match the implementation — capability lists and
   data-flow descriptions are verified against the code; conditional
   capabilities are stated conditionally (the reader rule on feature
-  claims above covers failure states). A claim is wrong only when its
-  doc's reader, in a case they meet, would act on it and get a different
-  result. Never qualify a sentence, or file a finding on it, for a code
-  case that reader does not meet.
+  claims above covers failure states).
+  - A claim is wrong only when its doc's reader, in a case they meet, would
+    act on it and get a different result. Never qualify a sentence, or file
+    a finding on it, for a code case that reader does not meet.
 - Add an authoritative specification link when it helps a reader verify
   a specific requirement or implement a behavior. Do not require a link
   for every first mention, a bare protocol name, or a broad capability
