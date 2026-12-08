@@ -350,9 +350,10 @@ const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
 const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
 
-/** Matches a line that starts something new right below a list item, with no
- *  blank line between them: a list marker, a heading, a code fence or `%%`. */
-const LIST_ITEM_END = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|`{3,}[^`]*$|~{3}|%%)/
+/** Matches a list marker, a heading or `%%` at the start of a line. Like a code
+ *  fence or a rule, each ends the list item right above it, with no blank line
+ *  between them. */
+const LIST_ITEM_END = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|%%)/
 
 /** Matches a line indented by four or more columns. Outside a list, Obsidian
  *  opens no comment on one. */
@@ -402,7 +403,8 @@ const countIndent = (text: string): number => text.length - text.trimStart().len
  *  Obsidian allows one inside an item's comment too, so a wrapped line there does
  *  not end the comment. */
 const isLazyContinuation = (text: string, state: LineState): boolean => {
-  const endsItem = LIST_ITEM_END.test(text) || isThematicBreak(text)
+  const endsItem =
+    LIST_ITEM_END.test(text) || FENCE_OPEN.test(text.trimStart()) || isThematicBreak(text)
   return state.isListOpen && !state.isLastLineBlank && !endsItem
 }
 

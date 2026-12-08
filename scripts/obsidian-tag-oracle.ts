@@ -76,19 +76,14 @@ const isEntryListOrNone = (entries: unknown, isEntry: (entry: unknown) => boolea
 
 const isWorkerReply = (value: unknown): value is WorkerReply => {
   if (value === null) return true
-  if (typeof value !== "object") return false
+  if (!isRecord(value)) return false
 
-  const tags = "tags" in value ? value.tags : undefined
-  const links = "links" in value ? value.links : undefined
-  const embeds = "embeds" in value ? value.embeds : undefined
-  const headings = "headings" in value ? value.headings : undefined
-  const listItems = "listItems" in value ? value.listItems : undefined
   return (
-    isEntryListOrNone(tags, isWorkerTagEntry) &&
-    isEntryListOrNone(links, isWorkerLinkEntry) &&
-    isEntryListOrNone(embeds, isWorkerLinkEntry) &&
-    isEntryListOrNone(headings, isWorkerHeadingEntry) &&
-    isEntryListOrNone(listItems, isWorkerListItemEntry)
+    isEntryListOrNone(value.tags, isWorkerTagEntry) &&
+    isEntryListOrNone(value.links, isWorkerLinkEntry) &&
+    isEntryListOrNone(value.embeds, isWorkerLinkEntry) &&
+    isEntryListOrNone(value.headings, isWorkerHeadingEntry) &&
+    isEntryListOrNone(value.listItems, isWorkerListItemEntry)
   )
 }
 
