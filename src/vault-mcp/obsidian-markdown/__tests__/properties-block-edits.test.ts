@@ -567,6 +567,12 @@ describe("rewritePropertyTexts", () => {
     )
   })
 
+  it("writes a block text in double quotes when the comment below would join it", () => {
+    expect(rewriteLines("a: |-\n    [[Old]]\n\n  # about b\nb: 007\n")).toBe(
+      '---\na: "[[New]]"\n\n  # about b\nb: 007\n---\n',
+    )
+  })
+
   it("does not pass property names", () => {
     const passedTexts: string[] = []
     const blockLines = '"[[Old]]": a\n? [b, c]\n: d\n'

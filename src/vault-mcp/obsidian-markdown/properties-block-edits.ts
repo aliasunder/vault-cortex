@@ -372,6 +372,9 @@ export const mergePropertiesIntoBlock = (params: {
 
 // ── Rewriting text values ───────────────────────────────────────
 
+/** Matches up to a comment that only blank lines come before, capturing its indentation. */
+const NEXT_COMMENT_INDENT = /^(?:[ \t]*\n)*( *)#/
+
 /**
  * Replaces text values in the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it. `rewriteText` gets every text value, also
@@ -408,6 +411,14 @@ export const rewritePropertyTexts = (
       // Changes the token in place. afterKey indents a block text one level
       // below its parent, which a list item needs as much as a property.
       CST.setScalarValue(srcToken, rewrittenText, { afterKey: true })
+      const commentIndent = NEXT_COMMENT_INDENT.exec(blockLines.slice(end))?.[1]?.length ?? 0
+
+      // The text can have been indented deeper before. A comment below it that is
+      // indented at least as far as the new text would become part of it, so the
+      // text goes in double quotes.
+      if (srcToken.type === "block-scalar" && commentIndent >= srcToken.indent + 2) {
+        CST.setScalarValue(srcToken, rewrittenText, { afterKey: true, type: "QUOTE_DOUBLE" })
+      }
       edits.push({ start, end, replacement: CST.stringify(srcToken) })
       return undefined
     },
