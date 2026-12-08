@@ -864,8 +864,8 @@ the description and each parameter's Zod `.describe()` text.
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-7. **Feature-surface docs** — update the files "Files that track feature
-   surface" below names for a new tool.
+7. **Feature-surface docs** — update the files listed for a new tool under
+   "Files that track feature surface" below.
 
 ### Adding a new prompt
 
