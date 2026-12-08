@@ -454,8 +454,8 @@ export default defineConfig(
   },
   {
     // Tool and prompt group modules are sibling surfaces, not a layer stack:
-    // neither builds on the other. A helper both need is generic enough for
-    // utils/, or belongs in tool-helpers/prompt-helpers respectively.
+    // neither builds on the other. A helper both need goes in utils/ when it is
+    // generic, and otherwise at the mcp-core/ root.
     files: ["src/vault-mcp/mcp-core/prompts/**/*.ts"],
     ignores: ["**/__tests__/**", "**/*.test.ts"],
     rules: {
@@ -470,7 +470,7 @@ export default defineConfig(
               group: ["**/tools/**"],
               allowTypeImports: true,
               message:
-                "prompts/ and tools/ are sibling surfaces — share via utils/ or the group's own helpers module (AGENTS.md → Module layering)",
+                "prompts/ and tools/ are sibling surfaces — share via utils/ when generic, otherwise a module at the mcp-core/ root (AGENTS.md → Module layering)",
             },
           ],
         },
@@ -490,7 +490,7 @@ export default defineConfig(
               group: ["**/prompts/**"],
               allowTypeImports: true,
               message:
-                "prompts/ and tools/ are sibling surfaces — share via utils/ or the group's own helpers module (AGENTS.md → Module layering)",
+                "prompts/ and tools/ are sibling surfaces — share via utils/ when generic, otherwise a module at the mcp-core/ root (AGENTS.md → Module layering)",
             },
           ],
         },
