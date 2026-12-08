@@ -659,9 +659,9 @@ Cloudflare Tunnel (`cloudflared`) establishes an outbound-only connection from t
 
 **Prerequisites:** A free [Cloudflare account](https://dash.cloudflare.com/sign-up) with at least one domain using Cloudflare's nameservers. The tunnel routes through a subdomain on that domain (e.g., `tunnel.yourdomain.dev`).
 
-**1. Create a tunnel** in the Cloudflare dashboard:
+**1. Create a tunnel** in the [Cloudflare dashboard](https://dash.cloudflare.com/):
 
-Go to [Zero Trust](https://one.dash.cloudflare.com/) → Networks → Tunnels → Create a tunnel → Cloudflared → name it (e.g., `vault-cortex`). Cloudflare generates a tunnel token.
+Go to Networking → Tunnels → **Create a tunnel** and name it (e.g., `vault-cortex`). Cloudflare generates a tunnel token.
 
 **2. Install `cloudflared` on the Lightsail VM** (one-time, via SSH):
 
@@ -681,11 +681,11 @@ After install, `cloudflared` runs as a systemd service, survives reboots, and is
 
 **3. Configure the tunnel route** in the Cloudflare dashboard:
 
-In the tunnel's Public Hostname tab, add a route:
+On the tunnel's **Routes** tab, select **Add route** → **Published application**:
 
 - Subdomain: your chosen subdomain (e.g., `tunnel`)
 - Domain: select your Cloudflare-managed domain
-- Service: `http://localhost:8000`
+- Service URL: `http://localhost:8000`
 
 **4. Verify the tunnel** before steps 5–7 restrict it to API Gateway:
 
@@ -696,7 +696,7 @@ curl https://<subdomain>.<yourdomain>/healthz
 
 The tunnel hostname is a public HTTPS endpoint. Steps 5–7 restrict it to API Gateway with a [Cloudflare Access service token](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) _before_ the gateway routes through it: the gateway presents the token on every request and the tunnel hostname refuses everything else. Restricting it first means the container never trusts a `Forwarded` header that arrived through a tunnel anyone could reach, and nothing goes dark in between — clients keep using port 8000 until step 8.
 
-**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access controls → Service credentials → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and copy the Client ID and Client Secret — the secret is shown once. Store both as SST secrets:
+**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access controls → Service credentials → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and choose a duration that does not expire: once the token expires, the tunnel refuses the gateway and every client loses access. Copy the Client ID and Client Secret — the secret is shown once — and store both as SST secrets:
 
 ```bash
 npm run sst -- secret set OriginAccessClientId "<client-id>"
@@ -918,7 +918,8 @@ While the gateway requires the certificate:
 ## Troubleshooting
 
 - **`npm run build` fails with `Property 'McpAuthToken' does not exist`** — `sst-env.d.ts` hasn't been generated. Create `~/.config/vault-cortex/.env` (one-time setup step 2), then run `npm run deploy` once for your stage.
-- **Every request gets `403` at the gateway while the instance is healthy** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <apiUrl>/mcp`.
+- **Every request gets `403`, `<apiUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check that the tunnel's service token has not expired ([Port 8000 Hardening](#port-8000-hardening-optional), steps 5–7) and that Cloudflare presents a client certificate the gateway trusts ([Custom Domain](#custom-domain-optional), step 6).
+- **Every MCP request gets `403` while `<apiUrl>/healthz` answers** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <apiUrl>/mcp`.
   - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda derives its value at `sst deploy` (the `PUBLIC_URL` env var, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
   - **`401` or `403` — the token is rejected too:** the `McpAuthToken` secret and the instance `.env` hold different tokens. Give all four copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value.
 - **The container stops with `First sync failed with N file(s) still waiting to download` in its logs** — files in your Obsidian Sync vault haven't downloaded to the server yet, and two-way sync without them would delete them from your other devices. This usually follows a change to `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or an update that adds a type to the `SYNC_FILE_TYPES` default. Follow the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) entry. On this deployment, set `SYNC_MODE` or `SYNC_FILE_TYPES` in `~/.config/vault-cortex/.env` (the repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy).
