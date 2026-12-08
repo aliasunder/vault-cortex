@@ -2603,6 +2603,20 @@ describe("concurrent write in progress", () => {
     },
   )
 
+  // replace: true saves through a different function than the merge tested
+  // above, and that function takes its own lock.
+  it("vault_update_properties with replace: true refuses a path another write holds", async () => {
+    const result = await callTool({
+      client: lockedClient,
+      name: "vault_update_properties",
+      args: { path: lockedNote, properties: { status: "paused" }, replace: true },
+    })
+    expect(result).toEqual({
+      content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+      isError: true,
+    })
+  })
+
   it("the tools tested above are exactly those whose description lists the concurrent-write error", async () => {
     const errorAsQuotedInDescriptions = '"concurrent write in progress"'
     const { tools } = await lockedClient.listTools()
