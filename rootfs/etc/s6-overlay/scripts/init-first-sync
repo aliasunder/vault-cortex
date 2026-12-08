@@ -247,15 +247,23 @@ queue_absent_files() {
     // composed Unicode, with a plain space for each no-break space.
     const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
 
-    // The listing is read only when a path is not found as recorded. It finds
-    // names stored in another form, and existsSync finds files inside linked
-    // folders, which the listing does not enter.
+    // Every path below a vault folder. It does not enter linked folders, so a
+    // link that leads back up cannot loop.
+    const listPaths = (folder) => {
+      return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
+        const path = join(folder, entry.name)
+        return entry.isDirectory() ? [path, ...listPaths(path)] : [path]
+      })
+    }
+
+    // existsSync finds most paths, also inside linked folders. The listing is
+    // read only when a path is not found, for names stored in another form.
     const findLostPaths = (recordedPaths) => {
       const pathsNotFound = recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
       if (pathsNotFound.length === 0) {
         return []
       }
-      const pathsOnDisk = new Set(readdirSync(vaultPath, { recursive: true }).map(toRecordedPath))
+      const pathsOnDisk = new Set(listPaths("").map(toRecordedPath))
       return pathsNotFound.filter((path) => !pathsOnDisk.has(path))
     }
 
