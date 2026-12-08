@@ -291,7 +291,7 @@ describe("createReranker", () => {
 
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
 
-      // modelLoading was reset in the catch block, allowing retry.
+      // modelLoad was reset in the catch block, allowing retry.
       // The mock reverts to its default (success), proving retry works.
       const scores = await reranker.rerankPairs("retry", ["doc"])
       expect(scores).toEqual([0.95])
