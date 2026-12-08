@@ -8,6 +8,13 @@ import {
   resolvePublicUrl,
 } from "../instance-env.js"
 
+/** Whole lines, so an expected line that is commented out no longer matches. */
+const readSstConfigLines = (): string[] => {
+  return readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+}
+
 describe("resolvePublicUrl", () => {
   it("returns an explicit PUBLIC_URL without querying the gateway", () => {
     const queryGatewayUrl = vi.fn()
@@ -239,22 +246,22 @@ describe("gatewayApiEndpointQuery", () => {
   // as source fragments so an edit to the Lambda's derivation fails here
   // instead of shipping a silent PUBLIC_URL mismatch that 403s every request.
   it("matches the resolution chain sst.config.ts applies for the Lambda", () => {
-    const sstConfigSource = readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
+    const sstConfigLines = readSstConfigLines()
 
     const publicUrlClause = "if (publicUrlOverride) return $output(publicUrlOverride)"
     const customDomainClause = "if (customDomain) return $output(`https://${customDomain}`)"
     const gatewayClause = "return api.url"
 
-    expect(sstConfigSource).toContain(publicUrlClause)
-    expect(sstConfigSource).toContain(customDomainClause)
-    expect(sstConfigSource).toContain(gatewayClause)
+    expect(sstConfigLines).toContain(publicUrlClause)
+    expect(sstConfigLines).toContain(customDomainClause)
+    expect(sstConfigLines).toContain(gatewayClause)
 
     // The order is the contract: an explicit PUBLIC_URL must win over
     // CUSTOM_DOMAIN, which must win over the gateway fallback — swapped
     // clauses would pass the existence checks while inverting precedence.
-    const publicUrlClausePosition = sstConfigSource.indexOf(publicUrlClause)
-    const customDomainClausePosition = sstConfigSource.indexOf(customDomainClause)
-    const gatewayClausePosition = sstConfigSource.indexOf(gatewayClause)
+    const publicUrlClausePosition = sstConfigLines.indexOf(publicUrlClause)
+    const customDomainClausePosition = sstConfigLines.indexOf(customDomainClause)
+    const gatewayClausePosition = sstConfigLines.indexOf(gatewayClause)
     expect(publicUrlClausePosition).toBeLessThan(customDomainClausePosition)
     expect(customDomainClausePosition).toBeLessThan(gatewayClausePosition)
   })
@@ -308,18 +315,20 @@ describe("closesPublicPortWithoutOrigin", () => {
   // wrong values, would otherwise pass every test. The check must also come
   // before the first resource, so a refusal changes nothing.
   it("is checked at the top of sst.config.ts's run(), before any resource", () => {
-    const sstConfigSource = readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
+    const sstConfigLines = readSstConfigLines()
 
+    const originUrlRead = 'const originUrl = env("ORIGIN_URL").asString()'
     const bindAddressRead = 'const bindAddress = env("BIND_ADDRESS").asString()'
     const checkCall = "if (closesPublicPortWithoutOrigin({ bindAddress, originUrl })) {"
-    const firstResource = "new sst."
+    const firstResource = sstConfigLines.findIndex((line) => {
+      return line.includes("new sst.") || line.includes("new aws.")
+    })
 
-    expect(sstConfigSource).toContain(bindAddressRead)
-    expect(sstConfigSource).toContain(checkCall)
-    expect(sstConfigSource.indexOf(bindAddressRead)).toBeLessThan(
-      sstConfigSource.indexOf(checkCall),
-    )
-    expect(sstConfigSource.indexOf(checkCall)).toBeLessThan(sstConfigSource.indexOf(firstResource))
+    expect(sstConfigLines).toContain(originUrlRead)
+    expect(sstConfigLines).toContain(bindAddressRead)
+    expect(sstConfigLines).toContain(checkCall)
+    expect(sstConfigLines.indexOf(bindAddressRead)).toBeLessThan(sstConfigLines.indexOf(checkCall))
+    expect(sstConfigLines.indexOf(checkCall)).toBeLessThan(firstResource)
   })
 })
 
