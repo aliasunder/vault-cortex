@@ -67,8 +67,8 @@ TRASH_RETENTION_DAYS=30
 
 # Enable or disable the embedding pipeline (default: true).
 # When true, notes are chunked and embedded via a local ONNX model
-# (bge-small-en-v1.5) for hybrid search — FTS5 keyword + vector semantic
-# similarity fused via RRF. Notes are embedded in the background, so
+# (bge-small-en-v1.5 by default) for hybrid search — FTS5 keyword + vector
+# semantic similarity fused via RRF. Notes are embedded in the background, so
 # search works as soon as the server starts and semantic matches appear
 # as each note is embedded (a few minutes for a large vault). Later
 # starts re-embed only changed notes.
@@ -76,9 +76,10 @@ TRASH_RETENTION_DAYS=30
 EMBEDDING_ENABLED=true
 
 # Embedding model for semantic search. The default is trained on English; for a
-# vault in another language, see "Search in another language" in the README.
+# vault in another language, see
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#search-in-another-language
 #   EMBEDDING_MODEL           a Hugging Face model id, owner/name
-#   EMBEDDING_DIMENSIONS      the width of that model's vectors
+#   EMBEDDING_DIMENSIONS      how many dimensions its vectors have
 #   EMBEDDING_QUERY_PREFIX    the words it expects before a search (query:)
 #   EMBEDDING_PASSAGE_PREFIX  the words it expects before a note (passage:)
 # The server puts a space after a prefix, so leave that space out.
@@ -245,8 +246,8 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 
 # Enable or disable the embedding pipeline (default: true).
 # When true, notes are chunked and embedded via a local ONNX model
-# (bge-small-en-v1.5) for hybrid search — FTS5 keyword + vector semantic
-# similarity fused via RRF. Notes are embedded in the background, so
+# (bge-small-en-v1.5 by default) for hybrid search — FTS5 keyword + vector
+# semantic similarity fused via RRF. Notes are embedded in the background, so
 # search works as soon as the server starts and semantic matches appear
 # as each note is embedded (a few minutes for a large vault). Later
 # starts re-embed only changed notes.
@@ -254,9 +255,10 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 EMBEDDING_ENABLED=true
 
 # Embedding model for semantic search. The default is trained on English; for a
-# vault in another language, see "Search in another language" in the README.
+# vault in another language, see
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#search-in-another-language
 #   EMBEDDING_MODEL           a Hugging Face model id, owner/name
-#   EMBEDDING_DIMENSIONS      the width of that model's vectors
+#   EMBEDDING_DIMENSIONS      how many dimensions its vectors have
 #   EMBEDDING_QUERY_PREFIX    the words it expects before a search (query:)
 #   EMBEDDING_PASSAGE_PREFIX  the words it expects before a note (passage:)
 # The server puts a space after a prefix, so leave that space out.

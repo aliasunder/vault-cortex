@@ -88,9 +88,8 @@ export type RankingTuning = {
   readonly rerankKindPrefix?: boolean | undefined
   /** Index-time, unlike the other two: prefixes note chunk text with
    *  frontmatter type/tags before embedding, so flipping it re-embeds
-   *  every note once. The prefix is stored in chunk_text, so vector-only
-   *  snippets currently surface it as note content — separating embedded
-   *  text from display text is part of the enrichment follow-up. */
+   *  every note once. The prefix is stored in chunk_text, so a vector-only
+   *  result's snippet shows it as note content. */
   readonly enrichChunkMetadata?: boolean | undefined
 }
 
@@ -454,10 +453,13 @@ const MEMORY_RECALL_MAX_FLOOR = 0.05
 const MEMORY_RECALL_RELATIVE_RATIO = 0.1
 
 /** Fallback cut when no reranker is available: keep vector hits within this
- *  cosine distance of the best hit. On-topic bge distances cluster within
- *  ~0.10–0.25 of the best match; known weaker on drifted-vocabulary origins
- *  (a bi-encoder can't distinguish paraphrase from different-topic), which
- *  is the documented cost of running without the reranker. */
+ *  cosine distance of the best hit.
+ *  - Tuned to the default embedding model, whose on-topic distances cluster
+ *    within ~0.10–0.25 of the best match. A model whose distances sit closer
+ *    together keeps more off-topic entries.
+ *  - Known weaker on drifted-vocabulary origins (a bi-encoder can't distinguish
+ *    paraphrase from different-topic), which is the documented cost of running
+ *    without the reranker. */
 const MEMORY_RECALL_DISTANCE_MARGIN = 0.15
 
 /** Default limit — ~2.5k tokens of returned entries, comfortably holding
@@ -477,9 +479,9 @@ type MemoryRecallCandidate = {
   distance: number | undefined
 }
 
-/** KNN over memory-entry vectors — mirrors vectorSearch's contract: any
- *  failure (model load, embed error) returns [] so recall degrades to its
- *  lexical leg instead of failing the call. */
+/** KNN over memory-entry vectors. Any failure (model load, embed error)
+ *  returns [] so recall degrades to its lexical leg instead of failing the
+ *  call. */
 const memoryVectorSearch = async (
   memory: NonNullable<SearchQueryContext["memory"]>,
   params: { query: string; file?: string | undefined },
@@ -567,8 +569,8 @@ const tryRerankMemoryCandidates = async (
 
     // Adaptive floor: FTS hits always survive (lexical match = strong
     // evidence), so the floor only governs vector-only candidates. Find
-    // the best score among those, then scale it down — entries within
-    // 10% of the best are relevant enough to keep. Clamp the result
+    // the best score among those, then scale it down — entries scoring at
+    // least 10% of the best are relevant enough to keep. Clamp the result
     // between 0.001 (block noise) and 0.05 (don't exceed what already
     // works for strong queries).
     const vectorOnlyCandidates = candidates.filter((candidate) => !candidate.ftsHit)
@@ -931,8 +933,8 @@ export const searchByFolder = (
  *  instead of landing in arbitrary file-path order. Each date key cascades
  *  through the remaining columns in urgency order (due → scheduled → start →
  *  created), then note mtime as a final recency tiebreaker before file
- *  position. `done` and `cancelled` are terminal-state dates that don't
- *  cascade — they stand alone with an mtime tiebreaker. */
+ *  position. `done` is a terminal-state date that doesn't cascade — it
+ *  stands alone with an mtime tiebreaker. */
 const DATE_CASCADE: Record<string, readonly string[]> = {
   due: ["scheduled", "start", "created"],
   scheduled: ["due", "start", "created"],

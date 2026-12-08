@@ -175,6 +175,8 @@ export const startServer = async (): Promise<void> => {
     embeddingEnabled: config.embeddingEnabled,
     embeddingModel: config.embedderSettings.model,
     embeddingDimensions: config.embedderSettings.dimensions,
+    embeddingQueryPrefix: config.embedderSettings.queryPrefix || "none",
+    embeddingPassagePrefix: config.embedderSettings.passagePrefix || "none",
     rerankMode: config.rerankMode,
     windowsBindMount: config.windowsBindMount,
     trustProxyHops: config.trustProxyHops,

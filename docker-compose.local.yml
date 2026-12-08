@@ -30,7 +30,7 @@ services:
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
-      # Left empty, these four use the server's default model (see .env.example).
+      # Left empty, each of these four takes the default model's value (see .env.example).
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}

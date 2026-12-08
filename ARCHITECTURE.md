@@ -589,7 +589,7 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 **Another embedding model:** the default embedding model is trained on English, so `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_PASSAGE_PREFIX` can replace it for a vault in another language.
 
 - **Width:** it is a setting because a model's config can't supply it: a projection layer can change it. The embedder refuses a vector of any other width, so a wrong setting leaves search on keywords instead of storing vectors cut at the wrong place.
-- **Prefixes:** the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
+- **Query and passage prefixes:** the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
 - **Version:** a configured model downloads from its `main` branch, with no pinned commit. A downloaded file is never fetched again, so an install keeps the version it first downloaded.
 - **Reranker:** it stays fixed. The multilingual cross-encoders that Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its score scale.
 

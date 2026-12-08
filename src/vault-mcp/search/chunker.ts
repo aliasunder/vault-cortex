@@ -3,12 +3,12 @@
  *    each one, whichever model is set (MAX_INPUT_TOKENS in embedder.ts). File
  *    content is chunked here too, so "note" in this module covers a file's text
  *    as well.
- *  - Every text the embedding model or the reranker reads is cut here
+ *  - Every document text the embedding model or the reranker reads is cut here
  *    (truncateModelInput), and a memory entry's model text is built here
  *    (memoryEntryModelText), because entries reach the models without being
  *    chunked.
  *
- *  Algorithm (every prefix counts against the chunk budget — see
+ *  Algorithm (every chunk prefix counts against the chunk budget — see
  *  chunkContent):
  *  1. Strip markdown syntax (via plaintext.ts)
  *  2. Short notes (< CHUNK_THRESHOLD_TOKENS) → single chunk, unless a
@@ -103,7 +103,10 @@ export const memoryEntryModelText = (
 }
 
 /** Approximate token count via whitespace splitting — good enough for
- *  deciding chunk boundaries without loading a real tokenizer. */
+ *  deciding chunk boundaries without loading a real tokenizer. Text with no
+ *  spaces between words (Japanese, Chinese, Thai) counts as a few tokens
+ *  however long it is, so it stays in one chunk and the model reads only its
+ *  first 512 tokens. */
 const approximateTokenCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
 /** Split a single oversized paragraph at word boundaries when it exceeds
@@ -444,9 +447,10 @@ const buildTableOfContentsText = (params: {
  *  and — when `metadataPrefix` is given — a metadata line,
  *  plus one table-of-contents chunk naming the note's headings.
  *
- *  Every prefix counts against the chunk token budget — the embedding and
- *  reranker windows truncate at 512 model tokens, so an unbudgeted prefix
- *  would push body tail content out of view. A short note (under
+ *  Every chunk prefix counts against the chunk token budget — the embedding
+ *  and reranker windows truncate at 512 model tokens, so an unbudgeted prefix
+ *  would push body tail content out of view. The few words of the embedder's
+ *  own passage prefix are not counted. A short note (under
  *  CHUNK_THRESHOLD_TOKENS) without a metadata prefix is always one chunk,
  *  the title and then the stripped body; changing that form would change
  *  every such note's content hash and re-embed it.

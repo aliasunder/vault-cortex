@@ -1,8 +1,9 @@
 /** Lazy-loading embedding pipeline for local ONNX models.
  *
  * Factory-closure pattern: `createEmbedder(settings, logger)` returns the embed
- * API. The model is downloaded on first use into the cache folder that
- * `createSearchModels` sets for the whole process.
+ * API. The model is downloaded on first use. `createSearchModels` sets the cache
+ * folder and the pinned commit for the whole process, so the load calls here pass
+ * neither.
  * Bi-encoder for vector embeddings — see `reranker.ts` for the cross-encoder. */
 
 import { createHash } from "node:crypto"
@@ -20,7 +21,11 @@ export const EMBEDDER_PIN = {
 
 /** The model the embedder runs and how it feeds it. */
 export type EmbedderSettings = Readonly<{
-  /** A Hugging Face id, `owner/name`. */
+  /** A Hugging Face id, `owner/name`. The model needs:
+   *  - 8-bit ONNX weights (`onnx/model_quantized.onnx`)
+   *  - mean pooling, the only kind done here; one made for another kind loads without an error
+   *    and may match worse
+   *  - room for MAX_INPUT_TOKENS tokens; one that takes fewer never sees the end of a full chunk */
   model: string
   /** The width of the model's vectors. The model's own config can't supply it, because a
    *  projection layer can change the width. */
@@ -73,7 +78,7 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
   // Set by the first call and kept once the model loads, so concurrent and later callers share
   // one load.
   let modelLoad: Promise<LoadedModel> | null = null
-  // A wrong width fails every call the same way, so only the first is logged as an error.
+  // A wrong width fails every call the same way, so assertVectorWidth logs only the first.
   let widthMismatchLogged = false
 
   const getModel = async (): Promise<LoadedModel> => {
@@ -91,9 +96,9 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
         loadedTokenizer = tokenizer
         const runModel = await AutoModel.from_pretrained(model, {
           dtype: "q8",
-          // Pin ONNX to 1 thread — the default model is too small for
-          // intra-op parallelism to offset thread dispatch overhead, and the
-          // default (0 = all cores) saturates the CPU on low-vCPU hosts.
+          // Pin ONNX to 1 thread for every model. Its own default (0 = all
+          // cores) saturates the CPU on low-vCPU hosts, and bge-small is too
+          // small for intra-op parallelism to offset thread dispatch overhead.
           session_options: { intraOpNumThreads: 1, interOpNumThreads: 1 },
         })
         const elapsedMs = Math.round(performance.now() - startMs)
@@ -104,7 +109,7 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
           model,
           // createSearchModels redirects the default model's download from `main` to its commit,
           // but the library's error text can still name `main`.
-          commit: model === EMBEDDER_PIN.model ? EMBEDDER_PIN.commit : "main",
+          revision: model === EMBEDDER_PIN.model ? EMBEDDER_PIN.commit : "main",
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)
@@ -138,7 +143,8 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
   }
 
   /** Compares the whole output with the width, before anything slices it: slicing a wider model's
-   *  output at `dimensions` would give vectors of the right length and the wrong values. */
+   *  output at `dimensions` would give vectors of the right length and the wrong values. Callers
+   *  catch the error: a query returns its keyword results, and the embedding pass skips the text. */
   const assertVectorWidth = (vectorData: Float32Array, textCount: number): void => {
     const returnedDimensions = vectorData.length / textCount
 
@@ -157,9 +163,9 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
 
   /** Runs the model once over the texts and returns their mean-pooled, L2-normalized vectors one
    *  after another in a single array.
-   *  - Inference runs on the calling thread (onnxruntime-node, one intra-op thread), and the
-   *    returned promise settles on a later event-loop turn, so a call holds the thread for one
-   *    inference and pending I/O callbacks run between two calls.
+   *  - Inference runs on the calling thread (onnxruntime-node, one intra-op thread), so a call
+   *    holds the thread for one inference. The returned promise settles on a later event-loop turn,
+   *    so pending I/O callbacks run between two calls.
    *  - The library's feature-extraction pipeline does the same steps, but takes no token limit. */
   const computeVectors = async (texts: readonly string[]): Promise<Float32Array> => {
     const { tokenizer, runModel, meanPooling } = await getModel()

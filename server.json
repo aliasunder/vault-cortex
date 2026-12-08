@@ -87,7 +87,7 @@
         },
         {
           "name": "EMBEDDING_DIMENSIONS",
-          "description": "Width of the embedding model's vectors. Must match EMBEDDING_MODEL; with a wrong width, search falls back to keywords.",
+          "description": "Number of dimensions in the embedding model's vectors. Must match EMBEDDING_MODEL; with a wrong number, search falls back to keywords.",
           "default": "384",
           "format": "number"
         },
@@ -191,6 +191,11 @@
         {
           "name": "ORPHAN_EXCLUDE_FOLDERS",
           "description": "Comma-separated vault folder names excluded from vault_find_orphans. Default: the daily notes folder, \"Templates\", and MEMORY_DIR. DAILY_NOTES_FOLDER wins; otherwise .obsidian/daily-notes.json is read per query (fallback \"Daily Notes\"; no daily folder when that setting is the vault root or empty). When set, replaces the defaults entirely. Set to a comma (,) to exclude nothing; an empty value uses the defaults."
+        },
+        {
+          "name": "TRASH_RETENTION_DAYS",
+          "description": "Days a note or file deleted under Obsidian's default \"Move to system trash\" setting stays in the vault's .trash folder before the server cleans it up, or none to keep it forever. Only what the server moved there is cleaned up.",
+          "default": "30"
         },
         {
           "name": "SERVICE_DOCUMENTATION_URL",

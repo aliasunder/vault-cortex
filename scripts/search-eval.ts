@@ -220,7 +220,8 @@ const main = async (): Promise<void> => {
 
   const { logger, problems, vectorSearchStats } = createRecordingLogger()
 
-  // The work dir outlives each run, so later runs reuse the downloaded models.
+  // The work dir outlives each run, so later runs reuse the downloaded models. The eval scores the
+  // default models only, so an EMBEDDING_* variable in the shell doesn't change its numbers.
   const { embedder, reranker } = await createSearchModels(
     {
       embeddingEnabled: true,

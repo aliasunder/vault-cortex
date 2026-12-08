@@ -18,7 +18,8 @@ const pinHubUrl = (url: string): string => {
 }
 
 /** Builds the search models the config turns on, after setting transformers.js to download models
- *  into `modelCacheDir`, the pinned ones from their commits. Builds neither model when
+ *  into `modelCacheDir`, the pinned ones from their commits. A built model downloads and loads on its
+ *  first call, so a wrong model id shows in the log then, not here. Builds neither model when
  *  transformers.js fails to import. */
 export const createSearchModels = async (
   params: Pick<VaultConfig, "embeddingEnabled" | "embedderSettings" | "rerankMode"> & {

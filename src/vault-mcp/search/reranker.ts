@@ -77,7 +77,7 @@ export const createReranker = (logger: Logger) => {
           model: RERANKER_MODEL,
           // createSearchModels redirects the download from `main` to this commit, but the
           // library's error text can still name `main`.
-          commit: RERANKER_PIN.commit,
+          revision: RERANKER_PIN.commit,
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)

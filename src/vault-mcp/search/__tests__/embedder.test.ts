@@ -99,13 +99,13 @@ describe("createEmbedder", () => {
         settings: DEFAULT_EMBEDDER_SETTINGS,
         loggedSource: {
           model: "Xenova/bge-small-en-v1.5",
-          commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
+          revision: "ea104dacec62c0de699686887e3f920caeb4f3e3",
         },
       },
       {
         label: "a configured model at main",
         settings: E5_SETTINGS,
-        loggedSource: { model: "example/e5-model", commit: "main" },
+        loggedSource: { model: "example/e5-model", revision: "main" },
       },
     ])("names $label when the load fails", async ({ settings, loggedSource }) => {
       library.loadWeights.mockRejectedValueOnce(new Error("model download failed"))

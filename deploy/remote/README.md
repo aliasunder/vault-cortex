@@ -747,16 +747,34 @@ Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 ## Search in another language
 
 Semantic search uses an embedding model trained on English. For a vault in
-another language, a model trained on that language can match meaning better.
-Which one is best depends on your vault, and Vault Cortex tests its ranking
-with the default model only.
+another language, a model trained on that language, or on many languages, can
+match meaning better. Which one is best depends on your vault, and Vault Cortex
+tests its ranking with the default model only.
 
-1. Choose a public embedding model on Hugging Face that:
-   - has an `onnx/model_quantized.onnx` file that
-     [Transformers.js](https://huggingface.co/docs/transformers.js) can load
-   - uses mean pooling
-   - accepts at least 512 tokens of text
-2. Set these in your `.env`, with the values from the model's page:
+Before you switch:
+
+- **A larger model needs more memory** than the default one, which takes about
+  200 MB of the 2 GiB under [Prerequisites](#prerequisites), and makes each
+  search slower.
+- **The model's files stay on the data volume.** The server keeps the version
+  it first downloaded, and the files of a model you replace are not deleted.
+- **Japanese, Chinese and Thai**, which don't put spaces between words, have
+  two limits with any model. Keyword search finds a whole phrase, not a word
+  inside it, and semantic search reads only the start of a long note or
+  section.
+
+To switch:
+
+1. Choose a public embedding model on Hugging Face, such as one from its
+   [list of models for Transformers.js](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction),
+   the library that runs it. Check that the model:
+   - has an `onnx/model_quantized.onnx` file
+   - uses mean pooling; a model made for another kind loads without an error
+     but may match worse
+   - accepts at least 512 tokens of text (a token is a word or part of one)
+2. Set these in your `.env`, replacing the `EMBEDDING_*` values with the ones on
+   the model's page. Change a line that is already there instead of adding a
+   second one:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -775,22 +793,15 @@ with the default model only.
 4. Check the [server logs](#verify):
    - `embedding model loaded` names your model.
    - `embedding pass complete` without `embedErrors` means every note is
-     embedded.
+     embedded. With it, the `failed to embed note` lines give the reasons, and
+     the next restart tries those notes again.
    - `embedding width mismatch` gives the number `EMBEDDING_DIMENSIONS` should
-     have.
-   - `embedding model failed to load` gives the reason.
+     have. Change it and repeat step 3.
+   - `embedding model failed to load` gives the reason. Search uses keywords
+     only until the model loads.
 
-Before you switch:
-
-- **A larger model needs more memory** than the default one, which the 2 GiB
-  under [Prerequisites](#prerequisites) is sized for, and makes each search
-  slower.
-- **The model's files stay on the data volume.** The server keeps the version
-  it first downloaded, and the files of a model you replace are not deleted.
-- **Japanese, Chinese and Thai**, which don't put spaces between words, have
-  two limits with any model. Keyword search finds a whole phrase, not a word
-  inside it, and semantic search reads only the start of a long note or
-  section.
+To go back to the default model, remove the four `EMBEDDING_*` lines, set
+`RERANK_MODE=blended` and repeat step 3.
 
 ## Configuration
 
@@ -811,7 +822,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `EMBEDDING_ENABLED`         | `true`                                                      | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                                  | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `EMBEDDING_DIMENSIONS`      | `384`                                                       | The width of the model's vectors, from the model's page. With a wrong width, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `EMBEDDING_DIMENSIONS`      | `384`                                                       | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `EMBEDDING_QUERY_PREFIX`    | none                                                        | The words the model expects before a search, such as `query:`. The server adds the space after them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `EMBEDDING_PASSAGE_PREFIX`  | none                                                        | The words the model expects before the text of a note, such as `passage:`. The server adds the space after them. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `RERANK_MODE`               | `blended`                                                   | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking, for lower latency or for a vault in another language, because the reranker is trained on English. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

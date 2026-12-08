@@ -83,7 +83,7 @@ These may change in any release:
   embedding and reranking models may change, so notes may rank differently,
   while each result's fields stay as covered above. The defaults of
   `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` and the two embedding prefixes
-  change with the model; the model you set yourself stays in use
+  change with the model; a value you set yourself stays in use
 - Raising a numeric limit's default, because a raise refuses nothing that
   worked before; lowering one is a breaking change
 - Adding a file type to `SYNC_FILE_TYPES`'s default, because every file

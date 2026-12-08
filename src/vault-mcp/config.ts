@@ -113,9 +113,12 @@ const requireNonZero = (name: string, value: number): number => {
  *  which names a folder in the model cache, can't lead out of it. */
 const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
 
-/** Parses the four EMBEDDING_* settings that choose the model. A blank value is the default, so a
- *  compose file can pass each one through without repeating its default. Prefixes are trimmed
- *  because launchers disagree on whether a trailing space survives; the embedder adds the space. */
+/** Parses the four EMBEDDING_* settings that choose the model.
+ *  - A blank value is the default model's, so a compose file can pass each one through without
+ *    repeating its default. An install with another model sets that model's dimensions and
+ *    prefixes too.
+ *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
+ *    embedder adds the space. */
 const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
   const model = env.EMBEDDING_MODEL?.trim() || DEFAULT_EMBEDDER_SETTINGS.model
 
@@ -211,7 +214,8 @@ export type VaultConfig = Readonly<{
   /** The embedding model and how texts are passed to it. Changing anything but
    *  the query prefix re-embeds the whole vault at the next start. Set via
    *  EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_QUERY_PREFIX and
-   *  EMBEDDING_PASSAGE_PREFIX. Only takes effect when embeddingEnabled is true. */
+   *  EMBEDDING_PASSAGE_PREFIX. Only takes effect when embeddingEnabled is true, but
+   *  is still parsed when it is false. */
   embedderSettings: EmbedderSettings
   /** Controls cross-encoder reranking after RRF fusion in hybrid search.
    *  "blended" applies position-aware score blending (~200ms added latency).

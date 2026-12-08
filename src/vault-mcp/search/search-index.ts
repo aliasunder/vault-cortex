@@ -509,8 +509,8 @@ const readStoredBodyTags = (
 /** How long a background model call (a chunk's text, or a batch of memory
  *  entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
- *    `embedPassage` in embedder.ts), so one made during a tool call delays that
- *    call by one inference.
+ *    `computeVectors` in embedder.ts), so one made during a tool call delays
+ *    that call by one inference.
  *  - The cap keeps a stream of overlapping calls from stalling the index for
  *    good: a tool call that runs longer than 5 seconds is delayed by one
  *    inference every 5 seconds, so a 30-second call pays for about six. */
@@ -636,8 +636,8 @@ const prepareFileContentStatements = (db: Database.Database) => {
 
 // ── Vector tables ───────────────────────────────────────────────
 
-/** What made the vectors of a database that has no record of it. Such a database comes from a
- *  release that ran this model only, so the value stays as it is when the default model changes. */
+/** The settings assumed for a database that records none. Any vectors in it come from a release
+ *  that ran this model only, so the value stays as it is when the default model changes. */
 const UNRECORDED_VECTOR_SETTINGS: VectorSettings = {
   model: "Xenova/bge-small-en-v1.5",
   dimensions: 384,
@@ -647,16 +647,20 @@ const UNRECORDED_VECTOR_SETTINGS: VectorSettings = {
 /** The search_settings row that records the settings the stored vectors were made with. */
 const VECTOR_SETTINGS_KEY = "vector_settings"
 
+/** Names each key because the result is compared as text: adding, renaming or reordering one makes
+ *  every install embed its vault again. */
 const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
   const { model, dimensions, passagePrefix } = vectorSettings
   return JSON.stringify({ model, dimensions, passagePrefix })
 }
 
 /** Creates the tables that hold embedded text and its vectors, for notes always and for memory
- *  entries and files while their feature is on. When the stored vectors were made with other
- *  settings, it first empties the tables by dropping them, and the embedding pass then embeds the
- *  whole vault again. One transaction covers it all, so the recorded settings always describe the
- *  stored vectors. */
+ *  entries and files while their feature is on.
+ *  - When the stored vectors were made with other settings, it drops the tables first, and the
+ *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
+ *    vector column's width is fixed when its table is created.
+ *  - One transaction covers it all, so a crash can't leave recorded settings that don't match the
+ *    stored vectors. */
 const createVectorTables = (
   db: Database.Database,
   params: { vectorSettings: VectorSettings; memoryEnabled: boolean; fileToolsEnabled: boolean },
@@ -678,8 +682,10 @@ const createVectorTables = (
     const recordedSettings =
       settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
 
-    // The tables of a feature that is off are dropped too. Otherwise its old vectors would be
-    // searched again when the feature comes back on.
+    // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
+    //   matches its text.
+    // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
+    //   searched again when the feature comes back on.
     if (recordedSettings !== currentSettings) {
       db.exec(`
         DROP TABLE IF EXISTS note_vectors;
@@ -744,6 +750,8 @@ const createVectorTables = (
     )
   })
 
+  // Immediate because the transaction can read before its first write; see the busy_timeout comment
+  // where the database opens.
   createTables.immediate()
 }
 
@@ -2447,7 +2455,8 @@ export const createSearchIndex = (
 
       const hash = contentHash(chunk.text)
 
-      // Skip if content hasn't changed
+      // The hash covers the text only, because createVectorTables already emptied these rows if the
+      // embedding settings changed
       if (existingHashes.get(chunk.index) === hash) continue
 
       const storedVector = storedVectors.find(hash)
@@ -2532,7 +2541,7 @@ export const createSearchIndex = (
   /** How many memory entries go to the embedder per embedPassages call. Entries
    *  are uniformly short (~20–80 tokens), so padding waste inside a batch is
    *  negligible while the initial whole-corpus backfill collapses from one
-   *  pipeline call per entry to one per 16. */
+   *  model call per entry to one per 16. */
   const MEMORY_EMBED_BATCH_SIZE = 16
 
   /** Missing vectors are retried on the next call if embedding stops after source indexing.
