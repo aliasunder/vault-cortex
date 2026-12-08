@@ -2,36 +2,36 @@ import { describe, expect, it } from "vitest"
 
 import {
   applyInstanceIdentity,
-  applyOptionalSettings,
+  withEnvValues,
   applyPickedSettings,
   withPublicUrlOverride,
 } from "../env-edits.js"
 
-describe("applyOptionalSettings", () => {
+describe("withEnvValues", () => {
   it("refuses a value with a line break, so each setting stays on one line", () => {
     expect(() =>
-      applyOptionalSettings("MEMORY_DIR=About Me\n", {
+      withEnvValues("MEMORY_DIR=About Me\n", {
         MEMORY_DIR: `Notes${String.fromCodePoint(0x0d)}MCP_AUTH_TOKEN=x`,
       }),
     ).toThrow(new Error("MEMORY_DIR must not contain a line break."))
   })
 
   it("replaces the value of an active line", () => {
-    const patched = applyOptionalSettings("A=1\nMEMORY_ENABLED=true\nB=2\n", {
+    const patched = withEnvValues("A=1\nMEMORY_ENABLED=true\nB=2\n", {
       MEMORY_ENABLED: "false",
     })
     expect(patched).toBe("A=1\nMEMORY_ENABLED=false\nB=2\n")
   })
 
   it("uncomments and sets a commented-out line", () => {
-    const patched = applyOptionalSettings("A=1\n# TZ=America/New_York\nB=2\n", {
+    const patched = withEnvValues("A=1\n# TZ=America/New_York\nB=2\n", {
       TZ: "Europe/London",
     })
     expect(patched).toBe("A=1\nTZ=Europe/London\nB=2\n")
   })
 
   it("appends a var that has no line at all", () => {
-    const patched = applyOptionalSettings("MCP_AUTH_TOKEN=abc\n", {
+    const patched = withEnvValues("MCP_AUTH_TOKEN=abc\n", {
       SYNC_MODE: "pull-only",
     })
     expect(patched).toBe("MCP_AUTH_TOKEN=abc\n\nSYNC_MODE=pull-only\n")
@@ -39,25 +39,22 @@ describe("applyOptionalSettings", () => {
 
   it("returns the content unchanged for empty overrides", () => {
     const content = "A=1\nB=2\n"
-    expect(applyOptionalSettings(content, {})).toBe(content)
+    expect(withEnvValues(content, {})).toBe(content)
   })
 
   it("applies multiple overrides in one pass", () => {
-    const patched = applyOptionalSettings(
-      "MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n",
-      {
-        MEMORY_ENABLED: "false",
-        PORT: "9000",
-        TZ: "America/Toronto",
-      },
-    )
+    const patched = withEnvValues("MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n", {
+      MEMORY_ENABLED: "false",
+      PORT: "9000",
+      TZ: "America/Toronto",
+    })
     expect(patched).toBe("MEMORY_ENABLED=false\nPORT=9000\nTZ=America/Toronto\n")
   })
 
   it("replaces every duplicate active line, not just the first", () => {
     // docker --env-file gives the LAST duplicate precedence — a first-line
     // replace would leave a stale duplicate silently winning.
-    const patched = applyOptionalSettings("MEMORY_ENABLED=true\nPORT=8000\nMEMORY_ENABLED=true\n", {
+    const patched = withEnvValues("MEMORY_ENABLED=true\nPORT=8000\nMEMORY_ENABLED=true\n", {
       MEMORY_ENABLED: "false",
     })
     expect(patched).toBe("MEMORY_ENABLED=false\nPORT=8000\nMEMORY_ENABLED=false\n")
@@ -66,7 +63,7 @@ describe("applyOptionalSettings", () => {
   it("writes values containing replacement patterns literally", () => {
     // String.prototype.replace interprets $-patterns in string replacements;
     // the function replacement must keep the value byte-for-byte.
-    const patched = applyOptionalSettings("TZ=UTC\n", { TZ: "A$&B" })
+    const patched = withEnvValues("TZ=UTC\n", { TZ: "A$&B" })
     expect(patched).toBe("TZ=A$&B\n")
   })
 })

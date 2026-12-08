@@ -577,13 +577,13 @@ describe("stripQuotedValues permissions", () => {
   })
 })
 
-describe("folderOwnership", () => {
+describe("folderAccess", () => {
   it("returns the owner and permission bits of an existing folder", () => {
     const folderPath = makeTempDir()
     chmodSync(folderPath, 0o750)
     const { uid } = statSync(folderPath)
 
-    expect(envFile.folderOwnership(folderPath)).toEqual({
+    expect(envFile.folderAccess(folderPath)).toEqual({
       ownerUid: uid,
       mode: 0o40750,
       aclAllowsAccess: false,
@@ -596,7 +596,7 @@ describe("folderOwnership", () => {
       const folderPath = makeTempDir()
       execFileSync("/bin/chmod", ["+a", "everyone allow add_file", folderPath])
 
-      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -608,7 +608,7 @@ describe("folderOwnership", () => {
       writeFileSync(join(folderPath, ".env"), "MCP_AUTH_TOKEN=old\n", { mode: 0o600 })
       execFileSync("/bin/chmod", ["-N", folderPath])
 
-      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -620,7 +620,7 @@ describe("folderOwnership", () => {
       const folderPath = join(makeTempDir(), "vault-cortex")
       symlinkSync(linkedFolder, folderPath)
 
-      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -628,11 +628,11 @@ describe("folderOwnership", () => {
     const folderPath = makeTempDir()
     execFileSync("/bin/chmod", ["+a", "everyone deny add_file", folderPath])
 
-    expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(false)
+    expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(false)
   })
 
   it("returns undefined for a folder that does not exist", () => {
-    expect(envFile.folderOwnership(join(makeTempDir(), "missing"))).toBeUndefined()
+    expect(envFile.folderAccess(join(makeTempDir(), "missing"))).toBeUndefined()
   })
 })
 

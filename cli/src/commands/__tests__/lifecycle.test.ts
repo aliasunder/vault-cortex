@@ -98,7 +98,7 @@ describe("runDown", () => {
     const targetDir = makeTempTargetDir("vault-cli-down-")
     writeLocalEnv(targetDir)
     // Tests cannot hand a folder to another user, so its owner is reported as one.
-    vi.spyOn(envFile, "folderOwnership").mockReturnValueOnce({
+    vi.spyOn(envFile, "folderAccess").mockReturnValueOnce({
       ownerUid: 4242,
       mode: 0o40755,
       aclAllowsAccess: false,

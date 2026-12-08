@@ -210,7 +210,7 @@ const write = async (
   return "overwritten"
 }
 
-type FolderOwnership = {
+type FolderAccess = {
   ownerUid: number
   mode: number
   /**
@@ -232,7 +232,7 @@ const aclAllowsAccessTo = (filePath: string): boolean => {
 }
 
 /** Who owns a folder and who else it lets in, or undefined when it does not exist. */
-const folderOwnership = (folderPath: string): FolderOwnership | undefined => {
+const folderAccess = (folderPath: string): FolderAccess | undefined => {
   // existsSync is false for a path the CLI cannot reach, where statSync would throw.
   if (!existsSync(folderPath)) return undefined
   const { uid, mode } = statSync(folderPath)
@@ -260,7 +260,7 @@ const trustedOwnerIds = (): ReadonlyArray<number> | undefined => {
  * folder holding it and who else it lets in; parseEnvValues in env-values.ts parses what read returns.
  */
 export const envFile = {
-  folderOwnership,
+  folderAccess,
   read,
   replace: writeOwnerOnly,
   stripQuotedValues,

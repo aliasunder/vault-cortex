@@ -1,6 +1,6 @@
 import type { Mode } from "../adapters/docker.js"
 import type { Prompts, SelectOption } from "../adapters/prompts.js"
-import { parseEnvValues, readEnvValue } from "../rules/env-values.js"
+import { parseEnvValues, readEnvValue, type EnvValues } from "../rules/env-values.js"
 import { DEFAULT_PORT, type PortsInUse } from "../rules/ports.js"
 import { askFreePort } from "./port-prompt.js"
 
@@ -203,7 +203,7 @@ type DefaultedSetting = Extract<OptionalSetting, { kind: "toggle" | "port" | "fo
  *   it then matches no answer, so confirming the toggle rewrites the line, and
  *   the confirm starts at "yes".
  */
-const defaultedSettingValue = (setting: DefaultedSetting, envText: string | undefined): string => {
+const settingValueOrDefault = (setting: DefaultedSetting, envText: string | undefined): string => {
   switch (setting.kind) {
     case "toggle":
       if (!envText) return String(setting.defaultEnabled ?? true)
@@ -226,7 +226,7 @@ const effectiveSettingValue = (
     case "port":
     case "folder":
     case "choice":
-      return defaultedSettingValue(setting, envText)
+      return settingValueOrDefault(setting, envText)
     case "timezone":
     case "optionalText":
       return envText
@@ -345,13 +345,13 @@ const askSettingValue = async (
   const { setting, currentValue, portsInUse } = params
   switch (setting.kind) {
     case "toggle": {
-      const currentlyEnabled = defaultedSettingValue(setting, currentValue) !== "false"
+      const currentlyEnabled = settingValueOrDefault(setting, currentValue) !== "false"
       const enabled = await prompts.confirm(setting.question, currentlyEnabled)
       return String(enabled)
     }
     case "port":
       return askFreePort(
-        { suggestedPort: defaultedSettingValue(setting, currentValue), portsInUse },
+        { suggestedPort: settingValueOrDefault(setting, currentValue), portsInUse },
         prompts,
       )
     case "timezone":
@@ -360,7 +360,7 @@ const askSettingValue = async (
       return askFolder(
         {
           question: setting.question,
-          effectiveFolder: defaultedSettingValue(setting, currentValue),
+          effectiveFolder: settingValueOrDefault(setting, currentValue),
           defaultFolder: setting.defaultValue,
         },
         prompts,
@@ -374,23 +374,34 @@ const askSettingValue = async (
         },
         prompts,
       )
+      const invalidReason = value ? setting.validate?.(value) : undefined
 
-      if (value && setting.validate) {
-        const error = setting.validate(value)
-
-        if (error) {
-          prompts.error(error)
-          return askSettingValue(params, prompts)
-        }
-      }
-      return value
+      if (!invalidReason) return value
+      prompts.error(invalidReason)
+      return askSettingValue(params, prompts)
     }
     case "choice":
       return prompts.select(
         setting.question,
         setting.choices,
-        defaultedSettingValue(setting, currentValue),
+        settingValueOrDefault(setting, currentValue),
       )
+  }
+}
+
+const buildChooserOption = (setting: OptionalSetting, envValues: EnvValues): SelectOption => {
+  const currentValue = readEnvValue(envValues, setting.name)
+  const requiredToggle = OPTIONAL_SETTINGS.find(
+    (candidate) => candidate.name === setting.requiresToggle,
+  )
+  const requiredToggleOff =
+    requiredToggle &&
+    effectiveSettingValue(requiredToggle, readEnvValue(envValues, requiredToggle.name)) === "false"
+  const dependencyNote = requiredToggleOff ? ` · not used while ${requiredToggle.label} is off` : ""
+  return {
+    value: setting.name,
+    label: setting.label,
+    hint: `${setting.name} · currently ${currentValue || "not set"}${dependencyNote}`,
   }
 }
 
@@ -417,24 +428,7 @@ export const askOptionalSettings = async (
   const offeredSettings = OPTIONAL_SETTINGS.filter(
     (setting) => !setting.remoteOnly || mode === "remote",
   )
-  const chooserOptions = offeredSettings.map((setting) => {
-    const currentValue = readEnvValue(envValues, setting.name)
-    const requiredToggle = OPTIONAL_SETTINGS.find(
-      (candidate) => candidate.name === setting.requiresToggle,
-    )
-    const requiredToggleOff =
-      requiredToggle &&
-      effectiveSettingValue(requiredToggle, readEnvValue(envValues, requiredToggle.name)) ===
-        "false"
-    const dependencyNote = requiredToggleOff
-      ? ` · not used while ${requiredToggle.label} is off`
-      : ""
-    return {
-      value: setting.name,
-      label: setting.label,
-      hint: `${setting.name} · currently ${currentValue || "not set"}${dependencyNote}`,
-    }
-  })
+  const chooserOptions = offeredSettings.map((setting) => buildChooserOption(setting, envValues))
 
   const pickedNames = await prompts.multiselect(
     "Any optional settings to change? (press enter to skip)",
@@ -446,7 +440,8 @@ export const askOptionalSettings = async (
   // and an answer the server reads the same as the current line is not a
   // change, because recording it would make the caller rewrite the file and
   // offer a restart for a setting that did not change.
-  const overrides: Record<string, string> = {}
+  const pickedSettings: Record<string, string> = {}
+
   for (const setting of offeredSettings) {
     if (!pickedNames.includes(setting.name)) continue
     const currentValue = readEnvValue(envValues, setting.name)
@@ -457,7 +452,7 @@ export const askOptionalSettings = async (
       prompts.log(`Kept the current value (${currentValue || value}).`)
       continue
     }
-    overrides[setting.name] = value
+    pickedSettings[setting.name] = value
   }
-  return overrides
+  return pickedSettings
 }

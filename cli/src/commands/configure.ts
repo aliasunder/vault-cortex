@@ -36,11 +36,9 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
-  const daemonStatus = docker.daemonStatus()
-  const portsInUse = portsOfOtherContainers(
-    daemonStatus === "running" ? docker.publishedHostPorts() : [],
-    instanceName,
-  )
+  const daemonRunning = docker.daemonStatus() === "running"
+  const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+  const portsInUse = portsOfOtherContainers(publishedPorts, instanceName)
   const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 
   if (Object.keys(pickedSettings).length === 0) {
@@ -88,7 +86,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   // Resolve from disk after the write so the restart honors the new values
   // (a changed PORT must drive the port mapping and health URL).
-  const deployment = resolveDeployment(flags.dir, prompts)
+  const deployment = resolveDeployment(targetDir, prompts)
 
   if (!deployment) {
     // The edit already succeeded — don't let the failed restart read as a

@@ -362,7 +362,7 @@ export default defineConfig(
           patterns: [
             {
               // Any path into the commands folder, such as "../commands/x".
-              group: ["**/commands/**"],
+              regex: "/commands/",
               allowTypeImports: true,
               message:
                 "CLI steps never import a command — move what both need into a step (AGENTS.md → CLI layering)",

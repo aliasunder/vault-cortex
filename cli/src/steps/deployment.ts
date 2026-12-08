@@ -61,7 +61,7 @@ export const describeInstallFolderProblem = (targetDir: string): string | undefi
     describeUnprintableInstallFolder(targetDir) ??
     describeUntrustedInstallFolder({
       targetDir,
-      folder: envFile.folderOwnership(targetDir),
+      folder: envFile.folderAccess(targetDir),
       trustedOwnerIds: envFile.trustedOwnerIds(),
     })
   )

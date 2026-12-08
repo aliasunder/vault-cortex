@@ -137,6 +137,7 @@ const resolveVaultPath = async (
     prompts.error(validation.message)
     return undefined
   }
+
   // Reported before the prompt, or the flag would look silently ignored.
   prompts.error(`--vault-path: ${validation.message}`)
   return askVaultPath(prompts)
@@ -343,6 +344,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (identityResult.kind === "exit") return 1
 
   const token = generateToken()
+  const identityEnv = applyInstanceIdentity(
+    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
+    identityResult.identity,
+  )
 
   // Guided optional settings: the chooser reads current values from the
   // generated defaults; enter with nothing picked keeps them all. --yes
@@ -351,10 +356,6 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   // user asked for a full re-run — the answers land in the regenerated file
   // when they overwrite at the conflict prompt (keeping it discards them,
   // which the write report states). In-place edits stay configure's job.
-  const identityEnv = applyInstanceIdentity(
-    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
-    identityResult.identity,
-  )
   const pickedSettings: Record<string, string> = flags.yes
     ? {}
     : await askOptionalSettings(
@@ -367,6 +368,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
       )
   const pickedEnv = applyPickedSettings(identityEnv.envContent, pickedSettings)
   const { envContent } = pickedEnv
+
   // The identity's warning is about the port before the chooser, so a picked
   // PORT replaces it. Only a local re-run carries its PUBLIC_URL, so the remote
   // flow has no identity warning.
@@ -454,10 +456,9 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   // in the on-disk .env (a re-init over an existing deployment). Only show
   // the sign-in guidance when neither source has a token.
   const capturedToken = await offerSyncTokenCapture(prompts, fetchFn)
-  const existingEnvToken = readTargetObsidianToken(targetDir)
-  const hasSyncToken = Boolean(capturedToken ?? existingEnvToken)
+  const syncToken = capturedToken ?? readTargetObsidianToken(targetDir)
 
-  if (!hasSyncToken) {
+  if (!syncToken) {
     prompts.log(
       "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
@@ -470,22 +471,22 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     : undefined
 
   const token = generateToken()
+  const identityEnv = applyInstanceIdentity(
+    buildRemoteEnv({
+      mcpAuthToken: token,
+      publicUrl,
+      obsidianAuthToken: syncToken,
+      vaultName,
+      vaultPassword,
+    }),
+    identityResult.identity,
+  )
 
   // Guided optional settings, mirroring the local flow — remote also offers
   // SYNC_MODE. Remote init is always interactive (no --yes), and any existing
   // .env passed the re-init guard — a consented re-run gets the full setup,
   // chooser included (see the local flow's comment for the overwrite/keep
   // semantics).
-  const identityEnv = applyInstanceIdentity(
-    buildRemoteEnv({
-      mcpAuthToken: token,
-      publicUrl,
-      obsidianAuthToken: capturedToken ?? existingEnvToken,
-      vaultName,
-      vaultPassword,
-    }),
-    identityResult.identity,
-  )
   const pickedSettings = await askOptionalSettings(
     {
       mode: "remote",
