@@ -2509,12 +2509,12 @@ describe("concurrent write in progress", () => {
   let stopLockedServer: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
-    const preloadPath = fileURLToPath(new URL("./helpers/hold-write-locks.ts", import.meta.url))
+    const preloadUrl = new URL("./helpers/hold-write-locks.ts", import.meta.url)
     const port = await freePort()
     const server = await startServer(port, {
       // tsx comes first, so the preload's import of file-write-lock.js finds
       // the same .ts module the server loads, and both share one lock map.
-      NODE_OPTIONS: `--import=tsx --import=${JSON.stringify(preloadPath)}`,
+      NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
     })
     stopLockedServer = server.cleanup
     lockedClient = await createTestClient(port)
@@ -2601,13 +2601,14 @@ describe("concurrent write in progress", () => {
     },
   )
 
-  it("is tested above for every tool whose description lists it", async () => {
+  it("the tools tested above are exactly those whose description lists the concurrent-write error", async () => {
+    const errorAsQuotedInDescriptions = '"concurrent write in progress"'
     const { tools } = await lockedClient.listTools()
     const toolsListingTheError = tools.filter((tool) => {
-      return tool.description?.includes('"concurrent write in progress"')
+      return tool.description?.includes(errorAsQuotedInDescriptions)
     })
-    expect(toolsListingTheError.map((tool) => tool.name).sort()).toEqual(
-      refusedWrites.map(({ toolName }) => toolName).sort(),
+    expect(toolsListingTheError.map((tool) => tool.name).toSorted()).toEqual(
+      refusedWrites.map(({ toolName }) => toolName).toSorted(),
     )
   })
 })

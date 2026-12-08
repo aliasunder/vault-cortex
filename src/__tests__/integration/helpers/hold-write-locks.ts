@@ -8,6 +8,10 @@ import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
 const vaultPath = process.env.VAULT_PATH
 
 if (!vaultPath) throw new Error("VAULT_PATH is not set")
-for (const path of ["Projects/alpha.md", "test-data.txt"]) {
-  void withExclusiveFileLock(join(vaultPath, path), () => new Promise<never>(() => {}))
+
+const lockedPaths = ["Projects/alpha.md", "test-data.txt"]
+const writeThatNeverFinishes = (): Promise<never> => new Promise(() => {})
+
+for (const lockedPath of lockedPaths) {
+  void withExclusiveFileLock(join(vaultPath, lockedPath), writeThatNeverFinishes)
 }
