@@ -66,9 +66,13 @@ const SETEXT_UNDERLINE_REGEX = /^ {0,3}(=+|-+)[ \t]*$/
  *  A space, a tab or the line's end follows a list marker. */
 const BLOCK_LEVEL_LINE_REGEX = /^(?:[-*+]|\d+[.)])(?:[ \t]|$)|^>/
 
-/** Matches a line that starts and ends with a comment, such as `%% note %%`.
- *  Text between two comments on the line counts as part of them. */
-const WHOLE_LINE_COMMENT = /^\s*%%.*%%\s*$/
+/** Matches an inline comment, such as `%% note %%`. */
+const INLINE_COMMENT = /%%.*?%%/g
+
+/** Whether a line holds inline comments and nothing else. */
+const holdsOnlyComments = (line: string): boolean => {
+  return line.trim() !== "" && line.replace(INLINE_COMMENT, "").trim() === ""
+}
 
 /** Whether a line outside code and comments can be a setext heading's text,
  *  which only paragraph text can be. A line that is only a comment cannot, unlike
@@ -79,7 +83,7 @@ export const canBeSetextHeadingText = (line: string): boolean => {
     line.trim() !== "" &&
     !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
     !isThematicBreak(line) &&
-    !WHOLE_LINE_COMMENT.test(line)
+    !holdsOnlyComments(line)
   )
 }
 
@@ -120,8 +124,8 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     // A task or heading added right below ends the quote or item, so the comment
     // does not hide it.
     const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
-    const isWholeLineComment = lineKind === "text" && WHOLE_LINE_COMMENT.test(line)
-    const startsBlock = !isInQuoteOrList && (lineKind === "comment" || isWholeLineComment)
+    const isCommentLine = lineKind === "comment" || (lineKind === "text" && holdsOnlyComments(line))
+    const startsBlock = !isInQuoteOrList && isCommentLine
     trailingBlockStart = startsBlock ? lineIndex : null
   }
 

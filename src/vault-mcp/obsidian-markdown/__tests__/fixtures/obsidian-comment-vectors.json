@@ -445,7 +445,7 @@
   },
   {
     "label": "a delimiter after a full-width space",
-    "input": "\u3000%% text\n- [ ] Later task\n\n## Later\n",
+    "input": "　%% text\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [2]
   },
@@ -460,5 +460,17 @@
     "input": "- [ ] First %%c%%\r\n%%\r\n- [ ] hidden\r\n%%\r\n- [ ] Later task\r\n\r\n## Later\r\n",
     "headings": ["## Later"],
     "taskLines": [1, 5]
+  },
+  {
+    "label": "an indented comment right below a spaced rule",
+    "input": "- - -\n  %% open\n## Hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "visible text between two inline comments above a rule",
+    "input": "%%a%% Plan %%b%%\n---\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## %%a%% Plan %%b%%", "## Later"],
+    "taskLines": [3]
   }
 ]

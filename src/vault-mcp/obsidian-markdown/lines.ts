@@ -505,7 +505,10 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
     }
   }
 
-  const listItemStart = LIST_ITEM_START.exec(innerContent)?.[0]
+  // A spaced rule (`- - -`) starts like a bullet but opens no list.
+  const listItemStart = isThematicBreak(innerContent)
+    ? undefined
+    : LIST_ITEM_START.exec(innerContent)?.[0]
   const openedComment = findOpenedComment({
     innerContent,
     listItemStart,

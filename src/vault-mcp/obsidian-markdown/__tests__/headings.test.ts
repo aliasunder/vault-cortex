@@ -764,6 +764,11 @@ describe("findEndBeforeTrailingComment", () => {
     expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
+  it("returns lines.length when the last line has text between two inline comments", () => {
+    const lines = ["## Notes", "body", "%%a%% visible %%b%%"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(3)
+  })
+
   it("returns lines.length when a code block follows the comment", () => {
     const lines = ["## Notes", "body", "%% reminder %%", "```ts", "const result = 1", "```"]
     expect(findEndBeforeTrailingComment(lines)).toBe(6)
