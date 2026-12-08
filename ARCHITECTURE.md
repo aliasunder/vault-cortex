@@ -1408,9 +1408,9 @@ Docker hardening, and durability seatbelts above.
     is the exception, for the reason below.
 - **Names that differ only in letter case** (`letter-case-renamer.ts`, and
   `assertNoSecondSpellingAndCreateParents` in `vault-filesystem.ts`): a Mac or
-  an iPhone holds `Spec.md` and `spec.md` as one file. When a synced vault has
-  both, even for an instant, Obsidian Sync can delete the note on every device
-  or replace its text. Two rules keep the server from causing that:
+  a Windows PC holds `Spec.md` and `spec.md` as one file. When a synced vault
+  has both, even for an instant, Obsidian Sync can delete the note on every
+  device or replace its text. Two rules keep the server from causing that:
   - **The server never creates a second spelling.** It refuses a write, a
     memory entry or a move that would put a note, file or folder beside one
     whose name differs only in letter case, and the startup seeding of the
@@ -1419,8 +1419,10 @@ Docker hardening, and durability seatbelts above.
   - **A case-only rename takes the old name away first.** The note or file
     waits in `.trash/`, and gets its new name once Sync has noticed that the
     old one left. It gets the old name back when Sync does not notice in time,
-    and a server killed during the wait leaves it in `.trash/`. The images
-    differ in how they know:
+    and a server killed during the wait leaves it in `.trash/`. Other moves are
+    refused until the rename ends, because they would miss the links in a note
+    that is out of the vault. The images differ in how they know that Sync has
+    noticed:
     - **`:remote`** reads the Sync client's own list of the vault's files.
     - **The local image** cannot see what the Obsidian app has noticed, so it
       waits 5 seconds. An app that takes longer can still delete the renamed

@@ -510,22 +510,25 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
         reqLogger,
         async () => {
           // Canonicalize before the index lookup so an aliased input (e.g.
-          // "A/../photo.png") still finds its backlinks; absolute input throws
-          // here. moveFile canonicalizes the paths as sent itself, so its
-          // refusals quote them as the caller wrote them.
+          // "A/../photo.png") still finds its backlinks; absolute or escaping
+          // input throws here, before the vault is listed. moveFile
+          // canonicalizes the paths as sent itself, so its refusals quote them
+          // as the caller wrote them.
           const canonicalOldPath = resolveVaultRelativePath({ vaultPath, notePath: oldPath })
+          const canonicalNewPath = resolveVaultRelativePath({ vaultPath, notePath: newPath })
 
-          // Called only for its refusal, so an absolute or escaping new_path
-          // fails before the index lookup and the vault listings run.
-          resolveVaultRelativePath({ vaultPath, notePath: newPath })
-
-          const moveInputs = await readMoveInputs(
-            { vaultPath, search, config, canonicalOldPath },
-            reqLogger,
-          )
-          return mover.moveFile(
-            { vaultPath, oldPath, newPath, ...moveInputs, pruneEmptyFolders },
-            reqLogger,
+          return mover.runUnlessLetterCaseRenameOverlaps(
+            { vaultPath, oldPath: canonicalOldPath, newPath: canonicalNewPath },
+            async () => {
+              const moveInputs = await readMoveInputs(
+                { vaultPath, search, config, canonicalOldPath },
+                reqLogger,
+              )
+              return mover.moveFile(
+                { vaultPath, oldPath, newPath, ...moveInputs, pruneEmptyFolders },
+                reqLogger,
+              )
+            },
           )
         },
         (result) => {

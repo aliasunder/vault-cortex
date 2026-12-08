@@ -3180,6 +3180,31 @@ describe("deleteNote — trash behavior", () => {
     })
   })
 
+  it("keeps the note in .trash/ when the disk reports a failure for a rename it carried out", async () => {
+    await writeFile(join(vault, "moved.md"), "the only copy", "utf8")
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
+      await actualFsPromises.rename(source, destination)
+      throw new Error("ENOENT: injected failure after the rename")
+    })
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: "moved.md",
+          protectedPaths: [],
+          pruneEmptyFolders: false,
+          trashOption: "local",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('cannot move to trash "moved.md"'))
+
+    expect(await readFile(join(vault, ".trash", "moved.md"), "utf8")).toBe("the only copy")
+  })
+
   it("logs the placeholder cleanup failure when both the rename and the cleanup fail", async () => {
     await writeFile(join(vault, "cleanupfail.md"), "keep me", "utf8")
     const warnSpy = vi.spyOn(logger, "warn")
@@ -3207,7 +3232,7 @@ describe("deleteNote — trash behavior", () => {
 
     // The failed cleanup is visible in the logs, and the placeholder it could
     // not remove genuinely survives — proof the injected rm was the cleanup
-    expect(warnSpy).toHaveBeenCalledWith("failed to remove claim placeholder", {
+    expect(warnSpy).toHaveBeenCalledWith("failed to remove reservation placeholder", {
       path: ".trash/cleanupfail.md",
       error: "[Error]: EPERM: injected cleanup failure",
     })

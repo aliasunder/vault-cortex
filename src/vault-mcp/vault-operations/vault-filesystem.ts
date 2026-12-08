@@ -19,7 +19,7 @@ import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from 
 import { describeError } from "../../utils/describe-error.js"
 import { createGlobFilter } from "../../utils/glob-filter.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { readFileOrNull, readdirOrNull, statOrNull } from "../../utils/fs.js"
+import { lstatOrNull, readFileOrNull, readdirOrNull, statOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
@@ -461,6 +461,25 @@ const removeLeftoverFile = async (
   }
 }
 
+/** Removes the empty file that reserved a name, after the rename onto it failed.
+ *  A file with content stays. A network disk can report a failure for a rename it
+ *  carried out, and that file is then the only copy. */
+const removeEmptyReservation = async (
+  params: { fullPath: string; loggedPath: string },
+  logger: Logger,
+): Promise<void> => {
+  try {
+    const reservedStats = await lstatOrNull(params.fullPath)
+
+    if (reservedStats?.size === 0) await rm(params.fullPath, { force: true })
+  } catch (cleanupError) {
+    logger.warn("failed to remove reservation placeholder", {
+      path: params.loggedPath,
+      error: describeError(cleanupError),
+    })
+  }
+}
+
 // Read, write and execute for owner, group and others. A save never copies the
 // setuid, setgid or sticky bits onto the file it writes.
 const PERMISSION_BITS = 0o777
@@ -596,14 +615,7 @@ export const renameToReservedName = async (
   } catch (renameError) {
     // The reservation took but the rename failed — drop the placeholder so a
     // failed write never strands a 0-byte file at the destination.
-    await removeLeftoverFile(
-      {
-        fullPath: params.toPath,
-        loggedPath: params.toPath,
-        failureLogMessage: "failed to remove reservation placeholder",
-      },
-      logger,
-    )
+    await removeEmptyReservation({ fullPath: params.toPath, loggedPath: params.toPath }, logger)
     throw renameError
   }
 }
@@ -1154,12 +1166,8 @@ export const moveToTrash = async (
       } catch (renameError) {
         // The claim took but the move failed — drop our placeholder so it
         // doesn't strand a 0-byte file occupying a suffix.
-        await removeLeftoverFile(
-          {
-            fullPath: candidateFullPath,
-            loggedPath: candidateRelativePath,
-            failureLogMessage: "failed to remove claim placeholder",
-          },
+        await removeEmptyReservation(
+          { fullPath: candidateFullPath, loggedPath: candidateRelativePath },
           logger,
         )
         throw renameError

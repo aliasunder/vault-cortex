@@ -1885,7 +1885,39 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   return moveNoteOrFile({ ...params, movedKind: "file", assertOldStoredPath }, logger)
 }
 
+/** The moves running now, each from before it lists the vault to its last save. */
+const runningMoves = new Set<{ vaultPath: string; isLetterCaseRename: boolean }>()
+
+/** Runs a whole move, its listing of the vault included, unless it would overlap a
+ *  letter-case rename in the same vault. Such a rename takes its note out of the
+ *  vault for up to 6 seconds (letter-case-renamer.ts), and a move that lists and
+ *  scans the vault meanwhile would leave the links in that note broken. The later
+ *  call is refused, as it is when a file lock is taken. Ordinary moves can
+ *  overlap, because no note is missing while they run.
+ *  Both paths are canonical. */
+const runUnlessLetterCaseRenameOverlaps = async <T>(
+  params: { vaultPath: string; oldPath: string; newPath: string },
+  listVaultAndMove: () => Promise<T>,
+): Promise<T> => {
+  const { vaultPath } = params
+  const isLetterCaseRename = foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
+  const overlapsLetterCaseRename = [...runningMoves].some((running) => {
+    return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
+  })
+
+  if (overlapsLetterCaseRename) throw new Error("concurrent write in progress")
+
+  const move = { vaultPath, isLetterCaseRename }
+  runningMoves.add(move)
+  try {
+    return await listVaultAndMove()
+  } finally {
+    runningMoves.delete(move)
+  }
+}
+
 export const mover = {
   moveNote,
   moveFile,
+  runUnlessLetterCaseRenameOverlaps,
 }

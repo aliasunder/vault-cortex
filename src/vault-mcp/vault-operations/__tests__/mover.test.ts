@@ -6277,8 +6277,8 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
-  it("removes whatever sits at the destination when the rename over the reservation fails", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+  it("keeps another writer's file when the rename over the reservation fails", async () => {
+    const { vault, writeBytes, readBytes, moveFile, readNote } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
     const destinationFullPath = join(vault, "pictures/photo.png")
     await stubWriterAfterReservation(destinationFullPath)
@@ -6302,8 +6302,85 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
-    expect(await noteExists("pictures/photo.png")).toBe(false)
+    expect(await readNote("pictures/photo.png")).toBe("intruder")
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+  })
+})
+
+describe("runUnlessLetterCaseRenameOverlaps", () => {
+  const LETTER_CASE_RENAME = { vaultPath: "/vault", oldPath: "Beta.md", newPath: "beta.md" }
+  const ORDINARY_MOVE = { vaultPath: "/vault", oldPath: "Solo.md", newPath: "Renamed.md" }
+
+  /** Starts a move that stays running until `finish` is called. */
+  const startMove = (paths: typeof ORDINARY_MOVE) => {
+    const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
+    const move = mover.runUnlessLetterCaseRenameOverlaps(paths, () => moveResult)
+    return { move, finish: () => resolveMove("moved") }
+  }
+
+  it.each([
+    {
+      label: "a move during a letter-case rename",
+      running: LETTER_CASE_RENAME,
+      later: ORDINARY_MOVE,
+    },
+    {
+      label: "a letter-case rename during a move",
+      running: ORDINARY_MOVE,
+      later: LETTER_CASE_RENAME,
+    },
+    {
+      label: "a second letter-case rename",
+      running: LETTER_CASE_RENAME,
+      later: { vaultPath: "/vault", oldPath: "Gamma.md", newPath: "gamma.md" },
+    },
+  ])("refuses $label, then runs it once the first has ended", async ({ running, later }) => {
+    const { move, finish } = startMove(running)
+    const laterMove = vi.fn(async () => "moved later")
+
+    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).rejects.toThrow(
+      new Error("concurrent write in progress"),
+    )
+    expect(laterMove).not.toHaveBeenCalled()
+
+    finish()
+    await expect(move).resolves.toBe("moved")
+    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).resolves.toBe(
+      "moved later",
+    )
+  })
+
+  it.each([
+    {
+      label: "two ordinary moves",
+      running: ORDINARY_MOVE,
+      later: { vaultPath: "/vault", oldPath: "Gamma.md", newPath: "Delta.md" },
+    },
+    {
+      label: "a move in another vault",
+      running: LETTER_CASE_RENAME,
+      later: { ...ORDINARY_MOVE, vaultPath: "/other" },
+    },
+  ])("lets $label overlap", async ({ running, later }) => {
+    const { move, finish } = startMove(running)
+
+    await expect(
+      mover.runUnlessLetterCaseRenameOverlaps(later, async () => "moved meanwhile"),
+    ).resolves.toBe("moved meanwhile")
+
+    finish()
+    await expect(move).resolves.toBe("moved")
+  })
+
+  it("lets other moves run after a letter-case rename fails", async () => {
+    const failedRename = mover.runUnlessLetterCaseRenameOverlaps(LETTER_CASE_RENAME, async () => {
+      throw new Error("the rename failed")
+    })
+    await expect(failedRename).rejects.toThrow(new Error("the rename failed"))
+
+    await expect(
+      mover.runUnlessLetterCaseRenameOverlaps(ORDINARY_MOVE, async () => "moved"),
+    ).resolves.toBe("moved")
   })
 })
 

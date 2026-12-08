@@ -3058,25 +3058,56 @@ describe("letter-case error contracts", () => {
     onTestFinished(() => syncClient.close())
     const { readFolder } = await plantCaseFolder(server.vaultPath)
 
-    // Together, because each call waits for the client as long as the server lets it
-    const results = await Promise.all(
-      CASE_ONLY_RENAMES.map(({ name, oldPath, newPath }) => {
-        return callTool({
-          client: syncClient,
-          name,
-          args: { old_path: oldPath, new_path: newPath },
-        })
-      }),
-    )
-
-    expect(results).toEqual(
-      CASE_ONLY_RENAMES.map(({ kind, oldPath }) => {
-        return toolErrorResult(
+    for (const { name, kind, oldPath, newPath } of CASE_ONLY_RENAMES) {
+      const result = await callTool({
+        client: syncClient,
+        name,
+        args: { old_path: oldPath, new_path: newPath },
+      })
+      expect(result).toEqual(
+        toolErrorResult(
           `[Error]: move aborted: Obsidian Sync has not noticed that "${oldPath}" left, so the ${kind} is back under that name. Retry in a minute.`,
-        )
-      }),
-    )
+        ),
+      )
+    }
     await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    // Each call waits 6 seconds for the client
+  }, 40_000)
+
+  it("refuses another move while a case-only rename waits, and the retry updates the renamed note", async () => {
+    const { folderPath } = await plantCaseFolder(serverVaultPath)
+    await writeFile(join(folderPath, "Spec.md"), "Links [[Cased/Data.csv]].\n")
+    const moveData = (): Promise<ToolResult> => {
+      return callTool({
+        client,
+        name: "vault_move_file",
+        args: { old_path: "Cased/Data.csv", new_path: "Cased/table.csv" },
+      })
+    }
+
+    const renaming = callTool({
+      client,
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/spec.md" },
+    })
+    await vi.waitFor(async () => {
+      expect(await readdir(folderPath)).toEqual(["Data.csv"])
+    }, SERVER_LOG_WAIT)
+    const refusedMove = await moveData()
+    const renamed = await renaming
+    const retriedMove = await moveData()
+
+    expect(refusedMove).toEqual(toolErrorResult("[Error]: concurrent write in progress"))
+    expect(renamed.isError).toBeUndefined()
+    expect(JSON.parse(textContent(retriedMove))).toEqual({
+      moved_to: "Cased/table.csv",
+      links_updated: 1,
+      updated_notes: ["Cased/spec.md"],
+      pruned_empty_folders: 0,
+    })
+    await expect(readFile(join(folderPath, "spec.md"), "utf8")).resolves.toBe(
+      "Links [[Cased/table.csv]].\n",
+    )
   }, 30_000)
 })
 

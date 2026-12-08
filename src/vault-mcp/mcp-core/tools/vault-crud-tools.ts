@@ -1320,20 +1320,14 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
             vaultPath,
             notePath: newPath,
           })
-          const moveInputs = await readMoveInputs(
-            { vaultPath, search, config, canonicalOldPath: normalizedOldPath },
-            reqLogger,
-          )
-          return mover.moveNote(
-            {
-              vaultPath,
-              oldPath: normalizedOldPath,
-              newPath: normalizedNewPath,
-              ...moveInputs,
-              pruneEmptyFolders,
-            },
-            reqLogger,
-          )
+          const paths = { vaultPath, oldPath: normalizedOldPath, newPath: normalizedNewPath }
+          return mover.runUnlessLetterCaseRenameOverlaps(paths, async () => {
+            const moveInputs = await readMoveInputs(
+              { vaultPath, search, config, canonicalOldPath: normalizedOldPath },
+              reqLogger,
+            )
+            return mover.moveNote({ ...paths, ...moveInputs, pruneEmptyFolders }, reqLogger)
+          })
         },
         (result) => {
           reqLogger.info("tool_result", {
