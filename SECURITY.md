@@ -230,8 +230,8 @@ The server, and the `:remote` image's setup mode, set these headers:
   not change. A property update refuses a block it cannot merge into, and a
   write that would turn body text into a properties block the server cannot
   keep is refused, so no write silently drops a block's properties.
-  `vault_update_properties` with `replace: true` replaces the whole block by
-  design, YAML comments included
+  `vault_update_properties` with `replace: true` discards the old block by
+  design, its comments included
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so in two-way sync memory bootstrap
   can never race an incoming sync (`pull-only` and `mirror-remote` never
