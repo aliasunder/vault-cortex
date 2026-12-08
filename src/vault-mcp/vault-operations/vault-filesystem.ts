@@ -1116,7 +1116,8 @@ const replaceOrClearTrashRow = async (
 /** Moves a note or file into `.trash/` under the first name it can claim, and
  *  returns the vault-relative trash path. A delete calls it, and so does a
  *  letter-case rename, which keeps the entry here while it waits. When it throws,
- *  the entry is still at its old path.
+ *  the entry is still at its old path, or in `.trash/` on a disk that reports a
+ *  failure for a rename it carried out.
  *  - Each candidate name, the original and then `name 1.ext` … `name 100.ext`,
  *    is claimed with an exclusive create before the move. The claim is the
  *    only existence check, so an existing trash copy is never overwritten,
