@@ -716,9 +716,9 @@ In the other two modes nothing uploads, so a deleted note or file comes back:
 - under `SYNC_MODE=pull-only`, at the next restart;
 - under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
 
-To delete a note or file, use Obsidian or your AI agent. Files you remove from
-the vault volume by hand while the container is stopped come back from
-Obsidian Sync.
+Files you remove from the vault volume by hand while the container is stopped
+come back from Obsidian Sync. To delete them for good, use Obsidian, or your
+AI agent with the default `SYNC_MODE=bidirectional`.
 
 ## Daily notes
 

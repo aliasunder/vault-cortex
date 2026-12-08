@@ -1286,6 +1286,49 @@ describe("init-first-sync gate script", () => {
     expect(readPendingRows(run.activeStateDbPath)).toEqual([])
   })
 
+  it("queues a synced file that is now a symbolic link to a missing target", () => {
+    // The Sync client's vault listing leaves such a link out, so without a
+    // queued entry it deletes the file on every device.
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      vaultSymlinks: [{ path: "Projects/Plan.md", target: "../../elsewhere/Plan.md" }],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe(lostFilesWarning(1))
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
+    ])
+  })
+
+  it("queues the first of two lost folders that share uid 0, and still syncs", () => {
+    // Folders this device uploaded keep uid 0 until the server confirms them,
+    // and uid is the queue's primary key.
+    const firstFolder = { path: "Archive", uid: 0, folder: true, deleted: false }
+    const secondFolder = { path: "Projects", uid: 0, folder: true, deleted: false }
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [firstFolder, secondFolder],
+      localRecords: [
+        { path: "Archive", folder: true, hash: "", synchash: "" },
+        { path: "Projects", folder: true, hash: "", synchash: "" },
+      ],
+    })
+
+    expect(run.status).toBe(0)
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe(lostFilesWarning(2))
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 0, path: "Archive", data: JSON.stringify(firstFolder) },
+    ])
+  })
+
   it("warns once about a lost file when the first attempt fails", () => {
     const run = runGateScript({
       syncOutcomes: [1, 0],
