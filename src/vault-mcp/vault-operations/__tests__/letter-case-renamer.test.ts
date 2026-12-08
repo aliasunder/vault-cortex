@@ -34,7 +34,7 @@ const actualTimers =
   await vi.importActual<typeof import("node:timers/promises")>("node:timers/promises")
 
 /** A temp vault holding "Notes/Spec.md", and a rename of it to "Notes/spec.md".
- *  Both are removed when the test ends. */
+ *  The vault is removed when the test ends. */
 const setupVault = async () => {
   const vault = mkdtempSync(join(tmpdir(), "letter-case-"))
   onTestFinished(() => rm(vault, { recursive: true, force: true }))
@@ -113,8 +113,8 @@ const refuseHardLinks = (): void => {
   onTestFinished(() => vi.mocked(link).mockRestore())
 }
 
-/** Makes a rename out of .trash/ to any of the target names fail, as a full or
- *  failing disk would. */
+/** Makes a rename to any of the target paths fail, as a full or failing disk
+ *  would. */
 const refuseRenamesTo = (targetFullPaths: readonly string[]): void => {
   vi.mocked(rename).mockImplementation(async (source, destination) => {
     if (targetFullPaths.includes(String(destination))) {
