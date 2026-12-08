@@ -332,6 +332,14 @@ describe("mergePropertiesIntoBlock", () => {
       )
     })
 
+    it("keeps the tags and anchors of the names it does not change", () => {
+      const blockLines = "{!!str id: 007, &k !!str name: x, status: draft, copy: *k}\n"
+
+      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
+        "---\n!!str id: 007\n&k !!str name: x\nstatus: review\ncopy: *k\n---\n",
+      )
+    })
+
     it("starts every property at the line's start when the mapping is indented", () => {
       const blockLines = '# json\n  {"id": 12345678901234567890, "status": "draft"}\n'
 

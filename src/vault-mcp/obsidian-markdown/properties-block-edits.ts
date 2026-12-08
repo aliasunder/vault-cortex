@@ -307,7 +307,11 @@ const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
     const keyRange = isNode(pair.key) ? pair.key.range : undefined
     const valueRange = isNode(pair.value) ? pair.value.range : undefined
     const colon = pair.srcToken?.sep?.find((token) => token.type === "map-value-ind")
-    const keyText = keyRange ? blockLines.slice(keyRange[0], keyRange[1]) : ""
+
+    // A key's range starts after its anchor and tag, which have to come along
+    const keyPrefix = pair.srcToken?.start.find(({ type }) => type === "anchor" || type === "tag")
+    const keyStart = keyPrefix?.offset ?? keyRange?.[0]
+    const keyText = keyRange ? blockLines.slice(keyStart, keyRange[1]) : ""
 
     // From the colon, so an anchor or a tag before the value comes along
     const valueText =
