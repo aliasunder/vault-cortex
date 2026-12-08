@@ -694,6 +694,26 @@ describe("init-first-sync gate script", () => {
     expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
   })
 
+  it.each([
+    { label: "pull-only", syncMode: "pull-only" },
+    { label: "mirror-remote", syncMode: "mirror-remote" },
+  ])(
+    "refuses to sync in $label too when the vault is empty but the device recorded synced files",
+    ({ syncMode }) => {
+      const run = runGateScript({
+        syncOutcomes: [0],
+        vaultName: "Test",
+        knownSyncFiles: 3,
+        syncConfigJson: JSON.stringify({ vaultId: "vault-id", syncMode }),
+        syncModeEnv: syncMode,
+      })
+
+      expect(run.status).toBe(1)
+      expect(run.syncCalls).toBe(0)
+      expect(run.stderr).toBe(emptyVaultRefusal(run.configDir))
+    },
+  )
+
   it("refuses when the vault holds only the Sync client's own .obsidian/.sync.lock and a prior sync completed", () => {
     const run = runGateScript({
       syncOutcomes: [0],
@@ -1260,6 +1280,11 @@ describe("init-first-sync gate script", () => {
       pathOnDisk: "Notes/Cafe\u0301.md",
     },
     {
+      label: "with a folder name in decomposed Unicode",
+      recordedPath: "Caf\u00E9/Plan.md",
+      pathOnDisk: "Cafe\u0301/Plan.md",
+    },
+    {
       label: "with a no-break space",
       recordedPath: "Notes/Call at 5 PM.md",
       pathOnDisk: "Notes/Call at 5\u00A0PM.md",
@@ -1269,7 +1294,7 @@ describe("init-first-sync gate script", () => {
       recordedPath: "Notes/Call at 5 PM.md",
       pathOnDisk: "Notes/Call at 5\u202FPM.md",
     },
-  ])("finds a file whose name is stored $label", ({ recordedPath, pathOnDisk }) => {
+  ])("finds a file whose path is stored $label", ({ recordedPath, pathOnDisk }) => {
     const run = runGateScript({
       syncOutcomes: [0],
       vaultName: "Test",
@@ -1304,6 +1329,28 @@ describe("init-first-sync gate script", () => {
       vaultName: "Test",
       vaultFiles: ["Notes/kept.md"],
       vaultSymlinks: [{ path: "Projects/Plan.md", target: "../../elsewhere/Plan.md" }],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe(lostFilesWarning(1))
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
+    ])
+  })
+
+  it.skipIf(runsAsRoot)("looks for a lost note without listing linked folders", () => {
+    // Listing linked folders would never end when links lead back up the
+    // vault. Here the linked folder can't be listed, so entering it would stop
+    // the script instead.
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultDirs: ["../elsewhere"],
+      vaultFiles: ["Notes/kept.md"],
+      vaultSymlinks: [{ path: "Linked", target: "../elsewhere" }],
+      lockedVaultDirs: ["../elsewhere"],
       serverRecords: [LOST_NOTE],
       localPaths: ["Projects/Plan.md"],
     })

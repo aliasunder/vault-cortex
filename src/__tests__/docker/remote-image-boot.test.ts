@@ -1483,7 +1483,7 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
   //   lacks, and the deletion scan then deletes the file remotely.
   // - A queued one is downloaded before that scan, so it comes back.
   it("deletes a file lost from the vault folder remotely, or downloads it again when it is queued", () => {
-    expect(scenarioResults.slice(14)).toEqual([
+    expect(scenarioResults.slice(14, 16)).toEqual([
       {
         label: "lost from disk, not queued",
         outcome: "returned undefined",
@@ -1507,6 +1507,53 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
           // The stand-in server lists no folders, so the engine adds this one.
           "Uploading Data",
           'push Data ["",true,false,0,0,"",null]',
+          "Fully synced",
+        ],
+        stillQueued: false,
+        recordedLocally: true,
+        contents: "server text\n",
+        synchash: syncedHash,
+      },
+    ])
+  })
+
+  // Why init-first-sync can retry, and then refuse two-way sync: the file's
+  // local record is already gone, so its queued entry is what still counts it.
+  it("stops before deleting anything when a lost file's queued download fails", () => {
+    expect(scenarioResults.slice(16, 17)).toEqual([
+      {
+        label: "lost from disk, queued, download fails",
+        outcome: "threw: Failed to download file, no data.",
+        events: ["Downloading Data/table.csv"],
+        stillQueued: true,
+        recordedLocally: false,
+        contents: null,
+        synchash: null,
+      },
+    ])
+  })
+
+  // Why init-first-sync queues a lost file only in two-way sync. Pull-only
+  // leaves it with no local record, so the next start queues it as a file this
+  // device never downloaded.
+  it("never deletes a lost file remotely in pull-only or mirror-remote, and restores it in mirror-remote", () => {
+    expect(scenarioResults.slice(17)).toEqual([
+      {
+        label: "lost from disk, not queued, pull-only",
+        outcome: "returned undefined",
+        events: ["Fully synced"],
+        stillQueued: false,
+        recordedLocally: false,
+        contents: null,
+        synchash: null,
+      },
+      {
+        label: "lost from disk, not queued, mirror-remote",
+        outcome: "returned undefined",
+        events: [
+          "Restoring table.csv",
+          "Downloading table.csv",
+          "Downloaded table.csv",
           "Fully synced",
         ],
         stillQueued: false,

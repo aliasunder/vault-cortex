@@ -215,6 +215,14 @@ const syncedTable = (): ServedVersion => {
   }
 }
 
+/** The synced version at the vault root. In mirror-remote the engine removes a
+ *  folder the server doesn't list, and the stand-in server lists none, so a
+ *  whole sync of Data/table.csv would download and remove it forever. */
+const syncedRootTable = (): ServedVersion => {
+  const { record, contents } = syncedTable()
+  return { record: { ...record, path: "table.csv" }, contents }
+}
+
 /** A newer version of Data/table.csv that another device uploaded. */
 const updatedTable = (): ServedVersion => {
   const contents = "updated text\n"
@@ -374,6 +382,33 @@ const SCENARIOS: Scenario[] = [
     syncMode: "bidirectional",
     listed: syncedTable,
     queued: syncedTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, queued, download fails",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    queued: syncedTable,
+    lostFromDisk: true,
+    downloadFails: true,
+    fileTypes: ["unsupported"],
+  },
+  // Why the queue step skips lost files in these two modes: neither deletes
+  // one remotely.
+  {
+    label: "lost from disk, not queued, pull-only",
+    syncMode: "pull-only",
+    listed: syncedRootTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, not queued, mirror-remote",
+    syncMode: "mirror-remote",
+    listed: syncedRootTable,
     lostFromDisk: true,
     downloadFails: false,
     fileTypes: ["unsupported"],
