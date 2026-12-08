@@ -152,16 +152,16 @@ export const storedLinksIn = (reply: WorkerReply): string[] => {
 }
 
 /**
- * The headings a reply holds, each written as `## Plan`: the `obsidian` field of
- * the comment rows in headings.test.ts.
+ * The headings a reply holds, each written as `## Plan`: the `headings` field of
+ * the rows in obsidian-comment-vectors.json.
  */
 export const headingsIn = (reply: WorkerReply): string[] => {
   return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)
 }
 
 /**
- * The 1-based lines of the tasks a reply holds: the `obsidian` field of the
- * comment rows in tasks.test.ts.
+ * The 1-based lines of the tasks a reply holds: the `taskLines` field of the rows
+ * in obsidian-comment-vectors.json.
  */
 export const taskLinesIn = (reply: WorkerReply): number[] => {
   const taskItems = (reply?.listItems ?? []).filter((item) => item.task !== undefined)
