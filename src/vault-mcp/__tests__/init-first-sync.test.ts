@@ -1294,6 +1294,23 @@ describe("init-first-sync gate script", () => {
     expect(readPendingRows(run.activeStateDbPath)).toEqual([])
   })
 
+  it("queues a synced file that is now a symbolic link to a missing target", () => {
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      vaultSymlinks: [{ path: "Projects/Plan.md", target: "../../elsewhere/Plan.md" }],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe(lostFilesWarning(1))
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
+    ])
+  })
+
   it.skipIf(runsAsRoot)(
     "refuses to sync when a file is not found and the vault folder can't be listed",
     () => {

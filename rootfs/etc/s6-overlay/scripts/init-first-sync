@@ -248,10 +248,14 @@ queue_absent_files() {
     const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
 
     // Every path below a vault folder. It does not enter linked folders, so a
-    // link that leads back up cannot loop.
+    // link that leads back up cannot loop. It leaves out a link whose target is
+    // missing, because the engine does too and drops the record of that path.
     const listPaths = (folder) => {
       return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
         const path = join(folder, entry.name)
+        if (entry.isSymbolicLink() && !existsSync(join(vaultPath, path))) {
+          return []
+        }
         return entry.isDirectory() ? [path, ...listPaths(path)] : [path]
       })
     }
