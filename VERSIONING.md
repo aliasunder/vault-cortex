@@ -12,11 +12,11 @@ no compatibility promise.
 
 ## What a version number promises
 
-| Release | May contain                                                                                                                                                                                          |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Major   | Breaking changes to a covered part, each listed under ⚠ BREAKING CHANGES in the release notes                                                                                                        |
-| Minor   | New tools, prompts (the guided workflows a client lists), optional parameters and prompt arguments, response fields and settings, and a required parameter, prompt argument or setting made optional |
-| Patch   | Bug fixes and dependency updates                                                                                                                                                                     |
+| Release | May contain                                                                                                                                                                                                                               |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Major   | Breaking changes to a covered part, each listed under ⚠ BREAKING CHANGES in the release notes                                                                                                                                             |
+| Minor   | New tools, prompts (the guided workflows a client lists), optional parameters and prompt arguments, response fields and settings, a required parameter, prompt argument or setting made optional, and support for a call that was refused |
+| Patch   | Bug fixes and dependency updates                                                                                                                                                                                                          |
 
 Each row may also contain what the rows below it list, and any change the
 "Not covered" list allows. A dependency update that changes a covered part,
@@ -31,9 +31,13 @@ breaking:
 - A required parameter, prompt argument or setting made optional, because
   every call that worked before still works; making an optional one
   required is a breaking change
+- Support for a call that a tool used to refuse
 - A fix to behavior that only ever worked by accident and was never
   documented, such as a path spelling the tool's description already said
   is refused
+- A new refusal of a call that would destroy a note or file the call does not
+  name, such as creating `findings.md` beside `Findings.md`, after which
+  Obsidian Sync can replace one note's text with the other's
 - A change to anything listed under "Not covered" below
 
 ## Covered
@@ -48,8 +52,8 @@ These change only in a major release:
   as the list above says
 - **Error contracts** — each tool's description, which your MCP client
   shows, lists its failures under `Errors:`. A listed failure stays
-  refused, and its message keeps naming the fix; the exact wording may
-  change in any release
+  refused until the server supports the call, and its message keeps naming
+  the fix; the exact wording may change in any release
 - **Settings** — environment variable names, their accepted values, what
   each value does, and their defaults, except that a numeric limit's
   default may rise and `SYNC_FILE_TYPES`'s default may gain a file type, as
