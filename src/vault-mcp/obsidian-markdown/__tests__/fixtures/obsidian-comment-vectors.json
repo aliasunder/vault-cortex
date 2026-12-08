@@ -1,0 +1,224 @@
+[
+  {
+    "label": "a prose line ending in an inline comment",
+    "input": "prose %%c%%\n\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "a bullet ending in an inline comment",
+    "input": "- bullet %%c%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2]
+  },
+  {
+    "label": "a task ending in an inline comment",
+    "input": "- [ ] First %%c%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 2]
+  },
+  {
+    "label": "a heading ending in an inline comment",
+    "input": "## Plan %%draft%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Plan %%draft%%", "## Later"],
+    "taskLines": [2]
+  },
+  {
+    "label": "an underlined heading ending in an inline comment",
+    "input": "Plan %%draft%%\n---\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Plan %%draft%%", "## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "an inline comment before text",
+    "input": "%%c%% text\n\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "a line that is only an inline comment",
+    "input": "%% c %%\n\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "a doubled percent sign at the end of a task",
+    "input": "- [ ] Save 100%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 2]
+  },
+  {
+    "label": "a doubled percent sign inside a task",
+    "input": "- [ ] Save 100%% off\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 2]
+  },
+  {
+    "label": "a comment between two delimiter lines",
+    "input": "%%\n## Hidden\n- [ ] hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a comment that shares its first and last line",
+    "input": "%% open\n## Hidden\n- [ ] hidden\nclose %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a comment closed in the middle of a line",
+    "input": "%% open\n- [ ] hidden\nclose %% text\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
+    "label": "a comment closed and reopened on one line",
+    "input": "%% open\nclose %% %% again\n- [ ] hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a comment that never closes",
+    "input": "- [ ] First\n\n%% open\n- [ ] Later task\n\n## Later\n",
+    "headings": [],
+    "taskLines": [1]
+  },
+  {
+    "label": "a delimiter line with trailing spaces",
+    "input": "%%  \n- [ ] hidden\n%%  \n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
+    "label": "another percent sign on the line that starts with a delimiter",
+    "input": "%% 50% done\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2, 3]
+  },
+  {
+    "label": "two inline comments on one line",
+    "input": "%% a %% b %%c%%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2, 3]
+  },
+  {
+    "label": "three percent signs",
+    "input": "%%%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2, 3]
+  },
+  {
+    "label": "a lone delimiter after text that ends in one",
+    "input": "text %%\nmore\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": [],
+    "taskLines": []
+  },
+  {
+    "label": "a lone delimiter after a task that ends in one",
+    "input": "- [ ] Commented %%\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": [],
+    "taskLines": [1]
+  },
+  {
+    "label": "a doubled percent sign inside a comment",
+    "input": "%%\nis 100%% sure\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": [],
+    "taskLines": []
+  },
+  {
+    "label": "a fence marker inside a comment",
+    "input": "%%\n```\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
+    "label": "a delimiter inside a code block",
+    "input": "```\n%%\n```\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
+    "label": "a Kanban settings block",
+    "input": "## Lane\n- [ ] card\n\n%% kanban:settings\n```\n{\"kanban-plugin\":\"board\"}\n```\n%%\n",
+    "headings": ["## Lane"],
+    "taskLines": [2]
+  },
+  {
+    "label": "a comment inside a quote",
+    "input": "> %%\n> - [ ] hidden\n> %%\n> - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4, 5]
+  },
+  {
+    "label": "a quote that ends with its comment open",
+    "input": "> %% open\n> - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "a quote that ends with its comment open, then a code block",
+    "input": "> %% open\n```\n## code\n```\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [5]
+  },
+  {
+    "label": "a quoted line inside a comment",
+    "input": "%% open\n> - [ ] hidden %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [3]
+  },
+  {
+    "label": "a comment under a list item",
+    "input": "- [ ] item\n  %%\n  - [ ] hidden\n  %%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5, 6]
+  },
+  {
+    "label": "a comment under a tab-indented list item",
+    "input": "- a\n\t- [ ] b\n\t\t%%\n\t\t- [ ] hidden\n\t\t%%\n\t- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [2, 6, 7]
+  },
+  {
+    "label": "a list item that ends with its comment open",
+    "input": "- [ ] item\n  %% ask Sam\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 3, 4]
+  },
+  {
+    "label": "a comment opened right after a list marker",
+    "input": "- %% open\n  - [ ] hidden\n  %%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4, 5]
+  },
+  {
+    "label": "a comment opened right after a numbered marker",
+    "input": "1. %% open\n   - [ ] hidden\n   %%\n2. [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4, 5]
+  },
+  {
+    "label": "a comment opened right after a checkbox",
+    "input": "- [ ] %% waiting on Sam\n  - [ ] hidden\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 3, 4]
+  },
+  {
+    "label": "an unindented comment after a list",
+    "input": "- [ ] item\n%%\n- [ ] hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a Mermaid comment in a code block under a list item",
+    "input": "- item\n    ```mermaid\n    graph TD\n    %% nodes\n    A-->B\n    ```\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [7]
+  },
+  {
+    "label": "Windows line endings",
+    "input": "- [ ] First %%c%%\r\n%%\r\n- [ ] hidden\r\n%%\r\n- [ ] Later task\r\n\r\n## Later\r\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  }
+]

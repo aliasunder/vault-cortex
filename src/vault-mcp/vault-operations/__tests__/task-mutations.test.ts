@@ -3817,13 +3817,14 @@ kanban-plugin: board
 
       // ── integer position ──────────────────────────────────────
 
-      // The index skips a task line that opens a `%%` comment, so the lane
-      // positions below count only First and Second.
-      it("inserts at position 2 without counting a task line that opens a comment", async () => {
+      // The lane holds a comment with a card in it, so the positions below count
+      // only the card that ends in `%%`, First and Second.
+      const BOARD_WITH_COMMENTED_CARD =
+        "## Active\n- [ ] Save 100%%\n%%\n- [ ] Commented ^commented\n%%\n- [ ] First ^first\n- [ ] Second ^second\n"
+
+      it("inserts at position 3, counting a card that ends in %% and not one inside a comment", async () => {
         const vault = await createVault()
-        const board =
-          "## Active\n- [ ] Commented %%\n%%\n- [ ] First ^first\n- [ ] Second ^second\n"
-        await writeTestNote(vault, "board.md", board)
+        await writeTestNote(vault, "board.md", BOARD_WITH_COMMENTED_CARD)
 
         const created = await taskMutations.createTask(
           {
@@ -3833,29 +3834,27 @@ kanban-plugin: board
             description: "Inserted",
             blockId: "inserted",
             heading: "Active",
-            position: 2,
+            position: 3,
           },
           logger,
         )
 
         expect(created).toEqual({
           path: "board.md",
-          line: 5,
+          line: 7,
           description: "Inserted",
           block_id: "inserted",
           heading: "Active",
           changes: [`created: (none) → ${today()}`],
         })
         expect(await readTestNote(vault, "board.md")).toBe(
-          `## Active\n- [ ] Commented %%\n%%\n- [ ] First ^first\n- [ ] Inserted ➕ ${today()} ^inserted\n- [ ] Second ^second\n`,
+          `## Active\n- [ ] Save 100%%\n%%\n- [ ] Commented ^commented\n%%\n- [ ] First ^first\n- [ ] Inserted ➕ ${today()} ^inserted\n- [ ] Second ^second\n`,
         )
       })
 
-      it("reorders to position 1 without counting a task line that opens a comment", async () => {
+      it("reorders to position 2, counting a card that ends in %% and not one inside a comment", async () => {
         const vault = await createVault()
-        const board =
-          "## Active\n- [ ] Commented %%\n%%\n- [ ] First ^first\n- [ ] Second ^second\n"
-        await writeTestNote(vault, "board.md", board)
+        await writeTestNote(vault, "board.md", BOARD_WITH_COMMENTED_CARD)
 
         const moved = await taskMutations.updateTask(
           {
@@ -3863,28 +3862,83 @@ kanban-plugin: board
             vaultPath: vault,
             path: "board.md",
             blockId: "second",
-            position: 1,
+            position: 2,
           },
           logger,
         )
 
         expect(moved).toEqual({
           path: "board.md",
-          line: 4,
+          line: 6,
           description: "Second",
           block_id: "second",
           heading: "Active",
-          changes: ["position: 2 → 1"],
+          changes: ["position: 3 → 2"],
         })
         expect(await readTestNote(vault, "board.md")).toBe(
-          "## Active\n- [ ] Commented %%\n%%\n- [ ] Second ^second\n- [ ] First ^first\n",
+          "## Active\n- [ ] Save 100%%\n%%\n- [ ] Commented ^commented\n%%\n- [ ] Second ^second\n- [ ] First ^first\n",
         )
       })
 
-      // The updated task's own line is counted even when its new description
-      // opens a comment: the caller wrote that text, and the line was a card
-      // when the call found it.
-      it("reorders a task whose new description opens a comment", async () => {
+      it("adds a card above the Kanban settings when a card's own comment never closes", async () => {
+        const vault = await createVault()
+        const settings = '%% kanban:settings\n```\n{"kanban-plugin":"board"}\n```\n%%\n'
+        const board = `---\nkanban-plugin: board\n---\n\n## Active\n\n- [ ] First ^first\n  %% ask Sam\n- [ ] Second ^second\n\n`
+        await writeTestNote(vault, "board.md", `${board}${settings}`)
+
+        await taskMutations.createTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "board.md",
+            description: "Third",
+            blockId: "third",
+            heading: "Active",
+            position: "bottom",
+          },
+          logger,
+        )
+
+        expect(await readTestNote(vault, "board.md")).toBe(
+          `${board.trimEnd()}\n- [ ] Third ➕ ${today()} ^third\n\n${settings}`,
+        )
+      })
+
+      // The updated task's own line counts as a card wherever it lands, because
+      // it was a card when the call found it.
+      it("reorders a task to the bottom of a lane whose code block never closes", async () => {
+        const vault = await createVault()
+        await writeTestNote(
+          vault,
+          "board.md",
+          "## Active\n- [ ] First ^first\n- [ ] Second ^second\n```\ncode\n",
+        )
+
+        const moved = await taskMutations.updateTask(
+          {
+            statusRegistry: DEFAULT_STATUS_REGISTRY,
+            vaultPath: vault,
+            path: "board.md",
+            blockId: "first",
+            position: "bottom",
+          },
+          logger,
+        )
+
+        expect(moved).toEqual({
+          path: "board.md",
+          line: 5,
+          description: "First",
+          block_id: "first",
+          heading: "Active",
+          changes: ["position: 1 → 2"],
+        })
+        expect(await readTestNote(vault, "board.md")).toBe(
+          "## Active\n- [ ] Second ^second\n```\ncode\n- [ ] First ^first\n",
+        )
+      })
+
+      it("reorders a task whose new description ends in an inline comment", async () => {
         const vault = await createVault()
         await writeTestNote(
           vault,
@@ -3916,7 +3970,7 @@ kanban-plugin: board
         )
       })
 
-      it("moves a task whose new description opens a comment to a position in another lane", async () => {
+      it("moves a task whose new description ends in an inline comment to a position in another lane", async () => {
         const vault = await createVault()
         await writeTestNote(
           vault,
@@ -9066,70 +9120,76 @@ title: Tasks
       )
     })
 
-    // The index skips a task line that opens a `%%` comment, so a line-addressed
-    // call refuses it the way it refuses a line inside the comment.
-    const COMMENT_OPENING_TASK_NOTE = `---\ntitle: Tasks\n---\n\n- [ ] Commented %%\n%%\n\n- [ ] Real task ➕ 2026-07-01 ^real\n`
+    // Obsidian reads a `%%` at the end of a task as text, so a call can name the
+    // task by its line.
+    const TASK_ENDING_IN_DELIMITER_NOTE = `---\ntitle: Tasks\n---\n\n- [ ] Save 100%%\n- [ ] Real task ➕ 2026-07-01 ^real\n`
 
-    it("updateTask rejects a line-addressed task line that opens a comment", async () => {
+    it("updateTask completes a line-addressed task that ends in %%", async () => {
       const vault = await createVault()
-      await writeTestNote(vault, "tasks.md", COMMENT_OPENING_TASK_NOTE)
+      await writeTestNote(vault, "tasks.md", TASK_ENDING_IN_DELIMITER_NOTE)
 
-      await expect(
-        taskMutations.updateTask(
-          {
-            statusRegistry: DEFAULT_STATUS_REGISTRY,
-            vaultPath: vault,
-            path: "tasks.md",
-            line: 5,
-            status: "done",
-          },
-          logger,
-        ),
-      ).rejects.toThrow(new Error("line 5 is inside a fenced code block or comment"))
-    })
-
-    it("createTask rejects a line-addressed parent that opens a comment", async () => {
-      const vault = await createVault()
-      await writeTestNote(vault, "tasks.md", COMMENT_OPENING_TASK_NOTE)
-
-      await expect(
-        taskMutations.createTask(
-          {
-            statusRegistry: DEFAULT_STATUS_REGISTRY,
-            vaultPath: vault,
-            path: "tasks.md",
-            description: "Child",
-            blockId: "child",
-            parentLine: 5,
-          },
-          logger,
-        ),
-      ).rejects.toThrow(
-        new Error("parent task not found: line 5 is inside a fenced code block or comment"),
-      )
-      expect(await readTestNote(vault, "tasks.md")).toBe(COMMENT_OPENING_TASK_NOTE)
-    })
-
-    it("createTask treats a block id ending a line that opens a comment as taken", async () => {
-      const vault = await createVault()
-      await writeTestNote(
-        vault,
-        "tasks.md",
-        `---\ntitle: Tasks\n---\n\n%% note ^taken\n%%\n\n- [ ] Real task ➕ 2026-07-01 ^real\n`,
+      await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          line: 5,
+          status: "done",
+        },
+        logger,
       )
 
-      await expect(
-        taskMutations.createTask(
-          {
-            statusRegistry: DEFAULT_STATUS_REGISTRY,
-            vaultPath: vault,
-            path: "tasks.md",
-            description: "New task",
-            blockId: "taken",
-          },
-          logger,
+      expect(await readTestNote(vault, "tasks.md")).toBe(
+        TASK_ENDING_IN_DELIMITER_NOTE.replace("- [ ] Save 100%%", `- [x] Save 100%% ✅ ${today()}`),
+      )
+    })
+
+    it("createTask adds a sub-task under a line-addressed parent that ends in %%", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "tasks.md", TASK_ENDING_IN_DELIMITER_NOTE)
+
+      await taskMutations.createTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          description: "Child",
+          blockId: "child",
+          parentLine: 5,
+        },
+        logger,
+      )
+
+      expect(await readTestNote(vault, "tasks.md")).toBe(
+        TASK_ENDING_IN_DELIMITER_NOTE.replace(
+          "- [ ] Save 100%%\n",
+          `- [ ] Save 100%%\n  - [ ] Child ➕ ${today()} ^child\n`,
         ),
-      ).rejects.toThrow(new Error('blockId "taken" already exists in this note'))
+      )
+    })
+
+    // Obsidian registers no block id on a line that opens a comment, so a new
+    // task can take it.
+    it("createTask takes a block id that ends a line opening a comment", async () => {
+      const vault = await createVault()
+      const note = `---\ntitle: Tasks\n---\n\n%% note ^free\n%%\n\n- [ ] Real task ➕ 2026-07-01 ^real\n`
+      await writeTestNote(vault, "tasks.md", note)
+
+      const created = await taskMutations.createTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          description: "New task",
+          blockId: "free",
+        },
+        logger,
+      )
+
+      expect(created.block_id).toBe("free")
+      expect(await readTestNote(vault, "tasks.md")).toBe(
+        `${note}\n- [ ] New task ➕ ${today()} ^free\n`,
+      )
     })
   })
 })

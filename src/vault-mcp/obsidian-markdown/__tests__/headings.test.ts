@@ -5,6 +5,8 @@ import {
   findTrailingCommentBlockStart,
   linesBeforeFirstHeading,
 } from "../headings.js"
+import { splitIntoLines } from "../lines.js"
+import commentVectors from "./fixtures/obsidian-comment-vectors.json" with { type: "json" }
 
 describe("parseHeadings", () => {
   it("parses H1–H6 with each section spanning to the next same-or-higher heading", () => {
@@ -211,6 +213,19 @@ describe("parseHeadings", () => {
 
   it("does not toggle comment state inside a fenced code block", () => {
     const lines = ["```", "%%", "## Hidden inside fence", "%%", "```", "## Real"]
+    expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
+  })
+
+  it.each(commentVectors)("reads the headings Obsidian reads: $label", ({ input, headings }) => {
+    const parsedHeadings = parseHeadings(splitIntoLines(input))
+
+    expect(parsedHeadings.map((heading) => `${"#".repeat(heading.level)} ${heading.text}`)).toEqual(
+      headings,
+    )
+  })
+
+  it("does not read a comment line above a --- rule as a setext heading", () => {
+    const lines = ["- [ ] Task", "  %% private note %%", "---", "## Real"]
     expect(parseHeadings(lines).map((heading) => heading.text)).toEqual(["Real"])
   })
 
@@ -695,6 +710,49 @@ describe("findTrailingCommentBlockStart", () => {
     expect(findTrailingCommentBlockStart(lines)).toBe(6)
   })
 
+  it("returns lines.length when the text after a mid-line close ends in %%", () => {
+    const lines = ["## Notes", "%%", "settings", "%% visible 100%%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+  })
+
+  it("starts the block at its first line when the comment is closed and reopened", () => {
+    const lines = ["## Notes", "%%", "close %% %% again", "%%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(1)
+  })
+
+  it("returns lines.length when a code block follows the comment", () => {
+    const lines = ["## Notes", "body", "%% reminder %%", "```ts", "const result = 1", "```"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(6)
+  })
+
+  it("counts a comment in a quote as part of the quote", () => {
+    const lines = ["## Notes", "> [!note] Title", "> %%", "> private", "> %%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(5)
+  })
+
+  it("counts a comment opened on a bullet as part of the list item", () => {
+    const lines = ["## Notes", "- %% private", "  more private", "  %%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+  })
+
+  it.each([
+    { label: "a one-line comment", commentLines: ["  %% ask Sam %%"] },
+    { label: "a comment that never closes", commentLines: ["  %% ask Sam", "  before Friday"] },
+  ])("counts $label under a list item as part of the item", ({ commentLines }) => {
+    const lines = ["## Notes", "- [ ] Task", ...commentLines]
+    expect(findTrailingCommentBlockStart(lines)).toBe(lines.length)
+  })
+
+  it("finds the settings block below a card whose own comment never closes", () => {
+    const lines = ["## Lane", "- [ ] Card", "  %% ask Sam", "", "%% kanban:settings", "{}", "%%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(3)
+  })
+
+  it("finds the settings block right below a quote whose comment never closes", () => {
+    const lines = ["## Lane", "> %% private", "%% kanban:settings", "{}", "%%"]
+    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+  })
+
   it("absorbs blank lines preceding the trailing block", () => {
     const lines = ["## Done", "Content", "", "", "%% settings %%"]
     expect(findTrailingCommentBlockStart(lines)).toBe(2)
@@ -706,8 +764,8 @@ describe("findTrailingCommentBlockStart", () => {
   })
 
   it("ignores a single mid-line %% before a multi-line trailing block", () => {
-    // Stray `%%` in card text (e.g. `100%%`) is not at a line boundary, so it
-    // must not toggle comment state. A per-substring count would treat the
+    // Stray `%%` in card text (e.g. `100%%`) does not start its line, so it must
+    // not open a comment. A per-substring count would treat the
     // `%% kanban:settings` opener as a *closer* to the stray comment opened
     // on line 0, shifting the detected block to the trailing `%%` on line 6
     // — yielding 6 instead of 1.

@@ -18,12 +18,7 @@ import {
   parseHeadings,
   type HeadingInfo,
 } from "../obsidian-markdown/headings.js"
-import {
-  splitIntoLines,
-  advanceFence,
-  advanceComment,
-  type OpenFence,
-} from "../obsidian-markdown/lines.js"
+import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
 import { tasks } from "../obsidian-markdown/tasks.js"
 import type {
   TaskStatus,
@@ -495,53 +490,11 @@ const findFirstChildHeadingStart = ({
   return firstChildHeading?.startLine
 }
 
-/** The body lines a fenced code block or a `%%` comment takes out of each
- *  view, from one pass over the note. A line in a fenced code block, its
- *  fence lines included, is in both sets. */
-type FenceOrCommentLineIndices = {
-  /** The lines the task index skips: every line a `%%` comment touches,
-   *  including one that opens or closes a comment. */
-  excludedFromTasks: ReadonlySet<number>
-  /** The lines whose block id is not taken: a comment must already be open
-   *  at the line's start, so a line that opens a comment keeps its id. */
-  excludedFromBlockIds: ReadonlySet<number>
-}
-
-const findFenceOrCommentLineIndices = (bodyLines: readonly string[]): FenceOrCommentLineIndices => {
-  const excludedFromTasks = new Set<number>()
-  const excludedFromBlockIds = new Set<number>()
-  // Fence and comment state must flow through every line, including skipped card sub-items.
-  let openFence: OpenFence = null
-  let commentOpen = false
-
-  for (const [lineIndex, lineText] of bodyLines.entries()) {
-    // Fence state advances only outside a `%%` comment, and comment state only
-    // outside a fence, because each treats the other's markers as plain text.
-    if (!commentOpen) {
-      const fenceResult = advanceFence(lineText, openFence)
-      openFence = fenceResult.openFence
-
-      if (fenceResult.lineIsCode) {
-        excludedFromTasks.add(lineIndex)
-        excludedFromBlockIds.add(lineIndex)
-        continue
-      }
-    }
-    const wasCommentOpen = commentOpen
-    const commentResult = advanceComment(lineText, commentOpen)
-    commentOpen = commentResult.commentOpen
-
-    if (commentResult.lineIsComment) excludedFromTasks.add(lineIndex)
-    if (wasCommentOpen) excludedFromBlockIds.add(lineIndex)
-  }
-  return { excludedFromTasks, excludedFromBlockIds }
-}
-
 /** Whether the task index skips one body line as code or comment. Each call
  *  passes over the whole note, so a caller checking many lines calls
- *  findFenceOrCommentLineIndices once instead. */
+ *  findLineKinds once instead. */
 const isInsideFenceOrComment = (bodyLines: readonly string[], lineIndex: number): boolean => {
-  return findFenceOrCommentLineIndices(bodyLines).excludedFromTasks.has(lineIndex)
+  return findLineKinds(bodyLines)[lineIndex] !== "text"
 }
 
 /** A lane's top-level cards, as the line index each starts on, in order, and
@@ -559,14 +512,14 @@ const findLaneCards = ({
   lines: readonly string[]
   heading: HeadingInfo
   /** The line of the task this update edits. It counts as a card even when
-   *  its new text opens a `%%` comment, because the update already found it
-   *  as a card and the caller wrote that text. */
+   *  the update moved it into a code block that never closes, because the
+   *  update already found it as a card. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
   const firstChildStart = findFirstChildHeadingStart({ lines, heading })
   const walkEnd = firstChildStart ?? heading.bodyEndLine
-  const { excludedFromTasks } = findFenceOrCommentLineIndices(lines)
+  const lineKinds = findLineKinds(lines)
   const cardStartIndices: number[] = []
   // The walk starts at the heading's body. Starting at the insert slot would
   // find the same cards, because that slot skips only blank lines and a
@@ -584,7 +537,7 @@ const findLaneCards = ({
       continue
     }
     const isUpdatedTaskLine = walkIndex === updatedTaskLineIndex
-    const insideFenceOrComment = !isUpdatedTaskLine && excludedFromTasks.has(walkIndex)
+    const insideFenceOrComment = !isUpdatedTaskLine && lineKinds[walkIndex] !== "text"
     const excludedFromLane =
       insideFenceOrComment || isNonTaskCheckbox({ taskLine: line, statusRegistry })
 
@@ -846,7 +799,7 @@ const findTaskLineByBlockId = ({
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): BlockIdLookup => {
   const suffix = ` ^${blockId}`
-  const { excludedFromTasks } = findFenceOrCommentLineIndices(bodyLines)
+  const lineKinds = findLineKinds(bodyLines)
   const fenceOrCommentIndices: number[] = []
   const actionableIndices: number[] = []
   const nonTaskIndices: number[] = []
@@ -854,7 +807,7 @@ const findTaskLineByBlockId = ({
   for (const [index, lineText] of bodyLines.entries()) {
     if (!lineText.trimEnd().endsWith(suffix) || !tasks.isTaskLine(lineText)) continue
 
-    if (excludedFromTasks.has(index)) {
+    if (lineKinds[index] !== "text") {
       fenceOrCommentIndices.push(index)
       continue
     }
@@ -1437,11 +1390,12 @@ const validateBlockId = ({
   // - Every line counts, not only tasks: Obsidian resolves a block id on any line.
   // - trimEnd, so a hard break's trailing spaces cannot hide an existing id; a
   //   missed duplicate on a task line would make later lookups by it ambiguous.
-  const { excludedFromBlockIds } = findFenceOrCommentLineIndices(bodyLines)
+  // - Code and comment lines don't count: Obsidian registers no block id there.
+  const lineKinds = findLineKinds(bodyLines)
   const existingIndex = bodyLines.findIndex((bodyLine, index) => {
     if (index === excludeLineIndex) return false
     if (!bodyLine.trimEnd().endsWith(` ^${blockId}`)) return false
-    return !excludedFromBlockIds.has(index)
+    return lineKinds[index] === "text"
   })
 
   if (existingIndex !== -1) {

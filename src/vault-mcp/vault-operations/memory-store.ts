@@ -31,7 +31,7 @@ import {
 } from "../obsidian-markdown/memory-entries.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
-import { parseHeadings } from "../obsidian-markdown/headings.js"
+import { findTrailingCommentBlockStart, parseHeadings } from "../obsidian-markdown/headings.js"
 import { splitIntoLines } from "../obsidian-markdown/lines.js"
 import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 import { DateTime } from "luxon"
@@ -950,7 +950,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       const sections = parseSections(contentLines)
       const match = findSection(sections, params.section, 2)
 
-      // File exists but section does not — append new H2 + entry at end
+      // File exists but section does not — add a new H2 + entry at the end
       if (!match) {
         // A missing section is normally created — but a name that is merely
         // a mangled form of an existing heading (entity slip, typo, spacing)
@@ -967,10 +967,17 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         }
         const newSection = headingWithNewestFirstSuffix(params.section)
 
-        // splitIntoLines leaves an empty last line when the body ends with a
-        // line break, so the new heading then follows a blank line.
-        const appendedLines = [...contentLines, `## ${newSection}`, bullet]
-        const newContent = appendedLines.join("\n")
+        // The section goes above a trailing %% comment block. Below a comment
+        // that never closes, it would be inside the comment, where neither the
+        // memory tools nor Obsidian read it, and each retry would add another.
+        const insertIndex = findTrailingCommentBlockStart(contentLines)
+        const sectionLines = [`## ${newSection}`, bullet]
+        // At the end of the file, splitIntoLines leaves an empty last line when
+        // the body ends with a line break, so the new heading already follows a
+        // blank line. Above a comment block it needs one.
+        const isAboveCommentBlock = insertIndex < contentLines.length
+        const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
+        const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")
         const serialized = joinMemoryFile({
           body: newContent,
           textBeforeBody,

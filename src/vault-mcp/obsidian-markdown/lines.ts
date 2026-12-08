@@ -3,8 +3,9 @@
  *  splitIntoLines — the note-editing layer that turns raw note content into lines.
  *
  *  Two per-line state machines live here — advanceFence (CommonMark §4.5 fenced-code)
- *  and advanceComment (Obsidian `%% %%` comments) — so every consumer threads the
- *  same logic and they can never disagree about where code or comments begin.
+ *  and advanceLineState (fences plus Obsidian `%% %%` comments) — so every consumer
+ *  threads the same logic and they can never disagree about where code or comments
+ *  begin. findLineKinds runs the second over a whole body.
  *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
@@ -329,89 +330,126 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 }
 
-// ── Obsidian comment state machine ─────────────────────────────
+// ── Fence and comment state ─────────────────────────────────────
 
-/** Obsidian comment delimiter — toggles comment state when it occurs at a
- *  line boundary (start or end of trimmed line). Mid-line `%%` (e.g. `100%%`
- *  embedded in card text) is not a delimiter. */
+/** Marks the start and end of an Obsidian comment. */
 export const COMMENT_DELIMITER = "%%"
 
-/**
- * Counts how many comment-state toggles a single line produces. Obsidian
- * treats `%%` as a comment delimiter only at line boundaries — mid-line
- * occurrences like `100%%` or `text %% mid` do not toggle state.
- *
- * Returns 0, 1, or 2:
- * - 0 — trimmed line has no `%%` at start or end
- * - 1 — trimmed line is exactly `%%`, OR starts XOR ends with `%%`
- * - 2 — trimmed line both starts and ends with `%%` (inline `%% comment %%`)
- */
-const countCommentToggles = (line: string): number => {
-  const trimmed = line.trim()
+/** Matches text that opens a comment running past its own line: `%%` first, and
+ *  no other `%`. Obsidian reads every other `%%` as part of its line, either an
+ *  inline `%%note%%` or plain text such as `100%%`, so it hides nothing. */
+const COMMENT_OPENER = /^\s*%%[^%]*$/
 
-  if (trimmed === COMMENT_DELIMITER) return 1
-  const startsWithDelimiter = trimmed.startsWith(COMMENT_DELIMITER)
-  const endsWithDelimiter = trimmed.endsWith(COMMENT_DELIMITER)
-  return (startsWithDelimiter ? 1 : 0) + (endsWithDelimiter ? 1 : 0)
+/** Matches everything before a list item's own text: indentation, the list
+ *  marker and a checkbox, if any. */
+const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?/
+
+/** An open comment, as the limits of the quote or list item it is in. A line
+ *  belongs to it while its blockquote depth is at least `quoteDepth` and the
+ *  line is blank or indented by at least `minIndent` characters. */
+type OpenComment = Readonly<{ quoteDepth: number; minIndent: number }>
+
+/** What a line-by-line walk carries from one line to the next. A fence and a
+ *  comment are never both open, because each treats the other's marker as
+ *  plain text. */
+export type LineState = Readonly<{
+  openFence: OpenFence
+  openComment: OpenComment | null
+  isListOpen: boolean
+}>
+
+/** The state before a note body's first line. */
+export const INITIAL_LINE_STATE: LineState = {
+  openFence: null,
+  openComment: null,
+  isListOpen: false,
 }
 
-type CommentResult = {
-  commentOpen: boolean
-  lineIsComment: boolean
+/** What a line is to a reader of headings, tasks or memory entries: part of a
+ *  fenced code block (its fence lines included), part of a comment that runs
+ *  past its own line, or text to read. */
+export type LineKind = "code" | "comment" | "text"
+
+export type LineStep = Readonly<{
+  state: LineState
+  lineKind: LineKind
+  /** Whether the line belongs to a comment opened on a line above it. */
+  continuesComment: boolean
+}>
+
+/** The comment open after a line inside `openComment`. The first `%%` closes the
+ *  comment wherever it stands, and the text after it can open the next one. */
+const advanceOpenComment = (line: string, openComment: OpenComment): OpenComment | null => {
+  const closeIndex = line.indexOf(COMMENT_DELIMITER)
+
+  if (closeIndex === -1) return openComment
+  const textAfterClose = line.slice(closeIndex + COMMENT_DELIMITER.length)
+  return COMMENT_OPENER.test(textAfterClose) ? openComment : null
 }
 
-/** Advances the Obsidian `%% %%` comment state machine by one line — the
- *  single comment transition shared by every comment-aware walk.
- *
- *  `lineIsComment` is true when the line is inside a comment block (the entry
- *  state was open) OR the line contains a `%%` delimiter (opener, closer, or
- *  inline `%% text %%`). Delimiter lines themselves are comment content because
- *  Obsidian does not render them.
- *
- *  Callers orchestrate fence/comment precedence: advance fences only outside
- *  comments, and call advanceComment only outside fences. This matches
- *  Obsidian's parser — inside a comment, fence delimiters are just text;
- *  inside a fence, `%%` is just text. */
-export const advanceComment = (line: string, commentOpen: boolean): CommentResult => {
-  const toggleCount = countCommentToggles(line)
-  // Each toggle flips the state; an even count nets no change.
-  const currentlyOpen = toggleCount % 2 === 0 ? commentOpen : !commentOpen
+/** Advances the fence and comment state by one line, as Obsidian's metadata
+ *  cache reads comments.
+ *  - A comment ends with the blockquote or list item it opened in, and the line
+ *    that ends it can open a fence or another comment.
+ *  - A comment can open right after a list marker. The bullet or task on that
+ *    line is still text, and the comment holds the lines indented deeper.
+ *  - A list stays open until an unindented line without a list marker. While it
+ *    is open, an indented `%%` line is taken to be inside an item. */
+export const advanceLineState = (line: string, state: LineState): LineStep => {
+  const { depth: quoteDepth, innerContent } = stripBlockquotePrefix(line)
+  const isBlank = innerContent.trim() === ""
+  const indent = innerContent.length - innerContent.trimStart().length
+
+  const { openComment } = state
+  const continuesComment =
+    openComment !== null &&
+    quoteDepth >= openComment.quoteDepth &&
+    (isBlank || indent >= openComment.minIndent)
+
+  if (continuesComment) {
+    return {
+      state: { ...state, openComment: advanceOpenComment(line, openComment) },
+      lineKind: "comment",
+      continuesComment,
+    }
+  }
+
+  const { openFence, lineIsCode } = advanceFence(line, state.openFence)
+  const listStaysOpen = state.isListOpen && (isBlank || indent > 0)
+
+  if (lineIsCode) {
+    return {
+      state: { openFence, openComment: null, isListOpen: listStaysOpen },
+      lineKind: "code",
+      continuesComment,
+    }
+  }
+
+  const listItemStart = LIST_ITEM_START.exec(innerContent)?.[0]
+  const opensComment = COMMENT_OPENER.test(innerContent.slice(listItemStart?.length ?? 0))
+  const ownLineMinIndent = listStaysOpen ? indent : 0
+  const minIndent = listItemStart ? indent + 1 : ownLineMinIndent
   return {
-    commentOpen: currentlyOpen,
-    lineIsComment: commentOpen || toggleCount > 0,
+    state: {
+      openFence: null,
+      openComment: opensComment ? { quoteDepth, minIndent } : null,
+      isListOpen: Boolean(listItemStart) || listStaysOpen,
+    },
+    lineKind: opensComment && !listItemStart ? "comment" : "text",
+    continuesComment,
   }
 }
 
-// ── Line kinds ──────────────────────────────────────────────────
-
-/** What a line is to a reader of headings, tasks or memory entries: part of a
- *  fenced code block (its fence lines included), part of a `%%` comment, or
- *  text to read. */
-export type LineKind = "code" | "comment" | "text"
-
-/** The kind of each line of a note's body, from one pass. Fences and comments
- *  each treat the other's marker as plain text, so a fence opens only outside a
- *  comment and a comment only outside a fence. */
+/** The kind of each line of a note's body, from one pass. */
 export const findLineKinds = (lines: readonly string[]): LineKind[] => {
   const lineKinds: LineKind[] = []
-  // The walk threads the open fence and comment from line to line.
-  let openFence: OpenFence = null
-  let commentOpen = false
+  // The walk threads the fence and comment state from line to line.
+  let state = INITIAL_LINE_STATE
 
   for (const line of lines) {
-    if (!commentOpen) {
-      const fenceResult = advanceFence(line, openFence)
-      openFence = fenceResult.openFence
-
-      if (fenceResult.lineIsCode) {
-        lineKinds.push("code")
-        continue
-      }
-    }
-
-    const commentResult = advanceComment(line, commentOpen)
-    commentOpen = commentResult.commentOpen
-    lineKinds.push(commentResult.lineIsComment ? "comment" : "text")
+    const step = advanceLineState(line, state)
+    state = step.state
+    lineKinds.push(step.lineKind)
   }
   return lineKinds
 }

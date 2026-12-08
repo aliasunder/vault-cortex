@@ -6,13 +6,7 @@
  * parser: "read section X" and "edit section X" resolve to the exact same span.
  */
 
-import {
-  advanceComment,
-  advanceFence,
-  COMMENT_DELIMITER,
-  findLineKinds,
-  type OpenFence,
-} from "./lines.js"
+import { advanceLineState, COMMENT_DELIMITER, findLineKinds, INITIAL_LINE_STATE } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -80,82 +74,66 @@ const THEMATIC_BREAK_REGEX = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
  *  be a setext heading's text. */
 export const isThematicBreak = (line: string): boolean => THEMATIC_BREAK_REGEX.test(line)
 
+/** Matches a line that starts and ends with a comment, such as `%% note %%`. */
+const WHOLE_LINE_COMMENT = /^\s*%%.*%%\s*$/
+
+/** Whether a line outside code and comments can be a setext heading's text,
+ *  which only paragraph text can be. A line that is only a comment cannot, so a
+ *  private note right above a `---` rule does not become a heading. */
+const canBeSetextHeadingText = (line: string): boolean => {
+  return (
+    line.trim() !== "" &&
+    !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) &&
+    !isThematicBreak(line) &&
+    !WHOLE_LINE_COMMENT.test(line)
+  )
+}
+
 /**
  * Finds the line index where a trailing Obsidian comment block begins, so the
  * final section's body can stop short of it. Returns `lines.length` when none
- * exists. A block is "trailing" when only blank lines follow its closing `%%`
- * (or when an unclosed comment runs to EOF).
+ * exists.
+ *
+ * A trailing block is a comment that opens its own line outside any blockquote
+ * or list item, and that either never closes or has only blank lines after its
+ * closing `%%`. A line that is an inline comment as a whole counts as one too.
  */
 export const findTrailingCommentBlockStart = (lines: readonly string[]): number => {
-  // `let` carries fence + comment parser state and block-tracking across
-  // lines — the block-tracking logic (where a comment opened/closed) is
-  // domain-specific to trailing-block detection, layered on top of the
-  // shared advanceComment state machine.
-  let openFence: OpenFence = null
-  let commentOpen = false
-  let commentOpenLine = -1
-  let lastClosedBlock: { startLine: number; endLine: number } | null = null
+  // The walk carries the fence and comment state, and the start of the last
+  // comment block for as long as only blank lines follow it.
+  let lineState = INITIAL_LINE_STATE
+  let trailingBlockStart: number | null = null
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
+  for (const [lineIndex, line] of lines.entries()) {
+    const { state, lineKind, continuesComment } = advanceLineState(line, lineState)
+    lineState = state
 
-    if (line === undefined) continue
+    if (line.trim() === "") continue
 
-    // Fence/comment precedence: fence state advances only outside comments;
-    // comment toggles run only outside fences.
-    if (!commentOpen) {
-      const fenceResult = advanceFence(line, openFence)
-      openFence = fenceResult.openFence
-      if (fenceResult.lineIsCode) continue
-    }
-
-    const wasOpen = commentOpen
-    const commentResult = advanceComment(line, commentOpen)
-    commentOpen = commentResult.commentOpen
-
-    // Derive block-tracking transitions from before/after state.
-    if (!wasOpen && commentOpen) {
-      commentOpenLine = i
-      continue
-    }
-
-    if (wasOpen && !commentOpen) {
+    if (continuesComment) {
       // Text after a closing `%%` on the same line is content below the block,
       // so a block that closes mid-line cannot be the trailing one.
-      const closerEndsLine = line.trimEnd().endsWith(COMMENT_DELIMITER)
-      lastClosedBlock = closerEndsLine ? { startLine: commentOpenLine, endLine: i } : null
+      const closeIndex = line.indexOf(COMMENT_DELIMITER)
+      const textAfterClose = line.slice(closeIndex + COMMENT_DELIMITER.length)
+
+      if (!state.openComment && textAfterClose.trim() !== "") trailingBlockStart = null
       continue
     }
 
-    // The state is closed on both sides of this line, so a line still marked as
-    // comment holds an inline `%% … %%`, which always closes at the line's end.
-    const isInlineComment = !wasOpen && !commentOpen && commentResult.lineIsComment
-
-    if (isInlineComment) {
-      lastClosedBlock = { startLine: i, endLine: i }
-    }
+    // A comment in a quote or list item is part of it, so it starts no block. A
+    // quoted one starts with `>`, one on the bullet's own line with the marker,
+    // and an indented one leaves the list open.
+    const opensOwnLine = lineKind === "comment" && line.trimStart().startsWith(COMMENT_DELIMITER)
+    const isWholeLineComment = lineKind === "text" && WHOLE_LINE_COMMENT.test(line)
+    const startsBlock = (opensOwnLine || isWholeLineComment) && !state.isListOpen
+    trailingBlockStart = startsBlock ? lineIndex : null
   }
 
-  // An unclosed comment runs to EOF and is trailing by definition. A closed
-  // block is trailing only when nothing but blank lines follow it.
-  const hasTrailingClosedBlock =
-    lastClosedBlock &&
-    lines.slice(lastClosedBlock.endLine + 1).every((trailingLine) => trailingLine.trim() === "")
-  const closedTrailingBlock = hasTrailingClosedBlock ? lastClosedBlock : null
-  const trailingBlock = commentOpen ? { startLine: commentOpenLine } : closedTrailingBlock
-
-  if (!trailingBlock) return lines.length
-
-  // The opener must start its own line.
-  const blockOpenerLine = lines[trailingBlock.startLine]
-
-  if (blockOpenerLine === undefined || !blockOpenerLine.trimStart().startsWith(COMMENT_DELIMITER)) {
-    return lines.length
-  }
+  if (trailingBlockStart === null) return lines.length
 
   // Absorb blank lines before the block so the section body keeps no dangling
   // blanks. findLastIndex returns -1 when only blanks precede it, so +1 → 0.
-  return lines.slice(0, trailingBlock.startLine).findLastIndex((line) => line.trim() !== "") + 1
+  return lines.slice(0, trailingBlockStart).findLastIndex((line) => line.trim() !== "") + 1
 }
 
 // ── Exported parser ─────────────────────────────────────────────
@@ -224,11 +202,7 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
       }
     }
 
-    // A non-blank paragraph line can become a setext heading's text, and a
-    // blank line ends that chance.
-    const isParagraphLine =
-      line.trim() !== "" && !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) && !isThematicBreak(line)
-    setextCandidate = isParagraphLine ? { text: line, index: i } : null
+    setextCandidate = canBeSetextHeadingText(line) ? { text: line, index: i } : null
   }
 
   // Phase 2: compute body ranges — each section's body ends where the next

@@ -1480,6 +1480,41 @@ describe("updateMemory auto-creation", () => {
     expect(third).toBe("appended")
   })
 
+  it("adds a new section above a comment that never closes, where a retry finds it", async () => {
+    const commentedVault = await mkdtemp(join(tmpdir(), "unclosed-comment-"))
+    onTestFinished(() => rm(commentedVault, { recursive: true }))
+    const filePath = join(commentedVault, "About Me", "Notes.md")
+    await mkdir(join(commentedVault, "About Me"))
+    await writeFile(
+      filePath,
+      "# Notes\n\n## Kept (newest first)\n- **2026-01-01**: Kept entry\n\n%% draft\n## Hidden\n",
+      "utf8",
+    )
+    const params = {
+      vaultPath: commentedVault,
+      file: "Notes",
+      section: "Added",
+      entry: "New entry",
+      date: "2026-05-15",
+    }
+
+    const firstOutcome = await updateMemory(params, logger)
+    const contentAfterFirst = await readFile(filePath, "utf8")
+    const entries = await getMemoryEntries({ vaultPath: commentedVault, file: "Notes" }, logger)
+    const retryOutcome = await updateMemory(params, logger)
+
+    expect(firstOutcome).toBe("created-section")
+    expect(contentAfterFirst).toBe(
+      "# Notes\n\n## Kept (newest first)\n- **2026-01-01**: Kept entry\n\n## Added (newest first)\n- **2026-05-15**: New entry\n\n%% draft\n## Hidden\n",
+    )
+    expect(entries.map(({ section, date }) => ({ section, date }))).toEqual([
+      { section: "Kept (newest first)", date: "2026-01-01" },
+      { section: "Added (newest first)", date: "2026-05-15" },
+    ])
+    expect(retryOutcome).toBe("unchanged")
+    expect(await readFile(filePath, "utf8")).toBe(contentAfterFirst)
+  })
+
   it("auto-created file has correct H1 and H2 structure", async () => {
     const emptyVault = await mkdtemp(join(tmpdir(), "structure-"))
     onTestFinished(() => rm(emptyVault, { recursive: true }))
@@ -2705,8 +2740,8 @@ describe("listMemoryFiles", () => {
   })
 
   it("counts the entries getMemoryEntries reads when an empty line ends a fence inside a blockquote", async () => {
-    // The empty line ends the quoted fence, so `> %%` opens a comment that
-    // hides the second bullet
+    // The empty line ends the quoted fence, so `> %%` opens a comment, and the
+    // comment ends with the quote, so the bullet below it is an entry
     await writeFile(
       join(vault, "About Me/Quoted.md"),
       [
@@ -2717,7 +2752,7 @@ describe("listMemoryFiles", () => {
         "> ```",
         "",
         "> %%",
-        "- **2026-01-01**: inside the comment",
+        "- **2026-01-01**: after the quote",
         "",
       ].join("\n"),
       "utf8",
@@ -2726,10 +2761,10 @@ describe("listMemoryFiles", () => {
     const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
     const entries = await getMemoryEntries({ vaultPath: vault, file: "Quoted" }, logger)
 
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-01-03"])
+    expect(entries.map((entry) => entry.date)).toEqual(["2026-01-03", "2026-01-01"])
     expect(outlines.find((outline) => outline.file === "Quoted")?.headings).toEqual([
       { level: 1, text: "Quoted" },
-      { level: 2, text: "Notes (newest first)", entry_count: 1 },
+      { level: 2, text: "Notes (newest first)", entry_count: 2 },
     ])
   })
 
