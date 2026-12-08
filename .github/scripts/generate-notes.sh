@@ -70,7 +70,7 @@ heading_by_type = dict(categories)
 type_order = [commit_type for commit_type, _ in categories]
 
 buckets = {commit_type: [] for commit_type in type_order}
-other = []
+other_changes = []
 breaking = []
 
 # Pattern: type(scope)!: description — scope and the breaking `!` are optional.
@@ -102,8 +102,9 @@ pr_pat = re.compile(r'\(#(\d+)\)\s*$')
 def find_breaking_footer(text):
     footer_match = breaking_pat.search(text)
     while footer_match:
+        lines_above = text[: footer_match.start()].removesuffix("\n").split("\n")
         paragraph_above = []
-        for line in reversed(text[: footer_match.start()].split("\n")[:-1]):
+        for line in reversed(lines_above):
             if not line.strip():
                 break
             paragraph_above.append(line)
@@ -301,10 +302,10 @@ for record in records:
         commit_type, scope, description = subject_match.group("type", "scope", "description")
         description = description[0].upper() + description[1:]
         entry = f"- **{scope}:** {description}" if scope else f"- {description}"
-        buckets.get(commit_type, other).append(entry)
+        buckets.get(commit_type, other_changes).append(entry)
     else:
         description = subject[0].upper() + subject[1:]
-        other.append(f"- {description}")
+        other_changes.append(f"- {description}")
 
     # Breaking signals, in preference order for the descriptive line:
     #   PR body footer > commit body footer > description (when only `!`/label flags).
@@ -338,10 +339,10 @@ for commit_type in type_order:
             output_lines.append("")
         output_lines += [f"### {heading_by_type[commit_type]}", ""] + buckets[commit_type]
 
-if other:
+if other_changes:
     if output_lines:
         output_lines.append("")
-    output_lines += ["### Other Changes", ""] + other
+    output_lines += ["### Other Changes", ""] + other_changes
 
 print("\n".join(output_lines) if output_lines else "No notable changes.")
 PYTHON

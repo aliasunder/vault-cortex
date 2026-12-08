@@ -20,7 +20,8 @@ TITLE_COMMIT="$(git -c user.name=check-pr-title -c user.email=check-pr-title@loc
   commit-tree -m "$PR_TITLE" "$EMPTY_TREE")"
 NOTES="$("$SCRIPT_DIR/generate-notes.sh" "$TITLE_COMMIT")"
 
+OFFERED_TYPES="feat, fix, perf, refactor, docs, ci, build, test, eval or chore"
 if grep -qx '### Other Changes' <<< "$NOTES"; then
-  echo "::error title=Pull request title::\"$PR_TITLE\" has no type the release notes know. Start it with \`type: \` or \`type(scope): \`, where type is feat, fix, perf, refactor, docs, ci, build, test, eval or chore. CONTRIBUTING.md (Pull Request Process) says when to use each."
+  echo "::error title=Pull request title::\"$PR_TITLE\" has no type the release notes know. Start it with \`type: \` or \`type(scope): \`, where type is $OFFERED_TYPES. CONTRIBUTING.md (Pull Request Process) says when to use each."
   exit 1
 fi

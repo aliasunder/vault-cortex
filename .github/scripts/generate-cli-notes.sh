@@ -157,8 +157,9 @@ pr_pat = re.compile(r'\(#(\d+)\)\s*$')
 def find_breaking_footer(text):
     footer_match = breaking_pat.search(text)
     while footer_match:
+        lines_above = text[: footer_match.start()].removesuffix("\n").split("\n")
         paragraph_above = []
-        for line in reversed(text[: footer_match.start()].split("\n")[:-1]):
+        for line in reversed(lines_above):
             if not line.strip():
                 break
             paragraph_above.append(line)
