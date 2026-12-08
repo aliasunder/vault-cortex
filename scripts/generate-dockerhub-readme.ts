@@ -116,8 +116,7 @@ const compressTableRow = (line: string): string => {
 
 const isContentsLine = (line: string): boolean => line.startsWith("**Contents**")
 
-/** DeepWiki documents the source repo, not the image, and the badge's raw
- *  GitHub URL would push DOCKERHUB.md past Docker Hub's 25000-byte cap. */
+/** DeepWiki documents the source repo, not the image. */
 const isDeepWikiBadge = (line: string): boolean => line.startsWith("[![Ask DeepWiki]")
 
 const parseHeading = (line: string): { level: number; text: string } | undefined => {
