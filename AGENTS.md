@@ -134,8 +134,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
     (emoji) when `.obsidian/` is not synced to the server.
 - **`vault-operations/`** — everything that reads/writes the vault.
   `vault-filesystem.ts` is the base I/O primitive (atomic writes, path-safety,
-  read/list/delete); `vault-patcher`, `mover`, `memory-store`, and
-  `daily-notes` are use-cases composing it with the parsers. The line between
+  read/list/delete); `vault-patcher`, `mover` and `memory-store` are
+  use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
   `fileExists`), while anything that encodes _how the vault is written or guarded_
@@ -563,7 +563,8 @@ The rest are the author's responsibility at write time.
   the caller owns the gating.
 - A parameter takes the general shape when it costs the same as the
   special case: a maximum heading level over a top-level-only switch. A
-  genuinely two-valued choice stays a boolean.
+  tool input with only two meanings (`replace_all_occurrences`) stays a
+  boolean.
 - A function marked `eslint-disable-next-line complexity` takes no new
   branch, and a function that a new branch pushes over the limit gets no
   new disable. Split out the part being changed first, in its own commit.
@@ -572,7 +573,7 @@ The rest are the author's responsibility at write time.
   parameter a function only forwards is a wrong seam (compile config into
   a closure); files that only import each other need an independent
   consumer. A helper copied into a second file is real duplication, so
-  search for each helper a PR adds by its body before pushing.
+  before pushing, search for the body of each helper the PR adds.
 - Plain values over thunks: when every caller passes
   `() => alreadyComputed`, accept the value.
 - Named records over positional tuples (`{ start, end }` over
@@ -690,10 +691,11 @@ The rest are the author's responsibility at write time.
   behaviour when it traces small.
 - Prevent a failure rather than document its remedy: make the input
   impossible to get wrong, or accept it, so no `Errors:` entry is needed.
-  When a description promises more than the code keeps for malformed
+- When a description promises more than the code keeps for malformed
   input, narrow the promise ("saved as given, encoded as UTF-8"); add a
   refusal and an `Errors:` entry only when the input would damage data or
-  a file's format. Code whose only effect is a clearer message for a rare, non-default
+  a file's format.
+- Code whose only effect is a clearer message for a rare, non-default
   misconfiguration earns no place when it prevents no failure and removes
   no documented error text.
 
@@ -755,7 +757,8 @@ The rest are the author's responsibility at write time.
   retracing an abandoned error is rationale, not history. OSS boundary:
   issue/PR numbers, incident dates, deployment names, task-board IDs,
   remediation narration and investigation chronology never enter any
-  public artifact (committed files, PR descriptions or comments).
+  public artifact (committed files, PR descriptions or comments). A PR
+  description still links the issue it answers (`Closes #123`).
 
 ### MCP tool definitions
 
@@ -774,8 +777,7 @@ the description and each parameter's Zod `.describe()` text.
   `server-error-contracts.test.ts` makes that call; a message the input
   schema rejects first is not listed, and a quoted message is the exact
   text the server sends.
-- **Errors sharing a remedy share one bullet.** The message carries the
-  remedy, so the bullet names which reading needs which fix and lists
+- **Errors sharing a remedy share one bullet.** The bullet names which reading needs which fix and lists
   only the messages that tool can raise (`"absolute path blocked"`,
   `"path traversal blocked"`, `"hidden path blocked"`). Every bullet
   still keeps a remedy.
@@ -808,8 +810,8 @@ the description and each parameter's Zod `.describe()` text.
 - **Tool input schemas stay at `.min(1)` — no `.refine`.** Rich
   validation (format, date validity, mutual exclusivity) lives in the
   data layer or handler, where failures flow through `safeHandler` as
-  structured tool errors with remediation text and are logged as
-  `tool_error`. A Zod failure surfaces as a protocol-level invalid-params
+  structured tool errors, with any remedy added by the tool layer, and are
+  logged as `tool_error`. A Zod failure surfaces as a protocol-level invalid-params
   error that bypasses both, and `.refine` does not serialize into the
   JSON schema clients see; `.min(1)` does (`minLength`).
 - **Edit only the tools a change is meant for.** A grader re-scores
@@ -827,24 +829,28 @@ the description and each parameter's Zod `.describe()` text.
 1. **Registry entry** — add the name to `TOOL_NAMES`, then an entry to
    `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
-   module. The `registerTool` wrapper auto-injects annotations from
-   the registry and enforces the enabled-tool gate. Write the
+   module. It calls one data-layer function, placed as "Module layering"
+   says. Write the
    description and input schema to the rules in "MCP tool definitions"
    above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
-   as "MCP path conventions" below says, then judge its stored names before
-   the first read or write, inside the write lock for a write:
+   as "MCP path conventions" below says, then check the names its entries
+   are stored under (some mounts open one entry under several spellings)
+   before the first read or write, inside the write lock
+   (`utils/file-write-lock.ts`) for a write:
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
-     or `assertVisibleStoredPath` when the names aren't needed;
-   - a file tool: also `assertNotMarkdownNote` on the stored names;
-   - a delete or move: also `isInsideProtectedFolderEntry`.
+     which refuses hidden entries, or `assertVisibleStoredPath` when the names aren't needed;
+   - a file tool: also `assertNotMarkdownNote` on the stored names,
+     lowercased unless the tool only reads;
+   - a delete or move: also `isInsideProtectedFolderEntry` (the memory and
+     daily notes folders).
 4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
    `server-integration.test.ts` (see "Integration tests — when to add").
    Cover the handler's behavior, not just the schema.
-   - For a path guard: a test that gives a second spelling the entry's
-     identity (`vault-operations/__tests__/helpers/stub-entry-identity.ts`)
-     and asserts the refusal and that the operation never ran.
+   - For a path guard: a test that makes a second spelling open the same entry
+     (`stubLstatAliases` in
+     `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts the refusal and that the operation never ran.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
@@ -854,9 +860,9 @@ the description and each parameter's Zod `.describe()` text.
    size cap in `tool-surface-snapshot.test.ts` fails if the new tool is
    much larger than the per-tool average; trim the text, or raise
    `CHARS_PER_TOOL_ALLOWANCE` and give the reason in the PR.
-7. **Feature-surface docs** — see the "Files that track feature
-   surface" list below for which files to update (README tools table,
-   ARCHITECTURE.md, DOCKERHUB regen, etc.).
+7. **Feature-surface docs** — update the files "Files that track feature
+   surface" below names for a new tool, and `ARCHITECTURE.md` when the tool
+   adds a design decision.
 
 ### Adding a new prompt
 
@@ -1001,7 +1007,7 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   deterministic output tolerate drift, so reserve them for a genuine
   fragment-only check. A looser neighboring test is never the standard:
   fix loose siblings in a file the PR already edits as a separate
-  test-only commit; in a file the PR does not touch, card them.
+  test-only commit; in a file the PR does not touch, report them.
 - Never decompose: `toHaveLength(1)` plus index checks is weaker than
   `expect(results.map(result => result.path)).toEqual(["foo"])`.
   Ordered collections get positional assertions; deterministic error
@@ -1101,8 +1107,8 @@ Integration tests (`src/__tests__/integration/`) boot a real server
 and call tools over real HTTP via the MCP SDK Client, catching handler
 miscalls, config-gated surface mismatches and transport-layer bugs. The
 deciding question: **would this bug survive unit tests but break in
-production?** If the unit test already uses real I/O (temp dirs, real
-SQLite), skip the integration test.
+production?** Unless "Always add" names the change, skip the integration
+test when the unit test already uses real I/O (temp dirs, real SQLite).
 
 **Always add:**
 
@@ -1111,7 +1117,7 @@ SQLite), skip the integration test.
 - New error path in a tool's `Errors:` section → test in
   `server-error-contracts.test.ts` asserting the distinctive message
   prefix (include test-controlled variable parts like paths and
-  section names).
+  section names). The unit test asserts the whole message.
 - New config gating axis → config matrix test in
   `server-integration.test.ts` (tool count + key behavior), and add the
   axis to `SURFACE_AXES` in `scripts/tool-surface-capture.ts` so the
@@ -1137,8 +1143,7 @@ SQLite), skip the integration test.
 - `server-oauth-integration.test.ts` — OAuth flows: token rotation,
   client sweep, reuse detection, scope widening.
 - `test-harness.ts` — shared server lifecycle + client factory.
-- `fixtures/vault/` — committed fixture vault; a PR that adds a tool
-  also adds fixture data and a test case.
+- `fixtures/vault/` — committed fixture vault.
 
 **When to split a test file:** when it holds distinct concerns that share
 no setup or context. Split along those concerns (happy path vs error
@@ -1263,15 +1268,9 @@ keywords whatever the vectors do.
 
 `Resource.McpAuthToken` (used by `src/functions/authorizer.ts`) is
 typed via `sst-env.d.ts` at the project root, which SST writes when
-it runs the resource graph. The file is committed but auto-generated
-— on a fresh clone it may be stale, and `npm run build` can fail with
-`Property 'McpAuthToken' does not exist on type 'Resource'` until
-you've run `npm run deploy` once for your stage.
-`npm run deploy` requires `~/.config/vault-cortex/.env`; create it from
-`.env.example` as shown in `DEPLOY.md` one-time setup step 2.
-
-If you add or rename a secret in `sst.config.ts`, re-run `npm run deploy`
-to regenerate `sst-env.d.ts`.
+it runs the resource graph. The file is committed, so a fresh clone builds
+without a deploy. If you add or rename a secret in `sst.config.ts`, run
+`npm run deploy` (setup: `DEPLOY.md` one-time setup step 2) to regenerate it.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
@@ -1456,8 +1455,10 @@ Use category names or capability descriptions. Internal docs (AGENTS.md,
 code comments) may give counts where they help agents gauge module size.
 
 Several files outside `src/` reflect the project's feature surface and
-need updating alongside code changes. What to check depends on what
-changed:
+need updating alongside code changes. Use this list as a checklist, not a
+mandate to touch every file. A new tool in an existing category updates the
+README tools table, `DOCKERHUB.md` (regenerated), and the tool-surface
+snapshot. A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
@@ -1479,7 +1480,7 @@ changed:
 - `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed. Reviewers judge a snapshot diff against its Covered and Not covered lists, so a surface missing from them is a surface nobody guards
 - `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. When tools, prompts, the `server.json` description, or the `package.json` keywords (the listing's tags) change, `npm run publish:lobehub` regenerates it and publishes the LobeHub listing.
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. After a release that changes tools, prompts, the `server.json` description, or the `package.json` keywords (the listing's tags), `npm run publish:lobehub` regenerates it and publishes the LobeHub listing; it needs the maintainer's LobeHub login.
 
 **Env var update checklist** — when adding, removing, or changing an
 env var that the server reads (defined in `config.ts`, `server.ts`,
@@ -1523,8 +1524,3 @@ CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
 fact and pin the committed hosted templates (step 8);
 following the checklist avoids the omissions in the first place.
-
-Use the list as a checklist, not a mandate to touch every file. A new tool in
-an existing category updates the README tools table, `DOCKERHUB.md`
-(regenerated), and the tool-surface snapshot. A module rename updates
-`.devin/wiki.json` and `ARCHITECTURE.md`.
