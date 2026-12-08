@@ -3130,6 +3130,41 @@ describe("runInit re-run keeps the instance identity", () => {
     ])
   })
 
+  it("stays quiet when the chosen port is the one a re-run's localhost PUBLIC_URL names", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    // Without a PORT line the install runs on 8000, which PUBLIC_URL does not name.
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nINSTANCE_NAME=work\nPUBLIC_URL=http://localhost:9001\n`,
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      ["PORT"], // change the host port
+      "9001",
+      true, // overwrite the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerWithExisting(["vault-cortex", "work"]),
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:9001",
+      "INSTANCE_NAME=work",
+      "PORT=9001",
+    ])
+    expect(scripted.warnings).toEqual([])
+  })
+
   it("keeps a custom PUBLIC_URL carried beside a changed port", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()

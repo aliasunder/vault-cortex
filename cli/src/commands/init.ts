@@ -356,7 +356,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
     buildLocalEnv({ mcpAuthToken: token, vaultPath }),
     identityResult.identity,
   )
-  const pickedSettings = flags.yes
+  const pickedSettings: Record<string, string> = flags.yes
     ? {}
     : await askOptionalSettings(
         {
@@ -368,10 +368,12 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
       )
   const pickedEnv = applyPickedSettings(identityEnv.envContent, pickedSettings)
   const { envContent } = pickedEnv
-  // Both steps warn about the same PUBLIC_URL, so one warning prints: the
-  // picked port's, which is the port the install ends up on. Only a local
-  // re-run carries its PUBLIC_URL, so the remote flow has no identity warning.
-  const publicUrlWarning = pickedEnv.publicUrlWarning ?? identityEnv.publicUrlWarning
+  // The identity's warning is about the port before the chooser, so a picked
+  // PORT replaces it. Only a local re-run carries its PUBLIC_URL, so the remote
+  // flow has no identity warning.
+  const publicUrlWarning = pickedSettings.PORT
+    ? pickedEnv.publicUrlWarning
+    : identityEnv.publicUrlWarning
 
   // Conflict policy: an identical existing .env is skipped silently; a
   // differing one prompts (default keep). --yes never overwrites — a
