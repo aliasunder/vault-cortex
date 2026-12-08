@@ -500,20 +500,6 @@ export const serializePropertiesBlock = (data: object): string => {
 }
 
 /**
- * The 0-based index of the line the body starts on in the note
- * `stringifyNote` writes for `data`: the number of lines in the properties
- * block it writes, 0 when there are none. It counts physical lines: with no
- * properties to write it returns 0, even for a body that opens with `---`
- * lines, which reading the written note back would split off as the block.
- */
-export const findWrittenBodyStartLine = (data: object): number => {
-  // The block ends in a line break, so splitting it yields one empty element
-  // past its last line. With no properties the block is `""`, which yields
-  // only that element and so counts 0
-  return splitIntoLines(serializePropertiesBlock(data)).length - 1
-}
-
-/**
  * Refuses a serialized note whose opening block the server could not read
  * or keep. With no properties to write, the body goes out verbatim, so a
  * body opening with `---` lines becomes the properties block; a block
@@ -607,6 +593,22 @@ export const joinNoteKeepingBlock = (params: { textBeforeBody: string; body: str
   //   Obsidian reads it, and it moves to its own line.
   const separator = textBeforeBody.endsWith("\n") ? "" : "\n"
   return `${textBeforeBody}${separator}${bodyWithTrailingNewline}`
+}
+
+/**
+ * The 0-based index of the line the body starts on in the note
+ * `joinNoteKeepingBlock` writes: the number of lines in the text before the
+ * body, 0 when there is none. It can be one more than `findBodyStartLine`
+ * gives for the note as read, because the join moves the body off a closer
+ * line with text past its `---` (`----`).
+ */
+export const findJoinedBodyStartLine = (textBeforeBody: string): number => {
+  if (!textBeforeBody) return 0
+
+  // Splitting text that ends in a line break yields one empty element past its
+  // last line; the join ends any other text with a line break of its own
+  const lineCount = splitIntoLines(textBeforeBody).length
+  return textBeforeBody.endsWith("\n") ? lineCount - 1 : lineCount
 }
 
 /**

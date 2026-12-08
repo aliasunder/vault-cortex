@@ -5,9 +5,10 @@
 import { DateTime } from "luxon"
 import {
   findBodyStartLine,
-  findWrittenBodyStartLine,
-  parseNoteForRewrite,
-  stringifyNote,
+  findJoinedBodyStartLine,
+  joinNoteKeepingBlock,
+  parseNoteSkippingUnreadableBlock,
+  splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
@@ -1602,22 +1603,38 @@ const findParentLineIndex = ({
 
 // ── Reading and writing the note ────────────────────────────────
 
-/** A note open for a task edit, and where its body starts on the note as
- *  read and as it will be written: the rewritten properties block can have
- *  a different number of lines. */
+/** A note open for a task edit. */
 type TaskNote = {
   path: string
   fullPath: string
   /** The note as read, properties block included. */
   fileContent: string
+  /** The properties block with its `---` lines, which the edit writes back
+   *  without changing it; `""` when the note has none. */
+  textBeforeBody: string
   bodyLines: string[]
-  properties: Record<string, unknown>
   isKanbanBoard: boolean
   /** The count of lines above the body, which is also the body's 0-based
    *  start, so body index i sits on file line `readBodyStartLine + i + 1`. */
   readBodyStartLine: number
-  /** The same count on the note as written. */
+  /** The same count on the note as written, one more when the closer has text
+   *  past its `---`: the write puts that text on its own line. */
   writtenBodyStartLine: number
+}
+
+/** Matches a line that starts with `kanban-plugin:`, the property that makes a
+ *  note a Kanban board. Used only on a block that is not valid YAML. */
+const KANBAN_PLUGIN_LINE = /^kanban-plugin:/m
+
+/** Whether the Kanban rules apply to a note: a required heading, the done lane
+ *  and no block ids on indented lines. A board whose block is not valid YAML
+ *  keeps them, because the plugin reads the note as a board again once the
+ *  block is repaired. */
+const isKanbanBoardNote = (params: { fileContent: string; textBeforeBody: string }): boolean => {
+  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(params.fileContent)
+
+  if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(params.textBeforeBody)
+  return Boolean(data["kanban-plugin"])
 }
 
 /** Reads the note a task edit changes. Callers hold the note's write lock. */
@@ -1628,26 +1645,29 @@ const readNoteForTaskEdit = async (params: {
 }): Promise<TaskNote> => {
   const { vaultPath, path, fullPath } = params
   const fileContent = await readExistingNote({ vaultPath, fullPath, path })
-  const parsed = parseNoteForRewrite(fileContent)
+  const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
   return {
     path,
     fullPath,
     fileContent,
-    bodyLines: splitIntoLines(parsed.content),
-    properties: parsed.data,
-    isKanbanBoard: Boolean(parsed.data["kanban-plugin"]),
+    textBeforeBody,
+    bodyLines: splitIntoLines(body),
+    isKanbanBoard: isKanbanBoardNote({ fileContent, textBeforeBody }),
     readBodyStartLine: findBodyStartLine(fileContent),
-    writtenBodyStartLine: findWrittenBodyStartLine(parsed.data),
+    writtenBodyStartLine: findJoinedBodyStartLine(textBeforeBody),
   }
 }
 
-/** Writes the note back with its edited body lines, atomically. */
+/** Writes the edited body back under the note's original properties block, atomically. */
 const writeEditedTaskNote = async (
   params: { note: TaskNote; editedBodyLines: readonly string[] },
   logger: Logger,
 ): Promise<void> => {
   const { note, editedBodyLines } = params
-  const serialized = stringifyNote(editedBodyLines.join("\n"), note.properties)
+  const serialized = joinNoteKeepingBlock({
+    textBeforeBody: note.textBeforeBody,
+    body: editedBodyLines.join("\n"),
+  })
   await atomicWriteFile({ filePath: note.fullPath, content: serialized }, logger)
 }
 
@@ -2428,8 +2448,8 @@ const resolveTargetLane = ({
  *     its checklist items, then write the note.
  *
  *  Line numbers shift in two ways. Each splice (the spawn, the lane move,
- *  the checklist append) shifts the lines after it, and the rewritten
- *  properties block can have a different number of lines. So the task is
+ *  the checklist append) shifts the lines after it, and the write can add a
+ *  line above the body (TaskNote's writtenBodyStartLine). So the task is
  *  found and its prior values read on the note as read, and lines reported
  *  for tasks that survive the write are counted on the note as written. */
 const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<UpdateTaskResult> => {

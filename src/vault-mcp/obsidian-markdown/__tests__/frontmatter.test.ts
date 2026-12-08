@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from "vitest"
 import { readParserComplexityReport } from "./helpers/frontmatter-canvas-adversary.js"
 import {
   findBodyStartLine,
-  findWrittenBodyStartLine,
+  findJoinedBodyStartLine,
   joinNoteKeepingBlock,
   parseNote,
   parseNoteForRewrite,
@@ -598,24 +598,6 @@ describe("serializePropertiesBlock", () => {
   })
 })
 
-// ── findWrittenBodyStartLine ─────────────────────────────────────
-
-describe("findWrittenBodyStartLine", () => {
-  it.each([
-    { label: "no properties", data: {}, bodyStartLine: 0 },
-    { label: "only undefined values", data: { title: undefined }, bodyStartLine: 0 },
-    { label: "one value", data: { a: 1 }, bodyStartLine: 3 },
-    { label: "a list", data: { tags: ["a", "b"] }, bodyStartLine: 5 },
-    { label: "nested values", data: { meta: { a: [1, { b: "c" }] } }, bodyStartLine: 6 },
-    { label: "a multi-line string", data: { text: "one\ntwo\nthree" }, bodyStartLine: 6 },
-    { label: "a value the serializer quotes", data: { title: "a: b" }, bodyStartLine: 3 },
-  ])("finds the written body's first line for $label", ({ data, bodyStartLine }) => {
-    expect(findWrittenBodyStartLine(data)).toBe(bodyStartLine)
-    // The count is the physical line stringifyNote writes the body on
-    expect(stringifyNote("sentinel\n", data).split("\n")[bodyStartLine]).toBe("sentinel")
-  })
-})
-
 // ── stringifyNote ────────────────────────────────────────────────
 
 /**
@@ -1053,6 +1035,41 @@ describe("joinNoteKeepingBlock", () => {
         body: "---\ntitle: [unclosed\n---\n",
       }),
     ).toBe("---\na: 1\n---\n---\ntitle: [unclosed\n---\n")
+  })
+})
+
+// ── findJoinedBodyStartLine ──────────────────────────────────────
+
+describe("findJoinedBodyStartLine", () => {
+  it.each([
+    { label: "no block", note: "body\n", bodyStartLine: 0 },
+    { label: "an empty block", note: "---\n---\nbody\n", bodyStartLine: 2 },
+    {
+      label: "a commented block",
+      note: "---\n# note\ntags: [a, b]\n---\nbody\n",
+      bodyStartLine: 4,
+    },
+    {
+      label: "a block ending in blank lines",
+      note: "---\ntext: |+\n  A\n\n\n---\nbody\n",
+      bodyStartLine: 6,
+    },
+    { label: "a CRLF block", note: "---\r\na: 1\r\n---\r\nbody\r\n", bodyStartLine: 3 },
+    {
+      label: "a carriage return inside a block line",
+      note: "---\na: x\r\r\nb: 1\n---\nbody\n",
+      bodyStartLine: 4,
+    },
+    { label: "a ---- closer", note: "---\na: 1\n----\nbody\n", bodyStartLine: 3 },
+    { label: "a closer at the end of the note", note: "---\na: 1\n---", bodyStartLine: 3 },
+    { label: "a lone CR after the closer", note: "---\na: 1\n---\rbody\n", bodyStartLine: 3 },
+  ])("finds the joined body's first line below $label", ({ note, bodyStartLine }) => {
+    const { textBeforeBody } = splitNoteKeepingBlock(note)
+
+    expect(findJoinedBodyStartLine(textBeforeBody)).toBe(bodyStartLine)
+    // The count is the physical line joinNoteKeepingBlock writes the body on
+    const joined = joinNoteKeepingBlock({ textBeforeBody, body: "sentinel\n" })
+    expect(joined.split("\n")[bodyStartLine]).toBe("sentinel")
   })
 })
 
