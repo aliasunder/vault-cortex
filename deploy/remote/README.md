@@ -854,14 +854,16 @@ gives the command for each setup method.
 
 **"The vault is empty but this device has previously synced" in
 `docker logs`, and the container stops.** The vault volume holds no files, and
-two-way sync could delete your notes from your other devices. Your notes are
-still in Obsidian Sync.
+two-way sync could delete your notes from your other devices. The container
+stopped before anything was deleted from Obsidian Sync.
 
 - **The vault is on another volume:** mount the volume this install last
   synced into, then re-create the container.
-- **The vault is gone:** run your setup's **Stop and delete all volumes**
-  command under [Stop](#stop), then start the container again. The server
-  downloads the vault from Obsidian Sync.
+- **The vault is gone:** delete the Sync setup too, then start the container
+  again as under [Stop](#stop). The server downloads the vault from Obsidian
+  Sync. To delete the Sync setup:
+  - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
+  - Single volume: the single-volume command under [Stop](#stop)
 
 **"First sync failed with N file(s) still waiting to download" in
 `docker logs`, and the container stops.** The container stopped on purpose.

@@ -520,9 +520,9 @@ re-verify each contract against the new source before merging:
   2. `sync --continuous` backs off a failed download and still runs the scan.
   3. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
-  4. Only a folder's `server_files` row can have `uid` 0 (`_sync()` writes it
-     when it uploads a folder). The queue step skips a second row with the same
-     `uid`, so a file with `uid` 0 could be left unqueued.
+  4. A folder's `server_files` row can have `uid` 0 (`_sync()` writes it when
+     it uploads a folder), and a file's row never does. The queue step skips a
+     second row with the same `uid`.
 - In `pull-only`, `init-first-sync` also drops a queued download whose
   `hash` equals the local record's `synchash`, which would replay the synced
   version over a local edit. The oracle scenarios named in parentheses cover
