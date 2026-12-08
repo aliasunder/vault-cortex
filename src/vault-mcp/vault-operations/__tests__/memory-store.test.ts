@@ -21,6 +21,7 @@ import { parseNote, UnkeepableOpeningBlockError } from "../../obsidian-markdown/
 import { createMemoryStore } from "../memory-store.js"
 import { logger } from "../../../logger.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
+import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { stubLstatAliases } from "./helpers/stub-entry-identity.js"
 vi.mock("node:fs/promises", { spy: true })
 
@@ -1563,6 +1564,45 @@ describe("updateMemory auto-creation", () => {
       `${OPINIONS_MD}\n## Design preferences (newest first)\n- **2026-05-15**: Already suffixed\n`,
     )
   })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a second spelling of an existing memory file",
+    async () => {
+      const filesBefore = await readdir(join(vault, "About Me"))
+
+      await expect(
+        updateMemory(
+          { vaultPath: vault, file: "opinions", section: "Tools", entry: "Uses VS Code" },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error(
+          'EEXIST: a device that ignores letter case can\'t keep "About Me/opinions.md" apart from the existing "About Me/Opinions.md"; use that spelling, or a name that differs in more than letter case',
+        ),
+      )
+      expect(await readdir(join(vault, "About Me"))).toEqual(filesBefore)
+      expect(await readFile(join(vault, "About Me/Opinions.md"), "utf8")).toBe(OPINIONS_MD)
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses to create the memory folder beside another spelling of it",
+    async () => {
+      const otherVault = await mkdtemp(join(tmpdir(), "folder-case-"))
+      onTestFinished(() => rm(otherVault, { recursive: true }))
+      await mkdir(join(otherVault, "About me"))
+
+      await expect(
+        updateMemory(
+          { vaultPath: otherVault, file: "Opinions", section: "Tools", entry: "Uses VS Code" },
+          logger,
+        ),
+      ).rejects.toThrow(
+        new Error('cannot create memory folder "About Me": the vault already has "About me"'),
+      )
+      expect(await readdir(otherVault)).toEqual(["About me"])
+    },
+  )
 })
 
 describe("updateMemory near-duplicate section guard", () => {
@@ -3050,6 +3090,26 @@ describe("bootstrapMemoryDir", () => {
     )
     expect(totalEntries).toBe(0)
   })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "writes no templates beside another spelling of the memory folder",
+    async () => {
+      const otherVault = await mkdtemp(join(tmpdir(), "bootstrap-case-"))
+      onTestFinished(() => rm(otherVault, { recursive: true }))
+      await mkdir(join(otherVault, "About me"))
+      const warn = vi.spyOn(logger, "warn")
+      onTestFinished(() => warn.mockRestore())
+
+      await bootstrapMemoryDir({ vaultPath: otherVault }, logger)
+
+      expect(await readdir(otherVault)).toEqual(["About me"])
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(
+        "memory templates not written: the vault has the folder in another letter case",
+        { memoryDir: "About Me", existingFolder: "About me" },
+      )
+    },
+  )
 
   it("is a no-op when memory directory already exists", async () => {
     const contentBefore = await readFile(join(vault, "About Me/Principles.md"), "utf8")

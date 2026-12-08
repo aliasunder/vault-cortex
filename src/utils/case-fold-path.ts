@@ -24,3 +24,16 @@ export const caseFoldPath = (path: string): string => {
   // - The final NFC gives every key one form.
   return foldToFixedPoint(path.normalize("NFD")).normalize("NFC")
 }
+
+/** The dotless i, the one character caseFoldPath joins with another ("i") that
+ *  APFS keeps apart. */
+const DOTLESS_I = "ı"
+
+/** Folds a path so that two names with equal results are one entry on a Mac's
+ *  disk (APFS, ignoring letter case). It is caseFoldPath with "ı" kept as it is.
+ *  Use it to refuse or classify a name, where joining too much would reject
+ *  two names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits
+ *  locks and protected folders, where joining too much is the safe side. */
+export const foldPathAsMacDisk = (path: string): string => {
+  return path.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
+}

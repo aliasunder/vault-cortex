@@ -1,5 +1,4 @@
-import { mkdir } from "node:fs/promises"
-import { dirname, posix } from "node:path"
+import { posix } from "node:path"
 import { getMeta, renderPageAsImage } from "unpdf"
 import type { PDFDocumentProxy } from "unpdf/pdfjs"
 import {
@@ -7,6 +6,7 @@ import {
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
+  createParentFolders,
   filterVaultPathsByGlob,
   resolveSafePath,
   resolveStoredPath,
@@ -508,9 +508,9 @@ const assertStoredPathWritable = (params: {
  * - content with a control character other than tab, LF or CR;
  * - `.canvas`, `.json` or `.base` content that would break its format.
  *
- * Inside the write lock it refuses a path that opens a hidden entry and what
- * assertStoredPathWritable refuses, creates any missing parent folders, then
- * refuses:
+ * Inside the write lock it refuses a path that opens a hidden entry, what
+ * assertStoredPathWritable refuses and a second spelling of an existing name,
+ * creates any missing parent folders, then refuses:
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -545,7 +545,7 @@ const writeAssetContent = async (
     // so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, content })
-    await mkdir(dirname(fullPath), { recursive: true })
+    await createParentFolders({ vaultPath: params.vaultPath, fullPath })
 
     const existingStats = await statOrNull(fullPath)
 

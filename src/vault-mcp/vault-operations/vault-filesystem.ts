@@ -57,9 +57,11 @@ import {
 import type { TrashOption } from "./trash-config.js"
 import {
   assertVisibleStoredPath,
+  findNewNameCollision,
   hiddenPathBlockedMessage,
   isSameEntry,
   readIdentityOrNull,
+  readStoredPath,
   readVisibleStoredPath,
 } from "./stored-path.js"
 import type { EntryIdentity, StoredPath } from "./stored-path.js"
@@ -388,6 +390,43 @@ export const pruneEmptyParents = async (
   }
 
   return pruneFrom(start, 0)
+}
+
+/** The serializing-lock key that every createParentFolders call for a vault
+ *  shares. It is an in-memory key for file-write-lock's map, and it spells a
+ *  hidden path no tool can open, so no entry's own lock uses it. */
+const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
+
+/** Refuses a path that would give an existing name a second spelling, before it
+ *  creates any folder. Obsidian Sync loses one of two names that differ only in
+ *  letter case: a device that ignores letter case saves both into one file and
+ *  uploads it over the first.
+ *  - The check and the folder creation share one lock per vault. "Notes/a.md"
+ *    and "notes/b.md" have separate file locks, so two calls could otherwise
+ *    both pass the check and create both folders.
+ *  - `ignoredSiblingName` is the name a rename takes away.
+ *  - The message takes a filesystem error's form, which the path tools'
+ *    "another filesystem error" entry covers. */
+export const createParentFolders = async (params: {
+  vaultPath: string
+  fullPath: string
+  ignoredSiblingName?: string | undefined
+}): Promise<void> => {
+  const { vaultPath, fullPath } = params
+  await withFileLock(newEntryLockKey(vaultPath), async () => {
+    const collision = await findNewNameCollision({
+      rootPath: vaultPath,
+      storedPath: await readStoredPath({ rootPath: vaultPath, fullPath }),
+      ignoredName: params.ignoredSiblingName,
+    })
+
+    if (collision) {
+      throw new Error(
+        `EEXIST: a device that ignores letter case can't keep "${collision.newPath}" apart from the existing "${collision.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+      )
+    }
+    await mkdir(dirname(fullPath), { recursive: true })
+  })
 }
 
 /** The temp file a save writes beside its target: a dot, a UUID and ".tmp".
@@ -818,9 +857,9 @@ const writeNote = async (
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
-    // The walk runs before mkdir, so a refused path creates no folders
+    // The hidden check runs first, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    await mkdir(dirname(fullPath), { recursive: true })
+    await createParentFolders({ vaultPath: params.vaultPath, fullPath })
 
     const existing = await readFileOrNull(fullPath)
 

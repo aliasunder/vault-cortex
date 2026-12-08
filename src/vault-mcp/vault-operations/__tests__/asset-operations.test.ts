@@ -19,6 +19,7 @@ import {
 import { assetOperations } from "../asset-operations.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
+import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 
 // Every vault-filesystem export becomes a pass-through spy: the read tests
 // stub vaultFs, and the write tests run on a real temporary vault.
@@ -1544,6 +1545,27 @@ describe("writeAssetContent — refusals before any file is written", () => {
       new Error('hidden path blocked: ".obsidian/app.json" targets a hidden file or folder'),
     )
     expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase).each([
+    { label: "without overwrite", overwrite: false },
+    { label: "with overwrite", overwrite: true },
+  ])("refuses a second spelling of an existing file $label", async ({ overwrite }) => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "Data.csv"), "first\n", "utf8")
+
+    await expect(
+      assetOperations.writeAssetContent(
+        { ...writeDefaults, vaultPath, path: "data.csv", content: "second\n", overwrite },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'EEXIST: a device that ignores letter case can\'t keep "data.csv" apart from the existing "Data.csv"; use that spelling, or a name that differs in more than letter case',
+      ),
+    )
+    expect(await readdir(vaultPath)).toEqual(["Data.csv"])
+    expect(await readFile(join(vaultPath, "Data.csv"), "utf8")).toBe("first\n")
   })
 })
 

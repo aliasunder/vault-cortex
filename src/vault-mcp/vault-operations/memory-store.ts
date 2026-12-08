@@ -2,7 +2,7 @@
 
 import { readFile, readdir, mkdir, access } from "node:fs/promises"
 import { constants, type Dirent } from "node:fs"
-import { join, basename, dirname, resolve } from "node:path"
+import { join, basename, resolve } from "node:path"
 import {
   joinNoteKeepingBlock,
   parseNoteSkippingUnreadableBlock,
@@ -12,8 +12,9 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile } from "./vault-filesystem.js"
-import { readStoredPath } from "./stored-path.js"
+import { atomicWriteFile, createParentFolders } from "./vault-filesystem.js"
+import { findNewNameCollision, readStoredPath } from "./stored-path.js"
+import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -485,6 +486,16 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     return filePath
   }
 
+  /** The folder the vault already has in place of a missing memory folder,
+   *  when the two names differ only in letter case. */
+  const findMemoryFolderCollision = async (vaultPath: string): Promise<NewNameCollision | null> => {
+    const storedPath = await readStoredPath({
+      rootPath: vaultPath,
+      fullPath: join(vaultPath, memoryDir),
+    })
+    return findNewNameCollision({ rootPath: vaultPath, storedPath })
+  }
+
   type MemoryTemplateSpec = {
     fileName: string
     title: string
@@ -900,8 +911,19 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
           )
         }
 
+        const folderCollision = await findMemoryFolderCollision(params.vaultPath)
+
+        // Checked apart from createParentFolders, whose message tells the
+        // caller to use the other spelling. The caller cannot name the folder,
+        // which is a server setting.
+        if (folderCollision) {
+          throw new Error(
+            `cannot create memory folder "${memoryDir}": the vault already has "${folderCollision.existingPath}"`,
+          )
+        }
+
         try {
-          await mkdir(dirname(filePath), { recursive: true })
+          await createParentFolders({ vaultPath: params.vaultPath, fullPath: filePath })
         } catch (error) {
           // The folder is server configuration (MEMORY_DIR), so anything in
           // its way is the vault owner's to fix, not the caller's. mkdir
@@ -1196,6 +1218,18 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       return
     } catch (err) {
       if (!isErrnoException(err, "ENOENT")) throw err
+    }
+
+    const folderCollision = await findMemoryFolderCollision(params.vaultPath)
+
+    // The templates would land in a second spelling of a folder the vault has,
+    // and Obsidian Sync would save them over that folder's same-named notes.
+    if (folderCollision) {
+      logger.warn("memory templates not written: the vault has the folder in another letter case", {
+        memoryDir,
+        existingFolder: folderCollision.existingPath,
+      })
+      return
     }
     await mkdir(dirPath, { recursive: true })
     const created = DateTime.now().toISO()

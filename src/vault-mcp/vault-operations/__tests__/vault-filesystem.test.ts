@@ -36,6 +36,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
+  createParentFolders,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -57,6 +58,7 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../../obsidian-markdown/frontmatter.js"
 import { logger } from "../../../logger.js"
+import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 
 const {
   readNote,
@@ -169,6 +171,13 @@ const linkTargetExistsError = (params: { tmpPath: string; target: string }): Err
     path: params.tmpPath,
     dest: params.target,
   })
+}
+
+/** The refusal of a name that differs from an existing one only in letter case. */
+const secondSpellingError = (params: { newPath: string; existingPath: string }): Error => {
+  return new Error(
+    `EEXIST: a device that ignores letter case can't keep "${params.newPath}" apart from the existing "${params.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+  )
 }
 
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
@@ -1416,6 +1425,76 @@ describe("writeNote", () => {
         "body contains a control character (U+0000 at position 5) — control characters other than tab, LF, and CR are not allowed",
       ),
     )
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase).each([
+    { label: "without overwrite", overwrite: false },
+    { label: "with overwrite", overwrite: true },
+  ])("refuses a second spelling of an existing note $label", async ({ overwrite }) => {
+    await writeFile(join(vault, "Findings.md"), "first\n", "utf8")
+
+    await expect(
+      writeNote({ vaultPath: vault, path: "findings.md", body: "second\n", overwrite }, logger),
+    ).rejects.toThrow(secondSpellingError({ newPath: "findings.md", existingPath: "Findings.md" }))
+    expect(await readdir(vault)).toEqual(["Findings.md"])
+    expect(await readFile(join(vault, "Findings.md"), "utf8")).toBe("first\n")
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a note in a second spelling of a folder and creates no folder",
+    async () => {
+      await mkdir(join(vault, "Projects"))
+
+      await expect(
+        writeNote({ vaultPath: vault, path: "projects/Sub/plan.md", body: "plan\n" }, logger),
+      ).rejects.toThrow(secondSpellingError({ newPath: "projects", existingPath: "Projects" }))
+      expect(await readdir(vault)).toEqual(["Projects"])
+    },
+  )
+})
+
+describe("createParentFolders", () => {
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "creates one folder when two calls ask for two spellings at once",
+    async () => {
+      const outcomes = await Promise.allSettled([
+        createParentFolders({ vaultPath: vault, fullPath: join(vault, "Notes/a.md") }),
+        createParentFolders({ vaultPath: vault, fullPath: join(vault, "notes/b.md") }),
+      ])
+
+      expect(outcomes).toEqual([
+        { status: "fulfilled", value: undefined },
+        {
+          status: "rejected",
+          reason: secondSpellingError({ newPath: "notes", existingPath: "Notes" }),
+        },
+      ])
+      expect(await readdir(vault)).toEqual(["Notes"])
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "allows a second spelling of the sibling it is told to ignore",
+    async () => {
+      await writeFile(join(vault, "Plan.md"), "plan\n", "utf8")
+
+      await expect(
+        createParentFolders({
+          vaultPath: vault,
+          fullPath: join(vault, "plan.md"),
+          ignoredSiblingName: "Plan.md",
+        }),
+      ).resolves.toBeUndefined()
+    },
+  )
+
+  it("leaves a path whose names all exist alone", async () => {
+    await mkdir(join(vault, "Notes"))
+    await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
+
+    await createParentFolders({ vaultPath: vault, fullPath: join(vault, "Notes/plan.md") })
+
+    expect(await readdir(vault, { recursive: true })).toEqual(["Notes", "Notes/plan.md"])
   })
 })
 

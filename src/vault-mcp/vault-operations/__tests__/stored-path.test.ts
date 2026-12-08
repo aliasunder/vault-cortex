@@ -6,7 +6,7 @@ import { join } from "node:path"
 // Pass-through spies, so a test can stub the identity and listing reads the
 // walk makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
-import { readStoredPath, readVisibleStoredPath } from "../stored-path.js"
+import { findNewNameCollision, readStoredPath, readVisibleStoredPath } from "../stored-path.js"
 import type { EntryIdentity } from "../stored-path.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
@@ -268,6 +268,88 @@ describe("readVisibleStoredPath", () => {
         await readIdentity(join(notesFolder, "note.md")),
       ],
     })
+  })
+})
+
+// Each test hands over a walk that found the new name missing, so it also runs
+// on a disk that would open the other spelling.
+describe("findNewNameCollision", () => {
+  it("finds the existing file a new file name collides with", async () => {
+    const vault = await createVault({ "Notes/Findings.md": "findings" })
+    const storedPath = {
+      names: ["Notes", "findings.md"],
+      identities: [await readIdentity(join(vault, "Notes"))],
+    }
+
+    expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
+      newPath: "Notes/findings.md",
+      existingPath: "Notes/Findings.md",
+    })
+  })
+
+  it("reports the colliding folder, not the path below it", async () => {
+    const vault = await createVault({ "Assets/photo.png": "photo" })
+    const storedPath = { names: ["assets", "2026", "photo.png"], identities: [] }
+
+    expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
+      newPath: "assets",
+      existingPath: "Assets",
+    })
+  })
+
+  it("finds nothing beside names that differ in more than letter case", async () => {
+    const vault = await createVault({ "Plan.md": "plan", "Sınır.md": "border" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: { names: ["Sinir.md"], identities: [] },
+      }),
+    ).toBeNull()
+  })
+
+  it("finds nothing when every name in the path exists", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+    stubFolderListing({ folderPath: vault, listedNames: ["plan.md", "Plan.md"] })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: {
+          names: ["Plan.md"],
+          identities: [await readIdentity(join(vault, "Plan.md"))],
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it("skips the ignored name and still finds a third spelling", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+    const storedPath = { names: ["plan.md"], identities: [] }
+
+    stubFolderListing({ folderPath: vault, listedNames: ["Plan.md"] })
+    expect(
+      await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
+    ).toBeNull()
+
+    stubFolderListing({ folderPath: vault, listedNames: ["Plan.md", "PLAN.md"] })
+    expect(
+      await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
+    ).toEqual({ newPath: "plan.md", existingPath: "PLAN.md" })
+  })
+
+  it("finds nothing below a file, so the write fails with its own error", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: {
+          names: ["Plan.md", "note.md"],
+          identities: [await readIdentity(join(vault, "Plan.md"))],
+        },
+      }),
+    ).toBeNull()
   })
 })
 

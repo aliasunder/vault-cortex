@@ -1,5 +1,32 @@
 import { describe, it, expect } from "vitest"
-import { caseFoldPath } from "../case-fold-path.js"
+import { caseFoldPath, foldPathAsMacDisk } from "../case-fold-path.js"
+
+// Each expectation is what macOS did on APFS: one name of the pair was written
+// and the other one opened.
+describe("foldPathAsMacDisk", () => {
+  it.each([
+    { label: "ASCII letter case", first: "Findings.md", second: "findings.md" },
+    { label: "sharp s and ss", first: "Maße.md", second: "Masse.md" },
+    { label: "a ligature and its letters", first: "ﬁnal.md", second: "final.md" },
+    { label: "final and medial sigma", first: "Οδος.md", second: "ΟΔΟΣ.md" },
+    { label: "long s and s", first: "ſpec.md", second: "spec.md" },
+    { label: "composed and decomposed accents", first: "Café.md", second: "Café.md" },
+  ])("folds $label to one name", ({ first, second }) => {
+    expect(foldPathAsMacDisk(first)).toBe(foldPathAsMacDisk(second))
+  })
+
+  it.each([
+    { label: "dotless i and i", first: "Sınır.md", second: "Sinir.md" },
+    { label: "dotted capital I and i", first: "İzmir.md", second: "izmir.md" },
+    { label: "different names", first: "Plan.md", second: "Plans.md" },
+  ])("keeps $label apart", ({ first, second }) => {
+    expect(foldPathAsMacDisk(first)).not.toBe(foldPathAsMacDisk(second))
+  })
+
+  it("folds the letters around a dotless i", () => {
+    expect(foldPathAsMacDisk("SıNıR.md")).toBe("sınır.md")
+  })
+})
 
 describe("caseFoldPath", () => {
   it("folds ASCII case", () => {
