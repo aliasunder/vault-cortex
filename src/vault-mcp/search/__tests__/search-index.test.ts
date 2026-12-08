@@ -1457,7 +1457,7 @@ describe("upsertNote atomicity", () => {
         }),
         logger,
       )
-    }).toThrow(taskInsertPoison.message)
+    }).toThrow(new Error(taskInsertPoison.message))
     taskInsertPoison.disarm()
 
     expect(atomicIndex.recentNotes({}, logger)).toEqual([versionAMetadata()])
@@ -1503,7 +1503,7 @@ describe("upsertNote atomicity", () => {
         }),
         logger,
       )
-    }).toThrow(linkInsertPoison.message)
+    }).toThrow(new Error(linkInsertPoison.message))
     linkInsertPoison.disarm()
 
     expect(atomicIndex.recentNotes({}, logger)).toEqual([versionAMetadata()])
@@ -1547,7 +1547,7 @@ describe("upsertNote atomicity", () => {
         }),
         logger,
       )
-    }).toThrow(taskInsertPoison.message)
+    }).toThrow(new Error(taskInsertPoison.message))
     taskInsertPoison.disarm()
 
     const controlMetadata: NoteMetadata = {
@@ -1663,7 +1663,9 @@ describe("removeNote atomicity", () => {
     )
 
     taskDeletePoison.arm()
-    expect(() => atomicIndex.removeNote("atomic/target.md")).toThrow(taskDeletePoison.message)
+    expect(() => atomicIndex.removeNote("atomic/target.md")).toThrow(
+      new Error(taskDeletePoison.message),
+    )
     taskDeletePoison.disarm()
 
     expect(atomicIndex.recentNotes({}, logger)).toEqual([versionAMetadata()])
@@ -7123,7 +7125,7 @@ describe("findOrphans", () => {
     expect(queryIndex.findOrphans({ excludeFolders: largestAccepted }, logger)).toEqual([])
     expect(() => {
       queryIndex.findOrphans({ excludeFolders: oneTooMany }, logger)
-    }).toThrow("too many excluded folders")
+    }).toThrow(new Error("too many excluded folders"))
   })
 
   it("propagates unrelated SQLite query failures unchanged", () => {
@@ -10296,7 +10298,7 @@ It has multiple sentences to verify chunking works correctly.
           { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
           logger,
         ),
-      ).rejects.toThrow("embedding failed")
+      ).rejects.toThrow(new Error("embedding failed"))
     })
   })
 
@@ -13843,7 +13845,7 @@ describe("committed embedding source versions", () => {
       const sourceVersion = fixture.upsert(originalContent)
       poison.arm()
       expect(() => fixture.upsert("Replacement body.\n\n- [ ] trigger task")).toThrow(
-        poison.message,
+        new Error(poison.message),
       )
       poison.disarm()
 
@@ -13868,7 +13870,7 @@ describe("committed embedding source versions", () => {
       const content = "Original retained source."
       const sourceVersion = fixture.upsert(content)
       poison.arm()
-      expect(fixture.remove).toThrow(poison.message)
+      expect(fixture.remove).toThrow(new Error(poison.message))
       poison.disarm()
 
       await fixture.embed(content, sourceVersion)
@@ -14022,7 +14024,7 @@ describe("committed embedding source versions", () => {
         },
         logger,
       ),
-    ).rejects.toThrow(poison.message)
+    ).rejects.toThrow(new Error(poison.message))
     expect(debugSpy).toHaveBeenCalledWith("indexed note", {
       path: "new.md",
       bytes: 31,

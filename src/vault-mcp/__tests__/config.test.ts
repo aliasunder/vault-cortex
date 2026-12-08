@@ -5,6 +5,9 @@ import { logger } from "../../logger.js"
 
 const EMPTY_ENV: Record<string, string | undefined> = {}
 
+// How env-var ends its message when it refuses a value for an on/off setting.
+const BOOLEAN_REQUIREMENT = 'should be either "true", "false", "TRUE", "FALSE", 1, or 0'
+
 describe("loadConfig", () => {
   describe("defaults", () => {
     it("memoryDir defaults to About Me", () => {
@@ -249,43 +252,43 @@ describe("loadConfig", () => {
 
     it("rejects raw path traversal", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "../YYYY" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not contain path traversal (..)',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not contain path traversal (..)'),
       )
     })
 
     it("rejects a format that renders to path traversal ([.][.])", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "[.][.]" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not contain path traversal (..)',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not contain path traversal (..)'),
       )
     })
 
     it("rejects a leading path separator", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "/YYYY-MM-DD" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not start with a path separator',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not start with a path separator'),
       )
     })
 
     it("rejects a format that renders to a leading path separator ([/]YYYY)", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "[/]YYYY" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not start with a path separator',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not start with a path separator'),
       )
     })
 
     it("rejects a trailing path separator", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "YYYY/MM/DD/" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not end with a path separator',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not end with a path separator'),
       )
     })
 
     it("rejects a format that renders to a trailing path separator (YYYY[/])", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "YYYY[/]" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" must not end with a path separator',
+        new Error('env-var: "DAILY_NOTES_FORMAT" must not end with a path separator'),
       )
     })
 
     it("rejects a format that renders to an empty filename", () => {
       expect(() => loadConfig({ DAILY_NOTES_FORMAT: "[ ]" })).toThrow(
-        'env-var: "DAILY_NOTES_FORMAT" renders to an empty filename',
+        new Error('env-var: "DAILY_NOTES_FORMAT" renders to an empty filename'),
       )
     })
 
@@ -295,7 +298,9 @@ describe("loadConfig", () => {
       const config = loadConfig({ DAILY_NOTES_FORMAT: "MMMM Do, YYYY" })
       expect(config.dailyNotesFormat).toBe("MMMM Do, YYYY")
       expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("unsupported token(s): Do"))
+      expect(warnSpy).toHaveBeenCalledWith(
+        "DAILY_NOTES_FORMAT contains unsupported token(s): Do — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
+      )
     })
 
     it("accepts a dd format and warns about unsupported token", () => {
@@ -304,7 +309,9 @@ describe("loadConfig", () => {
       const config = loadConfig({ DAILY_NOTES_FORMAT: "YYYY-MM-DD dd" })
       expect(config.dailyNotesFormat).toBe("YYYY-MM-DD dd")
       expect(warnSpy).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("unsupported token(s): dd"))
+      expect(warnSpy).toHaveBeenCalledWith(
+        "DAILY_NOTES_FORMAT contains unsupported token(s): dd — daily note lookups will fail; vault_get_daily_note will return an error until the format is changed",
+      )
     })
   })
 
@@ -437,7 +444,9 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-boolean value (fails fast at startup)", () => {
-      expect(() => loadConfig({ WINDOWS_MODE: "yes" })).toThrow(/WINDOWS_MODE/)
+      expect(() => loadConfig({ WINDOWS_MODE: "yes" })).toThrow(
+        new EnvVarError(`"WINDOWS_MODE" ${BOOLEAN_REQUIREMENT}`),
+      )
     })
   })
 
@@ -479,7 +488,9 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-boolean value", () => {
-      expect(() => loadConfig({ EMBEDDING_ENABLED: "yes" })).toThrow(/EMBEDDING_ENABLED/)
+      expect(() => loadConfig({ EMBEDDING_ENABLED: "yes" })).toThrow(
+        new EnvVarError(`"EMBEDDING_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
     })
   })
 
@@ -598,7 +609,9 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-boolean value", () => {
-      expect(() => loadConfig({ MEMORY_ENABLED: "yes" })).toThrow(/MEMORY_ENABLED/)
+      expect(() => loadConfig({ MEMORY_ENABLED: "yes" })).toThrow(
+        new EnvVarError(`"MEMORY_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
     })
 
     it("still parses MEMORY_DIR when disabled", () => {
@@ -628,7 +641,9 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-boolean value", () => {
-      expect(() => loadConfig({ FILE_TOOLS_ENABLED: "yes" })).toThrow(/FILE_TOOLS_ENABLED/)
+      expect(() => loadConfig({ FILE_TOOLS_ENABLED: "yes" })).toThrow(
+        new EnvVarError(`"FILE_TOOLS_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
     })
 
     it("still parses MAX_FILE_BYTES when disabled", () => {
@@ -667,7 +682,9 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-boolean value", () => {
-      expect(() => loadConfig({ READONLY_MODE: "yes" })).toThrow(/READONLY_MODE/)
+      expect(() => loadConfig({ READONLY_MODE: "yes" })).toThrow(
+        new EnvVarError(`"READONLY_MODE" ${BOOLEAN_REQUIREMENT}`),
+      )
     })
 
     it("composes with MEMORY_ENABLED — both flags parse independently", () => {
@@ -721,7 +738,7 @@ describe("loadConfig", () => {
 
     it("rejects an unknown tool name, naming the offender", () => {
       expect(() => loadConfig({ DISABLED_TOOLS: "vault_wrote_note" })).toThrow(
-        'env-var: "DISABLED_TOOLS" contains an unknown tool name: "vault_wrote_note"',
+        new Error('env-var: "DISABLED_TOOLS" contains an unknown tool name: "vault_wrote_note"'),
       )
     })
 
@@ -730,7 +747,7 @@ describe("loadConfig", () => {
         loadConfig({
           DISABLED_TOOLS: "vault_write_note,not_a_tool,vault_delete_note",
         }),
-      ).toThrow('env-var: "DISABLED_TOOLS" contains an unknown tool name: "not_a_tool"')
+      ).toThrow(new Error('env-var: "DISABLED_TOOLS" contains an unknown tool name: "not_a_tool"'))
     })
   })
 
@@ -746,11 +763,17 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ MAX_FILE_BYTES: "abc" })).toThrow(/MAX_FILE_BYTES/)
+      expect(() => loadConfig({ MAX_FILE_BYTES: "abc" })).toThrow(
+        new EnvVarError('"MAX_FILE_BYTES" should be a valid integer'),
+      )
     })
 
-    it.each(["0", "-1", "1.5"])("rejects non-positive-integer %s", (value) => {
-      expect(() => loadConfig({ MAX_FILE_BYTES: value })).toThrow(/MAX_FILE_BYTES/)
+    it.each([
+      { value: "0", error: new Error('env-var: "MAX_FILE_BYTES" must be greater than 0') },
+      { value: "-1", error: new EnvVarError('"MAX_FILE_BYTES" should be a positive integer') },
+      { value: "1.5", error: new EnvVarError('"MAX_FILE_BYTES" should be a valid integer') },
+    ])("rejects non-positive-integer $value", ({ value, error }) => {
+      expect(() => loadConfig({ MAX_FILE_BYTES: value })).toThrow(error)
     })
   })
 
@@ -766,11 +789,23 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ MAX_IMAGE_OUTPUT_BYTES: "nope" })).toThrow(/MAX_IMAGE_OUTPUT_BYTES/)
+      expect(() => loadConfig({ MAX_IMAGE_OUTPUT_BYTES: "nope" })).toThrow(
+        new EnvVarError('"MAX_IMAGE_OUTPUT_BYTES" should be a valid integer'),
+      )
     })
 
-    it.each(["0", "-1", "1.5"])("rejects non-positive-integer %s", (value) => {
-      expect(() => loadConfig({ MAX_IMAGE_OUTPUT_BYTES: value })).toThrow(/MAX_IMAGE_OUTPUT_BYTES/)
+    it.each([
+      { value: "0", error: new Error('env-var: "MAX_IMAGE_OUTPUT_BYTES" must be greater than 0') },
+      {
+        value: "-1",
+        error: new EnvVarError('"MAX_IMAGE_OUTPUT_BYTES" should be a positive integer'),
+      },
+      {
+        value: "1.5",
+        error: new EnvVarError('"MAX_IMAGE_OUTPUT_BYTES" should be a valid integer'),
+      },
+    ])("rejects non-positive-integer $value", ({ value, error }) => {
+      expect(() => loadConfig({ MAX_IMAGE_OUTPUT_BYTES: value })).toThrow(error)
     })
   })
 
@@ -786,11 +821,20 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ MAX_PDF_RENDER_PAGES: "abc" })).toThrow(/MAX_PDF_RENDER_PAGES/)
+      expect(() => loadConfig({ MAX_PDF_RENDER_PAGES: "abc" })).toThrow(
+        new EnvVarError('"MAX_PDF_RENDER_PAGES" should be a valid integer'),
+      )
     })
 
-    it.each(["0", "-1", "1.5"])("rejects non-positive-integer %s", (value) => {
-      expect(() => loadConfig({ MAX_PDF_RENDER_PAGES: value })).toThrow(/MAX_PDF_RENDER_PAGES/)
+    it.each([
+      { value: "0", error: new Error('env-var: "MAX_PDF_RENDER_PAGES" must be greater than 0') },
+      {
+        value: "-1",
+        error: new EnvVarError('"MAX_PDF_RENDER_PAGES" should be a positive integer'),
+      },
+      { value: "1.5", error: new EnvVarError('"MAX_PDF_RENDER_PAGES" should be a valid integer') },
+    ])("rejects non-positive-integer $value", ({ value, error }) => {
+      expect(() => loadConfig({ MAX_PDF_RENDER_PAGES: value })).toThrow(error)
     })
   })
 
@@ -811,11 +855,20 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ TRASH_RETENTION_DAYS: "soon" })).toThrow(/TRASH_RETENTION_DAYS/)
+      expect(() => loadConfig({ TRASH_RETENTION_DAYS: "soon" })).toThrow(
+        new EnvVarError('"TRASH_RETENTION_DAYS" should be a valid integer'),
+      )
     })
 
-    it.each(["0", "-1", "1.5"])("rejects non-positive-integer %s", (value) => {
-      expect(() => loadConfig({ TRASH_RETENTION_DAYS: value })).toThrow(/TRASH_RETENTION_DAYS/)
+    it.each([
+      { value: "0", error: new Error('env-var: "TRASH_RETENTION_DAYS" must be greater than 0') },
+      {
+        value: "-1",
+        error: new EnvVarError('"TRASH_RETENTION_DAYS" should be a positive integer'),
+      },
+      { value: "1.5", error: new EnvVarError('"TRASH_RETENTION_DAYS" should be a valid integer') },
+    ])("rejects non-positive-integer $value", ({ value, error }) => {
+      expect(() => loadConfig({ TRASH_RETENTION_DAYS: value })).toThrow(error)
     })
   })
 
@@ -831,11 +884,18 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ TRUST_PROXY_HOPS: "abc" })).toThrow(/TRUST_PROXY_HOPS/)
+      expect(() => loadConfig({ TRUST_PROXY_HOPS: "abc" })).toThrow(
+        new EnvVarError('"TRUST_PROXY_HOPS" should be a valid integer'),
+      )
     })
 
-    it.each(["-1", "1.5"])("rejects invalid hop count %s", (value) => {
-      expect(() => loadConfig({ TRUST_PROXY_HOPS: value })).toThrow(/TRUST_PROXY_HOPS/)
+    it.each([
+      { value: "-1", requirement: "should be a positive integer" },
+      { value: "1.5", requirement: "should be a valid integer" },
+    ])("rejects invalid hop count $value", ({ value, requirement }) => {
+      expect(() => loadConfig({ TRUST_PROXY_HOPS: value })).toThrow(
+        new EnvVarError(`"TRUST_PROXY_HOPS" ${requirement}`),
+      )
     })
   })
 
@@ -851,11 +911,18 @@ describe("loadConfig", () => {
     })
 
     it("rejects a non-integer value", () => {
-      expect(() => loadConfig({ TRUST_FORWARDED_HOPS: "abc" })).toThrow(/TRUST_FORWARDED_HOPS/)
+      expect(() => loadConfig({ TRUST_FORWARDED_HOPS: "abc" })).toThrow(
+        new EnvVarError('"TRUST_FORWARDED_HOPS" should be a valid integer'),
+      )
     })
 
-    it.each(["-1", "1.5"])("rejects hop count %s", (value) => {
-      expect(() => loadConfig({ TRUST_FORWARDED_HOPS: value })).toThrow(/TRUST_FORWARDED_HOPS/)
+    it.each([
+      { value: "-1", requirement: "should be a positive integer" },
+      { value: "1.5", requirement: "should be a valid integer" },
+    ])("rejects hop count $value", ({ value, requirement }) => {
+      expect(() => loadConfig({ TRUST_FORWARDED_HOPS: value })).toThrow(
+        new EnvVarError(`"TRUST_FORWARDED_HOPS" ${requirement}`),
+      )
     })
 
     it("warns when the removed TRUST_FORWARDED_HEADER is still set", () => {
