@@ -421,7 +421,7 @@ To find your stage: `cat .sst/stage` (after one-time setup).
 | `MCP_PORT_CIDRS`               | Optional. Who can reach port 8000 on the Lightsail firewall; `none` blocks direct access. See [MCP_PORT_CIDRS reference](#mcp_port_cidrs-reference).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `CUSTOM_DOMAIN`                | Optional. Custom domain for API Gateway (e.g. `mcp.example.com`) — see [Custom Domain](#custom-domain-optional). Set together with `CUSTOM_DOMAIN_CERT_ARN`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `CUSTOM_DOMAIN_CERT_ARN`       | Optional. ARN of an **Issued** ACM certificate (same region as the API) covering `CUSTOM_DOMAIN`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `CUSTOM_DOMAIN_TRUSTSTORE_URI` | Optional. Requires the `DISABLE_EXECUTE_API_ENDPOINT` Variable. S3 address of the certificate authority that signs your CDN's client certificate: the custom domain then refuses every client without one. Set it only after the CDN presents its certificate — see step 6 under [Custom Domain](#custom-domain-optional).                                                                                                                                                                                                                                                                                                                                                                                     |
+| `CUSTOM_DOMAIN_TRUSTSTORE_URI` | Optional. Requires the `DISABLE_EXECUTE_API_ENDPOINT` Variable. S3 address of the truststore, a PEM file with the certificate authority that signed your CDN's client certificate. The custom domain then refuses every client without a certificate from that authority. Set it only after the CDN presents its certificate — see step 6 under [Custom Domain](#custom-domain-optional).                                                                                                                                                                                                                                                                                                                      |
 
 Both halves come from the dedicated deploy keypair set up in [Prerequisites](#prerequisites). Generating a new keypair just for CI would cause SST to replace the Lightsail VM on the next deploy — that's why local and CI share the same key.
 
@@ -635,13 +635,13 @@ Together:
 
 > **Client-IP trust with ORIGIN_URL:** API Gateway reports the visitor only in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header and sends no `X-Forwarded-For`, so `TRUST_FORWARDED_HOPS` is what finds the visitor; `TRUST_PROXY_HOPS` only sets how many `X-Forwarded-For` hops feed the fallback client IP, used when `Forwarded` is ignored or absent. Pick the row that matches the instance:
 >
-> | What sits in front of the instance                                                              | `TRUST_PROXY_HOPS` | `TRUST_FORWARDED_HOPS` | Client IP is          |
-> | ----------------------------------------------------------------------------------------------- | ------------------ | ---------------------- | --------------------- |
-> | API Gateway directly (no `ORIGIN_URL`): port 8000 stays open to the gateway, and so to everyone | `0`                | `0`                    | the socket peer       |
-> | Gateway → tunnel/proxy that admits any client                                                   | `1`                | `0`                    | the gateway's address |
-> | Gateway → tunnel/proxy that admits only the gateway                                             | `1`                | `1`                    | the visitor           |
-> | Gateway → a frontend that cannot check headers (Tailscale Funnel)                               | `1`                | `0`                    | the gateway's address |
-> | A proxied Cloudflare record in front of the gateway's custom domain, with no way around it      | `1`                | `2`                    | the visitor           |
+> | What sits in front of the instance                                                                    | `TRUST_PROXY_HOPS` | `TRUST_FORWARDED_HOPS` | Client IP is          |
+> | ----------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- | --------------------- |
+> | API Gateway directly (no `ORIGIN_URL`): port 8000 stays open to the gateway, and so to everyone       | `0`                | `0`                    | the socket peer       |
+> | Gateway → tunnel/proxy that admits any client                                                         | `1`                | `0`                    | the gateway's address |
+> | Gateway → tunnel/proxy that admits only the gateway                                                   | `1`                | `1`                    | the visitor           |
+> | Gateway → a frontend that cannot check headers (Tailscale Funnel)                                     | `1`                | `0`                    | the gateway's address |
+> | Proxied Cloudflare record with no way around it → gateway → tunnel/proxy that admits only the gateway | `1`                | `2`                    | the visitor           |
 >
 > Where the client IP is the visitor, it comes from `Forwarded` and `TRUST_PROXY_HOPS` is not consulted. On the `0` rows the header is ignored and the client IP is what `TRUST_PROXY_HOPS` resolves: behind the gateway, the gateway's own address, because it sends no `X-Forwarded-For`; at `0`, the connection's own address. Without `ORIGIN_URL` the gateway reaches the instance through its public port, so the port stays open and anyone reaching it directly can write either header; the compose file therefore defaults both settings to `0`, and the client IP is the socket peer (the gateway, or a direct visitor), which nothing a client sends can change.
 >
@@ -649,9 +649,9 @@ Together:
 > - **Other frontends** (Caddy, nginx) can enforce the same check: `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true` makes the gateway send `CF-Access-Client-Id` / `CF-Access-Client-Secret` on every request, so reject requests without your two values (Caddy: a `header` matcher on `handle`; nginx: an `if` on `$http_cf_access_client_secret`).
 > - **`TRUST_PROXY_HOPS` counts the tunnel alone.** The tunnel appends the address that connected to it, so `1` reads that address. A higher count would read the element before it, which a client calling the tunnel hostname directly writes itself.
 > - **With `0`, every visitor shares one rate-limit bucket** (the gateway's address), but no visitor can pick their bucket — nothing a client sends changes it. Each OAuth endpoint allows five requests a minute per bucket, so five a minute from anyone to `/token` or `/authorize` blocks every client's token refresh or sign-in; a deployment that sees such traffic needs the hardening on this page.
-> - **`2` needs the CDN to be the only way in.** Cloudflare appends the visitor to `X-Forwarded-For` and the gateway lists the edge last, so the visitor is the element before it. A CDN that passes client headers through unchanged cannot use `2`. A request that skips the CDN has only the gateway's element, with any client-supplied `X-Forwarded-For` right before it, so `2` would read the client's value. Before setting `2`, close both ways around the CDN with steps 5 and 6 under [Custom Domain](#custom-domain-optional):
+> - **`2` needs the CDN to be the only way in.** Cloudflare appends the visitor to `X-Forwarded-For`. The gateway copies those entries into `Forwarded` and adds Cloudflare's own address last, so the visitor is the element before it. A CDN that passes client headers through unchanged cannot use `2`. A request that skips the CDN has only the gateway's element, with any client-supplied `X-Forwarded-For` right before it, so `2` would read the client's value. Before setting `2`, close both ways around the CDN with steps 5 and 6 under [Custom Domain](#custom-domain-optional):
 >   - the gateway's default `execute-api` hostname: `DISABLE_EXECUTE_API_ENDPOINT=true`
->   - the custom domain's regional endpoint, which serves any client that connects with the domain's name: `CUSTOM_DOMAIN_TRUSTSTORE_URI` makes it refuse clients without the CDN's certificate
+>   - the custom domain's target hostname, which serves any client that connects with the domain's name: `CUSTOM_DOMAIN_TRUSTSTORE_URI` makes it refuse clients without the CDN's client certificate
 
 #### Example: Cloudflare Tunnel
 
@@ -696,14 +696,14 @@ curl https://<subdomain>.<yourdomain>/healthz
 
 The tunnel hostname is a public HTTPS endpoint. Steps 5–7 restrict it to API Gateway with a [Cloudflare Access service token](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) _before_ the gateway routes through it: the gateway presents the token on every request and the tunnel hostname refuses everything else. Restricting it first means the container never trusts a `Forwarded` header that arrived through a tunnel anyone could reach, and nothing goes dark in between — clients keep using port 8000 until step 8.
 
-**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access → Service auth → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and copy the Client ID and Client Secret — the secret is shown once. Store both as SST secrets:
+**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access controls → Service credentials → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and copy the Client ID and Client Secret — the secret is shown once. Store both as SST secrets:
 
 ```bash
 npm run sst -- secret set OriginAccessClientId "<client-id>"
 npm run sst -- secret set OriginAccessClientSecret "<client-secret>"
 ```
 
-**6. Lock the tunnel hostname** in Zero Trust → Access → Applications → **Add an application** → Self-hosted:
+**6. Lock the tunnel hostname** in Zero Trust → Access controls → Applications → **Create new application** → Self-hosted and private:
 
 - Application domain: the tunnel hostname (`<subdomain>.<yourdomain>`)
 - Add a policy with Action **Service Auth**; under Include, choose Selector **Service Token** and pick the token from step 5
@@ -735,7 +735,7 @@ Keep the three settings in the file: a deploy without them routes the gateway ba
 # Direct access — should timeout (port blocked on firewall)
 curl --connect-timeout 5 http://<lightsailIp>:8000/healthz
 
-# API Gateway — 200 (routed through the locked tunnel with the service token)
+# API Gateway, or your custom domain — 200 (routed through the locked tunnel with the service token)
 curl https://<api-gateway-url>/healthz
 ```
 
@@ -747,7 +747,7 @@ curl https://<api-gateway-url>/healthz
 
 If one of these is already in the file, such as `TRUST_FORWARDED_HOPS=0` set while the tunnel was open, change that line instead of adding a second one.
 
-To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl https://<api-gateway-url>/healthz` returns `{"ok":true}`.
+To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl https://<api-gateway-url>/healthz` (or your custom domain) returns `{"ok":true}`.
 
 **Already running `ORIGIN_URL` with an open tunnel?** Until the lock exists, keep `TRUST_FORWARDED_HOPS=0` — the open tunnel hostname passes any client-written `Forwarded` header through unverified. To lock it:
 
@@ -855,13 +855,13 @@ curl https://mcp.example.com/healthz
 
 **4. Move clients to the custom domain.** A CI deploy with `CUSTOM_DOMAIN` set derives `PUBLIC_URL` from it (unless the `PUBLIC_URL` secret pins another value), so OAuth discovery metadata advertises the custom domain and every access token is minted for it. Access tokens are bound to that URL: a client still connected through the execute-api URL is rejected on its next request (its token names the old audience) and reconnects on the custom domain, where it consents once. To stage the cutover, set the `PUBLIC_URL` secret to the execute-api URL until the CNAME resolves, then clear it and redeploy. A laptop deploy follows the same rule — `npm run lightsail:up` resolves `PUBLIC_URL` identically and writes it into the instance `.env`, so the Lambda and Express stay in agreement; stage the cutover by setting `PUBLIC_URL` in `~/.config/vault-cortex/.env` instead of the secret (`npm run deploy` loads it into SST too), and re-run both `npm run deploy` and `npm run lightsail:up` when you clear it.
 
-**5. Close the default hostname (optional)** — once every client connects through the custom domain, set `DISABLE_EXECUTE_API_ENDPOINT=true` (a repo Variable for CI deploys, or on the command line) and redeploy. The gateway then answers only on the custom domain; a client still pointed at the execute-api URL gets a connection error until it is re-pointed.
+**5. Close the default hostname (optional)** — once every client connects through the custom domain, set `DISABLE_EXECUTE_API_ENDPOINT=true` in `~/.config/vault-cortex/.env` (a repo Variable for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). The gateway then answers only on the custom domain; a client still pointed at the execute-api URL gets a connection error until it is re-pointed.
 
-**6. Refuse clients that skip the CDN (optional)** — with a proxied Cloudflare record in front of the custom domain, the gateway still answers a client that connects to it directly. To make Cloudflare the only way in, give it a client certificate and have the gateway require one (mutual TLS). `TRUST_FORWARDED_HOPS=2` needs this step and step 5 (see the **Client-IP trust with ORIGIN_URL** callout under [Port 8000 Hardening](#port-8000-hardening-optional)).
+**6. Refuse clients that skip the CDN (optional)** — with a proxied Cloudflare record in front of the custom domain, the gateway still answers a client that connects to it directly. To make Cloudflare the only way in, give it a client certificate and have the gateway require one (mutual TLS). Close the default hostname (step 5) first: the deploy refuses to require a certificate while that hostname is open.
 
 Follow this order: a gateway that requires a certificate Cloudflare does not present yet locks every client out.
 
-1. Create a certificate authority and a client certificate that it signs. Both last 20 years:
+1. In a folder outside the repository, create a certificate authority and a client certificate that it signs. Both last 20 years:
 
    ```bash
    openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7300 \
@@ -877,19 +877,22 @@ Follow this order: a gateway that requires a certificate Cloudflare does not pre
      -sha256 -days 7300 -extfile client.ext -out client.pem
    ```
 
-   Anyone who holds `ca.key` or `client.key` can get past the lock, so keep both private.
+   Anyone who holds `ca.key` or `client.key` can reach the gateway without Cloudflare. Delete `ca.key` now and `client.key` after step 2; no later step uses them.
 
-2. In the Cloudflare dashboard, check that the domain's SSL/TLS encryption mode is **Full** or **Full (strict)**. Then open SSL/TLS → Origin Server → Authenticated Origin Pulls, and under **Per-hostname** upload `client.pem` and `client.key` and associate them with `mcp.example.com` ([Cloudflare's guide](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/per-hostname/)).
+2. In the Cloudflare dashboard, have Cloudflare present the client certificate to the gateway:
+   - Check that the domain's SSL/TLS encryption mode is **Full** or **Full (strict)**. Cloudflare presents no certificate in the other modes.
+   - Open SSL/TLS → Origin Server → Authenticated Origin Pulls. Under **Per-hostname**, upload `client.pem` and `client.key` and associate them with `mcp.example.com` ([Cloudflare's guide](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/per-hostname/)). The other switches on that page can stay off.
+   - Wait until Cloudflare shows the certificate as active.
 
-3. Upload the authority to an S3 bucket in the gateway's AWS account. The credentials you deploy with need read access to it:
+3. Upload the authority to a private S3 bucket in the gateway's AWS account (`aws s3 mb s3://<bucket>` creates one). The credentials you deploy with need read access to it:
 
    ```bash
    aws s3 cp ca.pem s3://<bucket>/mcp-client-ca.pem
    ```
 
-4. Add `CUSTOM_DOMAIN_TRUSTSTORE_URI=s3://<bucket>/mcp-client-ca.pem` to `~/.config/vault-cortex/.env` (a repo secret for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). Every client gets 403 for about three minutes while API Gateway applies the change.
+4. Add `CUSTOM_DOMAIN_TRUSTSTORE_URI=s3://<bucket>/mcp-client-ca.pem` to `~/.config/vault-cortex/.env` (a repo secret for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). The deploy waits while API Gateway applies the change, and every client gets 403 for about three minutes of that time.
 
-5. Verify both routes. The `aws` command under **Point DNS at the gateway** prints the gateway's target hostname:
+5. Once the deploy has finished, verify both routes. The `aws` command under **Point DNS at the gateway** prints the gateway's target hostname:
 
    ```bash
    # Through Cloudflare — {"ok":true}
@@ -899,12 +902,16 @@ Follow this order: a gateway that requires a certificate Cloudflare does not pre
    curl --connect-to mcp.example.com:443:<target-hostname>:443 https://mcp.example.com/healthz
    ```
 
-While the lock is on:
+   If the request through Cloudflare fails, Cloudflare is not presenting a certificate the gateway trusts. Check the encryption mode, the certificate's status and its hostname from step 2, or stop requiring the certificate as described below.
 
-- **Keep the setting everywhere you deploy from:** the file for laptop deploys, the repo secret for CI. A deploy without it lets every client in again.
+6. If the instance is behind a tunnel or proxy that admits only the gateway, set `TRUST_FORWARDED_HOPS=2` and redeploy the instance (step 10 of [Port 8000 Hardening](#port-8000-hardening-optional)), so that the server sees each visitor's own address.
+
+While the gateway requires the certificate:
+
+- **Keep `CUSTOM_DOMAIN_TRUSTSTORE_URI` everywhere you deploy from:** the file for laptop deploys, the repo secret for CI. A deploy without it lets every client in again.
 - **Keep the DNS record proxied and the hostname associated.** A DNS-only record, or a removed association, locks every client out.
-- **To replace a leaked key,** repeat steps 1 to 4 with a new file name in S3, because the gateway reads the file only when the setting changes. Clients are locked out from step 2 until step 4 finishes.
-- **To undo the lock,** first set `TRUST_FORWARDED_HOPS` back to `1` if it is `2` and redeploy the instance. Then remove the setting from the same places and redeploy the gateway.
+- **To replace a leaked key,** repeat steps 1 to 4, new authority included, because the gateway accepts every certificate the old one signed. Give the S3 file a new name: the gateway reads the file only when the setting changes. Clients are locked out from step 2 until step 4 finishes.
+- **To stop requiring the certificate,** first set `TRUST_FORWARDED_HOPS` back to `1` if it is `2` and redeploy the instance, because `2` is safe only while Cloudflare is the only way in. Then remove `CUSTOM_DOMAIN_TRUSTSTORE_URI` from the same places and redeploy the gateway.
 
 ---
 

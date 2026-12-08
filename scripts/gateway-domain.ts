@@ -10,14 +10,13 @@ type GatewayDomain = {
   domain: { name: string; dns: false; cert: string } | undefined
   /** True stops the gateway answering on its default execute-api hostname. */
   disableExecuteApiEndpoint: boolean
-  /** Set, the custom domain refuses clients without a certificate that the S3 file's authorities signed. */
+  /** When set, the custom domain requires a client certificate signed by an authority in the truststore, a PEM file in S3. */
   mutualTlsAuthentication: { truststoreUri: string } | undefined
 }
 
 /**
- * Throws on a combination that would leave clients without a hostname to use,
- * or leave one open that the settings mean to lock. CI passes an unset secret
- * or Variable as "", which counts as unset here.
+ * Throws when a setting is on without the one it requires. CI passes an unset
+ * repo secret or Variable as "", which counts as unset here.
  */
 export const resolveGatewayDomain = ({
   customDomain,
@@ -37,7 +36,7 @@ export const resolveGatewayDomain = ({
     throw new Error(
       "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — " +
         "the default execute-api hostname would still accept clients without a " +
-        "certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI first.",
+        "certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI as well.",
     )
   }
 

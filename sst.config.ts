@@ -83,8 +83,9 @@ export default $config({
       Boolean(originUrl) &&
       env("ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED").asString()?.toLowerCase() === "true"
 
-    // Optional custom domain on API Gateway (e.g. mcp.example.com), replacing
-    // the auto-generated execute-api URL. DNS stays external (any provider):
+    // Optional custom domain on API Gateway (e.g. mcp.example.com). The
+    // auto-generated execute-api URL keeps answering beside it unless
+    // DISABLE_EXECUTE_API_ENDPOINT closes it. DNS stays external (any provider):
     // SST only creates the API Gateway domain + mapping from an existing
     // ACM cert — after deploy, point a CNAME from the domain to the
     // gateway's target hostname (see DEPLOY.md § Custom Domain for the
@@ -96,10 +97,10 @@ export default $config({
     // DISABLE_EXECUTE_API_ENDPOINT=true: the gateway stops answering on its
     // default execute-api hostname, so clients must use the custom domain.
     //
-    // CUSTOM_DOMAIN_TRUSTSTORE_URI: the custom domain accepts only clients with
-    // a certificate that an authority in this S3 file signed. A CDN that holds
-    // such a certificate is then the only way in (DEPLOY.md § Custom Domain,
-    // step 6).
+    // CUSTOM_DOMAIN_TRUSTSTORE_URI: the custom domain requires a client
+    // certificate signed by an authority in this S3 file. With both set, a CDN
+    // that holds such a certificate is the only way in (DEPLOY.md § Custom
+    // Domain, step 6).
     const gatewayDomain = resolveGatewayDomain({
       customDomain,
       customDomainCertArn,
@@ -334,12 +335,7 @@ export default $config({
       { deleteBeforeReplace: true },
     )
 
-    // Stage throttle: 20 req/sec, 40 burst. GOTCHA: throttlingRateLimit
-    // and throttlingBurstLimit must BOTH be set — partial config is
-    // interpreted as 0 and rejects all traffic (pulumi/pulumi-aws#2363).
     const api = new sst.aws.ApiGatewayV2("VaultCortexApi", {
-      // The default execute-api endpoint stays active beside the custom domain
-      // unless DISABLE_EXECUTE_API_ENDPOINT closes it.
       domain: gatewayDomain.domain,
       // CloudWatch retention for the gateway access log (the authorizer's
       // log group below matches). SST defaults to 1 month, which caps how
@@ -347,8 +343,12 @@ export default $config({
       accessLog: { retention: "1 year" },
       transform: {
         api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },
+        // Undefined removes the certificate requirement from a live domain.
         domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },
         stage: {
+          // Stage throttle: 20 req/sec, 40 burst. GOTCHA: throttlingRateLimit
+          // and throttlingBurstLimit must BOTH be set — partial config is
+          // interpreted as 0 and rejects all traffic (pulumi/pulumi-aws#2363).
           defaultRouteSettings: {
             throttlingRateLimit: 20,
             throttlingBurstLimit: 40,
