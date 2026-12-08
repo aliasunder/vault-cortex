@@ -572,7 +572,8 @@ The rest are the author's responsibility at write time.
   repeated text. A one-expression SDK or Zod wrapper stays inline; a
   parameter a function only forwards is a wrong seam (compile config into
   a closure); files that only import each other need an independent
-  consumer. A helper copied into a second file is real duplication, so
+  consumer.
+- A helper copied into a second file is real duplication, so
   before pushing, search for the body of each helper the PR adds.
 - Plain values over thunks: when every caller passes
   `() => alreadyComputed`, accept the value.
@@ -845,10 +846,11 @@ the description and each parameter's Zod `.describe()` text.
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders).
-4. **Tests** — handler tests in `mcp-core/__tests__/tool-definitions.test.ts`,
-   plus a happy-path case in `server-integration.test.ts` (see "Integration
-   tests — when to add"). Cover the handler's behavior, not just the schema.
-   - For a path guard: a test that makes `lstat` report the same entry for a
+4. **Tests** — unit tests for the data-layer function beside its module,
+   handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
+   happy-path case in `server-integration.test.ts` (see "Integration tests —
+   when to add"). Cover the handler's behavior, not just the schema.
+   - For a path guard, in the data-layer function's test file: a test that makes `lstat` report the same entry for a
      second spelling (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
@@ -886,8 +888,9 @@ the description and each parameter's Zod `.describe()` text.
 5. **Snapshot baseline** — run `npm run snapshot:update` and commit the
    regenerated `__snapshots__/tool-surface/` files (prompts are part of
    the captured surface).
-6. **Feature-surface docs** — update the README prompts table and
-   regenerate DOCKERHUB.md.
+6. **Feature-surface docs** — update the prompt tables in `README.md` and
+   `ARCHITECTURE.md` and the "Prompt Reference" page in `.devin/wiki.json`,
+   and regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
@@ -1301,8 +1304,9 @@ CONTRIBUTING.md's "Upgrading remark-parse" do.
 
 ## Operational docs
 
-Keep this file focused on conventions; procedure lives in the docs listed
-below.
+Keep this file focused on conventions. Contributor and release procedure
+lives in `CONTRIBUTING.md`, and setup and deployment procedure in the
+`deploy/` guides and `DEPLOY.md`.
 
 **Write for each doc's reader.** The main docs serve these readers:
 
@@ -1457,11 +1461,17 @@ code comments) may give counts where they help agents gauge module size.
 
 Several files outside `src/` reflect the project's feature surface and
 need updating alongside code changes. Use this list as a checklist, not a
-mandate to touch every file. A new tool in an existing category updates the
-tool tables in `README.md` and `ARCHITECTURE.md`, `DOCKERHUB.md`
-(regenerated), and the tool-surface snapshot. A new file tool also joins the
-file-tool lists in the settings docs (`git grep vault_move_file`). A module
-rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
+mandate to touch every file.
+
+Common changes:
+
+- A new tool in an existing category updates the tool tables in `README.md`
+  and `ARCHITECTURE.md`, `DOCKERHUB.md` (regenerated), and the tool-surface
+  snapshot. A new file tool also joins the file-tool lists in the settings
+  docs (`git grep vault_move_file`).
+- A module rename updates `.devin/wiki.json` and `ARCHITECTURE.md`.
+
+By file:
 
 - `README.md`: New deployment mode, new feature worth mentioning in the value prop, new required setting or a switch most installs change (its Configuration table)
 - `ARCHITECTURE.md`: New component, requirement, or design decision; component diagram changes. Write for scannability: bullet lists and numbered pipelines over dense prose — a reader landing on this page should grasp the flow at a glance, not parse nested parentheticals.
