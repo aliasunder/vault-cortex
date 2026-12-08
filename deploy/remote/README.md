@@ -853,28 +853,15 @@ keeps the old settings. The **Changed `.env`?** note under [Restart](#restart)
 gives the command for each setup method.
 
 **"The vault is empty but this device has previously synced" in
-`docker logs`, and the container stops.** This install has synced before, but
-its vault volume holds no files. The container stops because two-way sync
-could delete your notes from your other devices. Your notes are still in
-Obsidian Sync.
+`docker logs`, and the container stops.** The vault volume holds no files, and
+two-way sync could delete your notes from your other devices. Your notes are
+still in Obsidian Sync.
 
-- **The vault is on another volume:** `docker volume ls` lists your volumes.
-  In `docker-compose.yml` or your `docker run` command, mount the vault volume
-  this install synced into before, then re-create the container, because
-  `docker start` keeps the old volumes.
-- **The vault is gone:** delete the Sync setup too, and the server downloads
-  the vault from Obsidian Sync:
-  1. Remove the container and its Sync setup:
-     - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
-     - Single volume: the single-volume command under **Stop and delete all
-       volumes** in [Stop](#stop)
-  2. Start the container again. The end of [Stop](#stop) gives the command for
-     each setup method.
-  3. If you signed in on the `/setup` page, sign in there again.
-  4. With a single volume, remove and re-add the server in each MCP client.
-     With three volumes, your clients stay connected.
-- **You have a backup:** the note under [Stop](#stop) says what to restore
-  together.
+- **The vault is on another volume:** mount that volume again and re-create
+  the container.
+- **The vault is gone:** run your setup's **Stop and delete all volumes**
+  command under [Stop](#stop), then start the container again. The server
+  downloads the vault from Obsidian Sync.
 
 **"First sync failed with N file(s) still waiting to download" in
 `docker logs`, and the container stops.** The container stopped on purpose.
