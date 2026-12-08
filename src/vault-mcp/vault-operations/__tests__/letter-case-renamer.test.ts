@@ -250,7 +250,9 @@ describe("renameLetterCase when a step fails", () => {
     refuseRenamesTo([join(vault, ".trash/Notes/Spec.md")])
 
     await expect(renameSpec()).rejects.toThrow(
-      new Error('move aborted: could not rename to "Notes/spec.md". Nothing was written.'),
+      new Error(
+        'move aborted: could not rename to "Notes/spec.md", because the note could not be moved through .trash/. Nothing was written.',
+      ),
     )
     expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
   })
@@ -310,6 +312,30 @@ describe("renameLetterCase when a step fails", () => {
     })
 
     await expect(renameSpec()).rejects.toThrow(
+      new Error(
+        'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault\'s owner to move it back.',
+      ),
+    )
+    expect(await readVaultFiles()).toEqual({
+      ".trash/Notes/Spec.md": "spec text\n",
+      "Notes/spec.md": "from another device\n",
+    })
+  })
+
+  it("leaves a file alone that appears after the check on a disk without hard links", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    stubRenameWait()
+    // The parked entry is read after the folder's listing and before the rename
+    const parkedFullPath = join(vault, ".trash/Notes/Spec.md")
+    vi.mocked(lstat).mockImplementation(async (path, options) => {
+      if (String(path) === parkedFullPath) {
+        await writeFile(join(vault, "Notes/spec.md"), "from another device\n", "utf8")
+      }
+      return actualFs.lstat(path, options)
+    })
+    onTestFinished(() => vi.mocked(lstat).mockRestore())
+
+    await expect(renameSpec({ hardLinksSupported: false })).rejects.toThrow(
       new Error(
         'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault\'s owner to move it back.',
       ),

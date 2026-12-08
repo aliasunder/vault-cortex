@@ -2994,7 +2994,7 @@ describe("letter-case error contracts", () => {
 
   it.skipIf(runsAsRoot).each(CASE_ONLY_RENAMES)(
     "$name aborts a case-only rename in a folder it cannot change",
-    async ({ name, oldPath, newPath }) => {
+    async ({ name, kind, oldPath, newPath }) => {
       const { folderPath, readFolder } = await plantCaseFolder(serverVaultPath)
       await chmod(folderPath, 0o555)
       onTestFinished(() => chmod(folderPath, 0o755))
@@ -3007,7 +3007,7 @@ describe("letter-case error contracts", () => {
 
       expect(result).toEqual(
         toolErrorResult(
-          `[Error]: move aborted: could not rename to "${newPath}". Nothing was written.`,
+          `[Error]: move aborted: could not rename to "${newPath}", because the ${kind} could not be moved through .trash/. Nothing was written.`,
         ),
       )
       await expect(readFolder()).resolves.toEqual(PLANTED_FILES)

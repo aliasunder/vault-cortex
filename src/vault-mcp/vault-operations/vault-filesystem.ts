@@ -577,6 +577,34 @@ const setStagedMode = async (
   }
 }
 
+/** Renames without replacing a file at `toPath`, for a disk without hard links.
+ *  Throws `EEXIST` when something is there. */
+export const renameToReservedName = async (
+  params: { fromPath: string; toPath: string },
+  logger: Logger,
+): Promise<void> => {
+  // Reserve the target atomically (O_EXCL) — it throws EEXIST if the target
+  // exists, with no separate check for a concurrent writer to slip past. The
+  // rename below replaces whatever is at the target, so a writer outside the
+  // server that replaces the empty placeholder in between is overwritten.
+  await writeFile(params.toPath, "", { flag: "wx" })
+  try {
+    await rename(params.fromPath, params.toPath)
+  } catch (renameError) {
+    // The reservation took but the rename failed — drop the placeholder so a
+    // failed write never strands a 0-byte file at the destination.
+    await removeLeftoverFile(
+      {
+        fullPath: params.toPath,
+        loggedPath: params.toPath,
+        failureLogMessage: "failed to remove reservation placeholder",
+      },
+      logger,
+    )
+    throw renameError
+  }
+}
+
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
  *  `filePath` without replacing a file already there.
  *  - It publishes by `link` where hard links work, and by a `'wx'`
@@ -613,28 +641,7 @@ const publishStagedFileExclusive = async (
       return
     }
 
-    // No hard links on this filesystem. Reserve the target atomically
-    // (O_EXCL) — it throws EEXIST if the target exists, with no separate
-    // check for a concurrent writer to slip past. The rename below replaces
-    // whatever is at the target, so a writer outside the server that replaces
-    // the empty placeholder in between is overwritten.
-    await writeFile(params.filePath, "", { flag: "wx" })
-    try {
-      // Swap the fully-staged content over the empty placeholder.
-      await rename(tmpPath, params.filePath)
-    } catch (renameError) {
-      // The reservation took but the swap failed — drop the placeholder so a
-      // failed write never strands a 0-byte note at the destination.
-      await removeLeftoverFile(
-        {
-          fullPath: params.filePath,
-          loggedPath: params.filePath,
-          failureLogMessage: "failed to remove reservation placeholder",
-        },
-        logger,
-      )
-      throw renameError
-    }
+    await renameToReservedName({ fromPath: tmpPath, toPath: params.filePath }, logger)
   } finally {
     // Always drop the temp file. After a link it is a second name for the
     // target, so removing it leaves the target alone; after the rename it is

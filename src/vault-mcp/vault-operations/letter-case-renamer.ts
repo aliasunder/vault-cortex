@@ -18,10 +18,15 @@
  *  After step 1 the folder's listing is the only evidence of what is there. A
  *  Docker Desktop mount keeps opening the parked entry under a spelling that was
  *  looked up before, long after the listing has dropped it. */
-import { link, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises"
+import { link, lstat, mkdir, readdir, unlink } from "node:fs/promises"
 import { basename, dirname, join, posix, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import { moveToTrash, pruneEmptyParents, trashDomainLockKey } from "./vault-filesystem.js"
+import {
+  moveToTrash,
+  pruneEmptyParents,
+  renameToReservedName,
+  trashDomainLockKey,
+} from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
 import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
@@ -130,9 +135,10 @@ const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<stri
       to: newPath,
       error: describeError(error),
     })
-    throw new Error(`move aborted: could not rename to "${newPath}". Nothing was written.`, {
-      cause: error,
-    })
+    throw new Error(
+      `move aborted: could not rename to "${newPath}", because the ${params.kind} could not be moved through .trash/. Nothing was written.`,
+      { cause: error },
+    )
   }
 }
 
@@ -181,22 +187,24 @@ const assertNoSpellingListed = async (fullPath: string): Promise<void> => {
   if (takenName) throw new SpellingTakenError(takenName)
 }
 
-/** Gives the parked entry a name that must be free in every spelling. Returns
- *  whether the parked name remains as a second link to the entry.
- *  - A hard link never replaces a file that appeared since the check.
+type ParkedEntryPlacement = {
+  parkedFullPath: string
+  targetFullPath: string
+  hardLinksSupported: boolean
+}
+
+/** Places the parked entry at the target without replacing a file there, which
+ *  fails with EEXIST. Returns whether the parked name remains as a second link
+ *  to the entry.
  *  - Where the disk refuses a hard link, the entry is renamed. The same call
  *    parked it, so it works on any disk that got this far.
  *  - A symlink is always renamed, because a hard link to one follows it on some
  *    systems. */
-const giveParkedEntryName = async (
-  params: { parkedFullPath: string; targetFullPath: string; hardLinksSupported: boolean },
+const linkOrRenameParkedEntry = async (
+  params: ParkedEntryPlacement,
   logger: Logger,
 ): Promise<{ parkedNameRemains: boolean }> => {
   const { parkedFullPath, targetFullPath } = params
-  // Another call can prune the folder while the entry is parked
-  await mkdir(dirname(targetFullPath), { recursive: true })
-  await assertNoSpellingListed(targetFullPath)
-
   const parkedStats = await lstat(parkedFullPath)
 
   if (params.hardLinksSupported && !parkedStats.isSymbolicLink()) {
@@ -204,9 +212,7 @@ const giveParkedEntryName = async (
       await link(parkedFullPath, targetFullPath)
       return { parkedNameRemains: true }
     } catch (error) {
-      if (isErrnoException(error, "EEXIST")) {
-        throw new SpellingTakenError(basename(targetFullPath), { cause: error })
-      }
+      if (isErrnoException(error, "EEXIST")) throw error
       logger.warn("could not hard-link a renamed entry, so it is renamed instead", {
         error: describeError(error),
       })
@@ -214,8 +220,26 @@ const giveParkedEntryName = async (
     await assertNoSpellingListed(targetFullPath)
   }
 
-  await rename(parkedFullPath, targetFullPath)
+  await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
   return { parkedNameRemains: false }
+}
+
+/** Gives the parked entry a name that must be free in every spelling. */
+const giveParkedEntryName = async (
+  params: ParkedEntryPlacement,
+  logger: Logger,
+): Promise<{ parkedNameRemains: boolean }> => {
+  const { targetFullPath } = params
+  // Another call can prune the folder while the entry is parked
+  await mkdir(dirname(targetFullPath), { recursive: true })
+  await assertNoSpellingListed(targetFullPath)
+  try {
+    return await linkOrRenameParkedEntry(params, logger)
+  } catch (error) {
+    if (!isErrnoException(error, "EEXIST")) throw error
+    // A file appeared at the target after the listing was read
+    throw new SpellingTakenError(basename(targetFullPath), { cause: error })
+  }
 }
 
 /** Removes what parking left in .trash/. The entry already has its name, so a
