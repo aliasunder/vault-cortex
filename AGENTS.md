@@ -830,9 +830,8 @@ the description and each parameter's Zod `.describe()` text.
    `TOOL_REGISTRY` in `tool-registry.ts`: name, group, and annotations.
 2. **Handler** — add the tool in the appropriate `tools/*.ts` group
    module. It calls one data-layer function, placed as "Module layering"
-   says. Write the
-   description and input schema to the rules in "MCP tool definitions"
-   above.
+   says. Write the description and input schema to the rules in "MCP tool
+   definitions" above.
 3. **Path guards** — if the tool opens a path the caller sends, resolve it
    as "MCP path conventions" below says, then check the names its entries
    are stored under (some mounts open one entry under several spellings)
@@ -840,17 +839,19 @@ the description and each parameter's Zod `.describe()` text.
    (`utils/file-write-lock.ts`) for a write:
    - a note read: `readExistingNote`;
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
-     which refuses hidden entries, or `assertVisibleStoredPath` when the names aren't needed;
+     which refuses hidden entries, or `assertVisibleStoredPath` when the
+     names aren't needed;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the memory and
      daily notes folders).
-4. **Tests** — unit tests in `tools/__tests__/`, plus a happy-path case in
-   `server-integration.test.ts` (see "Integration tests — when to add").
-   Cover the handler's behavior, not just the schema.
-   - For a path guard: a test that makes a second spelling open the same entry
-     (`stubLstatAliases` in
-     `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts the refusal and that the operation never ran.
+4. **Tests** — handler tests in `mcp-core/__tests__/tool-definitions.test.ts`,
+   plus a happy-path case in `server-integration.test.ts` (see "Integration
+   tests — when to add"). Cover the handler's behavior, not just the schema.
+   - For a path guard: a test that makes `lstat` report the same entry for a
+     second spelling (`stubLstatAliases` in
+     `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
+     the refusal and that the operation never ran.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
@@ -1074,8 +1075,9 @@ Two naming layers — MCP (JSON wire format) and TypeScript (internal):
   tick-by-tick schedule.
 - A speed check compares CPU growth between two input sizes
   (`assertLinearGrowth` in `obsidian-markdown/__tests__/helpers/linear-timing.ts`),
-  never a fixed time bound: a bound loose enough for the slowest machine
-  misses the regression on the fastest.
+  not a fixed time bound, which misses a regression on a fast machine when
+  it is loose enough for a slow one. A fixed CPU ceiling fits only when the
+  broken code takes many times longer than the ceiling on any machine.
 - Production type rules apply in tests: no `!`, but `?.` and
   `?? fallback` are legitimate narrowing, and callback params are spelled
   out (`entry` not `e`).
