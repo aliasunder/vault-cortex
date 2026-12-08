@@ -252,21 +252,20 @@ updating each doc or generated file the change affects.
    ```
 
 4. **Start the PR title with a type** — `type: description` or
-   `type(scope): description`. A squash merge lands the title as the commit,
-   and the [release notes](#release-process) group commits by type, so the
-   `pr-title` check fails a title without one. Pick the type by what the PR
-   changes. `feat`, `fix` and `perf` are only for what this repo ships, the
-   server's Docker images and the `vault-cortex` npm CLI:
+   `type(scope): description`. A squash merge makes the title the commit
+   subject, and the [release notes](#release-process) file each commit by its
+   type, so the `pr-title` check fails a title without one. Pick the type by
+   the PR's main change:
 
-   | Type            | Use it when the PR                                             |
-   | --------------- | -------------------------------------------------------------- |
-   | `feat` / `fix`  | Adds or repairs something in the server or the CLI             |
-   | `perf`          | Makes the server or the CLI faster with the same behavior      |
-   | `refactor`      | Restructures code with the same behavior                       |
-   | `docs`          | Changes what a reader learns from the documentation            |
-   | `ci` / `build`  | Changes CI or the AWS setup, or how the code or image is built |
-   | `test` / `eval` | Changes only tests, or only the search eval                    |
-   | `chore`         | Is upkeep: dependency bumps, agent hooks, dev scripts          |
+   | Type            | Use it when the PR                                                              |
+   | --------------- | ------------------------------------------------------------------------------- |
+   | `feat` / `fix`  | Adds or repairs something in the server or the CLI                              |
+   | `perf`          | Makes the server or the CLI faster with the same behavior                       |
+   | `refactor`      | Restructures code with the same behavior                                        |
+   | `docs`          | Changes what a reader learns from the documentation                             |
+   | `ci` / `build`  | Changes CI or the AWS setup (`ci`), or how the code or image is built (`build`) |
+   | `test` / `eval` | Changes only tests, or only the search eval                                     |
+   | `chore`         | Does upkeep, such as dependency bumps, agent hooks or dev scripts               |
 
 5. **Fill out the PR template** — its checklist repeats step 3
 6. **Required checks must pass** — the `main` ruleset requires these;
