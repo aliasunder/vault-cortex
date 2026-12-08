@@ -427,11 +427,19 @@ export const parseNoteSkippingUnreadableBlock = (
 export const YAML_DUMP_OPTIONS = { lineWidth: 0, nullStr: "" } as const
 
 /**
+ * Matches the spaces and line breaks at the end of dumped YAML.
+ * - `trim()` would also remove a no-break space that ends the last value, and
+ *   what is left can be invalid YAML (`summary: Contents:`).
+ * - The lookbehind keeps the search linear on a long run of spaces.
+ */
+const TRAILING_YAML_SPACE = /(?<![ \t\n])[ \t\n]+$/
+
+/**
  * Serializes properties as a frontmatter block, `""` when there are none.
  * It writes gray-matter's format, trimmed YAML between `---` lines.
  */
 export const serializePropertiesBlock = (data: object): string => {
-  const dumpedYaml = stringifyYaml(data, YAML_DUMP_OPTIONS).trim()
+  const dumpedYaml = stringifyYaml(data, YAML_DUMP_OPTIONS).replace(TRAILING_YAML_SPACE, "")
 
   // The dumper writes `{}` for an object with no keys, and for one whose
   // values are all undefined (it drops those keys), so there is no block to write

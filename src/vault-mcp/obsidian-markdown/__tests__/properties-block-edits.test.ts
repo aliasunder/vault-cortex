@@ -407,6 +407,12 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { "[ a, b ]": "y" },
         mergedLines: '"[ a, b ]": y\nlead: 7\n',
       },
+      {
+        label: "a name in a {…} block would start a line with --- and close the block",
+        blockLines: "{lead: 007, ---rule: 1, status: draft}\n",
+        updates: { status: "done" },
+        mergedLines: 'lead: 7\n"---rule": 1\nstatus: done\n',
+      },
     ])("$label", ({ blockLines, updates, mergedLines }) => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
     })

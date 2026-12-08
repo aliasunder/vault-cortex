@@ -19,8 +19,9 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
 
-/** Written as a code point so no invisible literal hides in the source. */
+/** Written as code points so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)
+const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 
 // Spied, not replaced, so one test can make the YAML parser fail in a way that
 // is not an unreadable block
@@ -539,6 +540,18 @@ describe("serializePropertiesBlock", () => {
       label: "a value ending in blank lines, trimmed like gray-matter",
       data: { note: "line\n\n" },
       block: "---\nnote: |+\n  line\n---\n",
+    },
+    // Without its no-break space the line would be `summary: Contents:`, which
+    // is not valid YAML
+    {
+      label: "a last value ending in a no-break space, which stays",
+      data: { summary: `Contents:${NO_BREAK_SPACE}` },
+      block: `---\nsummary: Contents:${NO_BREAK_SPACE}\n---\n`,
+    },
+    {
+      label: "a first name starting with a no-break space, which stays",
+      data: { [`${NO_BREAK_SPACE}title`]: "x" },
+      block: `---\n${NO_BREAK_SPACE}title: x\n---\n`,
     },
   ])("serializes $label", ({ data, block }) => {
     expect(serializePropertiesBlock(data)).toBe(block)

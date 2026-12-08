@@ -323,7 +323,8 @@ const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
 }
 
 /** The block's lines with `changes` written into them, or undefined when
- *  editPropertyLines cannot write them or no style reads back as `mergedData`. */
+ *  editPropertyLines cannot write them, one of them would close the block, or no
+ *  style reads back as `mergedData`. */
 const findEditThatReadsBack = (params: {
   blockLines: string
   changes: PropertyChanges
@@ -347,6 +348,10 @@ const findEditThatReadsBack = (params: {
     })
 
     if (editedLines === undefined) return undefined
+
+    // splitFlowMapIntoLines can put a name that starts with `---` at the start of
+    // a line, where it would close the block and leave the rest in the body
+    if (editedLines.includes(`\n${FENCE}`)) return undefined
     const editedReading = readPropertiesBlock(editedLines)
     const readsBack =
       editedReading.status === "properties" && isDeepStrictEqual(editedReading.data, mergedData)

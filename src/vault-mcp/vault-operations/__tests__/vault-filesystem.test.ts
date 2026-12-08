@@ -3843,6 +3843,23 @@ describe("writes refuse a properties block they cannot merge into", () => {
     expect(await readFile(join(vault, "plain.md"), "utf8")).toBe(original)
   })
 
+  it("writeNote creates no folders for a new note it refuses", async () => {
+    const entriesBefore = await readdir(vault)
+
+    const refusal = await captureRejection(
+      writeNote(
+        { vaultPath: vault, path: "New/Deep/plan.md", body: "---\nJust a paragraph.\n---\n" },
+        logger,
+      ),
+    )
+
+    expect(describeOutputRefusal(refusal)).toEqual({
+      message: `the note would open with a properties block the server cannot keep: ${SINGLE_VALUE_MESSAGE}`,
+      causeIsBlockRefusal: true,
+    })
+    expect(await readdir(vault)).toEqual(entriesBefore)
+  })
+
   it("writeNote without overwrite still refuses an existing broken note as existing", async () => {
     const content = "---\ntitle: [unclosed\n---\nbody\n"
     await writeFile(join(vault, "broken.md"), content, "utf8")
