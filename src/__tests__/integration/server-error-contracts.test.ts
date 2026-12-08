@@ -2500,6 +2500,118 @@ describe("parameter combinations", () => {
   })
 })
 
+// ── Concurrent writes ────────────────────────────────────────
+
+describe("concurrent write in progress", () => {
+  // One server boot for the block: a write it refuses changes nothing, so the
+  // tests cannot affect each other.
+  let lockedClient: Client
+  let stopLockedServer: (() => Promise<void>) | undefined
+
+  beforeAll(async () => {
+    const preloadPath = fileURLToPath(new URL("./helpers/hold-write-locks.ts", import.meta.url))
+    const port = await freePort()
+    const server = await startServer(port, {
+      // tsx comes first, so the preload's import of file-write-lock.js finds
+      // the same .ts module the server loads, and both share one lock map.
+      NODE_OPTIONS: `--import=tsx --import=${JSON.stringify(preloadPath)}`,
+    })
+    stopLockedServer = server.cleanup
+    lockedClient = await createTestClient(port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (lockedClient) await lockedClient.close()
+    } finally {
+      if (stopLockedServer) await stopLockedServer()
+    }
+  })
+
+  // The paths hold-write-locks.ts keeps locked. Each call would succeed on a
+  // free path, so the lock is the only reason for its refusal.
+  const lockedNote = "Projects/alpha.md"
+  const lockedFile = "test-data.txt"
+  const refusedWrites: { toolName: string; args: Record<string, unknown> }[] = [
+    {
+      toolName: "vault_write_note",
+      args: { path: lockedNote, body: "# Replaced", overwrite: true },
+    },
+    {
+      toolName: "vault_patch_note",
+      args: { path: lockedNote, operation: "append", heading: "Notes", content: "More." },
+    },
+    {
+      toolName: "vault_replace_in_note",
+      args: { path: lockedNote, old_text: "Some notes", new_text: "Other notes" },
+    },
+    {
+      toolName: "vault_replace_span",
+      args: { path: lockedNote, start_anchor: "Some notes", content: "Other notes." },
+    },
+    {
+      toolName: "vault_insert_at_anchor",
+      args: { path: lockedNote, anchor: "Some notes", position: "after", content: "More." },
+    },
+    {
+      toolName: "vault_delete_span",
+      args: { path: lockedNote, start_anchor: "Some notes" },
+    },
+    {
+      toolName: "vault_update_properties",
+      args: { path: lockedNote, properties: { status: "paused" } },
+    },
+    { toolName: "vault_delete_note", args: { path: lockedNote } },
+    {
+      toolName: "vault_move_note",
+      args: { old_path: lockedNote, new_path: "Projects/alpha-moved.md" },
+    },
+    {
+      toolName: "vault_create_task",
+      args: {
+        path: lockedNote,
+        description: "Third task",
+        block_id: "alpha-task-3",
+        heading: "Tasks",
+      },
+    },
+    {
+      toolName: "vault_update_task",
+      args: { path: lockedNote, block_id: "alpha-task-1", status: "done" },
+    },
+    {
+      toolName: "vault_write_file",
+      args: { path: lockedFile, content: "Replaced.", overwrite: true },
+    },
+    { toolName: "vault_delete_file", args: { path: lockedFile } },
+    {
+      toolName: "vault_move_file",
+      args: { old_path: lockedFile, new_path: "test-data-moved.txt" },
+    },
+  ]
+
+  it.each(refusedWrites)(
+    "$toolName refuses a path another write holds",
+    async ({ toolName, args }) => {
+      const result = await callTool({ client: lockedClient, name: toolName, args })
+      expect(result).toEqual({
+        content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+        isError: true,
+      })
+    },
+  )
+
+  it("is tested above for every tool whose description lists it", async () => {
+    const { tools } = await lockedClient.listTools()
+    const toolsListingTheError = tools.filter((tool) => {
+      return tool.description?.includes('"concurrent write in progress"')
+    })
+    expect(toolsListingTheError.map((tool) => tool.name).sort()).toEqual(
+      refusedWrites.map(({ toolName }) => toolName).sort(),
+    )
+  })
+})
+
 // ── Move aborts ──────────────────────────────────────────────
 
 describe("move aborts", () => {
