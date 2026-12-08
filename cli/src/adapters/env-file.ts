@@ -16,7 +16,7 @@ import {
 } from "node:fs"
 import { join, relative, sep } from "node:path"
 
-export type EnvWriteStatus = "created" | "unchanged" | "overwritten" | "kept"
+export type EnvWriteStatus = "created" | "overwritten" | "kept"
 
 /** .env holds the bearer token (and possibly a vault password), so only its owner may read it. */
 const ENV_FILE_MODE = 0o600
@@ -185,9 +185,9 @@ const createInstallFolder = (targetDir: string): void => {
 
 /**
  * Writes .env into targetDir (created if missing), readable by its owner
- * only. An existing .env is never overwritten silently: identical content is
- * skipped, and differing content defers to the resolveConflict callback
- * (interactive prompt, or a constant `false` in non-interactive mode).
+ * only. An existing .env is never overwritten silently: the resolveConflict
+ * callback decides (an interactive prompt, or a constant `false` in
+ * non-interactive mode), and a kept file is left as it was.
  */
 const write = async (
   params: { targetDir: string; envContent: string },
@@ -202,7 +202,6 @@ const write = async (
     writeOwnerOnly(envFilePath, envContent)
     return "created"
   }
-  if (existingContent === envContent) return "unchanged"
   const overwrite = await resolveConflict()
 
   if (!overwrite) return "kept"
@@ -210,7 +209,7 @@ const write = async (
   return "overwritten"
 }
 
-type FolderAccess = {
+type FolderOwnership = {
   ownerUid: number
   mode: number
   /**
@@ -232,7 +231,7 @@ const aclAllowsAccessTo = (filePath: string): boolean => {
 }
 
 /** Who owns a folder and who else it lets in, or undefined when it does not exist. */
-const folderAccess = (folderPath: string): FolderAccess | undefined => {
+const folderOwnership = (folderPath: string): FolderOwnership | undefined => {
   // existsSync is false for a path the CLI cannot reach, where statSync would throw.
   if (!existsSync(folderPath)) return undefined
   const { uid, mode } = statSync(folderPath)
@@ -260,7 +259,7 @@ const trustedOwnerIds = (): ReadonlyArray<number> | undefined => {
  * folder holding it and who else it lets in; parseEnvValues in env-values.ts parses what read returns.
  */
 export const envFile = {
-  folderAccess,
+  folderOwnership,
   read,
   replace: writeOwnerOnly,
   stripQuotedValues,

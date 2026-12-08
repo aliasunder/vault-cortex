@@ -21,9 +21,9 @@ export type ConfigureDeps = {
 /**
  * Interactively changes optional settings in an existing deployment's .env,
  * then offers to re-create the container so the new values take effect (the
- * env-file is only read at container creation). The edit succeeds on its own:
- * a stopped daemon or a declined restart still exits 0 with the settings
- * saved and a restart hint printed.
+ * env-file is only read at container creation). A stopped daemon or a declined
+ * restart still exits 0 with the settings saved and a restart hint printed. An
+ * accepted restart that fails exits 1, with the settings still saved.
  */
 export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): Promise<number> => {
   const { prompts, docker, fetchFn } = deps
@@ -53,7 +53,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   // The .env may have been edited while the prompts were open, so it is read
   // again and the new settings apply on top of what it holds now.
   const currentEnvContent = envFile.read(envFilePath) ?? envContent
-  const editedEnv = applyPickedSettings(currentEnvContent, pickedSettings)
+  const editedEnv = applyPickedSettings({ envContent: currentEnvContent }, pickedSettings)
   envFile.replace(envFilePath, editedEnv.envContent)
   prompts.log(`Updated ${editedEnv.changedNames.join(", ")} in ${targetDir}/.env.`)
 

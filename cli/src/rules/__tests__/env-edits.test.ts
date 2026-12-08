@@ -149,10 +149,13 @@ describe("withPublicUrlOverride", () => {
 describe("applyPickedSettings", () => {
   it("writes the picked settings and names each one", () => {
     expect(
-      applyPickedSettings("MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n", {
-        MEMORY_ENABLED: "false",
-        TZ: "America/Toronto",
-      }),
+      applyPickedSettings(
+        { envContent: "MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n" },
+        {
+          MEMORY_ENABLED: "false",
+          TZ: "America/Toronto",
+        },
+      ),
     ).toEqual({
       envContent: "MEMORY_ENABLED=false\nPORT=8000\nTZ=America/Toronto\n",
       publicUrlWarning: undefined,
@@ -162,7 +165,10 @@ describe("applyPickedSettings", () => {
 
   it("moves a localhost PUBLIC_URL to the picked PORT and names it as changed", () => {
     expect(
-      applyPickedSettings("PUBLIC_URL=http://localhost:8000\nPORT=8000\n", { PORT: "9000" }),
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=http://localhost:8000\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
     ).toEqual({
       envContent: "PUBLIC_URL=http://localhost:9000\nPORT=9000\n",
       publicUrlWarning: undefined,
@@ -172,7 +178,10 @@ describe("applyPickedSettings", () => {
 
   it("keeps a custom PUBLIC_URL beside a new PORT and warns about it", () => {
     expect(
-      applyPickedSettings("PUBLIC_URL=https://vault.example.com\nPORT=8000\n", { PORT: "9000" }),
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
     ).toEqual({
       envContent: "PUBLIC_URL=https://vault.example.com\nPORT=9000\n",
       publicUrlWarning:
@@ -186,7 +195,10 @@ describe("applyPickedSettings", () => {
     { label: "the default port behind an empty PORT line", portLine: "PORT=" },
   ])("stays quiet when the picked PORT is $label", ({ portLine }) => {
     expect(
-      applyPickedSettings(`PUBLIC_URL=https://vault.example.com\n${portLine}\n`, { PORT: "8000" }),
+      applyPickedSettings(
+        { envContent: `PUBLIC_URL=https://vault.example.com\n${portLine}\n` },
+        { PORT: "8000" },
+      ),
     ).toEqual({
       envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n",
       publicUrlWarning: undefined,
@@ -196,10 +208,46 @@ describe("applyPickedSettings", () => {
 
   it("stays quiet when the localhost PUBLIC_URL already names the new port", () => {
     expect(
-      applyPickedSettings("PUBLIC_URL=http://localhost:9000\nPORT=8000\n", { PORT: "9000" }),
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=http://localhost:9000\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
     ).toEqual({
       envContent: "PUBLIC_URL=http://localhost:9000\nPORT=9000\n",
       publicUrlWarning: undefined,
+      changedNames: ["PORT"],
+    })
+  })
+
+  it("keeps an earlier warning when no PORT is picked", () => {
+    expect(
+      applyPickedSettings(
+        {
+          envContent: "PUBLIC_URL=http://localhost:9001\nPORT=8000\nMEMORY_ENABLED=true\n",
+          publicUrlWarning: "the earlier warning",
+        },
+        { MEMORY_ENABLED: "false" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=http://localhost:9001\nPORT=8000\nMEMORY_ENABLED=false\n",
+      publicUrlWarning: "the earlier warning",
+      changedNames: ["MEMORY_ENABLED"],
+    })
+  })
+
+  it("replaces an earlier warning when a PORT is picked", () => {
+    expect(
+      applyPickedSettings(
+        {
+          envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n",
+          publicUrlWarning: "the earlier warning",
+        },
+        { PORT: "9000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=https://vault.example.com\nPORT=9000\n",
+      publicUrlWarning:
+        "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
       changedNames: ["PORT"],
     })
   })

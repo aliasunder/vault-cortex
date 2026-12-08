@@ -123,21 +123,6 @@ describe("write", () => {
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe("MCP_AUTH_TOKEN=abc\n")
   })
 
-  it("skips an existing identical .env without consulting the conflict resolver", async () => {
-    const targetDir = makeTempDir()
-    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc\n")
-    const failingResolver = async (): Promise<boolean> => {
-      throw new Error("resolver must not be called for identical content")
-    }
-
-    const writeStatus = await envFile.write(
-      { targetDir, envContent: "MCP_AUTH_TOKEN=abc\n" },
-      failingResolver,
-    )
-
-    expect(writeStatus).toBe("unchanged")
-  })
-
   it("keeps a differing existing .env untouched when the resolver declines", async () => {
     const targetDir = makeTempDir()
     writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=old\n")
@@ -577,13 +562,13 @@ describe("stripQuotedValues permissions", () => {
   })
 })
 
-describe("folderAccess", () => {
+describe("folderOwnership", () => {
   it("returns the owner and permission bits of an existing folder", () => {
     const folderPath = makeTempDir()
     chmodSync(folderPath, 0o750)
     const { uid } = statSync(folderPath)
 
-    expect(envFile.folderAccess(folderPath)).toEqual({
+    expect(envFile.folderOwnership(folderPath)).toEqual({
       ownerUid: uid,
       mode: 0o40750,
       aclAllowsAccess: false,
@@ -596,7 +581,7 @@ describe("folderAccess", () => {
       const folderPath = makeTempDir()
       execFileSync("/bin/chmod", ["+a", "everyone allow add_file", folderPath])
 
-      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -608,7 +593,7 @@ describe("folderAccess", () => {
       writeFileSync(join(folderPath, ".env"), "MCP_AUTH_TOKEN=old\n", { mode: 0o600 })
       execFileSync("/bin/chmod", ["-N", folderPath])
 
-      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -620,7 +605,7 @@ describe("folderAccess", () => {
       const folderPath = join(makeTempDir(), "vault-cortex")
       symlinkSync(linkedFolder, folderPath)
 
-      expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(true)
+      expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(true)
     },
   )
 
@@ -628,11 +613,11 @@ describe("folderAccess", () => {
     const folderPath = makeTempDir()
     execFileSync("/bin/chmod", ["+a", "everyone deny add_file", folderPath])
 
-    expect(envFile.folderAccess(folderPath)?.aclAllowsAccess).toBe(false)
+    expect(envFile.folderOwnership(folderPath)?.aclAllowsAccess).toBe(false)
   })
 
   it("returns undefined for a folder that does not exist", () => {
-    expect(envFile.folderAccess(join(makeTempDir(), "missing"))).toBeUndefined()
+    expect(envFile.folderOwnership(join(makeTempDir(), "missing"))).toBeUndefined()
   })
 })
 

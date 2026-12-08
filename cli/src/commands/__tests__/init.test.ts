@@ -1430,6 +1430,34 @@ describe("runInit --vault-path flag in interactive mode", () => {
       "Any optional settings to change? (press enter to skip)",
     ])
   })
+
+  it("accepts a flag path without an .obsidian folder, asking nothing about it", async () => {
+    const plainDir = makeTempDir("vault-cli-plain-")
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "local",
+      targetDir,
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      { vaultPath: plainDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(scripted.asked).toEqual([
+      "How do you want to run Vault Cortex?",
+      "Where should I put the config files?",
+      "Any optional settings to change? (press enter to skip)",
+    ])
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${plainDir}\n`)
+  })
 })
 
 describe("runInit remote encryption password", () => {

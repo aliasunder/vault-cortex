@@ -84,7 +84,8 @@ export const withPublicUrlOverride = (params: {
 
   // A generated .env starts with PUBLIC_URL=http://localhost:8000, the default
   // port. When PORT was edited into a value that isn't a port, such as
-  // PORT=abc, a URL that still names the default port follows the new port too.
+  // PORT=abc, a URL that still names the default port follows the new port
+  // too. So does one edited to the same bad value, such as http://localhost:abc.
   const followedPorts = isValidPort(currentPort)
     ? [currentPort]
     : [currentPort, String(DEFAULT_PORT)]
@@ -111,8 +112,9 @@ const describePublicUrlKeptOnPortChange = (params: {
   const currentPublicUrl = readEnvValue(envValues, "PUBLIC_URL")
   const newPort = pickedSettings.PORT
 
-  // Picking PORT and accepting its pre-filled current value changes nothing.
-  const portChanged = Boolean(newPort) && newPort !== readPortText(envValues)
+  // On a re-run, --port can name the port the install already uses, which is
+  // not a change.
+  const portChanged = newPort !== readPortText(envValues)
   const publicUrlFollowedPort = Boolean(appliedSettings.PUBLIC_URL)
 
   if (!portChanged || publicUrlFollowedPort || !currentPublicUrl) return undefined
@@ -132,23 +134,24 @@ type EditedEnv = {
 }
 
 /**
- * Applies the settings the user picked. A PUBLIC_URL that names the current
- * port on localhost follows a picked PORT. Any other PUBLIC_URL stays, with a
- * warning unless it already names the new port on localhost. `changedNames`
- * lists every setting written, PUBLIC_URL included.
+ * Applies settings the user gave in this run, in the optional-settings
+ * chooser or as the install's name and port. A PUBLIC_URL that names the
+ * current port on localhost follows a picked PORT. Any other PUBLIC_URL stays,
+ * with a warning unless it already names the new port on localhost.
+ * `changedNames` lists every setting written, PUBLIC_URL included.
  */
 export const applyPickedSettings = (
-  envContent: string,
+  currentEnv: { envContent: string; publicUrlWarning?: string | undefined },
   pickedSettings: Record<string, string>,
 ): EditedEnv & { changedNames: string[] } => {
+  const { envContent } = currentEnv
   const appliedSettings = withPublicUrlOverride({ overrides: pickedSettings, envContent })
   return {
     envContent: withEnvValues(envContent, appliedSettings),
-    publicUrlWarning: describePublicUrlKeptOnPortChange({
-      envContent,
-      pickedSettings,
-      appliedSettings,
-    }),
+    // An earlier warning is about the port before this edit, so a picked PORT replaces it.
+    publicUrlWarning: pickedSettings.PORT
+      ? describePublicUrlKeptOnPortChange({ envContent, pickedSettings, appliedSettings })
+      : currentEnv.publicUrlWarning,
     changedNames: Object.keys(appliedSettings),
   }
 }
@@ -175,9 +178,11 @@ const describeLocalhostPortMismatch = (envContent: string): string | undefined =
 /**
  * Writes the identity into freshly generated .env content, before the
  * optional-settings chooser reads it, so the chooser shows the identity's port
- * as current. A `http://localhost:<port>` PUBLIC_URL follows a carried or a
- * chosen port; a carried PUBLIC_URL is the user's own, so a carried port never
- * rewrites it, and the result warns when it may no longer reach the server.
+ * as current. A PUBLIC_URL that names the current port on localhost follows
+ * the port:
+ * - one generated or typed in this run follows a carried or a chosen port;
+ * - a carried one is the user's own, so it follows only a chosen port. When it
+ *   stays, the result warns if it may no longer reach the server.
  */
 export const applyInstanceIdentity = (
   generatedEnvContent: string,
@@ -187,7 +192,10 @@ export const applyInstanceIdentity = (
     ? identity.carried
     : withPublicUrlOverride({ overrides: identity.carried, envContent: generatedEnvContent })
   const carriedEnvContent = withEnvValues(generatedEnvContent, carriedSettings)
-  const { envContent, publicUrlWarning } = applyPickedSettings(carriedEnvContent, identity.chosen)
+  const { envContent, publicUrlWarning } = applyPickedSettings(
+    { envContent: carriedEnvContent },
+    identity.chosen,
+  )
 
   // Without a carried PUBLIC_URL, the URL was generated or typed in this run, so it is current.
   if (!identity.carried.PUBLIC_URL) return { envContent, publicUrlWarning: undefined }

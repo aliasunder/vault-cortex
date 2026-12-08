@@ -227,7 +227,7 @@ const describeModeMismatch = (params: { targetDir: string; mode: Mode }): string
  * checks intent before any further questions are spent — re-running init over
  * a deployment is usually an accident, and settings changes belong to
  * `configure`. Declining (the default) backs out with pointers; accepting
- * continues, still protected by the per-file overwrite confirms at write time.
+ * continues, still protected by the overwrite confirm at write time.
  */
 const confirmReinitOverExistingEnv = async (
   targetDir: string,
@@ -238,8 +238,8 @@ const confirmReinitOverExistingEnv = async (
   const reinitAnyway = await prompts.confirm("Re-run setup for this directory anyway?", false)
 
   if (reinitAnyway) return true
-  // No outro here: declining still exits 0, and the runInit wrapper owns the
-  // closing outro (mirroring configure's declined-restart path).
+  // No outro here, because declining exits 0 and runInit prints the closing
+  // outro.
   prompts.log(
     `Nothing changed. To adjust settings instead: ${vaultCortexCommand("configure", targetDir)}`,
   )
@@ -248,7 +248,6 @@ const confirmReinitOverExistingEnv = async (
 
 const ENV_WRITE_VERBS: Readonly<Record<EnvWriteStatus, string>> = {
   created: "created",
-  unchanged: "unchanged (already up to date)",
   overwritten: "overwritten",
   kept: "kept existing file (new content NOT written)",
 }
@@ -366,19 +365,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
         },
         prompts,
       )
-  const pickedEnv = applyPickedSettings(identityEnv.envContent, pickedSettings)
-  const { envContent } = pickedEnv
+  const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
 
-  // The identity's warning is about the port before the chooser, so a picked
-  // PORT replaces it. Only a local re-run carries its PUBLIC_URL, so the remote
-  // flow has no identity warning.
-  const publicUrlWarning = pickedSettings.PORT
-    ? pickedEnv.publicUrlWarning
-    : identityEnv.publicUrlWarning
-
-  // Conflict policy: an identical existing .env is skipped silently; a
-  // differing one prompts (default keep). --yes never overwrites — a
-  // differing .env becomes an exit-1 below, leaving it untouched.
+  // Conflict policy: an existing .env prompts (default keep). --yes never
+  // overwrites — an existing .env becomes an exit-1 below, leaving it untouched.
   const resolveConflict = flags.yes ? keepExisting : confirmOverwrite(prompts)
   const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
   reportEnvWrite({ targetDir, writeStatus }, prompts)
@@ -495,17 +485,13 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     },
     prompts,
   )
-  const { envContent, publicUrlWarning } = applyPickedSettings(
-    identityEnv.envContent,
-    pickedSettings,
-  )
+  const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
   const writeStatus = await envFile.write({ targetDir, envContent }, confirmOverwrite(prompts))
   reportEnvWrite({ targetDir, writeStatus }, prompts)
 
   // Same kept-.env handling as the local flow: the server only reads config
   // from the .env on disk, so when an existing file was kept, this run's
-  // generated token was never saved (printing it would fail auth) and PORT
-  // may differ from the default.
+  // generated token was never saved, and a client given it would fail auth.
   const tokenWritten = isEnvWritten(writeStatus)
 
   if (tokenWritten) prompts.log("Generated MCP auth token (saved to .env).")
