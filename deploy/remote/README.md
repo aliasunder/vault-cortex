@@ -747,30 +747,14 @@ Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 ## Search in another language
 
 Semantic search uses an embedding model trained on English. For a vault in
-another language, a model trained on that language, or on many languages, can
-match meaning better. Which one is best depends on your vault, and Vault Cortex
-tests its ranking with the default model only.
+another language, you can set one trained on that language or on many:
 
-Before you switch:
-
-- **A larger model needs more memory and makes each search slower.** The default
-  one takes about 200 MB of the 2 GiB under [Prerequisites](#prerequisites).
-- **The files of a model you replace stay on disk**, beside the search index.
-- **Japanese, Chinese and Thai** put no spaces between words. With any model,
-  keyword search finds a whole phrase, not a word inside it, and semantic
-  search reads only the start of a long note or section.
-
-To switch:
-
-1. Choose a public embedding model on Hugging Face, such as one from its
-   [list of models for Transformers.js](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction),
-   the library that runs it. The model needs:
-   - an `onnx/model_quantized.onnx` file
-   - mean pooling; a model made for another kind loads but may match worse
-   - room for at least 512 tokens (a token is a word or part of one)
-2. In your `.env`, set these lines, with the `EMBEDDING_*` values from the
-   model's page. Change a line that is already there, and leave out a prefix the
-   model doesn't use:
+1. Pick a model from Hugging Face's
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
+   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
+   tokens.
+2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
+   page. Leave out a prefix the model doesn't use:
 
    ```bash
    EMBEDDING_MODEL=owner/name
@@ -783,19 +767,15 @@ To switch:
    `RERANK_MODE=none` turns off the reranker, which is trained on English too.
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says. The server downloads the model and embeds the whole vault again in
-   the background, and search finds a note by keyword only until its turn comes.
-4. Check the [server logs](#verify):
-   - `embedding model loaded` names your model.
-   - `embedding model failed to load` gives the reason, such as a mistyped id or
-     a missing file. Fix it and repeat step 3.
-   - `embedding width mismatch` gives the number `EMBEDDING_DIMENSIONS` should
-     have. Change it and repeat step 3.
-   - `embedding pass complete` means every note is embedded. If that line has
-     `embedErrors`, [restart the server](#restart) to try the failed notes again.
+   says. The server embeds the vault again in the background, and search finds
+   a note by keyword only until its turn comes.
+4. Check the [server logs](#verify): `embedding model loaded` names your model.
+   An `embedding model failed to load` or `embedding width mismatch` line says
+   what to fix.
 
-To go back to the default model, remove the `EMBEDDING_*` lines you set in
-step 2, set `RERANK_MODE=blended` and repeat step 3.
+A larger model needs more memory than the default one's 200 MB. In Japanese,
+Chinese and Thai, which put no spaces between words, keyword search finds only
+whole phrases and semantic search reads only the start of a long note.
 
 ## Configuration
 
