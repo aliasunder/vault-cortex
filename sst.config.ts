@@ -22,13 +22,13 @@ export default $config({
     }
   },
 
-  // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   async run() {
     const { readFileSync, existsSync } = await import("node:fs")
     const { homedir } = await import("node:os")
     const env = (await import("env-var")).get
     const { urlHasCredentials } = await import("./src/utils/url-has-credentials.js")
     const { closesPublicPortWithoutOrigin } = await import("./scripts/instance-env.js")
+    const { resolveGatewayDomain } = await import("./scripts/gateway-domain.js")
 
     // ── Environment ──────────────────────────────────────────────
     // process.env holds ~/.config/vault-cortex/.env only when SST runs through
@@ -91,7 +91,14 @@ export default $config({
     // aws CLI command). CUSTOM_DOMAIN_CERT_ARN must be an ISSUED
     // certificate in the API's region covering the name (wildcard or exact).
     const customDomain = env("CUSTOM_DOMAIN").asString()
-    const customDomainCertArn = env("CUSTOM_DOMAIN_CERT_ARN").asString()
+
+    // DISABLE_EXECUTE_API_ENDPOINT=true: the gateway stops answering on its
+    // default execute-api hostname, so clients must use the custom domain.
+    const gatewayDomain = resolveGatewayDomain({
+      customDomain,
+      customDomainCertArn: env("CUSTOM_DOMAIN_CERT_ARN").asString(),
+      disableExecuteApiEndpoint: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),
+    })
 
     // Must match PUBLIC_URL in the instance .env: the Lambda authorizer
     // verifies each JWT's issuer and audience against this value, and
@@ -122,25 +129,6 @@ export default $config({
 
     if (publicUrlHasCredentials) {
       throw new Error("PUBLIC_URL must not contain credentials (user:password@)")
-    }
-
-    if (customDomain && !customDomainCertArn) {
-      throw new Error(
-        "CUSTOM_DOMAIN requires CUSTOM_DOMAIN_CERT_ARN — the ARN of an " +
-          "ISSUED ACM certificate (in this API's region) covering that domain.",
-      )
-    }
-
-    // DISABLE_EXECUTE_API_ENDPOINT=true: the gateway stops answering on its
-    // default execute-api hostname, so clients must use the custom domain.
-    const disableExecuteApiEndpoint =
-      env("DISABLE_EXECUTE_API_ENDPOINT").asString()?.toLowerCase() === "true"
-
-    if (disableExecuteApiEndpoint && !customDomain) {
-      throw new Error(
-        "DISABLE_EXECUTE_API_ENDPOINT requires CUSTOM_DOMAIN — without a " +
-          "custom domain the API would have no hostname left.",
-      )
     }
 
     const expandHome = (path: string): string =>
@@ -343,25 +331,15 @@ export default $config({
     // and throttlingBurstLimit must BOTH be set — partial config is
     // interpreted as 0 and rejects all traffic (pulumi/pulumi-aws#2363).
     const api = new sst.aws.ApiGatewayV2("VaultCortexApi", {
-      // dns: false — SST skips DNS record creation (records live with the
-      // external DNS provider) and requires the pre-issued cert instead of
-      // provisioning one. The default execute-api endpoint stays active
+      // The default execute-api endpoint stays active beside the custom domain
       // unless DISABLE_EXECUTE_API_ENDPOINT closes it.
-      ...(customDomain && customDomainCertArn
-        ? {
-            domain: {
-              name: customDomain,
-              dns: false,
-              cert: customDomainCertArn,
-            },
-          }
-        : {}),
+      domain: gatewayDomain.domain,
       // CloudWatch retention for the gateway access log (the authorizer's
       // log group below matches). SST defaults to 1 month, which caps how
       // far back an auth audit can look; a year of them is about 100 MB.
       accessLog: { retention: "1 year" },
       transform: {
-        api: { disableExecuteApiEndpoint },
+        api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },
         stage: {
           defaultRouteSettings: {
             throttlingRateLimit: 20,
