@@ -22,8 +22,8 @@ export type ParsedNote = {
 type UnsupportedPropertiesBlockKind = "invalid-yaml" | "not-key-value" | "explicit-tag"
 
 /**
- * A properties block the server cannot read, or cannot keep through a
- * rewrite. The default `name` is kept, so `describeError` prints it as
+ * A properties block the server cannot read, or cannot change without
+ * losing part of it. The default `name` is kept, so `describeError` prints it as
  * `[Error]: …` like every other domain error a client receives.
  */
 export class UnsupportedPropertiesBlockError extends Error {
@@ -36,8 +36,8 @@ export class UnsupportedPropertiesBlockError extends Error {
 }
 
 /**
- * An overwrite refused because the note's existing properties block cannot
- * be read or kept. Its own class lets the tool layer pick the overwrite's
+ * An overwrite refused because its properties cannot be merged into the
+ * note's existing block. Its own class lets the tool layer pick the overwrite's
  * repair steps: the overwrite replaces the body anyway, so the repair is a
  * block replace and a second try. The not-key-value repair, which moves
  * the block's text into the body, does not apply.
@@ -355,9 +355,9 @@ export const readPropertiesBlock = (blockText: string): PropertiesBlockReading =
     )
   }
 
-  // A null value passes this check on purpose, because an empty block, or
-  // one holding only `null` or `~`, has no properties: Obsidian reads it as
-  // none, and a rewrite writes none
+  // A null value passes this check on purpose: an empty block, or one holding
+  // only `null` or `~`, reads as no properties in Obsidian, and a merge can
+  // add some
   if (value !== null && !isYamlMappingValue(value)) {
     return notKeyValueReading(
       "properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",

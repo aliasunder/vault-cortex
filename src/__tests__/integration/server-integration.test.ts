@@ -1208,6 +1208,32 @@ describe("default config", () => {
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(body)
     })
 
+    it("keeps a hand-written properties block through a property merge and a task completion", async () => {
+      const path = "Scratch/hand-written-block.md"
+      const buildNote = (status: string, task: string): string => {
+        return `---\n# review states\nstatus: ${status}  # draft | done\nid: 12345678901234567890\nlead: 007\n---\n${task}\n`
+      }
+      onTestFinished(() => rm(join(vaultPath, path), { force: true }))
+      await writeFile(join(vaultPath, path), buildNote("draft", "- [ ] Ship it ^ship"), "utf8")
+
+      const merged = await callTool({
+        client,
+        name: "vault_update_properties",
+        args: { path, properties: { status: "done" } },
+      })
+      const completed = await callTool({
+        client,
+        name: "vault_update_task",
+        args: { path, block_id: "ship", status: "done" },
+      })
+
+      expect(merged).toEqual({ content: [{ type: "text", text: `Updated properties on ${path}` }] })
+      expect(completed.isError).not.toBe(true)
+      expect(await readFile(join(vaultPath, path), "utf8")).toBe(
+        buildNote("done", `- [x] Ship it ✅ ${DateTime.now().toISODate()} ^ship`),
+      )
+    })
+
     it("write → patch → replace → delete_span → replace_span → insert_at_anchor → update_properties → move → delete", async () => {
       // write
       const writeResult = await callTool({

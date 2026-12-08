@@ -180,10 +180,21 @@ const findPropertyName = (pair: Pair, document: Document): string | undefined =>
  *  the second style writes it in double quotes on one line, where none can. */
 const VALUE_STYLES = [
   YAML_DUMP_OPTIONS,
-  { ...YAML_DUMP_OPTIONS, blockQuote: false, doubleQuotedMinMultiLineLength: Infinity },
+  {
+    ...YAML_DUMP_OPTIONS,
+    blockQuote: false,
+    singleQuote: false,
+    doubleQuotedMinMultiLineLength: Infinity,
+  },
 ] as const
 
 type ValueStyle = (typeof VALUE_STYLES)[number]
+
+/** Matches the blank and comment lines a text starts with. */
+const LEADING_COMMENT_LINES = /^(?:[ \t]*(?:#.*)?\n)+/
+
+/** Matches the spaces before a comment that has a line of its own. */
+const COMMENT_INDENT = /^[ \t]+(?=#)/gm
 
 /** Writes `changes` into the block's lines: a changed property in its place, a
  *  new one at the end. */
@@ -214,7 +225,13 @@ const editPropertyLines = (params: {
     const { start, end, colonOffset } = ownLines
     const newValue = changes.get(name)
 
-    if (newValue === null) return [{ start, end, replacement: "" }]
+    if (newValue === null) {
+      // An indented comment below the removed lines would become part of a block
+      // text above them, so it moves to the block's own indentation
+      const commentLines = LEADING_COMMENT_LINES.exec(blockLines.slice(end))?.[0] ?? ""
+      const replacement = commentLines.replaceAll(COMMENT_INDENT, blockIndent)
+      return [{ start, end: end + commentLines.length, replacement }]
+    }
 
     // Dumped under a one-letter key, so the text after it starts at the colon
     const colonAndValue = stringifyYaml({ k: newValue }, valueStyle).slice(1)

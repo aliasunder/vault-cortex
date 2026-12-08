@@ -233,13 +233,14 @@ type SafeHandlers = {
   ) => Promise<ToolHandlerResult>
 }
 
-/** The tools each kind's repair steps name: a raw read and a whole-block
- *  replace, plus a body edit to put prose back for the kinds that often hold
- *  it. An "explicit-tag" block is valid key-value YAML whose value carries a
- *  tag such as `!!timestamp`, so it holds no prose. Keep each list in step with
- *  the text describePropertiesBlockRepair returns for that kind. */
+/** The tools each kind's repair steps name. Keep each list in step with the
+ *  text describePropertiesBlockRepair returns for that kind.
+ *  - An "explicit-tag" block is valid key-value YAML with a tag such as
+ *    `!!timestamp` on one value, so removing that property is enough.
+ *  - The other kinds need a raw read and a whole-block replace, plus a body edit
+ *    to put back the prose they often hold. */
 const REPAIR_TOOLS_BY_KIND = {
-  "explicit-tag": ["vault_read_note", "vault_update_properties"],
+  "explicit-tag": ["vault_update_properties"],
   "invalid-yaml": ["vault_read_note", "vault_update_properties", "vault_patch_note"],
   "not-key-value": ["vault_read_note", "vault_update_properties", "vault_patch_note"],
 } as const satisfies Record<UnsupportedPropertiesBlockError["kind"], readonly ToolName[]>
@@ -257,7 +258,7 @@ const describePropertiesBlockRepair = (params: {
 
   switch (params.kind) {
     case "explicit-tag":
-      return "To repair it, read the note in full with vault_read_note, then call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value). The tag cannot be kept; write the value without it."
+      return "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again."
     // replace drops the whole block, and a block of invalid YAML, a list or a
     // single value is often prose written as body text, so that text has to
     // be copied before the replace and put back after it
@@ -319,9 +320,12 @@ export const createSafeHandlers = (params: {
     if (error instanceof UnkeepableOpeningBlockError) return OPENING_BLOCK_REMEDY
     // OverwriteBlockedError extends UnsupportedPropertiesBlockError, so it is
     // checked first: the parent's repair steps copy body text out and back,
-    // which an overwrite does not need. UnkeepableOpeningBlockError extends
-    // Error directly, so its place in this order is free.
-    if (error instanceof OverwriteBlockedError) return describeOverwriteRepair(isToolEnabled)
+    // which an overwrite does not need. The steps for a tag touch no body text,
+    // so both errors share them. UnkeepableOpeningBlockError extends Error
+    // directly, so its place in this order is free.
+    if (error instanceof OverwriteBlockedError && error.kind !== "explicit-tag") {
+      return describeOverwriteRepair(isToolEnabled)
+    }
     if (error instanceof UnsupportedPropertiesBlockError) {
       return describePropertiesBlockRepair({ kind: error.kind, isToolEnabled })
     }

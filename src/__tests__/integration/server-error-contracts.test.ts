@@ -1503,7 +1503,7 @@ const OPENING_BLOCK_STEP =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
 const TAG_REPAIR_STEPS =
-  "To repair it, read the note in full with vault_read_note, then call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value). The tag cannot be kept; write the value without it."
+  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again."
 
 describe("unreadable properties blocks", () => {
   /** Plants a note straight on disk, as a hand edit or a sync would, and
@@ -1553,22 +1553,33 @@ describe("unreadable properties blocks", () => {
     expect(await readFile(fullPath, "utf8")).toBe(UNCLOSED_BLOCK_NOTE)
   })
 
-  it("refuses a merge into a block with a YAML type tag, naming the tag and the tag repair steps", async () => {
-    const taggedNote = "---\ncreated: !!timestamp 2026-01-01\n---\nBody line\n"
+  it("refuses a new value for a property with a YAML type tag, and the steps it names let the call through", async () => {
+    const taggedNote = "---\nlead: 007 # kept\ncreated: !!timestamp 2026-01-01\n---\nBody line\n"
     const fullPath = await plantNote("Tagged Properties.md", taggedNote)
-
-    const result = await callTool({
+    const refusedCall = {
       client,
       name: "vault_update_properties",
-      args: { path: "Tagged Properties.md", properties: { status: "done" } },
-    })
+      args: { path: "Tagged Properties.md", properties: { created: "2026-02-02" } },
+    }
 
-    expect(result).toEqual(
+    expect(await callTool(refusedCall)).toEqual(
       toolErrorResult(
         `[Error]: properties block uses the YAML tag !!timestamp, which rewriting the note would drop. ${TAG_REPAIR_STEPS}`,
       ),
     )
     expect(await readFile(fullPath, "utf8")).toBe(taggedNote)
+
+    await callTool({
+      client,
+      name: "vault_update_properties",
+      args: { path: "Tagged Properties.md", properties: { created: null } },
+    })
+    const repeated = await callTool(refusedCall)
+
+    expect(repeated.isError).not.toBe(true)
+    expect(await readFile(fullPath, "utf8")).toBe(
+      "---\nlead: 007 # kept\ncreated: 2026-02-02\n---\nBody line\n",
+    )
   })
 
   it("repairs the block with replace: true, after which a merge keeps, overwrites and deletes keys", async () => {
@@ -1725,16 +1736,18 @@ describe("unreadable properties blocks", () => {
     expect(await readFile(fullPath, "utf8")).toBe(original)
   })
 
-  it.each([
-    { label: "with properties", properties: { title: "Fixed" } },
-    { label: "without properties", properties: undefined },
-  ])("refuses a vault_write_note overwrite $label on a broken note", async ({ properties }) => {
+  it("refuses a vault_write_note overwrite with properties on a broken note", async () => {
     const fullPath = await plantNote("Broken Properties.md", UNCLOSED_BLOCK_NOTE)
 
     const result = await callTool({
       client,
       name: "vault_write_note",
-      args: { path: "Broken Properties.md", body: "New body\n", overwrite: true, properties },
+      args: {
+        path: "Broken Properties.md",
+        body: "New body\n",
+        overwrite: true,
+        properties: { title: "Fixed" },
+      },
     })
 
     expect(result).toEqual(
@@ -1788,37 +1801,34 @@ describe("unreadable properties blocks", () => {
     expect(await readFile(fullPath, "utf8")).toBe(original)
   })
 
-  // An empty first block reads as no properties to the task tools, so this
-  // write would leave the body's own --- lines at the top of the note
+  // The note has no properties block as written; the save drops one of its two
+  // BOMs, so its opening lines would become a block the server cannot keep
   it("refuses a vault_create_task write that would open the note with --- lines", async () => {
-    const original = "---\n---\n---\nJust a paragraph.\n---\n- [ ] Kept task\n"
-    const fullPath = await plantNote("Stacked Tasks.md", original)
+    const original = "\uFEFF\uFEFF---\nJust a paragraph.\n---\n- [ ] Kept task\n"
+    const fullPath = await plantNote("Two BOM Tasks.md", original)
 
     const result = await callTool({
       client,
       name: "vault_create_task",
-      args: { path: "Stacked Tasks.md", description: "New task", block_id: "new-task" },
+      args: { path: "Two BOM Tasks.md", description: "New task", block_id: "new-task" },
     })
 
     expect(result).toEqual(toolErrorResult(SINGLE_VALUE_OPENING_BLOCK_ERROR))
     expect(await readFile(fullPath, "utf8")).toBe(original)
   })
 
-  // A list block reads fine, but a rewrite would lose it
-  const LIST_BLOCK_NOTE = "---\n- alpha\n- beta\n---\n## Section\nBody line\n- [ ] Task ^task-one\n"
-  const LIST_BLOCK_ERROR = `[Error]: properties block holds a list, not key-value pairs, so rewriting the note would delete it. ${CARRY_TEXT_REPAIR_STEPS}`
+  it("refuses a vault_update_task delete that would open the note with --- lines", async () => {
+    const original = "- [ ] Gone 🏁 delete ^gone\n---\nJust a paragraph.\n---\nBody line\n"
+    const fullPath = await plantNote("Task Above Rule.md", original)
 
-  // The task tools still rewrite the block; the body-edit tools keep it as written
-  it.each([
-    { name: "vault_update_task", args: { block_id: "task-one", status: "done" } },
-    { name: "vault_create_task", args: { description: "New task", block_id: "task-two" } },
-  ])("$name refuses a note whose list block a rewrite would lose", async ({ name, args }) => {
-    const fullPath = await plantNote("List Block Edit.md", LIST_BLOCK_NOTE)
+    const result = await callTool({
+      client,
+      name: "vault_update_task",
+      args: { path: "Task Above Rule.md", block_id: "gone", status: "done" },
+    })
 
-    const result = await callTool({ client, name, args: { path: "List Block Edit.md", ...args } })
-
-    expect(result).toEqual(toolErrorResult(LIST_BLOCK_ERROR))
-    expect(await readFile(fullPath, "utf8")).toBe(LIST_BLOCK_NOTE)
+    expect(result).toEqual(toolErrorResult(SINGLE_VALUE_OPENING_BLOCK_ERROR))
+    expect(await readFile(fullPath, "utf8")).toBe(original)
   })
 
   it("refuses a vault_read_note properties_only read of invalid YAML with the repair steps", async () => {
@@ -1835,12 +1845,11 @@ describe("unreadable properties blocks", () => {
     )
   })
 
-  it("aborts a vault_move_note whose backlink source must change a property link in a block it cannot rewrite", async () => {
+  it("aborts a vault_move_note whose backlink source would open with --- lines once saved", async () => {
     const targetContent = "Target body\n"
-    const sourceContent =
-      '---\ncreated: !!timestamp 2026-01-01\nrelated: "[[Contract Target]]"\n---\nBody line\n'
+    const sourceContent = "\uFEFF\uFEFF---\nJust a paragraph.\n---\nSee [[Contract Target]]\n"
     const targetPath = await plantNote("Contract Target.md", targetContent)
-    const sourcePath = await plantNote("Contract Tagged.md", sourceContent)
+    const sourcePath = await plantNote("Contract Two BOMs.md", sourceContent)
     const destinationPath = join(serverVaultPath, "Moved Contract Target.md")
     onTestFinished(() => rm(destinationPath, { force: true }))
 
@@ -1852,7 +1861,7 @@ describe("unreadable properties blocks", () => {
 
     expect(result).toEqual(
       toolErrorResult(
-        `[Error]: move aborted: could not rewrite backlink source "Contract Tagged.md": properties block uses the YAML tag !!timestamp, which rewriting the note would drop. Nothing was written. ${TAG_REPAIR_STEPS}`,
+        `[Error]: move aborted: could not rewrite backlink source "Contract Two BOMs.md": ${SINGLE_VALUE_OPENING_BLOCK_MESSAGE}. Nothing was written. ${OPENING_BLOCK_STEP}`,
       ),
     )
     expect({
@@ -2839,11 +2848,10 @@ describe("vault_move_file error contracts", () => {
     },
   )
 
-  it("aborts when a backlink source's property link sits in a block it cannot rewrite", async () => {
-    await plantFile("Scratch/Tagged Target.canvas", '{"nodes":[],"edges":[]}')
-    const sourcePath = "Scratch/Tagged Source.md"
-    const sourceContent =
-      '---\ncreated: !!timestamp 2026-01-01\ncover: "[[Tagged Target.canvas]]"\n---\nBody line\n'
+  it("aborts when a backlink source would open with --- lines once saved", async () => {
+    await plantFile("Scratch/Linked Target.canvas", '{"nodes":[],"edges":[]}')
+    const sourcePath = "Scratch/Two BOMs Source.md"
+    const sourceContent = "\uFEFF\uFEFF---\nJust a paragraph.\n---\nSee [[Linked Target.canvas]]\n"
     onTestFinished(() => rm(join(serverVaultPath, sourcePath), { force: true }))
     await writeFile(join(serverVaultPath, sourcePath), sourceContent, "utf8")
 
@@ -2851,21 +2859,21 @@ describe("vault_move_file error contracts", () => {
       client,
       name: "vault_move_file",
       args: {
-        old_path: "Scratch/Tagged Target.canvas",
-        new_path: "Scratch/Moved Tagged Target.canvas",
+        old_path: "Scratch/Linked Target.canvas",
+        new_path: "Scratch/Moved Linked Target.canvas",
       },
     })
 
     expect(result).toEqual(
       toolErrorResult(
-        `[Error]: move aborted: could not rewrite backlink source "${sourcePath}": properties block uses the YAML tag !!timestamp, which rewriting the note would drop. Nothing was written. ${TAG_REPAIR_STEPS}`,
+        `[Error]: move aborted: could not rewrite backlink source "${sourcePath}": the note would open with a properties block the server cannot keep: properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it. Nothing was written. ${OPENING_BLOCK_STEP}`,
       ),
     )
-    await expect(readVaultFile("Scratch/Tagged Target.canvas")).resolves.toBe(
+    await expect(readVaultFile("Scratch/Linked Target.canvas")).resolves.toBe(
       '{"nodes":[],"edges":[]}',
     )
     await expect(readVaultFile(sourcePath)).resolves.toBe(sourceContent)
-    await expect(readVaultFile("Scratch/Moved Tagged Target.canvas")).rejects.toThrow("ENOENT")
+    await expect(readVaultFile("Scratch/Moved Linked Target.canvas")).rejects.toThrow("ENOENT")
   })
 
   it.skipIf(runsAsRoot)("names both copies when the original cannot be removed", async () => {

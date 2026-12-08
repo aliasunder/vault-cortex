@@ -122,7 +122,15 @@ describe("mergePropertiesIntoBlock", () => {
       label: "a nested list is removed above a comment at the block's own indentation",
       blockLines: "meta:\n  list:\n  - a\n  # - b disabled\n# dates\ndue: 2026\n",
       updates: { meta: null },
-      mergedLines: "  # - b disabled\n# dates\ndue: 2026\n",
+      mergedLines: "# - b disabled\n# dates\ndue: 2026\n",
+    },
+    {
+      label: "a list is removed between a text and a comment that would join the text",
+      blockLines:
+        "summary: |-\n  one\n  two\ntags:\n  - a\n\n  # - b disabled\nid: 12345678901234567890 # tracker\n",
+      updates: { tags: null },
+      mergedLines:
+        "summary: |-\n  one\n  two\n\n# - b disabled\nid: 12345678901234567890 # tracker\n",
     },
     {
       label: "a quoted key is replaced under its own spelling",
@@ -240,6 +248,14 @@ describe("mergePropertiesIntoBlock", () => {
 
     expect(mergeIntoLines(blockLines, { meta: "one\ntwo" })).toBe(
       '---\nmeta: "one\\ntwo"\n  # about lead\nlead: 007\n---\n',
+    )
+  })
+
+  it("keeps the comment outside the quotes when that text holds a double quote", () => {
+    const blockLines = "say: x # words\n  # hint\nlead: 007\n"
+
+    expect(mergeIntoLines(blockLines, { say: 'say "hi"\nline two' })).toBe(
+      '---\nsay: "say \\"hi\\"\\nline two" # words\n  # hint\nlead: 007\n---\n',
     )
   })
 
