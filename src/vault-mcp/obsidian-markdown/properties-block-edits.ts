@@ -372,8 +372,9 @@ const findEditThatReadsBack = (params: {
  * has an explicit YAML tag.
  *
  * A few blocks cannot be edited in their text. Those are written again from
- * their merged values, which loses their comments and number forms, and a tag
- * on any property they keep is refused. Examples are a block where:
+ * their merged values, which loses their comments and number forms (`007`
+ * becomes `7`), and a tag on any property they keep is refused. Examples are a
+ * block where:
  * - the properties are in braces and are not JSON (`{id: 007}`);
  * - another property uses the anchor of a removed one;
  * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
@@ -431,7 +432,14 @@ export const mergePropertiesIntoBlock = (params: {
     if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
 
     assertNoExplicitTag(document)
-    return serializePropertiesBlock(mergedData)
+
+    // From a number, a 20-digit ID would be written rounded
+    const exactReading = readPropertiesBlock(blockLines, { intAsBigInt: true })
+
+    if (exactReading.status !== "properties") throw exactReading.error
+    return serializePropertiesBlock(
+      mergeFrontmatter(exactReading.data, Object.fromEntries(changes)),
+    )
   }
 
   // Removing the last property leaves no block, unless a comment is left in it

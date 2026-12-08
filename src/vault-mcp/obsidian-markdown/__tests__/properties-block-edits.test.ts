@@ -409,6 +409,14 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { status: "done" },
         mergedLines: 'lead: 7\n"---rule": 1\nstatus: done\n',
       },
+      {
+        label: "and keeps every digit of its whole numbers",
+        blockLines:
+          "{id: 12345678901234567890, ids: [-98765432109876543210, 1.5, 0x1F], status: draft}\n",
+        updates: { status: "done" },
+        mergedLines:
+          "id: 12345678901234567890\nids:\n  - -98765432109876543210\n  - 1.5\n  - 31\nstatus: done\n",
+      },
     ])("$label", ({ blockLines, updates, mergedLines }) => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
     })

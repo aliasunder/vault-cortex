@@ -9,7 +9,7 @@ import {
   stringify as stringifyYaml,
   YAMLParseError,
 } from "yaml"
-import type { Document, Pair } from "yaml"
+import type { Document, Pair, ParseOptions } from "yaml"
 import { splitIntoLines } from "./lines.js"
 
 /** A parsed note, with its properties in `data` and its body in `content`. */
@@ -283,6 +283,10 @@ const findFirstDuplicateKey = (document: Document): YAMLParseError | undefined =
 
 type FirstYamlError = Readonly<{ error: YAMLParseError; line: number; column: number }>
 
+/** `intAsBigInt` reads whole numbers as BigInt, which keeps every digit of one
+ *  longer than 16 digits. A number would round it. */
+type WholeNumberOptions = Pick<ParseOptions, "intAsBigInt">
+
 /**
  * Parses YAML text and finds its first error, with that error's 1-based line
  * and column. A syntax error is reported ahead of any duplicate key, wherever
@@ -291,6 +295,7 @@ type FirstYamlError = Readonly<{ error: YAMLParseError; line: number; column: nu
  */
 export const parseYamlWithFirstError = (
   yamlText: string,
+  options: WholeNumberOptions = {},
 ): { document: Document; firstError: FirstYamlError | undefined } => {
   // Each call gets its own counter, because a shared one keeps counting
   // across parses and reports later errors on the wrong line.
@@ -306,6 +311,7 @@ export const parseYamlWithFirstError = (
   //   each property's text by them too. Without them a move would leave the
   //   links in properties as they were, with no error.
   const document = parseDocument(yamlText, {
+    ...options,
     prettyErrors: false,
     lineCounter,
     uniqueKeys: false,
@@ -325,11 +331,14 @@ export const parseYamlWithFirstError = (
  * properties like `created` stay plain strings instead of becoming Dates
  * that would stringify back as UTC-Z.
  */
-export const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
+export const readPropertiesBlock = (
+  blockText: string,
+  options: WholeNumberOptions = {},
+): PropertiesBlockReading => {
   // The block text starts with the end of the opener line, line break
   // included, and has every line break of the note's block, so line N of the
   // block is line N of the note.
-  const { document, firstError } = parseYamlWithFirstError(blockText)
+  const { document, firstError } = parseYamlWithFirstError(blockText, options)
 
   if (firstError) {
     return unreadableReading({
