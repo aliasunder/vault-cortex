@@ -197,11 +197,15 @@ describe("createReranker", () => {
       expect(scores).toEqual([0.95])
     })
 
-    it("returns empty array for empty documents", async () => {
+    it("returns empty array for empty documents without loading the model", async () => {
+      const transformers = await import("@huggingface/transformers")
+      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
+
       const reranker = await loadReranker()
       const scores = await reranker.rerankPairs("query", [])
 
       expect(scores).toEqual([])
+      expect(mockedAutoModel.from_pretrained).not.toHaveBeenCalled()
     })
 
     it("logs model load time on first call only", async () => {
@@ -261,7 +265,7 @@ describe("createReranker", () => {
       )
     })
 
-    it("retries after a model load failure", async () => {
+    it("logs the model and its pinned commit when the model fails to load", async () => {
       const transformers = await import("@huggingface/transformers")
       const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
       mockedAutoModel.from_pretrained.mockRejectedValueOnce(new Error("download failed"))
@@ -271,10 +275,21 @@ describe("createReranker", () => {
       const reranker = await loadReranker()
 
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
+      expect(warnSpy).toHaveBeenCalledTimes(1)
       expect(warnSpy).toHaveBeenCalledWith("reranker model failed to load", {
         model: "Xenova/ms-marco-MiniLM-L-6-v2",
+        commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
         error: "[Error]: download failed",
       })
+    })
+
+    it("retries after a model load failure", async () => {
+      const transformers = await import("@huggingface/transformers")
+      const mockedAutoModel = vi.mocked(transformers.AutoModelForSequenceClassification)
+      mockedAutoModel.from_pretrained.mockRejectedValueOnce(new Error("download failed"))
+      const reranker = await loadReranker()
+
+      await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
 
       // modelLoading was reset in the catch block, allowing retry.
       // The mock reverts to its default (success), proving retry works.

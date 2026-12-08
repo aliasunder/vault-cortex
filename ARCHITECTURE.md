@@ -576,7 +576,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 | **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | <1ms                   | negligible  |
 | **RRF fusion** | application-layer                                                                        | —        | <1ms                   | negligible  |
 
-Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads them into `models/` beside the search index, on the data volume, so a recreated container reuses them.
+Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model from a pinned Hugging Face commit, so every install runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
 ### Query fusion
 

@@ -5,6 +5,14 @@ import { describeError } from "../../utils/describe-error.js"
 
 const RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 
+/** The Hugging Face commit the model downloads from, so every install runs the same weights.
+ *  Changing it needs a migration that deletes the model files installs already have, because the
+ *  server reuses them without checking the commit. */
+export const RERANKER_PIN = {
+  model: RERANKER_MODEL,
+  commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+}
+
 // ── Factory ───────────────────────────────────────────────────
 
 export type Reranker = ReturnType<typeof createReranker>
@@ -12,7 +20,8 @@ export type Reranker = ReturnType<typeof createReranker>
 /** Lazy-loading cross-encoder reranker for query-document relevance scoring.
  *
  *  Factory-closure pattern: `createReranker(logger)` returns the rerank API. The
- *  model is downloaded on first use into the folder `createSearchModels` sets.
+ *  model is downloaded on first use, from RERANKER_PIN's commit and into the
+ *  cache folder, both of which `createSearchModels` sets for the whole process.
  *  Uses `AutoModelForSequenceClassification` + `AutoTokenizer` (not the
  *  `pipeline()` API) because text-classification pipelines do not support
  *  the `text_pair` tokenizer input needed for cross-encoder scoring. */
@@ -71,6 +80,9 @@ export const createReranker = (logger: Logger) => {
       } catch (error) {
         logger.warn("reranker model failed to load", {
           model: RERANKER_MODEL,
+          // createSearchModels redirects the download from `main` to this commit, but the
+          // library's error text can still name `main`.
+          commit: RERANKER_PIN.commit,
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)
@@ -84,8 +96,7 @@ export const createReranker = (logger: Logger) => {
 
   /** Score (query, document) pairs for relevance. Returns one raw logit
    *  score per document — higher means more relevant. Scores are
-   *  unnormalized (typically in the range -10 to +10 for ms-marco models);
-   *  call `normalizeScores` before blending with RRF scores. */
+   *  unnormalized (typically in the range -10 to +10 for ms-marco models). */
   const rerankPairs = async (query: string, documents: readonly string[]): Promise<number[]> => {
     if (documents.length === 0) return []
 
@@ -99,7 +110,6 @@ export const createReranker = (logger: Logger) => {
         // text_pair encodes both texts as a single [CLS] query [SEP] document [SEP]
         // sequence so the model can attend across both simultaneously.
         text_pair: document,
-        // padding: required by the tokenizer API for consistent tensor shapes.
         padding: true,
         // truncation: ms-marco has a 512-token context window. Query + document
         // can exceed this (chunks are up to 450 tokens), so truncation clips

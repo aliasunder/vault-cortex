@@ -4,8 +4,8 @@ name: Embedding Tests
 # model and reranker and checks search ranks over a synthetic vault. It runs
 # before every server release (manual_release.yml calls it), on demand, and on
 # pull requests that change the paths below. Other pull requests skip it, so
-# the real models run only when a server release or a person asks for them;
-# run it on a search change's branch before merging.
+# run it on the branch of a search change, such as a new model pin, before
+# merging.
 on:
   workflow_dispatch:
   workflow_call:
@@ -38,16 +38,13 @@ jobs:
         # Without this, onnxruntime-node's postinstall downloads CUDA binaries on linux/x64
         env:
           ONNXRUNTIME_NODE_INSTALL: skip
-      # - The models load from the Hugging Face Hub's main revision with no
-      #   pin, so a cached copy can be older than what a fresh install
-      #   downloads. Bump the key's v1 (or delete the cache) to fetch the
-      #   current weights.
-      # - The key hashes embedder.ts and reranker.ts because they name the
-      #   models, so switching a model starts a fresh cache.
+      # The key hashes embedder.ts and reranker.ts because they name each
+      # model and the Hugging Face commit it loads, so switching a model or
+      # its pin starts a fresh cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/embedding-models
-          key: embedding-models-v1-${{ hashFiles('src/vault-mcp/search/embedder.ts', 'src/vault-mcp/search/reranker.ts') }}
+          key: embedding-models-${{ hashFiles('src/vault-mcp/search/embedder.ts', 'src/vault-mcp/search/reranker.ts') }}
       - name: Embedding tests
         run: npm run test:embedding
         # src/__tests__/embedding/hybrid-search.test.ts loads the models from
