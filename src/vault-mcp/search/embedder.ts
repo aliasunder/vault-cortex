@@ -196,7 +196,7 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     const { promise: deadlinePassed, reject: rejectAtDeadline } = Promise.withResolvers<never>()
     const deadline = setTimeout(() => {
       rejectAtDeadline(new Error(`embedding model ${model} is still loading`))
-    }, QUERY_MODEL_WAIT_MS).unref()
+    }, QUERY_MODEL_WAIT_MS)
 
     try {
       await Promise.race([getModel(), deadlinePassed])
