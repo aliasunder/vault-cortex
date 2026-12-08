@@ -1,7 +1,8 @@
 /** Lazy-loading embedding pipeline for local ONNX models.
  *
  * Factory-closure pattern: `createEmbedder(logger)` returns the embed API. The
- * model is downloaded on first use into the folder `createSearchModels` sets.
+ * model is downloaded on first use, from EMBEDDER_PIN's commit and into the
+ * cache folder, both of which `createSearchModels` sets for the whole process.
  * Bi-encoder for vector embeddings — see `reranker.ts` for the cross-encoder. */
 
 import { createHash } from "node:crypto"
@@ -9,6 +10,14 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 
 const MODEL_NAME = "Xenova/bge-small-en-v1.5"
+
+/** The Hugging Face commit the model downloads from, so every install runs the same weights.
+ *  Changing it needs a migration that deletes the model files and vectors installs already have,
+ *  because the server reuses both without checking the commit. */
+export const EMBEDDER_PIN = {
+  model: MODEL_NAME,
+  commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
+}
 
 /** MODEL_NAME's vector width; search-index.ts's vec0 tables declare it as `float[384]`. */
 export const EMBEDDING_DIMENSIONS = 384
@@ -50,6 +59,9 @@ export const createEmbedder = (logger: Logger) => {
       } catch (error) {
         logger.warn("embedding model failed to load", {
           model: MODEL_NAME,
+          // createSearchModels redirects the download from `main` to this commit, but the
+          // library's error text can still name `main`.
+          commit: EMBEDDER_PIN.commit,
           error: describeError(error),
         })
         // Allow retry on next call (e.g. transient network failure during download)

@@ -563,7 +563,12 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 | **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | <1ms                   | negligible  |
 | **RRF fusion** | application-layer                                                                        | —        | <1ms                   | negligible  |
 
-Both models lazy-load on first use (~1–2s cold start each, kept in memory after). The first load downloads them into `models/` beside the search index, on the data volume, so a recreated container reuses them. Total disk: ~59MB. Total peak memory: ~300MB above baseline. Opt-out: `EMBEDDING_ENABLED=false` disables both models; `RERANK_MODE=none` keeps vectors but skips the cross-encoder.
+Both models lazy-load on first use (~1–2s cold start each, kept in memory after).
+
+- **Download:** the first load fetches each model from a pinned Hugging Face commit, so every install runs the same weights.
+- **Storage:** the files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
+- **Total footprint:** ~59MB on disk and ~300MB peak memory above baseline.
+- **Opt-out:** `EMBEDDING_ENABLED=false` disables both models; `RERANK_MODE=none` keeps vectors but skips the cross-encoder.
 
 ### Query fusion
 

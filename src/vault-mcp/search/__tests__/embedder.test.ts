@@ -124,7 +124,7 @@ describe("createEmbedder", () => {
       },
     )
 
-    it("retries after a pipeline load failure", async () => {
+    it("logs the model and its pinned commit when the pipeline fails to load", async () => {
       const transformers = await import("@huggingface/transformers")
       const mockedPipeline = vi.mocked(transformers.pipeline)
       mockedPipeline.mockRejectedValueOnce(new Error("model download failed"))
@@ -134,10 +134,21 @@ describe("createEmbedder", () => {
       const embedder = await loadEmbedder()
 
       await expect(embedder.embedText("test")).rejects.toThrow(new Error("model download failed"))
+      expect(warnSpy).toHaveBeenCalledTimes(1)
       expect(warnSpy).toHaveBeenCalledWith("embedding model failed to load", {
         model: "Xenova/bge-small-en-v1.5",
+        commit: "ea104dacec62c0de699686887e3f920caeb4f3e3",
         error: "[Error]: model download failed",
       })
+    })
+
+    it("retries after a pipeline load failure", async () => {
+      const transformers = await import("@huggingface/transformers")
+      const mockedPipeline = vi.mocked(transformers.pipeline)
+      mockedPipeline.mockRejectedValueOnce(new Error("model download failed"))
+      const embedder = await loadEmbedder()
+
+      await expect(embedder.embedText("test")).rejects.toThrow(new Error("model download failed"))
 
       // pipelineLoading was reset in the catch block, allowing retry.
       // The pipeline mock reverts to its default (success), proving retry works.
@@ -158,11 +169,13 @@ describe("createEmbedder", () => {
       }
     })
 
-    it("returns an empty array for empty input", async () => {
+    it("returns an empty array for empty input without loading the model", async () => {
+      const transformers = await import("@huggingface/transformers")
       const embedder = await loadEmbedder()
       const results = await embedder.embedBatch([])
 
       expect(results).toEqual([])
+      expect(vi.mocked(transformers.pipeline)).not.toHaveBeenCalled()
     })
 
     it("slices the pipeline output correctly per input", async () => {
