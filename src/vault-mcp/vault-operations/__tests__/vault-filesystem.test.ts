@@ -36,7 +36,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
-  createParentFolders,
+  assertNoSecondSpellingAndCreateParents,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -1453,13 +1453,19 @@ describe("writeNote", () => {
   )
 })
 
-describe("createParentFolders", () => {
+describe("assertNoSecondSpellingAndCreateParents", () => {
   it.skipIf(tempDiskIgnoresLetterCase)(
     "creates one folder when two calls ask for two spellings at once",
     async () => {
       const outcomes = await Promise.allSettled([
-        createParentFolders({ vaultPath: vault, fullPath: join(vault, "Notes/a.md") }),
-        createParentFolders({ vaultPath: vault, fullPath: join(vault, "notes/b.md") }),
+        assertNoSecondSpellingAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "Notes/a.md"),
+        }),
+        assertNoSecondSpellingAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "notes/b.md"),
+        }),
       ])
 
       expect(outcomes).toEqual([
@@ -1479,7 +1485,7 @@ describe("createParentFolders", () => {
       await writeFile(join(vault, "Plan.md"), "plan\n", "utf8")
 
       await expect(
-        createParentFolders({
+        assertNoSecondSpellingAndCreateParents({
           vaultPath: vault,
           fullPath: join(vault, "plan.md"),
           ignoredSiblingName: "Plan.md",
@@ -1492,7 +1498,10 @@ describe("createParentFolders", () => {
     await mkdir(join(vault, "Notes"))
     await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
 
-    await createParentFolders({ vaultPath: vault, fullPath: join(vault, "Notes/plan.md") })
+    await assertNoSecondSpellingAndCreateParents({
+      vaultPath: vault,
+      fullPath: join(vault, "Notes/plan.md"),
+    })
 
     expect(await readdir(vault, { recursive: true })).toEqual(["Notes", "Notes/plan.md"])
   })

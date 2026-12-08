@@ -12,7 +12,7 @@ import {
   UnkeepableOpeningBlockError,
 } from "../obsidian-markdown/frontmatter.js"
 import type { ParsedNote } from "../obsidian-markdown/frontmatter.js"
-import { atomicWriteFile, createParentFolders } from "./vault-filesystem.js"
+import { atomicWriteFile, assertNoSecondSpellingAndCreateParents } from "./vault-filesystem.js"
 import { findNewNameCollision, readStoredPath } from "./stored-path.js"
 import type { NewNameCollision } from "./stored-path.js"
 import { readFileOrNull, statOrNull } from "../../utils/fs.js"
@@ -913,9 +913,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
 
         const folderCollision = await findMemoryFolderCollision(params.vaultPath)
 
-        // Checked apart from createParentFolders, whose message tells the
-        // caller to use the other spelling. The caller cannot name the folder,
-        // which is a server setting.
+        // Checked apart from assertNoSecondSpellingAndCreateParents, whose
+        // message tells the caller to use the other spelling. The caller cannot
+        // name the folder, which is a server setting.
         if (folderCollision) {
           throw new Error(
             `cannot create memory folder "${memoryDir}": the vault already has "${folderCollision.existingPath}"`,
@@ -923,7 +923,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         }
 
         try {
-          await createParentFolders({ vaultPath: params.vaultPath, fullPath: filePath })
+          await assertNoSecondSpellingAndCreateParents({
+            vaultPath: params.vaultPath,
+            fullPath: filePath,
+          })
         } catch (error) {
           // The folder is server configuration (MEMORY_DIR), so anything in
           // its way is the vault owner's to fix, not the caller's. mkdir

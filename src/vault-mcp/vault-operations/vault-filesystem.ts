@@ -392,9 +392,10 @@ export const pruneEmptyParents = async (
   return pruneFrom(start, 0)
 }
 
-/** The serializing-lock key that every createParentFolders call for a vault
- *  shares. It is an in-memory key for file-write-lock's map, and it spells a
- *  hidden path no tool can open, so no entry's own lock uses it. */
+/** The serializing-lock key that every assertNoSecondSpellingAndCreateParents
+ *  call for a vault shares. It is an in-memory key for file-write-lock's map,
+ *  and it spells a hidden path no tool can open, so no entry's own lock uses
+ *  it. */
 const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-entry")
 
 /** Refuses a path that would give an existing name a second spelling, before it
@@ -407,7 +408,7 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "another filesystem error" entry covers. */
-export const createParentFolders = async (params: {
+export const assertNoSecondSpellingAndCreateParents = async (params: {
   vaultPath: string
   fullPath: string
   ignoredSiblingName?: string | undefined
@@ -866,7 +867,7 @@ const writeNote = async (
   return withExclusiveFileLock(fullPath, async () => {
     // The hidden check runs first, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
-    await createParentFolders({ vaultPath: params.vaultPath, fullPath })
+    await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     const existing = await readFileOrNull(fullPath)
 
@@ -1045,6 +1046,58 @@ const claimTrashTarget = async (targetPath: string): Promise<boolean> => {
   }
 }
 
+/** Replaces or clears the sweep row at the path a trash move landed at. The
+ *  exclusive claim proved nothing occupied that path, so any row for it belongs
+ *  to an earlier occupant that has since left .trash/, or, on a case-sensitive
+ *  mount, to a sibling whose name differs only in case (rows are keyed by the
+ *  case-folded path).
+ *  - A recorded move replaces it.
+ *  - An unrecorded move ("local", Obsidian's keep-forever trash) clears it. A
+ *    rename keeps a file's identity, so a trash entry restored by hand and
+ *    trashed again matches its old row. The sweep keeps it only when the rename
+ *    moved its change time more than a minute past the time the old row was
+ *    recorded. That misses a quick restore, and every restore on a file system
+ *    that leaves the change time alone on rename, which POSIX permits.
+ *  - The trash entry has already moved, so a failed identity read or row write
+ *    is logged, not reported as a failed move. */
+const replaceOrClearTrashRow = async (
+  params: {
+    trashPath: string
+    trashFullPath: string
+    recordTrashEntry: RecordTrashEntry | undefined
+    clearStaleTrashEntry: ((trashRelativePath: string) => void) | undefined
+  },
+  logger: Logger,
+): Promise<void> => {
+  const { trashPath, recordTrashEntry, clearStaleTrashEntry } = params
+
+  if (recordTrashEntry) {
+    try {
+      // The sweep compares against whatever is at the landed path, so the
+      // identity is read there, after the rename.
+      const { identity } = await readTrashFileState(params.trashFullPath)
+      recordTrashEntry({ trashPath, fileIdentity: identity })
+      return
+    } catch (recordError) {
+      // A failed record left any stale row in place, so it is cleared below
+      logger.warn("failed to record trash entry", {
+        path: trashPath,
+        error: describeError(recordError),
+      })
+    }
+  }
+
+  if (!clearStaleTrashEntry) return
+  try {
+    clearStaleTrashEntry(trashPath)
+  } catch (clearError) {
+    logger.warn("failed to clear stale trash entry", {
+      path: trashPath,
+      error: describeError(clearError),
+    })
+  }
+}
+
 /** Moves a note or file into `.trash/` under the first name it can claim, and
  *  returns the vault-relative trash path.
  *  - Each candidate name, the original and then `name 1.ext` … `name 100.ext`,
@@ -1107,56 +1160,15 @@ export const moveToTrash = async (
         throw renameError
       }
 
-      // The exclusive claim proved nothing occupied the landed path, so any
-      // sweep row for it belongs to an earlier occupant that has since left
-      // .trash/, or, on a case-sensitive mount, to a sibling whose name
-      // differs only in case (rows are keyed by the case-folded path). The
-      // move replaces that row or clears it:
-      // - A recorded move replaces it.
-      // - An unrecorded move ("local", Obsidian's keep-forever trash) clears
-      //   it. A rename keeps a file's identity, so a trash entry restored by
-      //   hand and trashed again matches its old row. The sweep keeps it only
-      //   when the rename moved its change time more than a minute past the
-      //   time the old row was recorded. That misses a quick restore, and
-      //   every restore on a file system that leaves the change time alone on
-      //   rename, which POSIX permits.
-      // - The trash entry has already moved, so a failed identity read or
-      //   row write is logged, not reported as a failed move.
-      const tryClearStaleTrashEntry = (): void => {
-        if (!params.clearStaleTrashEntry) return
-        try {
-          params.clearStaleTrashEntry(candidateRelativePath)
-        } catch (clearError) {
-          logger.warn("failed to clear stale trash entry", {
-            path: candidateRelativePath,
-            error: describeError(clearError),
-          })
-        }
-      }
-
-      const tryRecordTrashEntry = async (recordTrashEntry: RecordTrashEntry): Promise<boolean> => {
-        try {
-          // The sweep compares against whatever is at the landed path, so the
-          // identity is read there, after the rename.
-          const { identity } = await readTrashFileState(candidateFullPath)
-          recordTrashEntry({ trashPath: candidateRelativePath, fileIdentity: identity })
-          return true
-        } catch (recordError) {
-          logger.warn("failed to record trash entry", {
-            path: candidateRelativePath,
-            error: describeError(recordError),
-          })
-          return false
-        }
-      }
-
-      const entryRecorded = params.recordTrashEntry
-        ? await tryRecordTrashEntry(params.recordTrashEntry)
-        : false
-
-      // A failed record counts as unrecorded, because it left any stale row
-      // in place.
-      if (!entryRecorded) tryClearStaleTrashEntry()
+      await replaceOrClearTrashRow(
+        {
+          trashPath: candidateRelativePath,
+          trashFullPath: candidateFullPath,
+          recordTrashEntry: params.recordTrashEntry,
+          clearStaleTrashEntry: params.clearStaleTrashEntry,
+        },
+        logger,
+      )
       return candidateRelativePath
     }
 

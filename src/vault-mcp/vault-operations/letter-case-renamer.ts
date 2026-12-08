@@ -61,14 +61,12 @@ type LetterCaseRename = {
  *  removed file again after 100 ms, so this allows a busy app 50 times that. */
 const UNOBSERVED_PAUSE_MS = 5_000
 
+/** The wait for the list to drop the old name, UNOBSERVED_PAUSE_MS included when
+ *  it comes first. The server's shutdown gives a running call 10 seconds, and
+ *  the move still has to place the entry and update the links. */
+const LIST_WAIT_MS = 6_000
+
 const LIST_POLL_INTERVAL_MS = 50
-
-/** 6 seconds of polling. The server's shutdown gives a running call 10 seconds,
- *  and the move still has to place the entry and update the links. */
-const LIST_POLL_LIMIT = 120
-
-/** The polls that remain of those 6 seconds after UNOBSERVED_PAUSE_MS. */
-const LIST_POLL_LIMIT_AFTER_PAUSE = 20
 
 /** Another writer created a spelling of the name while the entry was parked.
  *  `takenName` is that spelling. */
@@ -85,8 +83,15 @@ class SpellingTakenError extends Error {
  *  parked. */
 type SyncObservation = { record: SyncClientRecord; oldNameWasListed: boolean }
 
-const observeListedName = (params: { stateDbPath: string; oldPath: string }): SyncObservation => {
-  const record = openSyncClientRecord(params.stateDbPath)
+const openSyncObservation = (params: {
+  stateDbPath: string | undefined
+  oldPath: string
+}): SyncObservation => {
+  const { stateDbPath } = params
+
+  if (!stateDbPath) throw new Error("the path to the Sync client's record is not set")
+
+  const record = openSyncClientRecord(stateDbPath)
   try {
     return { record, oldNameWasListed: record.listsPath(params.oldPath) }
   } catch (error) {
@@ -98,13 +103,15 @@ const observeListedName = (params: { stateDbPath: string; oldPath: string }): Sy
 /** Returns null when there is no list to read. Throws when there should be one
  *  and it cannot be read, before anything moves, because the rename would then
  *  be as unsafe as a plain one. */
-const observeSyncOrNull = (params: LetterCaseRename, logger: Logger): SyncObservation | null => {
+const openSyncObservationOrNull = (
+  params: LetterCaseRename,
+  logger: Logger,
+): SyncObservation | null => {
   const { syncClient, oldPath } = params
 
   if (syncClient.kind === "unknown") return null
   try {
-    if (!syncClient.stateDbPath) throw new Error("the path to the Sync client's record is not set")
-    return observeListedName({ stateDbPath: syncClient.stateDbPath, oldPath })
+    return openSyncObservation({ stateDbPath: syncClient.stateDbPath, oldPath })
   } catch (error) {
     logger.error("letter-case rename refused: the Sync client's record is unreadable", {
       path: oldPath,
@@ -164,7 +171,9 @@ const waitForOldNameToLeave = async (
   const { record, oldNameWasListed } = observation
 
   if (!oldNameWasListed) await sleep(UNOBSERVED_PAUSE_MS)
-  const pollLimit = oldNameWasListed ? LIST_POLL_LIMIT : LIST_POLL_LIMIT_AFTER_PAUSE
+
+  const pollingMs = oldNameWasListed ? LIST_WAIT_MS : LIST_WAIT_MS - UNOBSERVED_PAUSE_MS
+  const pollLimit = pollingMs / LIST_POLL_INTERVAL_MS
   try {
     for (let pollsLeft = pollLimit; pollsLeft > 0; pollsLeft -= 1) {
       if (!record.listsPath(oldPath)) return true
@@ -230,6 +239,7 @@ const giveParkedEntryName = async (
   logger: Logger,
 ): Promise<{ parkedNameRemains: boolean }> => {
   const { targetFullPath } = params
+
   // Another call can prune the folder while the entry is parked
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
@@ -237,6 +247,7 @@ const giveParkedEntryName = async (
     return await linkOrRenameParkedEntry(params, logger)
   } catch (error) {
     if (!isErrnoException(error, "EEXIST")) throw error
+
     // A file appeared at the target after the listing was read
     throw new SpellingTakenError(basename(targetFullPath), { cause: error })
   }
@@ -255,6 +266,7 @@ const cleanUpTrash = async (
     // .trash/ folder pruned while it works there
     await withFileLock(trashDomainLockKey(params.vaultPath), async () => {
       if (params.parkedNameRemains) await unlink(parkedFullPath)
+
       // Walks up from the parked name and stops at .trash/, which stays
       await pruneEmptyParents(
         { vaultPath: trashRoot, path: relative(trashRoot, parkedFullPath) },
@@ -269,8 +281,11 @@ const cleanUpTrash = async (
   }
 }
 
+/** `parkedPath` is the entry's vault-relative path in .trash/. */
+type ParkedEntry = { rename: LetterCaseRename; parkedPath: string }
+
 const unparkEntry = async (
-  params: { rename: LetterCaseRename; parkedPath: string; targetPath: string },
+  params: ParkedEntry & { targetPath: string },
   logger: Logger,
 ): Promise<void> => {
   const { parkedPath } = params
@@ -289,31 +304,22 @@ const unparkEntry = async (
 /** Where to find an entry that stays parked. No tool opens .trash/, and no
  *  device shows the `:remote` image's, so that message leads with what the
  *  vault's owner can reach. */
-const parkedEntryRemedy = (params: { rename: LetterCaseRename; parkedPath: string }): string => {
-  const { oldPath, kind, syncClient } = params.rename
+const parkedEntryRemedy = ({ rename, parkedPath }: ParkedEntry): string => {
+  const { oldPath, kind, syncClient } = rename
 
   switch (syncClient.kind) {
     case "in-container":
-      return `Ask the vault's owner to restore "${oldPath}" from Obsidian Sync's deleted files; the server also holds it as "${params.parkedPath}".`
+      return `Ask the vault's owner to restore "${oldPath}" from Obsidian Sync's deleted files; the server also holds it as "${parkedPath}".`
     case "unknown":
-      return `The ${kind} is in the vault as "${params.parkedPath}"; ask the vault's owner to move it back.`
+      return `The ${kind} is in the vault as "${parkedPath}"; ask the vault's owner to move it back.`
   }
 }
 
 /** The error for an entry that stays parked because neither name could be given
  *  to it. */
-const entryStaysParkedError = (
-  params: { rename: LetterCaseRename; parkedPath: string; error: unknown },
-  logger: Logger,
-): Error => {
-  const { error, parkedPath } = params
-  const { oldPath, newPath, kind } = params.rename
-  logger.error(`${kind} move incomplete: the ${kind} stays in .trash/`, {
-    from: oldPath,
-    to: newPath,
-    parkedPath,
-    error: describeError(error),
-  })
+const buildStaysParkedError = (params: ParkedEntry & { error: unknown }): Error => {
+  const { error } = params
+  const { oldPath } = params.rename
   const remedy = parkedEntryRemedy(params)
 
   if (!(error instanceof SpellingTakenError)) {
@@ -329,14 +335,48 @@ const entryStaysParkedError = (
   )
 }
 
-const putEntryBack = async (
-  params: { rename: LetterCaseRename; parkedPath: string },
-  logger: Logger,
-): Promise<void> => {
+const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
+  const { oldPath, newPath, kind } = parkedEntry.rename
   try {
-    await unparkEntry({ ...params, targetPath: params.rename.oldPath }, logger)
+    await unparkEntry({ ...parkedEntry, targetPath: oldPath }, logger)
   } catch (error) {
-    throw entryStaysParkedError({ ...params, error }, logger)
+    logger.error(`${kind} move incomplete: the ${kind} stays in .trash/`, {
+      from: oldPath,
+      to: newPath,
+      parkedPath: parkedEntry.parkedPath,
+      error: describeError(error),
+    })
+    throw buildStaysParkedError({ ...parkedEntry, error })
+  }
+}
+
+const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
+  const { oldPath, newPath, kind } = parkedEntry.rename
+  try {
+    await unparkEntry({ ...parkedEntry, targetPath: newPath }, logger)
+  } catch (error) {
+    // A spelling of the name is there again. The old one would be a second
+    // spelling beside it, so the entry stays parked.
+    if (error instanceof SpellingTakenError) {
+      logger.error(`${kind} move incomplete: the ${kind} stays in .trash/`, {
+        from: oldPath,
+        to: newPath,
+        parkedPath: parkedEntry.parkedPath,
+        error: describeError(error),
+      })
+      throw buildStaysParkedError({ ...parkedEntry, error })
+    }
+
+    logger.error(`${kind} move aborted: could not create the new name`, {
+      from: oldPath,
+      to: newPath,
+      error: describeError(error),
+    })
+    await putEntryBack(parkedEntry, logger)
+    throw new Error(
+      `move aborted: could not rename to "${newPath}", so the ${kind} is back under its old name.`,
+      { cause: error },
+    )
   }
 }
 
@@ -344,39 +384,21 @@ const putEntryBack = async (
  *  - "move aborted": at its old name, unchanged;
  *  - "move incomplete": parked in .trash/. */
 const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
-  const { oldPath, newPath, kind } = params
-  const observation = observeSyncOrNull(params, logger)
+  const { oldPath, kind } = params
+  const observation = openSyncObservationOrNull(params, logger)
   try {
     const parkedPath = await parkEntry(params, logger)
-    const parked = { rename: params, parkedPath }
+    const parkedEntry: ParkedEntry = { rename: params, parkedPath }
     const oldNameLeft = await waitForOldNameToLeave({ observation, oldPath }, logger)
 
     if (!oldNameLeft) {
-      await putEntryBack(parked, logger)
+      await putEntryBack(parkedEntry, logger)
       throw new Error(
         `move aborted: Obsidian Sync has not noticed that "${oldPath}" left, so the ${kind} is back under that name. Retry in a minute.`,
       )
     }
 
-    try {
-      await unparkEntry({ ...parked, targetPath: newPath }, logger)
-    } catch (error) {
-      // A spelling of the name is there again. The old one would be a second
-      // spelling beside it, so the entry stays parked.
-      if (error instanceof SpellingTakenError) {
-        throw entryStaysParkedError({ ...parked, error }, logger)
-      }
-      logger.error(`${kind} move aborted: could not create the new name`, {
-        from: oldPath,
-        to: newPath,
-        error: describeError(error),
-      })
-      await putEntryBack(parked, logger)
-      throw new Error(
-        `move aborted: could not rename to "${newPath}", so the ${kind} is back under its old name.`,
-        { cause: error },
-      )
-    }
+    await placeAtNewName(parkedEntry, logger)
   } finally {
     observation?.record.close()
   }

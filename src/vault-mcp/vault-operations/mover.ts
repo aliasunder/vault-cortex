@@ -51,7 +51,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
-  createParentFolders,
+  assertNoSecondSpellingAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
 import { letterCaseRenamer } from "./letter-case-renamer.js"
@@ -1044,7 +1044,7 @@ type CommitParams = {
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<void> => {
   const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } =
     params
-  await createParentFolders({ vaultPath, fullPath: newFullPath })
+  await assertNoSecondSpellingAndCreateParents({ vaultPath, fullPath: newFullPath })
 
   try {
     if (moved.kind === "file") {
@@ -1087,9 +1087,10 @@ const commitLetterCaseRename = async (
   logger: Logger,
 ): Promise<void> => {
   const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
+
   // The old name is the one sibling the new name may collide with, because the
   // rename takes it away.
-  await createParentFolders({
+  await assertNoSecondSpellingAndCreateParents({
     vaultPath,
     fullPath: newFullPath,
     ignoredSiblingName: posix.basename(oldPath),
@@ -1448,6 +1449,7 @@ const moveNoteOrFile = async (
   const isLetterCaseRename = foldPathAsMacDisk(listedOldPath) === foldPathAsMacDisk(newPath)
 
   if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
+
   // True where both spellings open one entry, as on a Mac's disk. The check for
   // an existing destination would then find the source itself. Only this rare
   // case awaits here, so an ordinary move still reaches the lock synchronously.

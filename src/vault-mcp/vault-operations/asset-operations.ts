@@ -6,7 +6,7 @@ import {
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
   atomicWriteFileExclusive,
-  createParentFolders,
+  assertNoSecondSpellingAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
   resolveStoredPath,
@@ -545,7 +545,7 @@ const writeAssetContent = async (
     // so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, content })
-    await createParentFolders({ vaultPath: params.vaultPath, fullPath })
+    await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
 
     const existingStats = await statOrNull(fullPath)
 

@@ -1407,10 +1407,10 @@ Docker hardening, and durability seatbelts above.
     copies rather than losing content. A rename that changes only letter case
     is the exception, for the reason below.
 - **Names that differ only in letter case** (`letter-case-renamer.ts`, and
-  `createParentFolders` in `vault-filesystem.ts`): a Mac or an iPhone holds
-  `Spec.md` and `spec.md` as one file. When a synced vault has both, even for
-  an instant, Obsidian Sync can delete the note on every device or replace its
-  text. Two rules keep the server from causing that:
+  `assertNoSecondSpellingAndCreateParents` in `vault-filesystem.ts`): a Mac or
+  an iPhone holds `Spec.md` and `spec.md` as one file. When a synced vault has
+  both, even for an instant, Obsidian Sync can delete the note on every device
+  or replace its text. Two rules keep the server from causing that:
   - **The server never creates a second spelling.** It refuses a write, a
     memory entry or a move that would put a note, file or folder beside one
     whose name differs only in letter case, and the startup seeding of the

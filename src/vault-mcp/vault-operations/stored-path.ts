@@ -169,11 +169,12 @@ export const findNewNameCollision = async (params: {
   ignoredName?: string | undefined
 }): Promise<NewNameCollision | null> => {
   const { names, identities } = params.storedPath
-  const existingFolderNames = names.slice(0, identities.length)
-  const newName = names[identities.length]
+  const existingNameCount = identities.length
+  const newName = names[existingNameCount]
 
   if (!newName) return null
 
+  const existingFolderNames = names.slice(0, existingNameCount)
   const foldedNewName = foldPathAsMacDisk(newName)
   const collidesWithNewName = (listedName: string): boolean => {
     const isOtherName = listedName !== newName && listedName !== params.ignoredName
