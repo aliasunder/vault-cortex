@@ -364,18 +364,23 @@ describe("deploy workflows", () => {
     },
   )
 
-  // A deploy without these values does not fail. It reopens the default
-  // hostname and lets clients without a certificate in again.
+  // A deploy without these values does not fail. It opens the ports to every
+  // address, reopens the default hostname and lets clients without a
+  // certificate in again.
   it.each([
     { label: "deploy.yml", workflowFile: "deploy.yml" },
     { label: "test_deploy.yml", workflowFile: "test_deploy.yml" },
-  ])("$label passes the settings that lock the custom domain to SST deploy", ({ workflowFile }) => {
+  ])("$label passes the settings that restrict access to SST deploy", ({ workflowFile }) => {
     const sstDeployEnv = findDeployStep({ workflowFile, stepName: "SST deploy" }).env
 
     expect({
+      SSH_CIDRS: sstDeployEnv?.SSH_CIDRS,
+      MCP_PORT_CIDRS: sstDeployEnv?.MCP_PORT_CIDRS,
       CUSTOM_DOMAIN_TRUSTSTORE_URI: sstDeployEnv?.CUSTOM_DOMAIN_TRUSTSTORE_URI,
       DISABLE_EXECUTE_API_ENDPOINT: sstDeployEnv?.DISABLE_EXECUTE_API_ENDPOINT,
     }).toEqual({
+      SSH_CIDRS: "${{ secrets.SSH_CIDRS }}",
+      MCP_PORT_CIDRS: "${{ secrets.MCP_PORT_CIDRS }}",
       CUSTOM_DOMAIN_TRUSTSTORE_URI: "${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}",
       DISABLE_EXECUTE_API_ENDPOINT: "${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}",
     })
