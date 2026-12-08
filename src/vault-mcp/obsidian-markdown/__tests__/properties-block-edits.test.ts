@@ -157,6 +157,12 @@ describe("mergePropertiesIntoBlock", () => {
       mergedLines: "  summary: |-\n    one\n  # about lead\n  lead: 007\n",
     },
     {
+      label: "a property is removed between a text and a blank line that would join the text",
+      blockLines: "summary: |-\n  one\ngone: 1\n    \nid: 12345678901234567890 # tracker\n",
+      updates: { gone: null },
+      mergedLines: "summary: |-\n  one\n\nid: 12345678901234567890 # tracker\n",
+    },
+    {
       label: "a quoted key is replaced under its own spelling",
       blockLines: "'quoted key': a\nlead: 007\n",
       updates: { "quoted key": "b" },
@@ -326,6 +332,14 @@ describe("mergePropertiesIntoBlock", () => {
       )
     })
 
+    it("starts every property at the line's start when the mapping is indented", () => {
+      const blockLines = '# json\n  {"id": 12345678901234567890, "status": "draft"}\n'
+
+      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
+        '---\n# json\n"id": 12345678901234567890\n"status": review\n---\n',
+      )
+    })
+
     it("keeps a property that has no value empty", () => {
       expect(mergeIntoLines("{due, id: 007, status: draft}\n", { status: "review" })).toBe(
         "---\ndue: \nid: 007\nstatus: review\n---\n",
@@ -368,6 +382,12 @@ describe("mergePropertiesIntoBlock", () => {
         blockLines: "lead: 1\n...\n",
         updates: { status: "draft" },
         mergedLines: "lead: 1\nstatus: draft\n",
+      },
+      {
+        label: "a last line that holds only a tab would make the edited note unreadable",
+        blockLines: "lead: 007\ntags: a\n  # topics\n\t\n",
+        updates: { tags: ["b"] },
+        mergedLines: "lead: 7\ntags:\n  - b\n",
       },
       {
         label: "a key written with ? has no value yet",
@@ -599,6 +619,10 @@ describe("rewritePropertyTexts", () => {
     { label: "a last text that ends in one line break", blockLines: "a: |\n  [[Old]]\n" },
     { label: "a last text that keeps its blank lines", blockLines: "a: |+\n  [[Old]]\n\n" },
     { label: "an anchor and its alias", blockLines: 'a: &x "[[Old]]"\nb: *x\n' },
+    {
+      label: "a double-quoted text with escaped line breaks around one space",
+      blockLines: 'a: "see [[Old]]\\n \\nmore" # c\nb: 007\n',
+    },
   ])("rewrites the link in place in $label", ({ blockLines }) => {
     expect(rewriteLines(blockLines)).toBe(`---\n${blockLines.replaceAll("[[Old", "[[New")}---\n`)
   })
@@ -636,10 +660,29 @@ describe("rewritePropertyTexts", () => {
     )
   })
 
-  it("writes a block text in double quotes when the comment below would join it", () => {
-    expect(rewriteLines("a: |-\n    [[Old]]\n\n  # about b\nb: 007\n")).toBe(
-      '---\na: "[[New]]"\n\n  # about b\nb: 007\n---\n',
-    )
+  it.each([
+    {
+      label: "the comment below would join it",
+      blockLines: "a: |-\n    [[Old]]\n\n  # about b\nb: 007\n",
+      rewrittenLines: 'a: "[[New]]"\n\n  # about b\nb: 007\n',
+    },
+    {
+      label: "the blank line below would join it",
+      blockLines: "a: |\n    [[Old]]\n   \nb: 007\n",
+      rewrittenLines: 'a: "[[New]]\\n"\n   \nb: 007\n',
+    },
+    {
+      label: "it ends in a line of spaces above a blank line",
+      blockLines: "a: |\n  [[Old]]\n    \n\nb: 007\n",
+      rewrittenLines: 'a: "[[New]]\\n  \\n"\n\nb: 007\n',
+    },
+    {
+      label: "it is folded and holds a line of spaces after a line that starts with a tab",
+      blockLines: "a: >\n  \tone\n    \n  [[Old]]\nb: 007\n",
+      rewrittenLines: 'a: "\\tone\\n  \\n[[New]]\\n"\nb: 007\n',
+    },
+  ])("writes a block text in double quotes when $label", ({ blockLines, rewrittenLines }) => {
+    expect(rewriteLines(blockLines)).toBe(`---\n${rewrittenLines}---\n`)
   })
 
   it("does not pass property names", () => {

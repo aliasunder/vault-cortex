@@ -214,8 +214,9 @@ type ValueStyle = (typeof VALUE_STYLES)[number]
 /** Matches the blank and comment lines a text starts with. */
 const LEADING_COMMENT_LINES = /^(?:[ \t]*(?:#.*)?\n)+/
 
-/** Matches the spaces before a comment that has a line of its own. */
-const COMMENT_INDENT = /^[ \t]+(?=#)/gm
+/** Matches the spaces of a blank line, and those before a comment that has a line
+ *  of its own. */
+const BLANK_OR_COMMENT_INDENT = /^[ \t]+(?=#|$)/gm
 
 /** Dumps one property, with every line after its first indented by `blockIndent`. */
 const dumpProperty = (params: {
@@ -236,11 +237,11 @@ const buildRemovalEdit = (params: {
   const { blockLines, ownLines, blockIndent } = params
   const { start, end } = ownLines
 
-  // An indented comment below the removed lines moves to the block's own
-  // indentation. Left indented, it would become the next line of a block text
-  // above them.
+  // An indented comment or blank line below the removed lines moves to the
+  // block's own indentation. Left indented, it would become the next line of a
+  // block text above them.
   const commentLines = LEADING_COMMENT_LINES.exec(blockLines.slice(end))?.[0] ?? ""
-  const replacement = commentLines.replaceAll(COMMENT_INDENT, blockIndent)
+  const replacement = commentLines.replaceAll(BLANK_OR_COMMENT_INDENT, blockIndent)
   return { start, end: end + commentLines.length, replacement }
 }
 
@@ -312,6 +313,9 @@ const editPropertyLines = (params: {
   return `${applyTextEdits(blockLines, edits)}${addedLines.join("")}`
 }
 
+/** Matches the line break and the spaces of a last line that holds only spaces. */
+const LAST_LINE_SPACES = /\n[ \t]+$/
+
 /** Rewrites a block written as one `{…}` mapping, such as JSON properties, with
  *  each property on its own line, because editPropertyLines edits whole lines.
  *  Keys, values and the lines around the mapping keep their source text. A
@@ -332,7 +336,10 @@ const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
     // A value's later lines have to be indented deeper than its key
     return `${keyText}: ${valueText.replaceAll("\n", "\n  ")}`
   })
-  return `${blockLines.slice(0, mapStart)}${propertyLines.join("\n")}${blockLines.slice(mapEnd)}`
+
+  // The spaces before an indented `{` go, or only the first property would have them
+  const textBeforeMap = blockLines.slice(0, mapStart).replace(LAST_LINE_SPACES, "\n")
+  return `${textBeforeMap}${propertyLines.join("\n")}${blockLines.slice(mapEnd)}`
 }
 
 /** The block's lines with `changes` written into them, or undefined when
@@ -364,7 +371,13 @@ const findEditThatReadsBack = (params: {
     const readsBack =
       editedReading.status === "properties" && isDeepStrictEqual(editedReading.data, mergedData)
 
-    if (readsBack) return editedLines
+    if (!readsBack) continue
+
+    // A read of the note leaves out the line break before the closer, and a last
+    // line that holds only tabs can make the block unreadable without it
+    const noteReading = readPropertiesBlock(editedLines.slice(0, -1))
+
+    if (noteReading.status === "properties") return editedLines
   }
   return undefined
 }
@@ -445,12 +458,25 @@ export const mergePropertiesIntoBlock = (params: {
 
 // ── Rewriting text values ───────────────────────────────────────
 
-/** Matches up to a comment that only blank lines come before, capturing its indentation. */
-const NEXT_COMMENT_INDENT = /^(?:[ \t]*\n)*( *)#/
-
-/** How many spaces deeper than its parent CST.setScalarValue indents a block
- *  text with `afterKey`. The library does not export the number. */
-const AFTER_KEY_INDENT = 2
+/**
+ * Whether a block text the library wrote reads as `expectedText` above the
+ * block's next lines. It reads as another text when:
+ * - the note had indented the text deeper than the library does, and a blank or
+ *   comment line below now reaches the text's indentation;
+ * - the library wrote `|+`, which takes the blank lines below into the text;
+ * - the library added a line break to a `>` text.
+ */
+const blockTextReadsAs = (params: {
+  blockText: CST.BlockScalar
+  textBelow: string
+  expectedText: string
+}): boolean => {
+  const { blockText, textBelow, expectedText } = params
+  const linesBelow = LEADING_COMMENT_LINES.exec(textBelow)?.[0] ?? ""
+  const keyIndent = " ".repeat(blockText.indent)
+  const reading = readPropertiesBlock(`${keyIndent}k: ${CST.stringify(blockText)}${linesBelow}`)
+  return reading.status === "properties" && reading.data.k === expectedText
+}
 
 /**
  * Replaces text values in the block in the text before a note's body, as
@@ -490,14 +516,22 @@ export const rewritePropertyTexts = (
       // indents a block text one level below its parent, which a list item needs
       // as much as a property.
       CST.setScalarValue(srcToken, rewrittenText, { afterKey: true })
-      const commentIndent = NEXT_COMMENT_INDENT.exec(blockLines.slice(end))?.[1]?.length ?? 0
+      const needsQuotes =
+        srcToken.type === "block-scalar" &&
+        !blockTextReadsAs({
+          blockText: srcToken,
+          textBelow: blockLines.slice(end),
+          expectedText: rewrittenText,
+        })
 
-      // The note can have indented the text deeper than the library does. A
-      // comment below it that is indented at least as far as the new text would
-      // become part of it, so the text goes in double quotes.
-      if (srcToken.type === "block-scalar" && commentIndent >= srcToken.indent + AFTER_KEY_INDENT) {
+      if (needsQuotes) {
         CST.setScalarValue(srcToken, rewrittenText, { afterKey: true, type: "QUOTE_DOUBLE" })
       }
+
+      // The library splits a double-quoted text over several lines at its line
+      // breaks, and adds a backslash to a line that holds one space. A JSON
+      // string is valid YAML and stays on one line.
+      if (srcToken.type === "double-quoted-scalar") srcToken.source = JSON.stringify(rewrittenText)
       edits.push({ start, end, replacement: CST.stringify(srcToken) })
       return undefined
     },
