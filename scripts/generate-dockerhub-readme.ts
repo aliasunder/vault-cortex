@@ -127,8 +127,7 @@ const parseHeading = (line: string): { level: number; text: string } | undefined
 }
 
 // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
-const generate = (): void => {
-  const readme = readFileSync(resolvePath("README.md"), "utf-8")
+const buildPage = (readme: string): string => {
   const lines = readme.split("\n")
   const output: string[] = [HEADER]
 
@@ -245,17 +244,17 @@ const generate = (): void => {
   }
   collapsed.push("")
 
-  const content = collapsed.join("\n")
-  const byteCount = Buffer.byteLength(content, "utf-8")
-
-  writeFileSync(resolvePath("DOCKERHUB.md"), content, "utf-8")
-
-  console.log(`generated DOCKERHUB.md (${byteCount} bytes)`)
-  if (byteCount > SIZE_WARNING_BYTES) {
-    console.warn(
-      `warning: output is ${byteCount} bytes — Docker Hub truncates at ${DOCKER_HUB_CAP_BYTES}`,
-    )
-  }
+  return collapsed.join("\n")
 }
 
-generate()
+const page = buildPage(readFileSync(resolvePath("README.md"), "utf-8"))
+const pageBytes = Buffer.byteLength(page, "utf-8")
+
+writeFileSync(resolvePath("DOCKERHUB.md"), page, "utf-8")
+
+console.log(`generated DOCKERHUB.md (${pageBytes} bytes)`)
+if (pageBytes > SIZE_WARNING_BYTES) {
+  console.warn(
+    `warning: output is ${pageBytes} bytes — Docker Hub truncates at ${DOCKER_HUB_CAP_BYTES}`,
+  )
+}
