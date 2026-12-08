@@ -235,7 +235,7 @@ const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
  *  closes it implicitly (the container ended per CommonMark §5.1). */
 export type OpenFence = { delimiter: string; quoteDepth: number } | null
 
-export type FenceResult = {
+type FenceResult = {
   openFence: OpenFence
   isFenceDelimiter: boolean
   /** Whether this line is inside a fenced code block, its opening and closing
@@ -355,7 +355,7 @@ const countCommentToggles = (line: string): number => {
   return (startsWithDelimiter ? 1 : 0) + (endsWithDelimiter ? 1 : 0)
 }
 
-export type CommentResult = {
+type CommentResult = {
   commentOpen: boolean
   lineIsComment: boolean
 }
@@ -380,6 +380,40 @@ export const advanceComment = (line: string, commentOpen: boolean): CommentResul
     commentOpen: currentlyOpen,
     lineIsComment: commentOpen || toggleCount > 0,
   }
+}
+
+// ── Line kinds ──────────────────────────────────────────────────
+
+/** What a line is to a reader of headings, tasks or memory entries: part of a
+ *  fenced code block (its fence lines included), part of a `%%` comment, or
+ *  text to read. */
+export type LineKind = "code" | "comment" | "text"
+
+/** The kind of each line of a note's body, from one pass. Fences and comments
+ *  each treat the other's marker as plain text, so a fence opens only outside a
+ *  comment and a comment only outside a fence. */
+export const findLineKinds = (lines: readonly string[]): LineKind[] => {
+  const lineKinds: LineKind[] = []
+  // The walk threads the open fence and comment from line to line.
+  let openFence: OpenFence = null
+  let commentOpen = false
+
+  for (const line of lines) {
+    if (!commentOpen) {
+      const fenceResult = advanceFence(line, openFence)
+      openFence = fenceResult.openFence
+
+      if (fenceResult.lineIsCode) {
+        lineKinds.push("code")
+        continue
+      }
+    }
+
+    const commentResult = advanceComment(line, commentOpen)
+    commentOpen = commentResult.commentOpen
+    lineKinds.push(commentResult.lineIsComment ? "comment" : "text")
+  }
+  return lineKinds
 }
 
 // ── Line classification ─────────────────────────────────────────

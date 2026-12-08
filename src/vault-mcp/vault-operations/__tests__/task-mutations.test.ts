@@ -3967,15 +3967,25 @@ kanban-plugin: board
         const original = `${prefix}${cards.join("\n")}\n`
         await writeTestNote(vault, "board.md", original)
         const originalAdvanceFence = lineParsers.advanceFence
+        const originalFindLineKinds = lineParsers.findLineKinds
         // Count actual parser work across the whole mutation, including its heading scans.
-        let fenceVisits = 0
+        // A mutation makes about 15 passes over the note; a pass per card would make 1,000.
+        const maxLineVisits = 25 * original.split("\n").length
+        let lineVisits = 0
         const fenceSpy = vi
           .spyOn(lineParsers, "advanceFence")
           .mockImplementation((line, openFence) => {
-            fenceVisits += 1
+            lineVisits += 1
             return originalAdvanceFence(line, openFence)
           })
-        onTestFinished(() => fenceSpy.mockRestore())
+        const lineKindsSpy = vi.spyOn(lineParsers, "findLineKinds").mockImplementation((lines) => {
+          lineVisits += lines.length
+          return originalFindLineKinds(lines)
+        })
+        onTestFinished(() => {
+          fenceSpy.mockRestore()
+          lineKindsSpy.mockRestore()
+        })
 
         const created = await taskMutations.createTask(
           {
@@ -4001,8 +4011,10 @@ kanban-plugin: board
           changes: [`created: (none) → ${today()}`],
         })
         expect(await readTestNote(vault, "board.md")).toBe(afterInsertion)
-        expect(fenceVisits).toBeLessThan(20 * cards.length)
-        fenceVisits = 0
+        expect(lineKindsSpy).toHaveBeenCalled()
+        expect(lineVisits).toBeLessThan(maxLineVisits)
+        lineVisits = 0
+        lineKindsSpy.mockClear()
         const moved = await taskMutations.updateTask(
           {
             statusRegistry: NON_TASK_REGISTRY,
@@ -4025,7 +4037,8 @@ kanban-plugin: board
           changes: ["position: 1001 → 2"],
         })
         expect(await readTestNote(vault, "board.md")).toBe(`${prefix}${afterMove.join("\n")}\n`)
-        expect(fenceVisits).toBeLessThan(30 * cards.length)
+        expect(lineKindsSpy).toHaveBeenCalled()
+        expect(lineVisits).toBeLessThan(maxLineVisits)
       })
 
       it("position=2 inserts the card as the 2nd top-level card", async () => {

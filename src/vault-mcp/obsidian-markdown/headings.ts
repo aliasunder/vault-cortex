@@ -6,7 +6,13 @@
  * parser: "read section X" and "edit section X" resolve to the exact same span.
  */
 
-import { advanceComment, advanceFence, COMMENT_DELIMITER, type OpenFence } from "./lines.js"
+import {
+  advanceComment,
+  advanceFence,
+  COMMENT_DELIMITER,
+  findLineKinds,
+  type OpenFence,
+} from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -160,7 +166,6 @@ export const findTrailingCommentBlockStart = (lines: readonly string[]): number 
  * Skips content inside fenced code blocks and `%% %%` comment blocks.
  * Section body = heading line(s)+1 through next same-or-higher heading (or EOF).
  */
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
   // Phase 1: collect headings. Setext detection needs two-line lookahead
   // (text line + underline), so the parser uses a for-loop with mutable
@@ -171,11 +176,9 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
     startLine: number
     bodyStartLine: number
   }> = []
-  // `let` carries fence, comment, and setext-candidate state across lines.
-  let openFence: OpenFence = null
-  let commentOpen = false
+  const lineKinds = findLineKinds(lines)
   // The previous line when it is paragraph text — a candidate for setext
-  // heading text if the current line is an underline.
+  // heading text if the current line is an underline. Carried across lines.
   let setextCandidate: { text: string; index: number } | null = null
 
   for (let i = 0; i < lines.length; i++) {
@@ -183,21 +186,7 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
 
     if (line === undefined) continue
 
-    // Fence/comment precedence: fence state advances only outside comments
-    // (inside a comment, fence delimiters are just text); comment toggles
-    // run only outside fences (inside a fence, `%%` is just text).
-    if (!commentOpen) {
-      const fenceResult = advanceFence(line, openFence)
-      openFence = fenceResult.openFence
-      if (fenceResult.lineIsCode) {
-        setextCandidate = null
-        continue
-      }
-    }
-
-    const commentResult = advanceComment(line, commentOpen)
-    commentOpen = commentResult.commentOpen
-    if (commentResult.lineIsComment) {
+    if (lineKinds[i] !== "text") {
       setextCandidate = null
       continue
     }

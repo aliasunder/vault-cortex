@@ -12,13 +12,7 @@
  */
 
 import { parseHeadings } from "./headings.js"
-import {
-  advanceComment,
-  advanceFence,
-  type CommentResult,
-  type FenceResult,
-  type OpenFence,
-} from "./lines.js"
+import { findLineKinds } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -125,17 +119,13 @@ const closeEntry = (params: {
  * entry, but code and comment lines inside an entry are absorbed verbatim —
  * entries legitimately contain code examples, and text is raw markdown.
  */
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 export const parseMemoryEntries = (lines: readonly string[]): MemoryEntry[] => {
   const h2Sections = parseHeadings(lines).filter((heading) => heading.level === 2)
+  const lineKinds = findLineKinds(lines)
 
   const entries: MemoryEntry[] = []
   for (const section of h2Sections) {
-    // Fence and comment state start closed at each section: parseHeadings
-    // only recognizes headings outside fences/comments, so a section body can
-    // never begin mid-fence. The walk is inherently sequential parser state.
-    let openFence: OpenFence = null
-    let commentOpen = false
+    // The walk carries the entry being read from line to line.
     let openEntry: OpenEntry | null = null
 
     const bodyLines = lines.slice(section.bodyStartLine, section.bodyEndLine)
@@ -143,24 +133,9 @@ export const parseMemoryEntries = (lines: readonly string[]): MemoryEntry[] => {
     for (const [bodyOffset, line] of bodyLines.entries()) {
       const lineIndex = section.bodyStartLine + bodyOffset
 
-      // Fence/comment precedence follows advanceComment's contract: fences
-      // advance only outside comments, comment toggles run only outside
-      // fences. TypeScript cannot infer these two results' types, because
-      // each depends on state the loop assigns from the other.
-      const fenceResult: FenceResult | null = commentOpen ? null : advanceFence(line, openFence)
-
-      if (fenceResult) openFence = fenceResult.openFence
-
-      const commentResult: CommentResult | null = fenceResult?.lineIsCode
-        ? null
-        : advanceComment(line, commentOpen)
-
-      if (commentResult) commentOpen = commentResult.commentOpen
-
       // Inside code or a comment this line cannot START an entry, but it is
       // legitimate continuation content for one already open.
-      const lineCannotStartEntry =
-        (fenceResult?.lineIsCode ?? false) || (commentResult?.lineIsComment ?? false)
+      const lineCannotStartEntry = lineKinds[lineIndex] !== "text"
 
       if (lineCannotStartEntry) {
         if (openEntry) openEntry.textLines.push(line)

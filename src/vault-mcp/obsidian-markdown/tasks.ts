@@ -26,7 +26,7 @@
 
 import { DateTime } from "luxon"
 import { isRecord } from "../../utils/is-record.js"
-import { advanceComment, advanceFence, type OpenFence, splitIntoLines } from "./lines.js"
+import { findLineKinds, splitIntoLines } from "./lines.js"
 import { parseHeadings, type HeadingInfo } from "./headings.js"
 import { findBodyStartLine, splitPropertiesBlock } from "./frontmatter.js"
 import type {
@@ -663,14 +663,11 @@ const scanBodyLinesForTasks = ({
   // - equal or shallower (task or plain list item) → the closed entries are
   //   dropped until the top is a parent
   // - a heading clears the stack (children can't span headings)
-  // Sequential parser state, like the fence and comment scans below — each
-  // step assigns a new stack, never mutates the current one.
+  // Sequential parser state — each step assigns a new stack, never mutates the
+  // current one.
   let indentStack: readonly IndentEntry[] = []
 
-  // Fence and comment scans are inherently sequential — both thread mutable
-  // state across the loop (same pattern as classifyLines).
-  let openFence: OpenFence = null
-  let commentOpen = false
+  const lineKinds = findLineKinds(bodyLines)
   // headings[headingIndex] is the first heading not yet passed, and
   // nearestHeading the last one that starts above the current line.
   let headingIndex = 0
@@ -680,18 +677,7 @@ const scanBodyLinesForTasks = ({
 
     if (lineText === undefined) continue
 
-    // Fence/comment precedence: fence state advances only outside comments
-    // (inside a comment, fence delimiters are just text). Comment toggles
-    // run only outside fences (inside a fence, `%%` is just text).
-    if (!commentOpen) {
-      const fenceResult = advanceFence(lineText, openFence)
-      openFence = fenceResult.openFence
-      if (fenceResult.lineIsCode) continue
-    }
-
-    const commentResult = advanceComment(lineText, commentOpen)
-    commentOpen = commentResult.commentOpen
-    if (commentResult.lineIsComment) continue
+    if (lineKinds[lineIndex] !== "text") continue
 
     // A heading becomes the nearest one from the line after it starts; its
     // own line is the boundary checked below. The lines skipped above hold no
