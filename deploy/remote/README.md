@@ -747,15 +747,16 @@ sync to the server, so no restart is needed. That includes turning on
 
 When **New file location** is empty in the Daily notes options, the server
 follows **Default location for new notes** (Settings → Files and links) as
-Obsidian does, with **Same folder as current file** meaning the vault root;
-that setting arrives with **Main settings**, and until it syncs the server
+Obsidian does, with **Same folder as current file** meaning the vault root.
+That setting arrives with **Main settings**, and until it syncs the server
 uses the vault root. Until `daily-notes.json` reaches the server, it uses
 `Daily Notes` and `YYYY-MM-DD`.
 
-When your daily notes sit in the vault root, or in the new-note folder
-because **New file location** is empty, the `PROTECTED_PATHS` default leaves
-them unprotected and orphan results can list them, since protecting or
-excluding that folder would also cover every other note in it.
+When your daily notes sit in the vault root, or in the **Default location
+for new notes** folder because **New file location** is empty, the
+`PROTECTED_PATHS` default leaves them unprotected and orphan results can list
+them, since protecting or excluding that folder would also cover every other
+note in it.
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (any

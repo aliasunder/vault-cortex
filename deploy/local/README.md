@@ -425,15 +425,16 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 format set in Obsidian's Daily notes options, read from
 `.obsidian/daily-notes.json` in your vault folder, so there is nothing to set
 up; changes you make in Obsidian apply on the next call. When **New file
-location** is empty there, the server follows **Default location for new
-notes** (Settings → Files and links) as Obsidian does, with **Same folder as
-current file** meaning the vault root. When the file is missing or
+location** is empty in the Daily notes options, the server follows
+**Default location for new notes** (Settings → Files and links) as Obsidian
+does, with **Same folder as current file** meaning the vault root. When the file is missing or
 unreadable, it uses `Daily Notes` and `YYYY-MM-DD`.
 
-When your daily notes sit in the vault root, or in the new-note folder
-because **New file location** is empty, the `PROTECTED_PATHS` default leaves
-them unprotected and orphan results can list them, since protecting or
-excluding that folder would also cover every other note in it.
+When your daily notes sit in the vault root, or in the **Default location
+for new notes** folder because **New file location** is empty, the
+`PROTECTED_PATHS` default leaves them unprotected and orphan results can list
+them, since protecting or excluding that folder would also cover every other
+note in it.
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
