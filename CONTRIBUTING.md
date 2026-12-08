@@ -255,8 +255,8 @@ updating each doc or generated file the change affects.
    `type(scope): description`. A squash merge lands the title as the commit,
    and the [release notes](#release-process) group commits by type, so the
    `pr-title` check fails a title without one. Pick the type by what the PR
-   changes in what this repo ships, the server's Docker images and the
-   `vault-cortex` npm CLI:
+   changes. `feat`, `fix` and `perf` are only for what this repo ships, the
+   server's Docker images and the `vault-cortex` npm CLI:
 
    | Type            | Use it when the PR                                          |
    | --------------- | ----------------------------------------------------------- |

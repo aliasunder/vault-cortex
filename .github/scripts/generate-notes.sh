@@ -34,7 +34,9 @@ PREV_TAG="${2:-$(git describe --tags --abbrev=0 --match "v[0-9]*" "$NEW_TAG"^ 2>
 if [ -n "$PREV_TAG" ]; then
   RANGE="${PREV_TAG}..${NEW_TAG}"
 else
-  # First server release: list every commit reachable from NEW_TAG.
+  # No server tag comes before NEW_TAG, as at the first server release and for
+  # the parentless commit check-pr-title.sh passes. List every commit reachable
+  # from NEW_TAG.
   RANGE="$NEW_TAG"
 fi
 
@@ -102,9 +104,8 @@ pr_pat = re.compile(r'\(#(\d+)\)\s*$')
 def find_breaking_footer(text):
     footer_match = breaking_pat.search(text)
     while footer_match:
-        lines_above = text[: footer_match.start()].removesuffix("\n").split("\n")
         paragraph_above = []
-        for line in reversed(lines_above):
+        for line in reversed(text[: footer_match.start()].split("\n")[:-1]):
             if not line.strip():
                 break
             paragraph_above.append(line)
@@ -286,6 +287,8 @@ for record in records:
         continue
     paths = changed_paths(commit_hash)
     # An empty commit has no paths, and all() of nothing is True; keep it listed.
+    # check-pr-title.sh sends an empty commit, and would pass every title if it
+    # were left out.
     changes_only_contributor_files = bool(paths) and all(
         is_contributor_only_path(path) for path in paths
     )
