@@ -3745,7 +3745,7 @@ describe("DISABLED_TOOLS", () => {
       servedEntry:
         '- "not a file: … is a markdown note" — the path ends in .md; read notes with vault_read_note',
       disabledEntry:
-        '- "not a file: … is a markdown note" — the path ends in .md; ask the vault\'s owner for its text',
+        "- \"not a file: … is a markdown note\" — the path ends in .md; ask the vault's owner for the note's text",
     },
     {
       label: "vault_read_file's not-found entry keeps a remedy when vault_list_files is disabled",
