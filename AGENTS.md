@@ -878,8 +878,10 @@ the description and each parameter's Zod `.describe()` text.
 2. **Registration** — add the register call in
    `prompt-definitions.ts`. If the prompt depends on a specific tool,
    gate it on `context.isToolEnabled(TOOL_NAMES.*)`.
-3. **Tests** — co-located at `prompts/__tests__/`. Use the shared
-   `prompt-test-harness.ts` in that folder for registration capture.
+3. **Tests** — unit tests in `prompts/__tests__/`, and an assembly test in
+   `server-integration.test.ts` (see "Integration tests — when to add"). Use
+   the shared `prompt-test-harness.ts` in `prompts/__tests__/` for
+   registration capture.
    Add a foreground tracking test, like the existing prompts' ones, that
    spies on `trackForegroundWork` and fails when the handler skips the
    wrapper.
@@ -890,8 +892,8 @@ the description and each parameter's Zod `.describe()` text.
    regenerated `__snapshots__/tool-surface/` files (prompts are part of
    the captured surface).
 6. **Feature-surface docs** — update the prompt tables in `README.md` and
-   `ARCHITECTURE.md` and the "Prompt Reference" page in `.devin/wiki.json`,
-   and regenerate `DOCKERHUB.md`.
+   `ARCHITECTURE.md`, the "Prompt Reference" page in `.devin/wiki.json` and
+   the prompt list in `llms-install.md`, and regenerate `DOCKERHUB.md`.
 
 ### MCP prompt conventions
 
@@ -1438,10 +1440,9 @@ match their siblings' length and shape.
   its disable switch inline in that section, not only in the config
   reference.
 
-Contributor and release conventions live in
-[`CONTRIBUTING.md`](./CONTRIBUTING.md). Flag a **breaking change** with a
-`BREAKING CHANGE:` footer in the PR description, so the generated release
-notes list it (other accepted flags are in `CONTRIBUTING.md`).
+Flag a **breaking change** with a `BREAKING CHANGE:` footer in the PR
+description, so the generated release notes list it (other accepted flags are
+in [`CONTRIBUTING.md`](./CONTRIBUTING.md#breaking-changes)).
 
 Pick a commit's conventional-commit type by what it changes in what this
 repo ships: the server's Docker images and the `vault-cortex` npm CLI.
