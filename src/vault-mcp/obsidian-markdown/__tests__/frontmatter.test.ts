@@ -1116,8 +1116,8 @@ describe("linear duplicate-key checking", () => {
       expect(readParserComplexityReport(fixture)).toEqual({
         fixture,
         node: process.version,
-        sizes: [50_000, 100_000],
-        mediansMs: [expect.any(Number), expect.any(Number)],
+        sizes: [25_000, 50_000, 100_000],
+        mediansMs: [expect.any(Number), expect.any(Number), expect.any(Number)],
         semantics: "exact",
       })
     },

@@ -6,11 +6,8 @@ import { describe, expect, it } from "vitest"
 import {
   CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
-  LINEAR_GROWTH_ALLOWANCE,
+  TIMING_FLOOR_MS,
 } from "./helpers/linear-timing.js"
-
-/** Below this many milliseconds a median is mostly scheduling noise, so it sets no tighter growth bound. */
-const TIMING_FLOOR_MS = 25
 
 type RemovalGrammar = {
   clear: (text: string, index: number) => string
@@ -146,12 +143,14 @@ describe("task metadata clear compatibility", () => {
   }, 30_000)
 
   it(
-    "clears twenty to eighty thousand priority fields in time linear in their count",
+    "clears 50,000 to 200,000 priority fields in time linear in their count",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -159,17 +158,14 @@ describe("task metadata clear compatibility", () => {
           `
       import assert from 'node:assert/strict';
       import { tasks, DEFAULT_STATUS_REGISTRY } from ${JSON.stringify(parserUrl)};
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
       const config={taskFormat:'emoji',setDoneDate:true,setCancelledDate:true,setCreatedDate:false,recurrenceOnNextLine:false,removeScheduledDateOnRecurrence:false,statusRegistry:DEFAULT_STATUS_REGISTRY};
-      const sizes=[20000,40000,80000];
-      const medians=[];
-      for (const size of sizes) {
+      const sizes=[50000,100000,200000];
+      const medians=measureCpuMedians({sizes, prepareRun: size => {
         const taskLine='- [ ] ⏫ #'+ '⏫'.repeat(size);
-        const check=()=>assert.equal(tasks.updateTaskLinePriority({taskLine,newPriority:null,config}),'- [ ] #');
-        check();
-        const samples=Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-        medians.push(samples[2]);
-      }
-      assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},'metadata clear scaled superlinearly '+medians);
+        return () => assert.equal(tasks.updateTaskLinePriority({taskLine,newPriority:null,config}),'- [ ] #');
+      }});
+      assertLinearGrowth({label:'metadata clear', sizes, medians, floorMs:${TIMING_FLOOR_MS}});
       process.stdout.write(JSON.stringify({sizes,medians}));
     `,
         ],
@@ -177,7 +173,7 @@ describe("task metadata clear compatibility", () => {
       )
 
       expect(JSON.parse(output)).toEqual({
-        sizes: [20000, 40000, 80000],
+        sizes: [50000, 100000, 200000],
         medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
       })
       process.stdout.write(`Metadata clear timings ${output}\n`)
@@ -189,14 +185,19 @@ describe("task metadata clear compatibility", () => {
     "bounds every field grammar and newly exposed nested fields at increasing sizes",
     () => {
       const compiled = compileRemovalGrammar()
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
+          "--import",
+          "tsx",
           "--input-type=module",
           "--eval",
           `
       import assert from 'node:assert/strict';
       import { runInThisContext } from 'node:vm';
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
       const grammar=runInThisContext(${JSON.stringify(compiled)});
       const fields=[
         ['✅2026-01-02','[completion::2026-01-02]'],
@@ -215,15 +216,11 @@ describe("task metadata clear compatibility", () => {
       const sizes=[10000,20000,40000];
       const timings=[];
       const checkFixture=(name,index,makeText)=>{
-        const medians=[];
-        for(const size of sizes) {
+        const medians=measureCpuMedians({sizes, prepareRun: size => {
           const text=makeText(size);
-          const check=()=>assert.equal(grammar.clear(text,index),'#',name+' output');
-          check();
-          const samples=Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-          medians.push(samples[2]);
-        }
-        assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},name+' scaled superlinearly '+medians);
+          return () => assert.equal(grammar.clear(text,index),'#',name+' output');
+        }});
+        assertLinearGrowth({label:name, sizes, medians, floorMs:${TIMING_FLOOR_MS}});
         timings.push({name,medians});
       };
       fields.forEach((formats,index)=>formats.forEach((field,format)=>checkFixture(index+'-'+format,index,size=>'#'+field.repeat(size))));
@@ -264,9 +261,11 @@ describe("task metadata clear compatibility", () => {
     "clears duplicate completion stamps through status mutations in time linear in their count",
     () => {
       const parserUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -274,17 +273,14 @@ describe("task metadata clear compatibility", () => {
           `
       import assert from 'node:assert/strict';
       import { tasks, DEFAULT_STATUS_REGISTRY } from ${JSON.stringify(parserUrl)};
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
       const config={taskFormat:'emoji',setDoneDate:true,setCancelledDate:true,setCreatedDate:false,recurrenceOnNextLine:false,removeScheduledDateOnRecurrence:false,statusRegistry:DEFAULT_STATUS_REGISTRY};
       const sizes=[20000,40000,80000];
-      const medians=[];
-      for(const size of sizes) {
+      const medians=measureCpuMedians({sizes, prepareRun: size => {
         const taskLine='- [x] ✅2026-01-02 ❌2026-01-03 #'+ '✅2026-01-02❌2026-01-03'.repeat(size);
-        const check=()=>assert.equal(tasks.updateTaskLineStatus({taskLine,newStatus:'todo',today:'2026-01-04',config}),'- [ ] #');
-        check();
-        const samples=Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start;}).toSorted((a,b)=>a-b);
-        medians.push(samples[2]);
-      }
-      assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},'status stamp clear scaled superlinearly '+medians);
+        return () => assert.equal(tasks.updateTaskLineStatus({taskLine,newStatus:'todo',today:'2026-01-04',config}),'- [ ] #');
+      }});
+      assertLinearGrowth({label:'status stamp clear', sizes, medians, floorMs:${TIMING_FLOOR_MS}});
       process.stdout.write(JSON.stringify({sizes,medians}));
     `,
         ],

@@ -100,6 +100,7 @@ Reads and edits can work on part of a note, so a long note doesn't fill the agen
 | **Files** | `vault_read_file` | Read a non-markdown file — images delivered as images, canvases as readable outlines |
 |  | `vault_write_file` | Create or replace a canvas, Base, or other text file, checked for valid JSON or YAML first |
 |  | `vault_delete_file` | Delete a non-markdown file — trashed per Obsidian's "Deleted files" setting, permanent under Sync (protected paths enforced) |
+|  | `vault_move_file` | Move or rename a non-markdown file, rewriting links across the vault |
 |  | `vault_list_files` | Browse the vault's non-markdown files with sizes and per-extension counts, filtered by folder, extension or glob |
 | **Daily Notes** | `vault_get_daily_note` | Today's (or any date's) daily note |
 
@@ -148,10 +149,10 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `EMBEDDING_ENABLED` | — | `true` | Set `false` for keyword-only search: no model download, no vector index, no hybrid search. |
 | `RERANK_MODE` | — | `blended` | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking. Only takes effect when `EMBEDDING_ENABLED` is true. |
 | `MEMORY_ENABLED` | — | `true` | Set `false` to hide the memory tools and skip creating the memory folder. |
-| `FILE_TOOLS_ENABLED` | — | `true` | Set `false` to hide the file tools and leave file content out of search. To keep reading files but turn off writing and deleting them, set `DISABLED_TOOLS=vault_write_file,vault_delete_file` instead. |
+| `FILE_TOOLS_ENABLED` | — | `true` | Set `false` to hide the file tools and leave file content out of search. To keep reading files but turn off writing, deleting and moving them, set `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` instead. |
 | `READONLY_MODE` | — | `false` | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit. |
 | `DISABLED_TOOLS` | — | — | Hide individual tools by name, comma-separated (e.g. `vault_delete_note,vault_move_note`); names match the Tool column in the [tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup. |
-| `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted, whose notes can't be moved, and that no note can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
+| `PROTECTED_PATHS` | — | the memory folder (`MEMORY_DIR`) and the daily notes folder | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. A value you set replaces both default folders, so list them too to keep them protected. |
 | `TZ` | — | `UTC` | IANA timezone for timestamps and daily note resolution |
 | `TRASH_RETENTION_DAYS` | — | `30` | Days a note or file the agent deletes under Obsidian's default "Move to system trash" setting stays in `.trash/` before the server cleans it up; `none` keeps it forever. Only what the server moved there is cleaned up. Unused with Obsidian Sync, whose deletes are permanent. |
 

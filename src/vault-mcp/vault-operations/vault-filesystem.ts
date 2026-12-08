@@ -1,4 +1,5 @@
 import {
+  chmod,
   writeFile,
   readdir,
   mkdir,
@@ -10,6 +11,8 @@ import {
   rm,
   rmdir,
 } from "node:fs/promises"
+import { createReadStream, createWriteStream } from "node:fs"
+import { pipeline } from "node:stream/promises"
 import { randomUUID } from "node:crypto"
 import { availableParallelism } from "node:os"
 import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from "node:path"
@@ -178,6 +181,26 @@ export const resolveVaultRelativePath = (params: {
 export const assertNotMarkdownNote = (params: { resolvedPath: string; path: string }): void => {
   if (!params.resolvedPath.endsWith(".md")) return
   throw new Error(`not a file: "${params.path}" is a markdown note`)
+}
+
+/** Matches a name ending in ".md", in any letter case, followed by any run of
+ *  dots and spaces: a new name FAT and exFAT drives would store as a note. */
+const SAVED_AS_NOTE_NAME_RE = /\.md[. ]*$/i
+
+/** Refuses a path whose final name, once a write or a move creates it, FAT and
+ *  exFAT drives would store as a note: those drives drop trailing dots and
+ *  spaces, so `x.md.` is saved as `x.md`. The refusal holds even on a
+ *  filesystem that would keep the name as given.
+ *  - The message takes a filesystem error's form, which the path tools'
+ *    "another filesystem error" entry covers. */
+export const assertNewNameNotSavedAsNote = (params: {
+  createdPath: string
+  path: string
+}): void => {
+  if (!SAVED_AS_NOTE_NAME_RE.test(params.createdPath)) return
+  throw new Error(
+    `EINVAL: "${params.path}" would be saved as a note on FAT and exFAT drives; name the file without .md`,
+  )
 }
 
 const foldNamesForProtectedCheck = (path: string): string[] => {
@@ -400,6 +423,19 @@ const removeLeftoverFile = async (
 // setuid, setgid or sticky bits onto the file it writes.
 const PERMISSION_BITS = 0o777
 
+/** The mode a moved note or copied file takes at its new name, from the
+ *  source's mode:
+ *  - The owner's bits and the group's and others' read and execute bits carry
+ *    over.
+ *  - Group and other write never carry, because a new file never grants them
+ *    and the new name can sit in a folder another group owns.
+ *  - Owner read is always on, because the server owns the new file and has to
+ *    read it, where the source may have been readable to it through its group
+ *    alone. */
+export const carriedMode = (sourceMode: number): number => {
+  return (sourceMode & 0o755) | 0o400
+}
+
 /**
  * Stages content to a unique temp file, then renames over the target.
  * `rename` is atomic on the same filesystem, so the target is never
@@ -436,44 +472,113 @@ export const atomicWriteFile = async (
 
 /**
  * Like {@link atomicWriteFile}, but **exclusive** (no-clobber): fails with
- * `EEXIST` if the target already exists instead of overwriting it. Stages the
- * content to a unique temp file, then hard-`link`s it onto the target — `link`
- * is atomic and fails when the destination exists, which closes the
- * check-then-write race for a destination that must be new (e.g.
- * `vault_move_note`'s new path). The content is fully staged before the link, so
- * the target appears atomically; the temp link is always removed, leaving only
- * the target on success. Mirrors POSIX `O_EXCL` / Node's `'wx'` flag semantics.
+ * `EEXIST` if the target already exists instead of overwriting it, as POSIX
+ * `O_EXCL` and Node's `'wx'` flag do. That closes the check-then-write race for
+ * a destination that must be new, such as a moved note's new path.
  *
- * When `hardLinksSupported` is `false` (a Windows-drive Docker bind mount, where
- * `link` isn't available), it instead reserves the target with an `O_EXCL`
- * create (the `'wx'` flag) — atomic and race-free, throwing `EEXIST` if the
- * target exists — then renames the staged temp over that empty placeholder so
- * the content still lands atomically. The placeholder is visible for only the
- * instant between the reservation and the rename. This preserves the same
- * no-clobber contract as the link path; `'wx'` create is far more portable
- * than `link`, so it works where hard links don't.
+ * `hardLinksSupported` is `false` on a Windows-drive Docker bind mount, where
+ * `link` isn't available.
  */
 export const atomicWriteFileExclusive = async (
+  params: { filePath: string; content: string; hardLinksSupported: boolean; mode?: number },
+  logger: Logger,
+): Promise<void> => {
+  await publishStagedFileExclusive(
+    {
+      filePath: params.filePath,
+      hardLinksSupported: params.hardLinksSupported,
+      mode: params.mode,
+      stage: async (tmpPath, createOption) => {
+        await writeFile(tmpPath, params.content, { encoding: "utf8", ...createOption })
+      },
+    },
+    logger,
+  )
+}
+
+/** Like {@link atomicWriteFileExclusive}, with another file's bytes as the
+ *  content: they are streamed into the staged temp file, so a file of any size
+ *  is copied without being held in memory or decoded. */
+export const atomicCopyFileExclusive = async (
+  params: { sourcePath: string; filePath: string; hardLinksSupported: boolean; mode?: number },
+  logger: Logger,
+): Promise<void> => {
+  await publishStagedFileExclusive(
+    {
+      filePath: params.filePath,
+      hardLinksSupported: params.hardLinksSupported,
+      mode: params.mode,
+      stage: async (tmpPath, createOption) => {
+        await pipeline(
+          createReadStream(params.sourcePath),
+          createWriteStream(tmpPath, createOption),
+        )
+      },
+    },
+    logger,
+  )
+}
+
+/** A filesystem that refuses Unix modes (vfat, SMB) keeps the staged file
+ *  and logs a warning, because the write itself succeeded. */
+const setStagedMode = async (
+  params: { tmpPath: string; filePath: string; mode: number },
+  logger: Logger,
+): Promise<void> => {
+  try {
+    await chmod(params.tmpPath, params.mode)
+  } catch (error) {
+    logger.warn(
+      "the filesystem refused the requested mode; the staged file keeps its create mode",
+      {
+        path: params.filePath,
+        error: describeError(error),
+      },
+    )
+  }
+}
+
+/** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
+ *  `filePath` without replacing a file already there.
+ *  - It publishes by `link` where hard links work, and by a `'wx'`
+ *    reservation plus `rename` where they do not.
+ *  - With `mode`, the staged file is set to exactly that mode before the
+ *    publish, because a create loses the bits the umask strips. No mode is
+ *    ever set on the published name.
+ *  - `stage` creates the temp name with the `createOption` it is given, so the
+ *    temp file is never more open than `mode`, even before that chmod.
+ *  - The temp name is always removed afterwards. */
+const publishStagedFileExclusive = async (
   params: {
     filePath: string
-    content: string
-    hardLinksSupported?: boolean
+    hardLinksSupported: boolean
+    mode: number | undefined
+    stage: (tmpPath: string, createOption: { mode?: number }) => Promise<void>
   },
   logger: Logger,
 ): Promise<void> => {
+  const { hardLinksSupported, mode } = params
   const tmpPath = tempSavePath(params.filePath)
-  const hardLinksSupported = params.hardLinksSupported ?? true
+  // A mode of 0 is a mode, so only a missing one takes the umask default.
+  const createOption = mode === undefined ? {} : { mode }
   try {
-    await writeFile(tmpPath, params.content, "utf8")
+    await params.stage(tmpPath, createOption)
+
+    if (mode !== undefined) {
+      await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
+    }
+
     if (hardLinksSupported) {
       // Atomic no-clobber create — link throws EEXIST if filePath exists.
       await link(tmpPath, params.filePath)
       return
     }
+
     // No hard links on this filesystem. Reserve the target atomically
     // (O_EXCL) — it throws EEXIST if the target exists, with no separate
-    // check, so there's no TOCTOU window in which a concurrent writer's file
-    // could be clobbered.
+    // check for a concurrent writer to slip past. The rename below replaces
+    // whatever is at the target, so a writer outside the server that replaces
+    // the empty placeholder in between is overwritten.
     await writeFile(params.filePath, "", { flag: "wx" })
     try {
       // Swap the fully-staged content over the empty placeholder.
@@ -1054,7 +1159,7 @@ const deleteCanonicalPath = async (
   const fullPath = resolveSafePath(params.vaultPath, canonicalPath)
   // Locked so a concurrent write to the path (a note patch or replace, a file
   // overwrite) can't recreate it via its atomic-rename write after the unlink,
-  // and so a delete throws while a note move holds this path — the lock fails
+  // and so a delete throws while a move holds this path — the lock fails
   // fast, it never waits.
   return withExclusiveFileLock(fullPath, async () => {
     // The checks above read the path's spelling. A mount can open a hidden or
@@ -1069,7 +1174,7 @@ const deleteCanonicalPath = async (
 
     if (opensProtectedEntry) throw new Error(`cannot delete protected path "${canonicalPath}"`)
 
-    // The existence check runs inside the lock, mirroring moveNote, so a
+    // The existence check runs inside the lock, mirroring the mover, so a
     // missing entry fails with the "not found" error the tool documents
     // instead of Node's ENOENT text. Only a file is deletable: a folder or a
     // broken symlink at the path is reported as not found, as readNote and
@@ -1327,8 +1432,8 @@ const listNotes = async (
 }
 
 /** Lists non-.md files (assets — images, canvases, PDFs, …) under a folder
- *  (or the vault root). Same walk as listNotes, without its glob; moveNote
- *  resolves asset links inside a moved note against the vault-wide result. */
+ *  (or the vault root). Same walk as listNotes, without its glob; both move
+ *  tools resolve file links against the vault-wide result. */
 const listAssets = async (
   params: { vaultPath: string; folder?: string | undefined },
   logger: Logger,

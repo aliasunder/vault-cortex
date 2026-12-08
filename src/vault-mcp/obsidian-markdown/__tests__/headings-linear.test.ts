@@ -9,18 +9,8 @@ import { tasks } from "../tasks.js"
 import {
   CHILD_DEADLINE_MS,
   CHILD_TEST_TIMEOUT_MS,
-  LINEAR_GROWTH_ALLOWANCE,
+  TIMING_FLOOR_MS,
 } from "./helpers/linear-timing.js"
-
-/**
- * Below this many milliseconds a median is mostly scheduling noise, so it sets
- * no tighter growth bound. It is lower than the 25 ms in tasks-linear and
- * tasks-clear-linear, because a 25 ms floor would let a quadratic slowdown pass:
- * - The traversal fixture's smallest median sits near 10 ms on a fast laptop.
- * - A 25 ms floor would set the bound at 200 ms, above a quadratic slowdown's
- *   165 ms.
- */
-const TIMING_FLOOR_MS = 10
 
 type HeadingParser = (lines: readonly string[]) => HeadingInfo[]
 
@@ -188,9 +178,11 @@ describe("heading traversal compatibility", () => {
     () => {
       const headingsUrl = new URL("../headings.ts", import.meta.url).href
       const tasksUrl = new URL("../tasks.ts", import.meta.url).href
+      const timingUrl = new URL("./helpers/linear-timing.ts", import.meta.url).href
       const output = execFileSync(
         process.execPath,
         [
+          "--expose-gc",
           "--import",
           "tsx",
           "--input-type=module",
@@ -199,23 +191,20 @@ describe("heading traversal compatibility", () => {
       import assert from 'node:assert/strict';
       import { parseHeadings } from ${JSON.stringify(headingsUrl)};
       import { tasks } from ${JSON.stringify(tasksUrl)};
+      import { assertLinearGrowth, measureCpuMedians } from ${JSON.stringify(timingUrl)};
       const measurements=[];
       for (const variant of ['closing','traversal']) {
-        const sizes = variant === 'closing' ? [25000,50000,100000] : [16000,32000,64000];
-        const medians=[];
-        for (const size of sizes) {
+        const sizes = variant === 'closing' ? [2000000,4000000,8000000] : [16000,32000,64000];
+        const medians=measureCpuMedians({sizes, prepareRun: size => {
           const input = variant === 'closing' ? '# x' + ' '.repeat(size) : '# a\\n'.repeat(size);
-          const check = () => {
+          return () => {
             const headings=parseHeadings(input.split('\\n'));
             if(variant === 'closing') assert.deepEqual(headings,[{text:'x',level:1,startLine:0,bodyStartLine:1,bodyEndLine:1}]);
             else assert.deepEqual(headings,Array.from({length:size},(_,index)=>({text:'a',level:1,startLine:index,bodyStartLine:index+1,bodyEndLine:index+1 === size ? size+1 : index+1})));
             assert.deepEqual(tasks.extractTasksFromBody(input), []);
           };
-          check();
-          const samples=Array.from({length:5},()=>{const start=performance.now();check();return performance.now()-start}).toSorted((a,b)=>a-b);
-          medians.push(samples[2]);
-        }
-        assert.ok(medians.at(-1)<=Math.max(${TIMING_FLOOR_MS},medians[0])*(sizes.at(-1)/sizes[0])*${LINEAR_GROWTH_ALLOWANCE},variant+' scaled superlinearly '+medians);
+        }});
+        assertLinearGrowth({label:variant, sizes, medians, floorMs:${TIMING_FLOOR_MS}});
         measurements.push({variant,sizes,medians});
       }
       process.stdout.write(JSON.stringify(measurements));
@@ -229,7 +218,7 @@ describe("heading traversal compatibility", () => {
       expect(measurements).toEqual([
         {
           variant: "closing",
-          sizes: [25_000, 50_000, 100_000],
+          sizes: [2_000_000, 4_000_000, 8_000_000],
           medians: [expect.any(Number), expect.any(Number), expect.any(Number)],
         },
         {

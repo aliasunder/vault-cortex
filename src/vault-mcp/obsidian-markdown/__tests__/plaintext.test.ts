@@ -6,6 +6,7 @@ import {
   scannerCorpora,
   legacyPlaintext,
 } from "./helpers/link-scanner-corpus.js"
+import { assertLinearGrowth, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 describe("stripMarkdownSyntax", () => {
   it.each([
@@ -20,7 +21,7 @@ describe("stripMarkdownSyntax", () => {
       // SIGKILL bounds a synchronous regex even when the child's event loop cannot run timers.
       const output = execFileSync(
         process.execPath,
-        ["--import", "tsx", fixturePath.pathname, variant],
+        ["--expose-gc", "--import", "tsx", fixturePath.pathname, variant],
         {
           encoding: "utf8",
           timeout: 30_000,
@@ -33,12 +34,12 @@ describe("stripMarkdownSyntax", () => {
       expect(
         result.measurements.map((measurement: { bytes: number }) => measurement.bytes),
       ).toEqual(expectedBytes)
-      for (const [index, measurement] of result.measurements.entries()) {
-        expect(measurement.median).toBeLessThan(1_000)
-        const previous = result.measurements[index - 1]
-
-        if (previous?.median > 10) expect(measurement.median / previous.median).toBeLessThan(3)
-      }
+      assertLinearGrowth({
+        label: variant,
+        sizes: result.measurements.map((measurement: { bytes: number }) => measurement.bytes),
+        medians: result.measurements.map((measurement: { median: number }) => measurement.median),
+        floorMs: TIMING_FLOOR_MS,
+      })
     },
     35_000,
   )

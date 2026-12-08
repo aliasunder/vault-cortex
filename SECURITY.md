@@ -24,8 +24,8 @@ notes below describe what the maintainer uses.
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
   for every read and write that names them. Notes and files in protected
-  folders (`PROTECTED_PATHS`) can't be deleted, notes there can't be moved,
-  and no note can be moved into one. The hidden-path and protected-folder checks
+  folders (`PROTECTED_PATHS`) can't be deleted or moved, and no note or
+  file can be moved into one. The hidden-path and protected-folder checks
   both judge a path under any spelling the filesystem opens.
   `READONLY_MODE=true` removes every vault-writing tool from the server
   entirely
@@ -109,8 +109,8 @@ mechanism-level detail.
   `.obsidian/plugins/*/data.json` out of a compromised MCP token's reach,
   which matters in the default remote configuration, where `SYNC_CONFIGS`
   syncs community plugin settings to the server whenever the desktop pushes
-  them. A visible symlink into `.obsidian/` is the exception; the last bullet
-  in this list covers it.
+  them. A visible symlink into `.obsidian/` is the exception;
+  [Symlink safety](#symlink-safety) covers it.
 - The hidden-path check also judges the names a path's entries are stored
   under, before the first read or write, so a spelling that a filesystem
   opens as a hidden entry is refused even when the spelling itself looks
@@ -120,9 +120,17 @@ mechanism-level detail.
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
   so a copy of it holds no usable credential.
   Hidden-path blocking does not cover a database relocated into a
-  _visible_ vault folder — there `vault_list_files` lists it like any
-  other vault file, `vault_read_file` refuses it only because a SQLite
-  file holds binary data, and `vault_delete_file` can delete it.
+  _visible_ vault folder. There the file tools list, delete and move it like
+  any other vault file, and `vault_read_file` refuses it only because a
+  SQLite file holds binary data.
+
+### Signed-in client access
+
+A signed-in client can read, write, delete and move visible notes and files,
+except that the protected folders refuse deletes and moves. `READONLY_MODE`
+and `DISABLED_TOOLS` narrow that (see [Read-only mode](#read-only-mode)).
+These effects are by design:
+
 - `vault_read_file` returns any visible non-markdown file whose bytes are
   UTF-8 text, whatever its extension, so a credential kept in a visible vault
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
@@ -138,22 +146,15 @@ mechanism-level detail.
   files of every device that has **Sync all other types** turned on.
   `SYNC_FILE_TYPES=image,audio,video,pdf` keeps new ones off the server.
 - `vault_write_file` lets any signed-in client create or replace a visible
-  non-markdown text file, whatever its extension — the same reach
-  `vault_write_note` has over notes. That includes a script a community
-  plugin runs from a visible folder (Templater's user scripts, Dataview's
-  `dv.view()`), just as `vault_write_note` can write a `dataviewjs` block
-  that Dataview runs.
-- `vault_delete_file` lets any signed-in client delete a visible
-  non-markdown file of any kind, images and PDFs included, through the
-  vault's "Deleted files" setting; under Obsidian Sync the delete is
-  permanent. Files in the protected folders are refused, as notes are.
-  `DISABLED_TOOLS=vault_delete_file` removes the tool.
-- The path checks judge a symlink as the link itself, never by what it
-  points to. Reads follow a visible symlink, and writes and deletes
-  follow a visible folder symlink, even into `.obsidian/`, into a protected
-  folder or outside the vault. Creating a symlink requires direct filesystem
-  access — no tool can create one, and anyone with that access can already
-  read and write those files.
+  non-markdown text file — the same reach `vault_write_note` has over notes.
+  That includes a script a community plugin runs from a visible folder
+  (Templater's user scripts, Dataview's `dv.view()`), just as
+  `vault_write_note` can write a `dataviewjs` block that Dataview runs.
+- A delete follows the vault's "Deleted files" setting, for notes and files
+  alike. Under Obsidian Sync it is permanent on the server, and Sync's
+  version history is the recovery path.
+- A move also rewrites links to the moved note or file in other notes and
+  canvases, those in protected folders included.
 
 ### Read-only mode
 
@@ -164,11 +165,11 @@ mechanism-level detail.
   index, OAuth database) remain.
 - `DISABLED_TOOLS` narrows the surface tool-by-tool — e.g. keep writes
   on but remove the delete tools. Same registration-time guarantee.
-- `vault_write_file` and `vault_delete_file` refuse a markdown note in any
+- The file tools that write, delete or move refuse a markdown note in any
   letter case, judged by the name it is stored under as well as the spelling
-  sent, so disabling `vault_write_note` or `vault_delete_note` also keeps
-  notes out of the file tools' reach. `vault_read_file` refuses only an
-  exact `.md` name, so a file stored as `Plan.MD` reads as text.
+  sent. Disabling a note tool therefore can't be bypassed through its file
+  counterpart. `vault_read_file` refuses only an exact `.md` name, so a file
+  stored as `Plan.MD` reads as text.
 - Cross-references in surviving descriptions and prompts are
   availability-keyed and disappear with their target. A test disables
   each tool in turn and checks that no served tool's description or
@@ -183,9 +184,9 @@ mechanism-level detail.
   a Windows-drive bind mount has no hard links, it reserves the path with an
   `O_EXCL` create and renames the staged file over it, so a file that lands
   between the reserve and the rename is replaced
-- `moveNote` reads and plans every rewrite before writing anything;
-  existence checks run inside the lock so the vault state is stable
-  during the entire read-plan-write span
+- `moveNote` and `moveFile` read and plan every rewrite before writing
+  anything, and check existence inside a lock on every file the move
+  touches, so no other tool call can change those files in between
 - `deleteCanonicalPath` (behind `deleteNote` and `deleteAsset`) checks
   existence inside the lock — prevents racing with a concurrent patch that
   could recreate the file after unlink
@@ -471,6 +472,12 @@ error:
 
 ### Symlink safety
 
+- The path checks judge a symlink as the link itself, never by what it
+  points to. Reads follow a visible symlink, and writes, moves and deletes
+  follow a visible folder symlink, even into `.obsidian/`, into a protected
+  folder or outside the vault. Creating a symlink requires direct filesystem
+  access — no tool can create one or change what it points to, and anyone
+  with that access can already read and write those files.
 - `filterValidSymlinks()` excludes broken symlinks and symlinks to
   non-file targets from directory listings before indexing or tool output
 - Bounded concurrency (16) prevents resource exhaustion on large

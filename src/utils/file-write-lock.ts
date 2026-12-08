@@ -11,8 +11,9 @@
  *    old_text for replace) was formed from an earlier read.
  *  - `withExclusiveMultiFileLock` — **fail-fast over a set of files.** Locks
  *    every path all-or-nothing: if any is busy, rejects without locking the
- *    rest. Used by note-mover, whose move rewrites the moved note plus every
- *    backlink source in one operation.
+ *    rest. Used by the mover, whose move writes the moved note or file's new
+ *    path, removes its old one and rewrites every backlink source in one
+ *    operation.
  *
  *  The lock map is a module-level singleton — all importers in the same
  *  process share it, so a vault_update_memory and a vault_replace_in_note
@@ -71,12 +72,14 @@ export const withFileLock = <T>(filePath: string, operation: () => Promise<T>): 
   return thisWrite
 }
 
-/** Fail-fast lock over a set of files — rejects immediately when a write is
- *  already in progress on any of them, without locking the rest, so a partial
- *  acquisition can never strand a lock. Acquisition is synchronous (checked
- *  and taken in one event-loop tick), so two overlapping calls can't deadlock
- *  or interleave. Used for operations that write several files as one unit
- *  (a note move rewriting the moved note plus its backlink sources). */
+/** Fail-fast lock over a set of files — throws at once, before returning a
+ *  promise, when a write is already in progress on any of them, without
+ *  locking the rest, so a partial acquisition can never strand a lock. An
+ *  async caller that awaits the call sees the throw as a rejection.
+ *  Acquisition is synchronous (checked and taken in one event-loop tick), so
+ *  two overlapping calls can't deadlock or interleave. Used for operations
+ *  that write several files as one unit (a move rewriting the moved path
+ *  plus its backlink sources). */
 export const withExclusiveMultiFileLock = <T>(
   filePaths: readonly string[],
   operation: () => Promise<T>,

@@ -2,7 +2,17 @@
  *  verified over real HTTP transport against a real server. */
 
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
-import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
@@ -1054,6 +1064,28 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
       isError: true,
     })
     // The move stopped before writing anything, so the note is unchanged
+    await expect(readFile(sourcePath, "utf8")).resolves.toBe(sourceContentBefore)
+  })
+
+  it("vault_move_file to a path through a note names the note vault-relative", async () => {
+    const sourcePath = join(serverVaultPath, "test-data.txt")
+    const sourceContentBefore = await readFile(sourcePath, "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "Projects/alpha.md/test-data.txt" },
+    })
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `[Error]: EEXIST: file already exists, mkdir 'Projects/alpha.md'. ${FOLDER_IS_FILE_REMEDY}`,
+        },
+      ],
+      isError: true,
+    })
+    // The move stopped before writing anything, so the file is unchanged
     await expect(readFile(sourcePath, "utf8")).resolves.toBe(sourceContentBefore)
   })
 
@@ -2531,6 +2563,336 @@ describe("move aborts", () => {
       await expect(readProjectNote("alpha.md")).resolves.toBe(sourceBefore)
     },
   )
+})
+
+// ── vault_move_file ──────────────────────────────────────────
+
+describe("vault_move_file error contracts", () => {
+  /** Writes a text file through the tool and removes it when the test ends. */
+  const plantFile = async (path: string, content: string): Promise<void> => {
+    onTestFinished(() => rm(join(serverVaultPath, path), { force: true }))
+    const written = await callTool({ client, name: "vault_write_file", args: { path, content } })
+    expect(written.isError).toBeUndefined()
+  }
+
+  const readVaultFile = (path: string): Promise<string> => {
+    return readFile(join(serverVaultPath, path), "utf8")
+  }
+
+  /** The whole result of a failed call: one text block holding the message. */
+  const toolErrorResult = (text: string): ToolResult => ({
+    content: [{ type: "text", text }],
+    isError: true,
+  })
+
+  it("refuses a source under a protected folder", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "About Me/avatar.png", new_path: "avatar.png" },
+    })
+    expect(result).toEqual(
+      toolErrorResult('[Error]: cannot move protected path "About Me/avatar.png"'),
+    )
+  })
+
+  it("refuses a destination under a protected folder and leaves the file in place", async () => {
+    const fileBefore = await readVaultFile("test-data.txt")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "About Me/test-data.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult('[Error]: cannot move into protected path "About Me/test-data.txt"'),
+    )
+    await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
+  })
+
+  it.each([
+    { label: "old_path", args: { old_path: "ABSOLUTE", new_path: "Scratch/moved.txt" } },
+    { label: "new_path", args: { old_path: "test-data.txt", new_path: "ABSOLUTE" } },
+  ])("rejects an absolute container path as $label", async ({ args }) => {
+    const absolutePath = `${serverVaultPath}/test-data.txt`
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: {
+        old_path: args.old_path === "ABSOLUTE" ? absolutePath : args.old_path,
+        new_path: args.new_path === "ABSOLUTE" ? absolutePath : args.new_path,
+      },
+    })
+    expect(result).toEqual(
+      toolErrorResult(`[Error]: absolute path blocked: "${absolutePath}" must be vault-relative`),
+    )
+  })
+
+  it("rejects path traversal on new_path", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "../escape.txt" },
+    })
+    expect(result).toEqual(
+      toolErrorResult('[Error]: path traversal blocked: "../escape.txt" escapes vault root'),
+    )
+  })
+
+  it("rejects a hidden new_path", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: ".obsidian/test-data.txt" },
+    })
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: hidden path blocked: ".obsidian/test-data.txt" targets a hidden file or folder',
+      ),
+    )
+  })
+
+  it.each([
+    { label: "as written", oldPath: "Projects/alpha.md", newPath: "Scratch/moved.txt" },
+    {
+      label: "with a trailing backslash",
+      oldPath: "Projects/alpha.md\\",
+      newPath: "Scratch/moved.txt",
+    },
+    { label: "in upper case", oldPath: "Projects/Alpha.MD", newPath: "Scratch/moved.txt" },
+    { label: "as the destination", oldPath: "test-data.txt", newPath: "Scratch/moved.md" },
+  ])("refuses a markdown note spelled $label, and moves nothing", async ({ oldPath, newPath }) => {
+    const noteBefore = await readVaultFile("Projects/alpha.md")
+    const quoted = newPath.endsWith(".md") ? newPath : oldPath
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: oldPath, new_path: newPath },
+    })
+
+    expect(result).toEqual(toolErrorResult(`[Error]: not a file: "${quoted}" is a markdown note`))
+    await expect(readVaultFile("Projects/alpha.md")).resolves.toBe(noteBefore)
+    await expect(readFile(join(serverVaultPath, newPath), "utf8")).rejects.toThrow("ENOENT")
+  })
+
+  it("refuses to change only the letter case of a file's name", async () => {
+    const fileBefore = await readVaultFile("test-data.txt")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "Test-Data.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: cannot change only the letter case of "test-data.txt": a synced device that ignores letter case can delete the file; move it to a different name first, wait a few seconds, then move it to "Test-Data.txt"',
+      ),
+    )
+    await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
+    const rootNames = await readdir(serverVaultPath)
+    expect(rootNames).toContain("test-data.txt")
+    expect(rootNames).not.toContain("Test-Data.txt")
+  })
+
+  it("refuses to carry a symlink with a relative target into another folder", async () => {
+    const linkPath = join(serverVaultPath, "Scratch", "linked-data.txt")
+    const destinationPath = join(serverVaultPath, "linked-data.txt")
+    onTestFinished(() => rm(linkPath, { force: true }))
+    onTestFinished(() => rm(destinationPath, { force: true }))
+    await mkdir(join(serverVaultPath, "Scratch"), { recursive: true })
+    await symlink("../test-data.txt", linkPath)
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/linked-data.txt", new_path: "linked-data.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: cannot move symlinked file "Scratch/linked-data.txt" to another folder: its link target is relative to that folder; rename it in place, or ask the vault\'s owner to move it',
+      ),
+    )
+    // lstat, because a carried link would dangle and a read would miss it.
+    await expect(lstat(destinationPath)).rejects.toThrow("ENOENT")
+    expect((await lstat(linkPath)).isSymbolicLink()).toBe(true)
+  })
+
+  it("refuses a destination name FAT and exFAT drives would store as a note", async () => {
+    const fileBefore = await readVaultFile("test-data.txt")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "Scratch/data.md." },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: EINVAL: "Scratch/data.md." would be saved as a note on FAT and exFAT drives; name the file without .md',
+      ),
+    )
+    await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
+  })
+
+  it("refuses an existing destination and keeps both files", async () => {
+    await plantFile("Scratch/first.txt", "first\n")
+    await plantFile("Scratch/second.txt", "second\n")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/first.txt", new_path: "Scratch/second.txt" },
+    })
+
+    expect(result).toEqual(toolErrorResult('[Error]: destination exists: "Scratch/second.txt"'))
+    await expect(readVaultFile("Scratch/first.txt")).resolves.toBe("first\n")
+    await expect(readVaultFile("Scratch/second.txt")).resolves.toBe("second\n")
+  })
+
+  it("refuses a move onto the same path", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "test-data.txt", new_path: "./test-data.txt" },
+    })
+    expect(result).toEqual(toolErrorResult("[Error]: source and destination are the same path"))
+  })
+
+  it("reports a missing source as a file not found", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/missing.png", new_path: "Scratch/moved.png" },
+    })
+    expect(result).toEqual(toolErrorResult('[Error]: file not found: "Scratch/missing.png"'))
+  })
+
+  it.skipIf(runsAsRoot)("aborts before writing when a backlink source cannot be read", async () => {
+    await plantFile("Scratch/linked.txt", "linked\n")
+    const linkingNotePath = "Scratch/Links Linked.md"
+    onTestFinished(async () => {
+      await chmod(join(serverVaultPath, linkingNotePath), 0o644)
+      await rm(join(serverVaultPath, linkingNotePath), { force: true })
+    })
+    await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: linkingNotePath, body: "See [[linked.txt]].\n" },
+    })
+    // The move takes its backlink sources from the index, and the filesystem
+    // scan skips a file it cannot read, so the note must be indexed before it
+    // is made unreadable.
+    await vi.waitFor(async () => {
+      const outgoing = await callTool({
+        client,
+        name: "vault_get_outgoing_links",
+        args: { path: linkingNotePath },
+      })
+      expect(textContent(outgoing)).toContain(
+        '"path":"Scratch/linked.txt","title":null,"exists":true',
+      )
+    }, SERVER_LOG_WAIT)
+    await chmod(join(serverVaultPath, linkingNotePath), 0o000)
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/linked.txt", new_path: "Scratch/moved.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: move aborted: could not read backlink source "${linkingNotePath}". Nothing was written.`,
+      ),
+    )
+    await expect(readVaultFile("Scratch/linked.txt")).resolves.toBe("linked\n")
+    await expect(readVaultFile("Scratch/moved.txt")).rejects.toThrow("ENOENT")
+  })
+
+  it.skipIf(runsAsRoot)(
+    "aborts before writing when the destination folder cannot be written",
+    async () => {
+      await plantFile("Scratch/locked-bound.txt", "bound\n")
+      const lockedFolder = join(serverVaultPath, "LockedFiles")
+      await mkdir(lockedFolder, { mode: 0o555 })
+      onTestFinished(async () => {
+        await chmod(lockedFolder, 0o755)
+        await rm(lockedFolder, { recursive: true })
+      })
+
+      const result = await callTool({
+        client,
+        name: "vault_move_file",
+        args: { old_path: "Scratch/locked-bound.txt", new_path: "LockedFiles/bound.txt" },
+      })
+
+      expect(result).toEqual(
+        toolErrorResult(
+          '[Error]: move aborted: could not write to "LockedFiles/bound.txt". Nothing was written.',
+        ),
+      )
+      await expect(readVaultFile("Scratch/locked-bound.txt")).resolves.toBe("bound\n")
+    },
+  )
+
+  it("aborts when a backlink source's property link sits in a block it cannot rewrite", async () => {
+    await plantFile("Scratch/Tagged Target.canvas", '{"nodes":[],"edges":[]}')
+    const sourcePath = "Scratch/Tagged Source.md"
+    const sourceContent =
+      '---\ncreated: !!timestamp 2026-01-01\ncover: "[[Tagged Target.canvas]]"\n---\nBody line\n'
+    onTestFinished(() => rm(join(serverVaultPath, sourcePath), { force: true }))
+    await writeFile(join(serverVaultPath, sourcePath), sourceContent, "utf8")
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: {
+        old_path: "Scratch/Tagged Target.canvas",
+        new_path: "Scratch/Moved Tagged Target.canvas",
+      },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        `[Error]: move aborted: could not rewrite backlink source "${sourcePath}": properties block uses the YAML tag !!timestamp, which rewriting the note would drop. Nothing was written. ${TAG_REPAIR_STEPS}`,
+      ),
+    )
+    await expect(readVaultFile("Scratch/Tagged Target.canvas")).resolves.toBe(
+      '{"nodes":[],"edges":[]}',
+    )
+    await expect(readVaultFile(sourcePath)).resolves.toBe(sourceContent)
+    await expect(readVaultFile("Scratch/Moved Tagged Target.canvas")).rejects.toThrow("ENOENT")
+  })
+
+  it.skipIf(runsAsRoot)("names both copies when the original cannot be removed", async () => {
+    const sourceFolder = join(serverVaultPath, "Scratch", "sealed")
+    await mkdir(sourceFolder, { recursive: true })
+    await writeFile(join(sourceFolder, "kept.txt"), "kept\n", "utf8")
+    await chmod(sourceFolder, 0o555)
+    onTestFinished(async () => {
+      await chmod(sourceFolder, 0o755)
+      await rm(sourceFolder, { recursive: true, force: true })
+      await rm(join(serverVaultPath, "Scratch", "escaped.txt"), { force: true })
+    })
+
+    const result = await callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/sealed/kept.txt", new_path: "Scratch/escaped.txt" },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: move incomplete: "Scratch/escaped.txt" written but could not delete "Scratch/sealed/kept.txt". Delete "Scratch/sealed/kept.txt" manually to finish.',
+      ),
+    )
+    await expect(readVaultFile("Scratch/sealed/kept.txt")).resolves.toBe("kept\n")
+    await expect(readVaultFile("Scratch/escaped.txt")).resolves.toBe("kept\n")
+  })
 })
 
 // ── Trash collisions ─────────────────────────────────────────
@@ -4465,9 +4827,7 @@ describe("path extension errors", () => {
       name: "vault_move_note",
       args: { old_path: "Projects/alpha", new_path: "Projects/moved.md" },
     })
-    // old_path is validated by the backlinks lookup that runs before the move,
-    // which accepts .md or .canvas — so the error uses the wider extension set
-    expectToolError(result, 'path must end in ".md" or ".canvas" (received "Projects/alpha")')
+    expectToolError(result, 'path must end in ".md" (received "Projects/alpha")')
   })
 
   it("vault_get_backlinks rejects paths without .md or .canvas extension", async () => {
@@ -4692,6 +5052,11 @@ describe("cannot read daily notes config", () => {
       name: "vault_delete_file",
       args: { path: "Scratch/keep.canvas" },
     })
+    const moveFileWhileUnreadable = await callTool({
+      client: ownClient,
+      name: "vault_move_file",
+      args: { old_path: "Scratch/keep.canvas", new_path: "Scratch/moved.canvas" },
+    })
 
     // Asserting the whole result keeps the cause out of every part of it.
     expect(deleteWhileUnreadable).toEqual({
@@ -4705,6 +5070,10 @@ describe("cannot read daily notes config", () => {
     })
     expect(moveWhileUnreadable).toEqual(deleteWhileUnreadable)
     expect(deleteFileWhileUnreadable).toEqual(deleteWhileUnreadable)
+    expect(moveFileWhileUnreadable).toEqual(deleteWhileUnreadable)
+    await expect(readFile(join(server.vaultPath, "Scratch", "keep.canvas"), "utf8")).resolves.toBe(
+      "{}",
+    )
     await expect(readFile(join(server.vaultPath, "Scratch", "keep.md"), "utf8")).resolves.toBe(
       "kept\n",
     )
@@ -4974,6 +5343,25 @@ describe("a damaged index row carries the index remedy", () => {
       content: [{ type: "text", text: `[SqliteError]: malformed JSON. ${INDEX_REMEDY}` }],
       isError: true,
     })
+  }, 30_000)
+
+  it("vault_move_file whose backlinks query finds no links table returns the SQLite error with the remedy and moves nothing", async () => {
+    const { ownClient, index } = await startServerWithOpenIndex()
+    const moveArgs = { old_path: "test-data.txt", new_path: "Scratch/moved-data.txt" }
+
+    index.exec("DROP TABLE links")
+
+    const result = await callTool({ client: ownClient, name: "vault_move_file", args: moveArgs })
+    expect(result).toEqual({
+      content: [{ type: "text", text: `[SqliteError]: no such table: links. ${INDEX_REMEDY}` }],
+      isError: true,
+    })
+    const sourceAfter = await callTool({
+      client: ownClient,
+      name: "vault_read_file",
+      args: { path: "test-data.txt", start_line: 1, limit: 1 },
+    })
+    expect(sourceAfter.isError).toBeUndefined()
   }, 30_000)
 
   it("vault_search_by_tag over a tags column that is not JSON returns the SQLite error with the remedy", async () => {
