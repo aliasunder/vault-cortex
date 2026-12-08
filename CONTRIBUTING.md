@@ -466,8 +466,7 @@ when remark-parse changes and when Obsidian ships a new release:
       - a `mover.test.ts` row where Obsidian no longer stores the moved
         path for each written link: fix `encodeMarkdownDestination` in
         `links.ts`, then re-record the row's `written` text.
-6. Re-record the comment vectors, which hold the headings and task lines
-   Obsidian reads around `%%` comments:
+6. Re-record the `%%` comment vectors:
    1. Run `npm run oracle:body-tags -- <dir>/worker.js src/vault-mcp/obsidian-markdown/__tests__/fixtures/obsidian-comment-vectors.json`
       and copy each `headings` and `taskLines` answer into its row.
    2. Run
