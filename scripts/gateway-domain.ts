@@ -23,15 +23,15 @@ export const resolveGatewayDomain = ({
   customDomain,
   customDomainCertArn,
   customDomainTruststoreUri,
-  disableExecuteApiEndpoint,
+  disableExecuteApiEndpointSetting,
 }: {
   customDomain: string | undefined
   customDomainCertArn: string | undefined
   customDomainTruststoreUri: string | undefined
   /** The DISABLE_EXECUTE_API_ENDPOINT value; only "true", in any letter case, turns it on. */
-  disableExecuteApiEndpoint: string | undefined
+  disableExecuteApiEndpointSetting: string | undefined
 }): GatewayDomain => {
-  const closesDefaultHostname = disableExecuteApiEndpoint?.toLowerCase() === "true"
+  const closesDefaultHostname = disableExecuteApiEndpointSetting?.toLowerCase() === "true"
 
   if (customDomainTruststoreUri && !closesDefaultHostname) {
     throw new Error(
@@ -41,13 +41,14 @@ export const resolveGatewayDomain = ({
     )
   }
 
+  if (closesDefaultHostname && !customDomain) {
+    throw new Error(
+      "DISABLE_EXECUTE_API_ENDPOINT requires CUSTOM_DOMAIN — without a " +
+        "custom domain the API would have no hostname left.",
+    )
+  }
+
   if (!customDomain) {
-    if (closesDefaultHostname) {
-      throw new Error(
-        "DISABLE_EXECUTE_API_ENDPOINT requires CUSTOM_DOMAIN — without a " +
-          "custom domain the API would have no hostname left.",
-      )
-    }
     return {
       domain: undefined,
       disableExecuteApiEndpoint: false,

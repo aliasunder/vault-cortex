@@ -13,7 +13,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: undefined,
         customDomainCertArn: undefined,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpoint: undefined,
+        disableExecuteApiEndpointSetting: undefined,
       },
     },
     {
@@ -22,7 +22,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "",
         customDomainCertArn: "",
         customDomainTruststoreUri: "",
-        disableExecuteApiEndpoint: "",
+        disableExecuteApiEndpointSetting: "",
       },
     },
     {
@@ -31,7 +31,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: undefined,
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpoint: undefined,
+        disableExecuteApiEndpointSetting: undefined,
       },
     },
   ])("keeps the default hostname only with $label", ({ settings }) => {
@@ -53,7 +53,7 @@ describe("resolveGatewayDomain", () => {
           customDomain: "mcp.example.com",
           customDomainCertArn: CERT_ARN,
           customDomainTruststoreUri,
-          disableExecuteApiEndpoint: undefined,
+          disableExecuteApiEndpointSetting: undefined,
         }),
       ).toEqual({
         domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
@@ -69,7 +69,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "mcp.example.com",
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: TRUSTSTORE_URI,
-        disableExecuteApiEndpoint: "true",
+        disableExecuteApiEndpointSetting: "true",
       }),
     ).toEqual({
       domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
@@ -79,18 +79,18 @@ describe("resolveGatewayDomain", () => {
   })
 
   it.each([
-    { disableExecuteApiEndpoint: "true", closesDefaultHostname: true },
-    { disableExecuteApiEndpoint: "TRUE", closesDefaultHostname: true },
-    { disableExecuteApiEndpoint: "false", closesDefaultHostname: false },
-    { disableExecuteApiEndpoint: "1", closesDefaultHostname: false },
+    { disableExecuteApiEndpointSetting: "true", closesDefaultHostname: true },
+    { disableExecuteApiEndpointSetting: "TRUE", closesDefaultHostname: true },
+    { disableExecuteApiEndpointSetting: "false", closesDefaultHostname: false },
+    { disableExecuteApiEndpointSetting: "1", closesDefaultHostname: false },
   ])(
-    "reads DISABLE_EXECUTE_API_ENDPOINT=$disableExecuteApiEndpoint as $closesDefaultHostname",
-    ({ disableExecuteApiEndpoint, closesDefaultHostname }) => {
+    "reads DISABLE_EXECUTE_API_ENDPOINT=$disableExecuteApiEndpointSetting as $closesDefaultHostname",
+    ({ disableExecuteApiEndpointSetting, closesDefaultHostname }) => {
       const gatewayDomain = resolveGatewayDomain({
         customDomain: "mcp.example.com",
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpoint,
+        disableExecuteApiEndpointSetting,
       })
 
       expect(gatewayDomain.disableExecuteApiEndpoint).toBe(closesDefaultHostname)
@@ -106,7 +106,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "mcp.example.com",
         customDomainCertArn,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpoint: "true",
+        disableExecuteApiEndpointSetting: "true",
       })
     }).toThrow(
       new Error(
@@ -121,7 +121,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "",
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpoint: "true",
+        disableExecuteApiEndpointSetting: "true",
       })
     }).toThrow(
       new Error(
@@ -131,18 +131,18 @@ describe("resolveGatewayDomain", () => {
   })
 
   it.each([
-    { label: "unset", disableExecuteApiEndpoint: undefined },
-    { label: "empty", disableExecuteApiEndpoint: "" },
-    { label: "false", disableExecuteApiEndpoint: "false" },
+    { label: "unset", disableExecuteApiEndpointSetting: undefined },
+    { label: "empty", disableExecuteApiEndpointSetting: "" },
+    { label: "false", disableExecuteApiEndpointSetting: "false" },
   ])(
     "refuses a truststore while DISABLE_EXECUTE_API_ENDPOINT is $label",
-    ({ disableExecuteApiEndpoint }) => {
+    ({ disableExecuteApiEndpointSetting }) => {
       expect(() => {
         resolveGatewayDomain({
           customDomain: "mcp.example.com",
           customDomainCertArn: CERT_ARN,
           customDomainTruststoreUri: TRUSTSTORE_URI,
-          disableExecuteApiEndpoint,
+          disableExecuteApiEndpointSetting,
         })
       }).toThrow(
         new Error(

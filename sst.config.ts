@@ -91,6 +91,7 @@ export default $config({
     // aws CLI command). CUSTOM_DOMAIN_CERT_ARN must be an ISSUED
     // certificate in the API's region covering the name (wildcard or exact).
     const customDomain = env("CUSTOM_DOMAIN").asString()
+    const customDomainCertArn = env("CUSTOM_DOMAIN_CERT_ARN").asString()
 
     // DISABLE_EXECUTE_API_ENDPOINT=true: the gateway stops answering on its
     // default execute-api hostname, so clients must use the custom domain.
@@ -101,9 +102,9 @@ export default $config({
     // step 6).
     const gatewayDomain = resolveGatewayDomain({
       customDomain,
-      customDomainCertArn: env("CUSTOM_DOMAIN_CERT_ARN").asString(),
+      customDomainCertArn,
       customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),
-      disableExecuteApiEndpoint: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),
+      disableExecuteApiEndpointSetting: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),
     })
 
     // Must match PUBLIC_URL in the instance .env: the Lambda authorizer
