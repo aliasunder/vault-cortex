@@ -521,8 +521,8 @@ re-verify each contract against the new source before merging:
   3. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
   4. Only a folder's `server_files` row can have `uid` 0 (`_sync()` writes it
-     when it uploads a folder), because the queue step skips a second row with
-     the same `uid`.
+     when it uploads a folder). The queue step skips a second row with the same
+     `uid`, so a file with `uid` 0 could be left unqueued.
 - In `pull-only`, `init-first-sync` also drops a queued download whose
   `hash` equals the local record's `synchash`, which would replay the synced
   version over a local edit. The oracle scenarios named in parentheses cover

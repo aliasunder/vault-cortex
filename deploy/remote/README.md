@@ -857,8 +857,8 @@ gives the command for each setup method.
 two-way sync could delete your notes from your other devices. Your notes are
 still in Obsidian Sync.
 
-- **The vault is on another volume:** mount that volume again and re-create
-  the container.
+- **The vault is on another volume:** mount the volume this install last
+  synced into, then re-create the container.
 - **The vault is gone:** run your setup's **Stop and delete all volumes**
   command under [Stop](#stop), then start the container again. The server
   downloads the vault from Obsidian Sync.
