@@ -1576,7 +1576,9 @@ describe("unreadable properties blocks", () => {
     })
     const repeated = await callTool(refusedCall)
 
-    expect(repeated.isError).not.toBe(true)
+    expect(repeated).toEqual({
+      content: [{ type: "text", text: "Updated properties on Tagged Properties.md" }],
+    })
     expect(await readFile(fullPath, "utf8")).toBe(
       "---\nlead: 007 # kept\ncreated: 2026-02-02\n---\nBody line\n",
     )

@@ -3953,16 +3953,23 @@ describe("moveNote — properties blocks", () => {
       backlinkSources: ["Notes/Linking.md"],
     })
 
-    expect(result.links_updated).toBe(1)
+    expect(result).toEqual({
+      moved_to: "New/Target.md",
+      links_updated: 1,
+      updated_notes: ["Notes/Linking.md"],
+      pruned_empty_folders: 0,
+    })
     expect(await readNote("Notes/Linking.md")).toBe(
       '---\nup: &up "[[New/Target]]"\nfrom: *up\n---\nbody\n',
     )
   })
 
+  // A rewrite would change the block's CRLF line breaks to LF and end the note
+  // with a line break, so unchanged bytes show that the move did not rewrite it
   it.each([
-    { label: "a list block", content: "---\n- a\n- b\n---\nbody\n" },
-    { label: "a single-value block", content: "---\nJust a paragraph.\n---\nbody\n" },
-    { label: "an explicitly tagged block", content: "---\nstatus: !done\n---\nbody\n" },
+    { label: "a list block", content: "---\r\n- a\r\n- b\r\n---\r\nbody" },
+    { label: "a single-value block", content: "---\r\nJust a paragraph.\r\n---\r\nbody" },
+    { label: "an explicitly tagged block", content: "---\r\nstatus: !done\r\n---\r\nbody" },
   ])(
     "renames a note holding $label byte-for-byte when it has no links to rewrite",
     async ({ content }) => {
@@ -3984,7 +3991,7 @@ describe("moveNote — properties blocks", () => {
 
   it("moves a note whose block is not valid YAML byte-for-byte when it has no links to rewrite", async () => {
     const { writeFixture, moveNote, noteExists, readNote } = setupVault()
-    const content = "---\ntitle: [unclosed\n---\nbody\n"
+    const content = "---\r\ntitle: [unclosed\r\n---\r\nbody"
     await writeFixture("Old/Broken.md", content)
 
     const result = await moveNote({ oldPath: "Old/Broken.md", newPath: "New/Broken.md" })

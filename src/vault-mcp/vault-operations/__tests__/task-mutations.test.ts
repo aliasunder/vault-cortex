@@ -9875,17 +9875,21 @@ describe("properties blocks a task write keeps as written", () => {
   it.each(KEPT_BLOCKS)(
     "updateTask completes a task below $label",
     async ({ block, blockLineCount }) => {
-      const { vault, result } = await updateTaskInNote(`${block}- [ ] A ^aa\n- [ ] B ^bb\n`, {
-        blockId: "bb",
-        status: "done",
-      })
+      const { vault, result } = await updateTaskInNote(
+        `${block}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n`,
+        { blockId: "bb", status: "done" },
+      )
 
-      expect({ line: result.line, changes: result.changes }).toEqual({
-        line: blockLineCount + 2,
+      expect(result).toEqual({
+        path: "tasks.md",
+        line: blockLineCount + 3,
+        description: "B",
+        block_id: "bb",
+        heading: "Active",
         changes: ["status: todo → done"],
       })
       expect(await readTestNote(vault, "tasks.md")).toBe(
-        `${block}- [ ] A ^aa\n- [x] B ✅ ${today()} ^bb\n`,
+        `${block}## Active\n- [ ] A ^aa\n- [x] B ✅ ${today()} ^bb\n`,
       )
     },
   )
@@ -9897,8 +9901,12 @@ describe("properties blocks a task write keeps as written", () => {
       heading: "Active",
     })
 
-    expect({ line: result.line, changes: result.changes }).toEqual({
+    expect(result).toEqual({
+      path: "tasks.md",
       line: blockLineCount + 3,
+      description: "B",
+      block_id: "bb",
+      heading: "Active",
       changes: [`created: (none) → ${today()}`],
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
@@ -9912,7 +9920,14 @@ describe("properties blocks a task write keeps as written", () => {
       { blockId: "aa", status: "done" },
     )
 
-    expect(result.on_completion_applied).toBe("delete")
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: HAND_WRITTEN_BLOCK.split("\n").length,
+      description: "A",
+      block_id: "aa",
+      changes: ["status: todo → done", "on_completion: task removed (🏁 delete)"],
+      on_completion_applied: "delete",
+    })
     expect(await readTestNote(vault, "tasks.md")).toBe(`${HAND_WRITTEN_BLOCK}- [ ] B ^bb\n`)
   })
 
@@ -9923,9 +9938,36 @@ describe("properties blocks a task write keeps as written", () => {
       { blockId: "aa", status: "done" },
     )
 
-    expect(result.heading).toBe("Done")
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 11,
+      description: "A",
+      block_id: "aa",
+      heading: "Done",
+      changes: ["status: todo → done", "heading: Active → Done"],
+    })
     expect(await readTestNote(vault, "tasks.md")).toBe(
       `${pluginBlock}## Active\n\n\n## Done\n- [x] A ✅ ${today()} ^aa\n`,
+    )
+  })
+
+  it("treats a note whose kanban-plugin property has no value as a regular note", async () => {
+    const block = "---\nkanban-plugin:\n---\n"
+    const { vault, result } = await updateTaskInNote(
+      `${block}## Active\n- [ ] A ^aa\n\n## Done\n`,
+      { blockId: "aa", status: "done" },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 5,
+      description: "A",
+      block_id: "aa",
+      heading: "Active",
+      changes: ["status: todo → done"],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${block}## Active\n- [x] A ✅ ${today()} ^aa\n\n## Done\n`,
     )
   })
 
@@ -10034,7 +10076,14 @@ describe("a Kanban board whose properties block is not valid YAML", () => {
       blockId: "bb",
     })
 
-    expect(result.line).toBe(8)
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 8,
+      description: "B",
+      block_id: "bb",
+      heading: "Active",
+      changes: [`created: (none) → ${today()}`],
+    })
     expect(await readTestNote(vault, "tasks.md")).toBe(
       `${block}## Active\n- [ ] A ^aa\n\n- [ ] B ➕ ${today()} ^bb\n`,
     )

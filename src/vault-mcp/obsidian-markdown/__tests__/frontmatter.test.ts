@@ -531,6 +531,11 @@ describe("serializePropertiesBlock", () => {
     { label: "no properties", data: {}, block: "" },
     { label: "a null value as an empty property", data: { due: null }, block: "---\ndue:\n---\n" },
     {
+      label: "a value longer than 80 characters on one line",
+      data: { summary: `${"word ".repeat(20)}end` },
+      block: `---\nsummary: ${"word ".repeat(20)}end\n---\n`,
+    },
+    {
       label: "a value ending in blank lines, trimmed like gray-matter",
       data: { note: "line\n\n" },
       block: "---\nnote: |+\n  line\n---\n",

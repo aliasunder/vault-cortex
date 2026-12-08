@@ -95,6 +95,12 @@ describe("mergePropertiesIntoBlock", () => {
       mergedLines: "tags: c # topics\nlead: 007\n",
     },
     {
+      label: "a list whose brackets span lines is replaced, and the comment after them stays",
+      blockLines: "tags: [\n  a,\n  b\n]  # topics\nlead: 007\n",
+      updates: { tags: "c" },
+      mergedLines: "tags: c  # topics\nlead: 007\n",
+    },
+    {
       label: "a comment between the key and its list stays on its own line",
       blockLines: "tags:\n# topics\n- a\nlead: 007\n",
       updates: { tags: ["b"] },
@@ -105,6 +111,12 @@ describe("mergePropertiesIntoBlock", () => {
       blockLines: "text: |  # summary\n  old\n  text\nlead: 007\n",
       updates: { text: "new\ntext" },
       mergedLines: "text: |-  # summary\n  new\n  text\nlead: 007\n",
+    },
+    {
+      label: "a value longer than 80 characters stays on one line with its comment",
+      blockLines: "summary: x # short\nlead: 007\n",
+      updates: { summary: `${"word ".repeat(20)}end` },
+      mergedLines: `summary: ${"word ".repeat(20)}end # short\nlead: 007\n`,
     },
     {
       label: "an empty property is filled, and the comment for the next one stays above it",
@@ -139,6 +151,12 @@ describe("mergePropertiesIntoBlock", () => {
         "summary: |-\n  one\n  two\n\n# - b disabled\nid: 12345678901234567890 # tracker\n",
     },
     {
+      label: "a comment that would join a text moves to an indented block's own indentation",
+      blockLines: "  summary: |-\n    one\n  gone: 1\n    # about lead\n  lead: 007\n",
+      updates: { gone: null },
+      mergedLines: "  summary: |-\n    one\n  # about lead\n  lead: 007\n",
+    },
+    {
       label: "a quoted key is replaced under its own spelling",
       blockLines: "'quoted key': a\nlead: 007\n",
       updates: { "quoted key": "b" },
@@ -149,6 +167,12 @@ describe("mergePropertiesIntoBlock", () => {
       blockLines: "7: a\nlead: 007\n",
       updates: { "7": "b" },
       mergedLines: "7: b\nlead: 007\n",
+    },
+    {
+      label: "a property with an empty name is replaced",
+      blockLines: ": a\nlead: 007\n",
+      updates: { "": "b" },
+      mergedLines: ": b\nlead: 007\n",
     },
     {
       label: "a key with an anchor keeps it",
@@ -265,6 +289,15 @@ describe("mergePropertiesIntoBlock", () => {
     )
   })
 
+  it("keeps the comment outside the quotes when that text is long", () => {
+    const longLine = "a line longer than the forty characters a dumper wraps at"
+    const blockLines = "say: x # words\n  # hint\nlead: 007\n"
+
+    expect(mergeIntoLines(blockLines, { say: `${longLine}\nline two` })).toBe(
+      `---\nsay: "${longLine}\\nline two" # words\n  # hint\nlead: 007\n---\n`,
+    )
+  })
+
   describe("a block written as one {…} mapping", () => {
     it("puts each property on its own line and keeps the source of the values it does not change", () => {
       const jsonLines =
@@ -290,6 +323,12 @@ describe("mergePropertiesIntoBlock", () => {
 
       expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
         "---\n# top\nstatus: review\nid: !!int 007\nbase: &b x\n# bottom\n---\n",
+      )
+    })
+
+    it("keeps a property that has no value empty", () => {
+      expect(mergeIntoLines("{due, id: 007, status: draft}\n", { status: "review" })).toBe(
+        "---\ndue: \nid: 007\nstatus: review\n---\n",
       )
     })
 
@@ -534,6 +573,10 @@ describe("rewritePropertyTexts", () => {
     {
       label: "a block text in a list",
       blockLines: "a:\n  - |-\n    [[Old]]\n    second\nb: 007\n",
+    },
+    {
+      label: "a block text in a list, above a comment indented less than the text",
+      blockLines: "a:\n  - |-\n    [[Old]]\n  # about b\nb: 007\n",
     },
     { label: "a value with a tag", blockLines: 'a: !!str "[[Old]]"\n' },
     { label: "a {…} block", blockLines: '{"a": "[[Old]]", "id": 12345678901234567890}\n' },
