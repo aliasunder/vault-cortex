@@ -2,6 +2,10 @@
 
 ## [1.3.0] — 2026-12-08
 
+### Features
+
+- **files:** Move or rename a non-markdown file with `vault_move_file`, rewriting every link to it (#880)
+
 ### Bug Fixes
 
 - **search:** Search models downloaded from pinned Hugging Face commits (#877)
@@ -13,10 +17,6 @@
 ### Documentation
 
 - Move the settings reference into the deploy guides and tighten the README (#854)
-
-### Other Changes
-
-- Vault_move_file: a move or rename of a non-markdown file that rewrites every link to it (#880)
 
 ## [1.2.4] — 2026-12-05
 
