@@ -3,7 +3,7 @@
  *  a 20-digit ID) and formatting, which a block dumped from parsed values loses. */
 
 import { isDeepStrictEqual } from "node:util"
-import { CST, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
+import { CST, isAlias, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
 import type { Document, Node, Pair, YAMLMap } from "yaml"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import {
@@ -168,9 +168,9 @@ const findPropertyChanges = (params: {
 }
 
 /** The name a pair's key has in the parsed properties, or undefined for a key
- *  that is itself a list or a mapping. */
-const findPropertyName = (pair: Pair, document: Document): string | undefined => {
-  const key: unknown = isNode(pair.key) ? pair.key.toJS(document) : pair.key
+ *  that is itself a list or a mapping, or an alias (`*a : 1`). */
+const findPropertyName = (pair: Pair): string | undefined => {
+  const key: unknown = isScalar(pair.key) ? pair.key.value : pair.key
 
   if (typeof key === "object" && key !== null) return undefined
   return String(key ?? "")
@@ -208,7 +208,7 @@ const editPropertyLines = (params: {
   const { blockLines, document, changes, valueStyle } = params
   const map = isMap(document.contents) ? document.contents : undefined
   const namedPairs = (map?.items ?? []).map((pair) => {
-    return { pair, name: findPropertyName(pair, document) }
+    return { pair, name: findPropertyName(pair) }
   })
 
   // A block can be indented as a whole, and every line of a value has to be too
@@ -287,11 +287,18 @@ const findEditThatReadsBack = (params: {
   const reading = readPropertiesBlock(blockLines)
 
   if (reading.status !== "properties") return undefined
+  const { document } = reading
+
+  // findPropertyName gives an alias key no name, so a change to its property
+  // would be added as a second property with that name
+  if (isMap(document.contents) && document.contents.items.some(({ key }) => isAlias(key))) {
+    return undefined
+  }
 
   for (const valueStyle of VALUE_STYLES) {
     const editedLines = editPropertyLines({
       blockLines,
-      document: reading.document,
+      document,
       changes,
       valueStyle,
     })
@@ -347,7 +354,7 @@ export const mergePropertiesIntoBlock = (params: {
   const map = isMap(document.contents) ? document.contents : undefined
 
   for (const pair of map?.items ?? []) {
-    const name = findPropertyName(pair, document)
+    const name = findPropertyName(pair)
     const isReplaced = name !== undefined && changes.has(name) && changes.get(name) !== null
 
     if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)

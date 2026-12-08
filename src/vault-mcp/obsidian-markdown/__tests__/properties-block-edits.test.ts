@@ -336,6 +336,12 @@ describe("mergePropertiesIntoBlock", () => {
         updates: { due: "2026" },
         mergedLines: 'due: "2026"\nlead: 1\n',
       },
+      {
+        label: "a key is an alias",
+        blockLines: "field: &f status\n*f : draft\n",
+        updates: { status: "done" },
+        mergedLines: "field: status\nstatus: done\n",
+      },
     ])("$label", ({ blockLines, updates, mergedLines }) => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
     })
