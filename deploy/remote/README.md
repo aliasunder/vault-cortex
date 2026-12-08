@@ -859,9 +859,9 @@ stopped before anything was deleted from Obsidian Sync.
 
 - **The vault is on another volume:** mount the volume this install last
   synced into, then re-create the container.
-- **The vault is gone:** delete the Sync setup too, then start the container
-  again as under [Stop](#stop). The server downloads the vault from Obsidian
-  Sync. To delete the Sync setup:
+- **The vault is gone:** delete the Sync setup with the command for your
+  volumes, then start the container again as under [Stop](#stop). The server
+  downloads the vault from Obsidian Sync.
   - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
   - Single volume: the single-volume command under [Stop](#stop)
 
