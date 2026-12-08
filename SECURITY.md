@@ -310,7 +310,7 @@ The server, and the `:remote` image's setup mode, set these headers:
 - If the log file or folder cannot be written, read or pruned, file logging
   stops with one console warning and the server keeps running
 
-### Crafted note content
+### Crafted notes and files
 
 - A link target longer than any link Obsidian writes is skipped before it is
   indexed or resolved: over 4,095 bytes unless every `..` segment comes
@@ -327,9 +327,6 @@ The server, and the `:remote` image's setup mode, set these headers:
   before the embedding model or the reranker reads it
 - Chunks embed one note or file at a time, so the server holds one note's
   or file's chunks in memory at a time
-
-### Container hardening
-
 - PDF text extraction (reads and indexing) runs in one child process
   the server can lose without going down: memory limits, a 20 s deadline
   per request, and a new child for the next request after a crash. The
@@ -338,6 +335,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
   starts after the HTTP server listens. PDF page rendering (`raw: true`)
   runs in the server process, outside the child's limits
+
+### Container hardening
+
 - Non-root user (UID 1000 — `node` on `:latest`, `obsidian` on `:remote`)
 - PID 1 init — `:latest` uses `tini`, `:remote` uses s6-overlay's `/init`;
   both forward SIGTERM for clean SQLite WAL closure
