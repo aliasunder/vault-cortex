@@ -847,10 +847,10 @@ the description and each parameter's Zod `.describe()` text.
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
      `PROTECTED_PATHS` folders);
-   - last, a write that can create a note, file or folder:
-     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`) instead
-     of `mkdir`. It refuses a new name that differs from an existing one only
-     in letter case, then creates the parent folders.
+   - a write that can create a note, file or folder: last,
+     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`), which
+     refuses a name that differs from an existing one only in letter case and
+     creates the parent folders in place of `mkdir`.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -861,8 +861,8 @@ the description and each parameter's Zod `.describe()` text.
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
    - For `assertNoSecondSpellingAndCreateParents`, in the same test file:
-     create one name, ask for it in another letter case and assert the
-     refusal. Mark the test `it.skipIf(tempDiskIgnoresLetterCase)`
+     create one name, call the function with it in another letter case and
+     assert the refusal. Mark the test `it.skipIf(tempDiskIgnoresLetterCase)`
      (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
      Mac's disk opens both names as one.
 5. **Availability keying** — if the tool's description names other

@@ -255,7 +255,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
-- **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data integrity](#data-integrity))
+- **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
 ### Search
@@ -1414,12 +1414,12 @@ Docker hardening, and durability seatbelts above.
     folder. A pair that already exists stays usable.
   - **A case-only rename takes the old name away first.** The note or file
     waits in `.trash/` until Sync has noticed, and gets its old name back when
-    Sync does not. Other moves are refused meanwhile, because they would miss
-    the links in it.
-    - **`:remote`** reads the Sync client's own list of files.
-    - **The local image** can't see what the Obsidian app has noticed, so it
+    Sync does not. Other moves are refused meanwhile, because they scan the
+    vault and would miss the links in a waiting note.
+    - **The `:remote` image** reads the Sync client's own list of files.
+    - **The `:latest` image** can't see what the Obsidian app has noticed, so it
       waits 5 seconds. An app that takes longer can still delete the note or
-      file on every device, and Sync's version history then has it.
+      file on every device; Sync's version history is then the recovery path.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating

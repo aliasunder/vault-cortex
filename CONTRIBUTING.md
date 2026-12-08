@@ -531,11 +531,12 @@ regression and re-verify each contract against the new source before merging:
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case (`letter-case-renamer.ts`) waits for
-  that removed row. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
   runs the rename against the engine, which covers the first of four behaviours
   the rename relies on; re-check the other three by hand:
-  1. Deletions are pushed before new files.
-  2. The row and the engine's in-memory entry for the file go in one step.
+  1. A sync pass pushes its deletions before its new files.
+  2. The engine removes a file's row and its own in-memory entry for the file
+     in one step.
   3. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
      replaced by plain spaces.
   4. The database is in WAL mode, so the server can read it during a write.
