@@ -47,6 +47,15 @@ const makeVault = (): string => {
 
 const makeTargetDir = (): string => join(makeTempDir("vault-cli-target-"), "out")
 
+const readEnvLines = (targetDir: string): string[] => {
+  return readFileSync(join(targetDir, ".env"), "utf8").split("\n")
+}
+
+/** Every uncommented line that sets the var, so a duplicate fails the assertion too. */
+const readActiveLines = (targetDir: string, name: string): string[] => {
+  return readEnvLines(targetDir).filter((line) => line.startsWith(`${name}=`))
+}
+
 describe("runInit flag validation", () => {
   const invalidFlagScenarios = [
     {
@@ -101,7 +110,7 @@ describe("runInit --yes (non-interactive local)", () => {
     expect(existsSync(join(targetDir, "docker-compose.yml"))).toBe(false)
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=[0-9a-f]{64}$/m)
-    expect(envContent).toContain(`VAULT_PATH=${vaultDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
     expect(scripted.prints[0]).toContain(
       "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, read-only mode, semantic search, port,\ntimezone):",
     )
@@ -508,7 +517,7 @@ describe("runInit interactive local flow", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.errors).toEqual([`Path does not exist: ${missingPath}`])
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${vaultDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
   })
 
   it("warns and skips the start offer when Docker is installed but the daemon is down", async () => {
@@ -595,7 +604,7 @@ describe("runInit interactive local flow", () => {
       "Where should I put the config files?",
       "Any optional settings to change? (press enter to skip)",
     ])
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${plainDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${plainDir}`])
   })
 })
 
@@ -630,8 +639,10 @@ describe("runInit remote flow", () => {
     ])
     expect(existsSync(join(targetDir, "docker-compose.yml"))).toBe(false)
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
-    expect(envContent).toContain("PUBLIC_URL=https://vault.example.com\n")
-    expect(envContent).toContain("VAULT_NAME=MyVault\n")
+    expect(readActiveLines(targetDir, "PUBLIC_URL")).toEqual([
+      "PUBLIC_URL=https://vault.example.com",
+    ])
+    expect(readActiveLines(targetDir, "VAULT_NAME")).toEqual(["VAULT_NAME=MyVault"])
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=$/m)
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
@@ -1518,8 +1529,7 @@ describe("runInit --vault-path flag in interactive mode", () => {
       "Where should I put the config files?",
       "Any optional settings to change? (press enter to skip)",
     ])
-    const vaultPathLines = readEnvLines(targetDir).filter((line) => line.startsWith("VAULT_PATH="))
-    expect(vaultPathLines).toEqual([`VAULT_PATH=${plainDir}`])
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${plainDir}`])
   })
 })
 
@@ -2147,10 +2157,6 @@ const dockerWithPorts = (params: {
 /** One container publishing every host port from 8000 to 65535, so no port from the default up is free. */
 const everyPortFromDefaultTaken = (): Array<readonly [number, string]> => {
   return Array.from({ length: 65535 - 8000 + 1 }, (_, offset) => [8000 + offset, "ranged"] as const)
-}
-
-const readEnvLines = (targetDir: string): string[] => {
-  return readFileSync(join(targetDir, ".env"), "utf8").split("\n")
 }
 
 const IDENTITY_KEYS = ["PUBLIC_URL", "INSTANCE_NAME", "PORT", "DEVICE_NAME"]
