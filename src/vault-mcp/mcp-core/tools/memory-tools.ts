@@ -23,9 +23,9 @@ const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
   '- "cannot write memory file …: that path is not a file" — a folder already has this name; choose another file name'
 
 /** The memory store wraps the folder's mkdir failure, since the folder is
- *  server configuration and a file at its path is the vault owner's to move. */
+ *  server configuration and what stands in its way is the vault owner's. */
 const MEMORY_FOLDER_ERROR_ENTRY =
-  '- "cannot create memory folder …" — a file sits where the memory folder belongs; ask the vault\'s owner to move it'
+  '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 
 const SECTION_NOT_FOUND_ERROR_ENTRY =
   '- "section not found: …" — no H2 heading matches; the message lists the file\'s sections'
@@ -381,9 +381,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
         file: z
           .string()
           .min(1)
-          .describe(
-            'Memory file name without .md (e.g. "Principles"). Use the exact letter case; a different case can create a second file.',
-          ),
+          .describe('Memory file name without .md (e.g. "Principles"). Use the exact letter case.'),
         section: z
           .string()
           .min(1)

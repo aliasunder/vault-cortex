@@ -24,8 +24,10 @@ import {
 import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   describeDailyNotesConfigErrorEntry,
+  describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
   FILESYSTEM_ERROR_ENTRY,
+  FOLDER_LETTER_CASE_ERROR_ENTRY,
   formatExtensionsOfKind,
   GLOB_TIMEOUT_ERROR_ENTRY,
   LISTING_FILESYSTEM_ERROR_ENTRY,
@@ -443,6 +445,7 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
 
 Example: vault_move_file({ old_path: "Inbox/IMG_4821.jpg", new_path: "reference/travel/kyoto-station.jpg" })
 Example: vault_move_file({ old_path: "Scratch/board.canvas", new_path: "Boards/Roadmap.canvas", prune_empty_folders: true })
+Example: vault_move_file({ old_path: "Assets/Photo.PNG", new_path: "Assets/photo.png" }) — case-only rename of the file name.
 
 When to use: Renaming or moving an image, PDF, canvas, Base or other file while every note that links it keeps working.${moveNoteRouting}
 
@@ -462,12 +465,12 @@ Errors:
 - "cannot move protected path …" / "cannot move into protected path …" — pick a new_path outside the protected folder, or leave the file where it is.${describeDailyNotesConfigErrorEntry(config)}
 - "not a file: … is a markdown note" — a path ends in .md in any letter case; ${moveMarkdownNoteRemedy}.
 - "cannot move symlinked file …" — the file is a symlink whose target is relative to its folder; rename it in place, or ask the vault's owner to move it.
-- "cannot change only the letter case …" — a synced device could delete the file; follow the steps in the message.
+${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
 - "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure carries the repair steps for that note's properties block.
-- "move aborted: could not write to …" — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.
-- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the step that finishes the move.
+- "move aborted: could not write to …" / "move aborted: could not rename to …" — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
+- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 - "[SqliteError]: …" — the index failed, nothing was written; the message says what to do.
 

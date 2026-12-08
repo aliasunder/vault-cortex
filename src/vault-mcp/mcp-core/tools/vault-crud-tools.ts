@@ -27,6 +27,7 @@ import {
   CONTENT_CONTROL_CHARACTER_ERROR_ENTRY,
   EDIT_SAVE_RULES_SENTENCE,
   FILESYSTEM_ERROR_ENTRY,
+  FOLDER_LETTER_CASE_ERROR_ENTRY,
   GLOB_TIMEOUT_ERROR_ENTRY,
   HEADING_LIST_CAP_CLAUSE,
   LISTING_FILESYSTEM_ERROR_ENTRY,
@@ -34,6 +35,7 @@ import {
   RETRY_REREAD_CLAUSE,
   WHITESPACE_ONLY_LINE_CLAUSE,
   describeDailyNotesConfigErrorEntry,
+  describeLetterCaseSyncErrorEntry,
   describePropertiesBlockErrorEntry,
   describeProtectedPaths,
   formatServedSentencesLine,
@@ -474,7 +476,7 @@ Returns: "Wrote <path>".`,
           .string()
           .min(1)
           .describe(
-            'Vault-relative path including the ".md" extension (e.g. "Projects/notes.md"). Parent folders are created as needed. Use the exact letter case; a different case can create a duplicate note or folder.',
+            'Vault-relative path including the ".md" extension (e.g. "Projects/notes.md"). Parent folders are created as needed. Use the exact letter case.',
           ),
         body: z
           .string()
@@ -1239,7 +1241,7 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
       description: `Move or rename a note and rewrite every link across the vault that points to it, like Obsidian's built-in rename. Incoming links in other notes — [[wikilinks]], [[wikilink|aliases]], [[wikilink#headings]], ![[embeds]], [markdown](links.md), and links in properties (e.g. related:) — and Canvas text-card links and file cards showing the note are updated to the new path; the moved note's own relative links are fixed so they still resolve from the new folder, including relative links to attachments (e.g. ![[../assets/photo.png]]).
 
 Example: vault_move_note({ old_path: "Inbox/Draft.md", new_path: "Inbox/Spec.md" }) — pure rename.
-Example: vault_move_note({ old_path: "Inbox/spec.md", new_path: "Inbox/Spec.md" }) — case-only rename; works even where the filesystem treats both spellings as one file.
+Example: vault_move_note({ old_path: "Inbox/spec.md", new_path: "Inbox/Spec.md" }) — case-only rename of the file name.
 Example: vault_move_note({ old_path: "Inbox/Spec.md", new_path: "Projects/Spec.md" }) — move to another folder.
 Example: vault_move_note({ old_path: "Inbox/Spec.md", new_path: "Projects/Spec.md", prune_empty_folders: true }) — also remove "Inbox" if the move empties it.
 
@@ -1255,16 +1257,17 @@ Behavior:
 Errors:
 - "destination exists: …" — this tool never overwrites; pick a free new_path or delete the existing note first.
 - "note not found: …" — old_path does not exist; ${noteNotFoundVerifyRemedy}.
-- "source and destination are the same path" — nothing to move; pass a different new_path.
+- "source and destination are the same path" — pass a different new_path.
 - "cannot move protected path …" / "cannot move into protected path …" — old_path or new_path sits under a protected folder; pick a new_path outside it, or leave a protected note where it is.${dailyNotesConfigErrorEntry ? `${dailyNotesConfigErrorEntry}.` : ""}
+${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${NOTE_EXTENSION_ERROR_ENTRY}.
 - "absolute path blocked" / "path traversal blocked" / "hidden path blocked" — use vault-relative paths with no hidden (dot-prefixed) file or folder in them.
 - "concurrent write in progress" — a write is in flight; retry the move.
 - "backlink set did not stabilize" — the notes linking to the note kept changing while the move prepared; nothing was written; retry the move.
 - "move aborted: could not read …" — names the note, or a note linking to it, that could not be read; nothing was written. Fix that note, then retry.
 - "move aborted: could not rewrite …" — says why a note could not be saved with its links rewritten, and how to fix it; nothing was written.
-- "move aborted: could not write to …" / "move aborted: could not rename to …" (a case-only rename) — new_path could not be created, and new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.
-- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed, the state it left, and the step that finishes the move.
+- "move aborted: could not write to …" / "move aborted: could not rename to …" — new_path could not be created, and new parent folders it needed may remain; retry once, then ask the vault's owner to fix the folder or disk.${describeLetterCaseSyncErrorEntry(config)}
+- "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed, the state it left, and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.
 - "[SqliteError]: …" — the search index failed and nothing was written; the message says what to do.
 
@@ -1282,7 +1285,7 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
           .string()
           .min(1)
           .describe(
-            'Destination vault-relative path (e.g. "Projects/Spec.md"). Must end in .md; parent folders are created as needed. Use the exact letter case of existing folders; a different case can create a second folder.',
+            'Destination vault-relative path (e.g. "Projects/Spec.md"). Must end in .md; parent folders are created as needed. Use the exact letter case of existing folders.',
           ),
         prune_empty_folders: z
           .boolean()

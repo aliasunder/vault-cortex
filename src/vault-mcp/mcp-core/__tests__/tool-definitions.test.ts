@@ -4167,8 +4167,31 @@ describe("DISABLED_TOOLS", () => {
       linePrefix: '- "cannot create memory folder',
     })
     expect(folderEntry).toBe(
-      '- "cannot create memory folder …" — a file sits where the memory folder belongs; ask the vault\'s owner to move it',
+      '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it',
     )
+  })
+
+  describe.each([
+    { toolName: TOOL_NAMES.VAULT_MOVE_NOTE },
+    { toolName: TOOL_NAMES.VAULT_MOVE_FILE },
+  ])("$toolName, on a case-only rename", ({ toolName }) => {
+    const findSyncErrorEntry = (env: Record<string, string>): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerWithConfig(env),
+        toolName,
+        linePrefix: '- "move aborted: Obsidian Sync has not noticed',
+      })
+    }
+
+    it("lists the Sync client's errors when the server runs one", () => {
+      expect(findSyncErrorEntry({ OBSIDIAN_SYNC: "true" })).toBe(
+        '- "move aborted: Obsidian Sync has not noticed …" / "move aborted: cannot read Obsidian Sync\'s record …" (a case-only rename) — nothing was renamed; the message says what to do.',
+      )
+    })
+
+    it("leaves them out when the server runs no Sync client", () => {
+      expect(findSyncErrorEntry({})).toBeUndefined()
+    })
   })
 
   const FENCED_BLOCK_WARNING =
