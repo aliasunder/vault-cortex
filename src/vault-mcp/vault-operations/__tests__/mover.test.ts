@@ -5686,36 +5686,50 @@ describe("moveFile — refusals", () => {
   it.each([
     {
       label: "a lowercase .md source",
+      notePath: "owned.md",
       oldPath: "owned.md",
       newPath: "moved.png",
       quoted: "owned.md",
     },
     {
       label: "an uppercase .MD source",
+      notePath: "Owned.MD",
       oldPath: "Owned.MD",
       newPath: "moved.png",
       quoted: "Owned.MD",
     },
     {
       label: "a source whose trailing backslash canonicalizes away",
+      notePath: "owned.md",
       oldPath: "owned.md\\",
       newPath: "moved.png",
       quoted: "owned.md\\",
     },
-    { label: "a .md destination", oldPath: "photo.png", newPath: "note.md", quoted: "note.md" },
-    { label: "a .MD destination", oldPath: "photo.png", newPath: "Note.MD", quoted: "Note.MD" },
+    {
+      label: "a .md destination",
+      notePath: "owned.md",
+      oldPath: "photo.png",
+      newPath: "note.md",
+      quoted: "note.md",
+    },
+    {
+      label: "a .MD destination",
+      notePath: "owned.md",
+      oldPath: "photo.png",
+      newPath: "Note.MD",
+      quoted: "Note.MD",
+    },
   ])(
     "refuses $label as a markdown note and moves nothing",
-    async ({ oldPath, newPath, quoted }) => {
+    async ({ notePath, oldPath, newPath, quoted }) => {
       const { writeBytes, writeFixture, readNote, moveFile, noteExists } = setupVault()
-      await writeFixture("owned.md", "# Owned\n")
-      await writeFixture("Owned.MD", "# Upper\n")
+      await writeFixture(notePath, "# Owned\n")
       await writeBytes("photo.png", BINARY_BYTES)
 
       await expect(moveFile({ oldPath, newPath })).rejects.toThrow(
         new Error(`not a file: "${quoted}" is a markdown note`),
       )
-      expect(await readNote("owned.md")).toBe("# Owned\n")
+      expect(await readNote(notePath)).toBe("# Owned\n")
       expect(await noteExists("photo.png")).toBe(true)
       expect(await noteExists(newPath)).toBe(false)
     },

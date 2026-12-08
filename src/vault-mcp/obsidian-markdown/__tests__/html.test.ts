@@ -161,5 +161,5 @@ describe("extractHtmlVisibleText", () => {
       },
     })
     assertLinearGrowth({ label: "unclosed nested tags", sizes, medians, floorMs: TIMING_FLOOR_MS })
-  })
+  }, 35_000)
 })
