@@ -151,7 +151,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `daily-notes` are use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
-  `fileExists`), while anything that encodes _how the vault is written or guarded_
+  `statOrNull`), while anything that encodes _how the vault is written or guarded_
   — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
   stays in `vault-filesystem.ts`. "Mechanically generic" (an atomic write works on
   any file) isn't enough to demote something to `utils/` if it's load-bearing

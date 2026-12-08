@@ -128,15 +128,3 @@ export const realpathOrNull = async (path: string): Promise<string | null> => {
     throw error
   }
 }
-
-/** Resolves true when something exists at the path, false when nothing does
- *  (ENOENT) or a parent is a file (ENOTDIR). Any other error propagates. */
-export const fileExists = async (path: string): Promise<boolean> => {
-  try {
-    await stat(path)
-    return true
-  } catch (error) {
-    if (isMissingPathError(error)) return false
-    throw error
-  }
-}

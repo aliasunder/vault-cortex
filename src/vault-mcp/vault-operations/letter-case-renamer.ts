@@ -360,23 +360,13 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
   try {
     await unparkEntry({ ...parkedEntry, targetPath: newPath }, logger)
   } catch (error) {
-    // A spelling of the name is there again. The old one would be a second
-    // spelling beside it, so the entry stays parked.
-    if (error instanceof SpellingTakenError) {
-      logger.error(`${kind} move incomplete: the ${kind} stays in .trash/`, {
-        from: oldPath,
-        to: newPath,
-        parkedPath: parkedEntry.parkedPath,
-        error: describeError(error),
-      })
-      throw buildStaysParkedError({ ...parkedEntry, error })
-    }
-
     logger.error(`${kind} move aborted: could not create the new name`, {
       from: oldPath,
       to: newPath,
       error: describeError(error),
     })
+    // When a spelling of the name is there again, the old one would be a second
+    // spelling beside it. This call refuses that, and the entry stays parked.
     await putEntryBack(parkedEntry, logger)
     throw new Error(
       `move aborted: could not rename to "${newPath}", so the ${kind} is back under its old name.`,

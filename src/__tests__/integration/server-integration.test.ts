@@ -16,7 +16,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
-import { fileExists } from "../../utils/fs.js"
+import { statOrNull } from "../../utils/fs.js"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import {
   StreamableHTTPClientTransport,
@@ -1581,7 +1581,7 @@ describe("default config", () => {
       await expect(readFile(join(vaultPath, ".trash", canvasPath), "utf8")).resolves.toBe(
         '{"nodes":[],"edges":[]}',
       )
-      await expect(fileExists(join(vaultPath, "Disposable"))).resolves.toBe(false)
+      await expect(statOrNull(join(vaultPath, "Disposable"))).resolves.toBeNull()
     })
 
     it("vault_move_file — renames a written canvas into a subfolder and rewrites the note that links it", async () => {
@@ -2548,8 +2548,8 @@ describe("trash retention over real HTTP", () => {
     expect(deleteResult.isError).not.toBe(true)
     expect(textContent(deleteResult)).toBe("Deleted Scratch/sync-blocked-trash.md")
     await expect(
-      fileExists(join(server.vaultPath, "Scratch", "sync-blocked-trash.md")),
-    ).resolves.toBe(false)
+      statOrNull(join(server.vaultPath, "Scratch", "sync-blocked-trash.md")),
+    ).resolves.toBeNull()
   }, 30_000)
 
   it("a Deleted files setting changed between two deletes is followed without a restart", async () => {
@@ -2593,9 +2593,9 @@ describe("trash retention over real HTTP", () => {
     await expect(
       readFile(join(server.vaultPath, ".trash", "Scratch", "after-switch.md"), "utf8"),
     ).resolves.toBe("kept forever\n")
-    await expect(fileExists(join(server.vaultPath, "Scratch", "after-switch.md"))).resolves.toBe(
-      false,
-    )
+    await expect(
+      statOrNull(join(server.vaultPath, "Scratch", "after-switch.md")),
+    ).resolves.toBeNull()
     expect(readTrashEntryRows(server.dataDir)).toEqual([])
   }, 30_000)
 })

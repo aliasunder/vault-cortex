@@ -3336,14 +3336,14 @@ describe("moveNote — guards", () => {
     stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
     // On a Docker Desktop mount, another program's save at the new spelling can
     // land in the parked note
-    stubRenameWait(() => writeFixture(".trash/Foo.md", "Self [[Foo]], edited.\n"))
+    stubRenameWait(() => writeFixture(".trash/Foo.md", "Self [[Foo]] and [[Foo]], edited.\n"))
 
     const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
 
-    expect(await readNote("foo.md")).toBe("Self [[foo]], edited.\n")
+    expect(await readNote("foo.md")).toBe("Self [[foo]] and [[foo]], edited.\n")
     expect(result).toEqual({
       moved_to: "foo.md",
-      links_updated: 1,
+      links_updated: 2,
       updated_notes: [],
       pruned_empty_folders: 0,
     })
