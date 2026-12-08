@@ -439,8 +439,8 @@ error:
   `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
   client by its /56) has 30 requests in a minute answered 401 or still
   unanswered, that IP gets 429 for the rest of that minute, valid tokens
-  included. The server also warns at boot about a short token. A generated token (every install guide makes one of 256 random
-  bits) cannot be guessed, so the limiter stays off and no one sharing the
+  included. The server also warns at boot about a short token. A generated
+  token (every install guide makes one of 256 random bits) cannot be guessed, so the limiter stays off and no one sharing the
   owner's IP or proxy can lock the owner's clients out
 - **Sessions expire** — an MCP session idle for 24 hours closes, and the
   server keeps at most 300 open, closing the least recently used one when a

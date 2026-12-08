@@ -1018,8 +1018,9 @@ needs no token, so a page anyone serves could submit it.
 through `/register` on first connect, and some register more than once per
 connect, so the client store would grow with rows no client ever uses. A
 registration that never signed in (never had a refresh token saved for it)
-is deleted once it is older than an hour (`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot
-and before each new registration is stored:
+is deleted once it is older than an hour
+(`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot and before each new registration
+is stored:
 
 - The age cuts off only a late sign-in, because consent follows registration
   within minutes, and a consent request and an authorization code each live
