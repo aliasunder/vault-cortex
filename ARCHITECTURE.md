@@ -1377,12 +1377,13 @@ Docker hardening, and durability seatbelts above.
   server running Obsidian Sync (the `:remote` image), a delete skips
   `.trash/` and is permanent once it has uploaded, because a server-side
   `.trash/` never syncs back and Sync's version history is the recovery
-  path. A delete that has not uploaded can return:
-  - **At the next start, in any mode:** the file downloads again (the
-    **Filtered-out file queue** under [Container startup](#container-startup)).
-    `pull-only` never uploads, so every delete it makes returns this way.
-  - **In `mirror-remote`, while the server runs:** the next sync pass
-    restores the file.
+  path.
+  - **A delete that has not uploaded** can return:
+    - **At the next start, in any mode:** the file downloads again (the
+      **Filtered-out file queue** under [Container startup](#container-startup)).
+      `pull-only` never uploads, so every delete it makes returns this way.
+    - **In `mirror-remote`, while the server runs:** the next sync pass
+      restores the file.
   - **Retention sweep:** the server records `system` moves with the
     trashed file's identity, and its daily retention sweep deletes only
     those recorded files once they pass `TRASH_RETENTION_DAYS`. Before
