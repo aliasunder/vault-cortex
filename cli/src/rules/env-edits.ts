@@ -119,9 +119,10 @@ type EditedEnv = {
 }
 
 /**
- * Applies the settings the user picked. A `http://localhost:<port>` PUBLIC_URL
- * follows a picked PORT, and any other PUBLIC_URL stays and gets a warning.
- * `changedNames` lists every setting written, PUBLIC_URL included.
+ * Applies the settings the user picked. A PUBLIC_URL that names the current
+ * port on localhost follows a picked PORT. Any other PUBLIC_URL stays, with a
+ * warning unless it already names the new port on localhost. `changedNames`
+ * lists every setting written, PUBLIC_URL included.
  */
 export const applyPickedSettings = (
   envContent: string,

@@ -399,7 +399,7 @@ const askSettingValue = async (
  * - one multiselect chooser (enter with nothing picked = change nothing), then
  *   one prompt per picked setting;
  * - returns the chosen values keyed by var name, which the caller applies with
- *   applyOptionalSettings.
+ *   applyPickedSettings.
  */
 export const askOptionalSettings = async (
   params: {
