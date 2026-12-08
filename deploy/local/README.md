@@ -422,35 +422,26 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 ## Daily notes
 
 `vault_get_daily_note` finds your daily notes using the folder and date
-format set in Obsidian's Daily notes options. The server reads them from
+format set in Obsidian's Daily notes options, read from
 `.obsidian/daily-notes.json` in your vault folder, so there is nothing to set
-up; changes you make in Obsidian apply on the next call.
+up; changes you make in Obsidian apply on the next call. When **New file
+location** is empty there, the server follows **Default location for new
+notes** (Settings → Files and links) as Obsidian does, with **Same folder as
+current file** meaning the vault root. When the file is missing or
+unreadable, it uses `Daily Notes` and `YYYY-MM-DD`.
 
-The folder the server looks in depends on that file:
-
-| Obsidian's settings                                                                                      | Folder the server uses                                                     |
-| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| The file is missing or unreadable                                                                        | `Daily Notes`                                                              |
-| **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links) |
-| **New file location** is empty and **Default location for new notes** is **Same folder as current file** | The vault root, as in Obsidian                                             |
-| **New file location** names a folder                                                                     | That folder                                                                |
-
-The filename format is the one set in Obsidian, or `YYYY-MM-DD` when the
-file is missing or unreadable.
-
-The `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave daily notes
-out in two places: the vault root, and the **Default location for new notes**
-folder when **New file location** is empty. Daily notes there can be deleted
-and moved, and orphan results (`vault_find_orphans`) can list them, because
-protecting or excluding the folder would also cover every other note in it.
+When your daily notes sit in the vault root, or in the new-note folder
+because **New file location** is empty, the `PROTECTED_PATHS` default leaves
+them unprotected and orphan results can list them, since protecting or
+excluding that folder would also cover every other note in it.
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (any vault-relative path: `Journal`,
 `Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (same
 tokens as Obsidian's date format setting, such as `YYYY-MM-DD-dddd` or
-`YYYY/MM/DD`), or both, in `.env`. A set value
-always wins over `daily-notes.json`. Apply `.env` edits as the
-**Changed `.env`?** note under [Restart](#restart) says.
+`YYYY/MM/DD`), or both, in `.env`. A set value always wins over
+`daily-notes.json`. Apply `.env` edits as the **Changed `.env`?** note under
+[Restart](#restart) says.
 
 A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,
 `wo`), `dd` (2-letter weekday), `d` (weekday number), `e` (locale weekday

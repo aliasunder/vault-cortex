@@ -745,31 +745,24 @@ location and the Tasks plugin's format apply on the next call once they
 sync to the server, so no restart is needed. That includes turning on
 **Core plugin settings** syncing after the server is already running.
 
-The folder the server looks in depends on those settings:
+When **New file location** is empty in the Daily notes options, the server
+follows **Default location for new notes** (Settings → Files and links) as
+Obsidian does, with **Same folder as current file** meaning the vault root;
+that setting arrives with **Main settings**, and until it syncs the server
+uses the vault root. Until `daily-notes.json` reaches the server, it uses
+`Daily Notes` and `YYYY-MM-DD`.
 
-| Obsidian's settings                                                                                      | Folder the server uses                                                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `daily-notes.json` has not reached the server                                                            | `Daily Notes`                                                                                                                                                                 |
-| **New file location** is empty                                                                           | The **Default location for new notes** folder (Settings → Files and links), read from `.obsidian/app.json` once **Main settings** is turned on under Vault configuration sync |
-| **New file location** is empty and **Main settings** has not synced yet                                  | The vault root                                                                                                                                                                |
-| **New file location** is empty and **Default location for new notes** is **Same folder as current file** | The vault root, as in Obsidian                                                                                                                                                |
-| **New file location** names a folder                                                                     | That folder                                                                                                                                                                   |
-
-If you can't sync Main settings, set `DAILY_NOTES_FOLDER`, as described below.
-
-The `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS` defaults leave daily notes
-out in two places: the vault root, and the **Default location for new notes**
-folder when **New file location** is empty. Daily notes there can be deleted
-and moved, and orphan results (`vault_find_orphans`) can list them, because
-protecting or excluding the folder would also cover every other note in it.
+When your daily notes sit in the vault root, or in the new-note folder
+because **New file location** is empty, the `PROTECTED_PATHS` default leaves
+them unprotected and orphan results can list them, since protecting or
+excluding that folder would also cover every other note in it.
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (any
-vault-relative path: `Journal`, `Planner/Daily`, or `/` for the vault root)
-and `DAILY_NOTES_FORMAT` (same tokens as Obsidian's date format setting,
-such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`) in `.env`. You can set one or both, and a set value always wins over
-`daily-notes.json`. A value you leave unset while `daily-notes.json` hasn't reached the
-server comes from the fallbacks: the `Daily Notes` folder and `YYYY-MM-DD`.
+vault-relative path: `Journal`, `Planner/Daily`, or `/` for the vault root),
+`DAILY_NOTES_FORMAT` (same tokens as Obsidian's date format setting, such as
+`YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both, in `.env`. A set value always
+wins over `daily-notes.json`.
 
 A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,
 `wo`), `dd` (2-letter weekday), `d` (weekday number), `e` (locale weekday
