@@ -66,8 +66,7 @@ export const pageTextByLines = (params: {
   // wc -l semantics: a rendition ending in a line break (an LF, or a CR that
   // closes it) splits into a trailing "" that isn't a line of content — drop
   // exactly that one element.
-  const hasTrailingNewlineArtifact =
-    splitLines.length > 0 && splitLines[splitLines.length - 1] === ""
+  const hasTrailingNewlineArtifact = splitLines.at(-1) === ""
   const contentLines = hasTrailingNewlineArtifact ? splitLines.slice(0, -1) : splitLines
   const totalLines = contentLines.length
 
@@ -280,10 +279,10 @@ const tryOpenFence = (innerContent: string, quoteDepth: number): FenceResult | n
 export const advanceFence = (line: string, openFence: OpenFence): FenceResult => {
   const { depth: lineQuoteDepth, innerContent } = stripBlockquotePrefix(line)
 
-  // Fence implicitly closed — this line's blockquote depth is below the fence's,
-  // so the container that held the fence has ended. The line itself is NOT code;
-  // check whether it opens a new fence at its own depth.
-  if (openFence !== null && lineQuoteDepth < openFence.quoteDepth) {
+  // No fence is open, or this line's blockquote depth is below the fence's, so
+  // the container that held the fence has ended and closed it. The line is code
+  // only when it opens a new fence at its own depth.
+  if (openFence === null || lineQuoteDepth < openFence.quoteDepth) {
     return (
       tryOpenFence(innerContent, lineQuoteDepth) ?? {
         openFence: null,
@@ -294,29 +293,14 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 
   // Deeper depth — content inside the fence, not a delimiter at this depth.
-  if (openFence !== null && lineQuoteDepth > openFence.quoteDepth) {
+  if (lineQuoteDepth > openFence.quoteDepth) {
     return { openFence, isFenceDelimiter: false, lineIsCode: true }
   }
 
-  // Same depth (or no fence open) — normal fence matching on inner content.
   const fenceMatch = FENCE_OPEN.exec(innerContent)
   const fenceChars = fenceMatch?.[1]
 
-  if (fenceChars === undefined) {
-    return {
-      openFence,
-      isFenceDelimiter: false,
-      lineIsCode: openFence !== null,
-    }
-  }
-
-  if (openFence === null) {
-    return {
-      openFence: { delimiter: fenceChars, quoteDepth: lineQuoteDepth },
-      isFenceDelimiter: true,
-      lineIsCode: true,
-    }
-  }
+  if (fenceChars === undefined) return { openFence, isFenceDelimiter: false, lineIsCode: true }
 
   // Inside a fence at the same depth: only a matching closer ends it.
   const closesFence =
@@ -333,7 +317,7 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
 // ── Fence and comment state ─────────────────────────────────────
 
 /** Marks the start and end of an Obsidian comment. */
-export const COMMENT_DELIMITER = "%%"
+const COMMENT_DELIMITER = "%%"
 
 /** Matches text that opens a comment running past its own line: `%%` first, and
  *  no other `%`. Obsidian reads every other `%%` as part of its line, either an
@@ -391,6 +375,30 @@ const advanceOpenComment = (line: string, openComment: OpenComment): OpenComment
   return COMMENT_OPENER.test(textAfterClose) ? openComment : null
 }
 
+/** The comment that a line outside code and comments opens, or null. */
+const findOpenedComment = ({
+  innerContent,
+  listItemStart,
+  quoteDepth,
+  indent,
+  listStaysOpen,
+}: {
+  innerContent: string
+  listItemStart: string | undefined
+  quoteDepth: number
+  indent: number
+  listStaysOpen: boolean
+}): OpenComment | null => {
+  if (listItemStart) {
+    const itemText = innerContent.slice(listItemStart.length)
+    return COMMENT_OPENER.test(itemText) ? { quoteDepth, minIndent: indent + 1 } : null
+  }
+
+  if (!COMMENT_OPENER.test(innerContent)) return null
+  if (listStaysOpen) return { quoteDepth, minIndent: indent }
+  return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+}
+
 /** Advances the fence and comment state by one line, as Obsidian's metadata
  *  cache reads comments.
  *  - A comment ends with the blockquote or list item it opened in, and the line
@@ -430,18 +438,20 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
   }
 
   const listItemStart = LIST_ITEM_START.exec(innerContent)?.[0]
-  const isDeepOutsideList = !listItemStart && !listStaysOpen && DEEP_INDENT.test(innerContent)
-  const opensComment =
-    !isDeepOutsideList && COMMENT_OPENER.test(innerContent.slice(listItemStart?.length ?? 0))
-  const ownLineMinIndent = listStaysOpen ? indent : 0
-  const minIndent = listItemStart ? indent + 1 : ownLineMinIndent
+  const openedComment = findOpenedComment({
+    innerContent,
+    listItemStart,
+    quoteDepth,
+    indent,
+    listStaysOpen,
+  })
   return {
     state: {
-      openFence: null,
-      openComment: opensComment ? { quoteDepth, minIndent } : null,
+      openFence,
+      openComment: openedComment,
       isListOpen: Boolean(listItemStart) || listStaysOpen,
     },
-    lineKind: opensComment && !listItemStart ? "comment" : "text",
+    lineKind: openedComment && !listItemStart ? "comment" : "text",
     continuesComment,
   }
 }
@@ -449,6 +459,7 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
 /** The kind of each line of a note's body, from one pass. */
 export const findLineKinds = (lines: readonly string[]): LineKind[] => {
   const lineKinds: LineKind[] = []
+
   // The walk threads the fence and comment state from line to line.
   let state = INITIAL_LINE_STATE
 

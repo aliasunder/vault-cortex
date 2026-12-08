@@ -47,15 +47,11 @@ type WorkerScope = {
 }
 
 const isWorkerTagEntry = (value: unknown): value is WorkerTagEntry => {
-  return (
-    typeof value === "object" && value !== null && "tag" in value && typeof value.tag === "string"
-  )
+  return isRecord(value) && typeof value.tag === "string"
 }
 
 const isWorkerLinkEntry = (value: unknown): value is WorkerLinkEntry => {
-  return (
-    typeof value === "object" && value !== null && "link" in value && typeof value.link === "string"
-  )
+  return isRecord(value) && typeof value.link === "string"
 }
 
 const isWorkerHeadingEntry = (value: unknown): value is WorkerHeadingEntry => {
@@ -114,8 +110,8 @@ const loadObsidianMetadataWorker = (workerPath: string): ((noteText: string) => 
 
   // The bundle is a classic worker script that reads `self`. The source is a
   // file the caller extracted from their own Obsidian install, never user input.
-  const compileBundle = new Function("self", workerSource)
-  compileBundle(workerScope)
+  const runBundle = new Function("self", workerSource)
+  runBundle(workerScope)
 
   const handleMessage = workerScope.onmessage
 
@@ -206,9 +202,7 @@ export const listedTagNames = (rawTags: ReadonlyArray<string>): string[] => {
 export type LabelledInput = { label: string; input: string }
 
 export const isLabelledInput = (value: unknown): value is LabelledInput => {
-  if (typeof value !== "object" || value === null) return false
-  if (!("label" in value) || typeof value.label !== "string") return false
-  return "input" in value && typeof value.input === "string"
+  return isRecord(value) && typeof value.label === "string" && typeof value.input === "string"
 }
 
 /** Reads an inputs file holding an array of strings or of `{ label, input }` records. */

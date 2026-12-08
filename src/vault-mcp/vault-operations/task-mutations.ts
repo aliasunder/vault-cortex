@@ -14,7 +14,7 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
-  findTrailingCommentBlockStart,
+  findEndBeforeTrailingComment,
   formatHeadingList,
   parseHeadings,
   type HeadingInfo,
@@ -495,7 +495,8 @@ const findFirstChildHeadingStart = ({
  *  passes over the whole note, so a caller checking many lines calls
  *  findLineKinds once instead. */
 const isInsideFenceOrComment = (bodyLines: readonly string[], lineIndex: number): boolean => {
-  return findLineKinds(bodyLines)[lineIndex] !== "text"
+  const lineKind = findLineKinds(bodyLines)[lineIndex]
+  return lineKind === "code" || lineKind === "comment"
 }
 
 /** A lane's top-level cards, as the line index each starts on, in order, and
@@ -522,6 +523,7 @@ const findLaneCards = ({
   const walkEnd = firstChildStart ?? heading.bodyEndLine
   const lineKinds = findLineKinds(lines)
   const cardStartIndices: number[] = []
+
   // The walk starts at the heading's body. Starting at the insert slot would
   // find the same cards, because that slot skips only blank lines and a
   // **Complete** marker that leads the section. The walk jumps over each
@@ -758,7 +760,7 @@ const resolveNewTaskPlacement = ({
   // never closes, the task would be inside the comment, where nothing lists it
   // and a retry with the same block id adds a second copy.
   return {
-    insertAt: findTrailingCommentBlockStart(bodyLines),
+    insertAt: findEndBeforeTrailingComment(bodyLines),
     indent: "",
     heading: headings.at(-1)?.text,
   }

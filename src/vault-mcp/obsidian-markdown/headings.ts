@@ -6,7 +6,7 @@
  * parser: "read section X" and "edit section X" resolve to the exact same span.
  */
 
-import { advanceLineState, COMMENT_DELIMITER, findLineKinds, INITIAL_LINE_STATE } from "./lines.js"
+import { advanceLineState, findLineKinds, INITIAL_LINE_STATE } from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -89,16 +89,19 @@ const canBeSetextHeadingText = (line: string): boolean => {
   )
 }
 
+/** Matches a line with text after its first `%%`. */
+const TEXT_AFTER_DELIMITER = /%%\s*\S/
+
 /**
- * Finds the line index where a trailing Obsidian comment block begins, so the
- * final section's body can stop short of it. Returns `lines.length` when none
- * exists.
+ * Finds the exclusive end of the content above a trailing Obsidian comment
+ * block. The blank lines right above the block are left out too. With no such
+ * block, the end is `lines.length`, trailing blank lines included.
  *
  * A trailing block is a comment that opens its own line outside any blockquote
  * or list item, and that either never closes or has only blank lines after its
  * closing `%%`. A line that is an inline comment as a whole counts as one too.
  */
-export const findTrailingCommentBlockStart = (lines: readonly string[]): number => {
+export const findEndBeforeTrailingComment = (lines: readonly string[]): number => {
   // The walk carries the fence and comment state, and the start of the last
   // comment block for as long as only blank lines follow it.
   let lineState = INITIAL_LINE_STATE
@@ -113,19 +116,16 @@ export const findTrailingCommentBlockStart = (lines: readonly string[]): number 
     if (continuesComment) {
       // Text after a closing `%%` on the same line is content below the block,
       // so a block that closes mid-line cannot be the trailing one.
-      const closeIndex = line.indexOf(COMMENT_DELIMITER)
-      const textAfterClose = line.slice(closeIndex + COMMENT_DELIMITER.length)
+      const closesMidLine = !state.openComment && TEXT_AFTER_DELIMITER.test(line)
 
-      if (!state.openComment && textAfterClose.trim() !== "") trailingBlockStart = null
+      if (closesMidLine) trailingBlockStart = null
       continue
     }
 
-    // A comment in a quote or list item is part of it, so it starts no block. A
-    // quoted one starts with `>`, one on the bullet's own line with the marker,
-    // and an indented one leaves the list open.
-    const opensOwnLine = lineKind === "comment" && line.trimStart().startsWith(COMMENT_DELIMITER)
+    // A comment in a quote or list item is part of it, so it starts no block.
+    const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
     const isWholeLineComment = lineKind === "text" && WHOLE_LINE_COMMENT.test(line)
-    const startsBlock = (opensOwnLine || isWholeLineComment) && !state.isListOpen
+    const startsBlock = !isInQuoteOrList && (lineKind === "comment" || isWholeLineComment)
     trailingBlockStart = startsBlock ? lineIndex : null
   }
 
@@ -155,15 +155,12 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
     bodyStartLine: number
   }> = []
   const lineKinds = findLineKinds(lines)
+
   // The previous line when it is paragraph text — a candidate for setext
   // heading text if the current line is an underline. Carried across lines.
   let setextCandidate: { text: string; index: number } | null = null
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-
-    if (line === undefined) continue
-
+  for (const [i, line] of lines.entries()) {
     if (lineKinds[i] !== "text") {
       setextCandidate = null
       continue
@@ -209,14 +206,15 @@ export const parseHeadings = (lines: readonly string[]): HeadingInfo[] => {
   // heading of the same or higher level starts. Sections with no such heading
   // run to EOF, but must stop before a trailing `%% %%` comment block (e.g. a
   // Kanban board's `%% kanban:settings %%`) so replace/append don't clobber it.
-  const trailingCommentBlockStart = findTrailingCommentBlockStart(lines)
+  const lastSectionEnd = findEndBeforeTrailingComment(lines)
 
   // Every body starts out ending at EOF or at the trailing block; the loop
   // below moves the end up for each heading that a later heading closes.
   const completedHeadings = collectedHeadings.map((heading) => ({
     ...heading,
-    bodyEndLine: Math.max(heading.bodyStartLine, trailingCommentBlockStart),
+    bodyEndLine: lastSectionEnd,
   }))
+
   // The stack holds the same objects as completedHeadings, so closing a
   // heading sets the bodyEndLine this function returns.
   const openHeadings: Array<(typeof completedHeadings)[number]> = []
@@ -255,7 +253,7 @@ export const linesBeforeFirstHeading = (
   lines: readonly string[],
   headings: readonly HeadingInfo[],
 ): readonly string[] => {
-  const regionEndLine = headings[0]?.startLine ?? findTrailingCommentBlockStart(lines)
+  const regionEndLine = headings[0]?.startLine ?? findEndBeforeTrailingComment(lines)
   return lines.slice(0, regionEndLine)
 }
 

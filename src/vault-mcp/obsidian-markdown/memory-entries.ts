@@ -75,30 +75,34 @@ const HEADING_LINE_PATTERN = /^ {0,3}#{1,6}(?:[ \t]|$)/
 
 // ── Parser ──────────────────────────────────────────────────────
 
-/** One entry being accumulated while walking a section's body. Its lines are
- *  contiguous from the bullet at `startLine`. */
-type OpenEntry = { date: string; startLine: number; textLines: string[] }
+/** The entry whose end a walk over a section's body has not reached yet. */
+type OpenEntry = Pick<MemoryEntry, "date" | "startLine">
 
-/** Closes an accumulating entry into a MemoryEntry, trimming trailing blank
- *  lines (the gap before the next entry belongs to neither). The first line
+/** Closes an open entry into a MemoryEntry. `nextContentLine` is the line of
+ *  the next entry, deeper heading or section end. The blank lines above it are
+ *  trimmed (the gap before the next entry belongs to neither). The first line
  *  is the dated bullet, so at least that line is kept. */
 const closeEntry = (params: {
+  lines: readonly string[]
   openEntry: OpenEntry
+  nextContentLine: number
   section: Readonly<{ text: string; startLine: number }>
   entryIndex: number
 }): MemoryEntry => {
-  const { openEntry, section, entryIndex } = params
-  const lastContentIndex = openEntry.textLines.findLastIndex((textLine) => textLine.trim() !== "")
-  const keptLineCount = lastContentIndex + 1
+  const { lines, openEntry, nextContentLine, section, entryIndex } = params
+  const { date, startLine } = openEntry
+  const linesToNextContent = lines.slice(startLine, nextContentLine)
+  const lastContentIndex = linesToNextContent.findLastIndex((line) => line.trim() !== "")
+  const endLine = startLine + lastContentIndex + 1
 
   return {
     section: section.text,
-    date: openEntry.date,
-    text: openEntry.textLines.slice(0, keptLineCount).join("\n"),
+    date,
+    text: lines.slice(startLine, endLine).join("\n"),
     entryIndex,
     sectionStartLine: section.startLine,
-    startLine: openEntry.startLine,
-    endLine: openEntry.startLine + keptLineCount,
+    startLine,
+    endLine,
   }
 }
 
@@ -135,39 +139,40 @@ export const parseMemoryEntries = (lines: readonly string[]): MemoryEntry[] => {
 
       // Inside code or a comment this line cannot START an entry, but it is
       // legitimate continuation content for one already open.
-      const lineCannotStartEntry = lineKinds[lineIndex] !== "text"
-
-      if (lineCannotStartEntry) {
-        if (openEntry) openEntry.textLines.push(line)
-        continue
-      }
+      if (lineKinds[lineIndex] !== "text") continue
 
       const entryDate = memoryEntryLineDate(line)
-
-      if (entryDate) {
-        if (openEntry) {
-          entries.push(closeEntry({ openEntry, section, entryIndex: entries.length }))
-        }
-        openEntry = { date: entryDate, startLine: lineIndex, textLines: [line] }
-        continue
-      }
-
-      // A deeper heading (H3+) closes the open entry — it starts new content
-      // within the section, not continuation text — and belongs to no entry.
-      if (HEADING_LINE_PATTERN.test(line)) {
-        if (openEntry) {
-          entries.push(closeEntry({ openEntry, section, entryIndex: entries.length }))
-          openEntry = null
-        }
-        continue
-      }
+      const startsNewContent = Boolean(entryDate) || HEADING_LINE_PATTERN.test(line)
 
       // Continuation of the open entry, or pre-entry prose (ignored).
-      if (openEntry) openEntry.textLines.push(line)
+      if (!startsNewContent) continue
+
+      if (openEntry) {
+        entries.push(
+          closeEntry({
+            lines,
+            openEntry,
+            nextContentLine: lineIndex,
+            section,
+            entryIndex: entries.length,
+          }),
+        )
+      }
+
+      // A deeper heading (H3+) belongs to no entry.
+      openEntry = entryDate ? { date: entryDate, startLine: lineIndex } : null
     }
 
     if (openEntry) {
-      entries.push(closeEntry({ openEntry, section, entryIndex: entries.length }))
+      entries.push(
+        closeEntry({
+          lines,
+          openEntry,
+          nextContentLine: section.bodyEndLine,
+          section,
+          entryIndex: entries.length,
+        }),
+      )
     }
   }
 

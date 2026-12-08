@@ -31,7 +31,7 @@ import {
 } from "../obsidian-markdown/memory-entries.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
-import { findTrailingCommentBlockStart, parseHeadings } from "../obsidian-markdown/headings.js"
+import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
 import { splitIntoLines } from "../obsidian-markdown/lines.js"
 import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 import { DateTime } from "luxon"
@@ -46,11 +46,19 @@ import type { Logger } from "../../logger.js"
 // real content is never guarded, while a file with even one dated entry is.
 const SHRINK_FLOOR_BYTES = 1250
 const SHRINK_RATIO = 0.5
-const guardAgainstShrink = (beforeBytes: number, afterBytes: number, context: string): void => {
+const guardAgainstShrink = ({
+  beforeBytes,
+  afterBytes,
+  operation,
+}: {
+  beforeBytes: number
+  afterBytes: number
+  operation: string
+}): void => {
   if (beforeBytes > SHRINK_FLOOR_BYTES && afterBytes < beforeBytes * SHRINK_RATIO) {
     const refusedReductionPercent = (1 - SHRINK_RATIO) * 100
     throw new Error(
-      `refusing memory write: ${context} would shrink content from ${beforeBytes} to ${afterBytes} bytes (>${refusedReductionPercent}% reduction) — the on-disk content has likely diverged from the copy this write was based on`,
+      `refusing memory write: ${operation} would shrink content from ${beforeBytes} to ${afterBytes} bytes (>${refusedReductionPercent}% reduction) — the on-disk content has likely diverged from the copy this write was based on`,
     )
   }
 }
@@ -970,8 +978,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         // The section goes above a trailing %% comment block. Below a comment
         // that never closes, it would be inside the comment, where neither the
         // memory tools nor Obsidian read it, and each retry would add another.
-        const insertIndex = findTrailingCommentBlockStart(contentLines)
+        const insertIndex = findEndBeforeTrailingComment(contentLines)
         const sectionLines = [`## ${newSection}`, bullet]
+
         // At the end of the file, splitIntoLines leaves an empty last line when
         // the body ends with a line break, so the new heading already follows a
         // blank line. Above a comment block it needs one.
@@ -985,7 +994,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         })
         const beforeBytes = Buffer.byteLength(existingContent, "utf8")
         const afterBytes = Buffer.byteLength(serialized, "utf8")
-        guardAgainstShrink(beforeBytes, afterBytes, "creating memory section")
+        guardAgainstShrink({ beforeBytes, afterBytes, operation: "creating memory section" })
         await atomicWriteFile({ filePath, content: serialized }, logger)
         logger.info("created memory section", {
           file: params.file,
@@ -1024,14 +1033,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       const bottomInsertIndex = match.bodyEndLine
       const insertIndex = position === "top" ? topInsertIndex : bottomInsertIndex
 
-      // Splice the new bullet into the content lines
-      const updatedLines = [
-        ...contentLines.slice(0, insertIndex),
-        bullet,
-        ...contentLines.slice(insertIndex),
-      ]
-
-      const newContent = updatedLines.join("\n")
+      const newContent = contentLines.toSpliced(insertIndex, 0, bullet).join("\n")
       const serialized = joinMemoryFile({
         body: newContent,
         textBeforeBody,
@@ -1039,7 +1041,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       })
       const beforeBytes = Buffer.byteLength(existingContent, "utf8")
       const afterBytes = Buffer.byteLength(serialized, "utf8")
-      guardAgainstShrink(beforeBytes, afterBytes, "updating memory entry")
+      guardAgainstShrink({ beforeBytes, afterBytes, operation: "updating memory entry" })
       await atomicWriteFile({ filePath, content: serialized }, logger)
       logger.info("updated memory", {
         file: params.file,
@@ -1180,7 +1182,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       })
       const beforeBytes = Buffer.byteLength(raw, "utf8")
       const afterBytes = Buffer.byteLength(serialized, "utf8")
-      guardAgainstShrink(beforeBytes, afterBytes, "deleting memory entry")
+      guardAgainstShrink({ beforeBytes, afterBytes, operation: "deleting memory entry" })
       await atomicWriteFile({ filePath, content: serialized }, logger)
       logger.info("deleted memory entry", {
         file: params.file,

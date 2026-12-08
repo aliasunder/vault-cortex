@@ -668,15 +668,12 @@ const scanBodyLinesForTasks = ({
   let indentStack: readonly IndentEntry[] = []
 
   const lineKinds = findLineKinds(bodyLines)
+
   // headings[headingIndex] is the first heading not yet passed, and
   // nearestHeading the last one that starts above the current line.
   let headingIndex = 0
   let nearestHeading: HeadingInfo | undefined
-  for (let lineIndex = 0; lineIndex < bodyLines.length; lineIndex++) {
-    const lineText = bodyLines[lineIndex]
-
-    if (lineText === undefined) continue
-
+  for (const [lineIndex, lineText] of bodyLines.entries()) {
     if (lineKinds[lineIndex] !== "text") continue
 
     // A heading becomes the nearest one from the line after it starts; its

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   parseHeadings,
   findHeading,
-  findTrailingCommentBlockStart,
+  findEndBeforeTrailingComment,
   linesBeforeFirstHeading,
 } from "../headings.js"
 import { splitIntoLines } from "../lines.js"
@@ -646,14 +646,14 @@ describe("findHeading", () => {
   })
 })
 
-describe("findTrailingCommentBlockStart", () => {
+describe("findEndBeforeTrailingComment", () => {
   it("returns 0 for empty input", () => {
-    expect(findTrailingCommentBlockStart([])).toBe(0)
+    expect(findEndBeforeTrailingComment([])).toBe(0)
   })
 
   it("returns lines.length when no comment delimiters exist", () => {
     const lines = ["## Heading", "Some content", "More content"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(3)
+    expect(findEndBeforeTrailingComment(lines)).toBe(3)
   })
 
   it("finds a multi-line trailing comment block", () => {
@@ -667,72 +667,72 @@ describe("findTrailingCommentBlockStart", () => {
       "```",
       "%%",
     ]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("finds a single-line trailing comment", () => {
     const lines = ["## Notes", "Content", "", "%% private note %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("ignores a mid-body comment followed by more content", () => {
     const lines = ["%% reminder %%", "- [ ] Task A", "## Done", "- [x] Task D"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+    expect(findEndBeforeTrailingComment(lines)).toBe(4)
   })
 
   it("ignores %% inside a fenced code block", () => {
     const lines = ["## Section", "```", "%% not a comment %%", "```"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+    expect(findEndBeforeTrailingComment(lines)).toBe(4)
   })
 
   it("detects a trailing block when it starts on the first line", () => {
     const lines = ["%% only comment %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(0)
+    expect(findEndBeforeTrailingComment(lines)).toBe(0)
   })
 
   it("detects the last trailing block when multiple comment blocks exist", () => {
     const lines = ["%% first %%", "content", "%% second %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("handles an unclosed comment running to EOF", () => {
     const lines = ["## Heading", "Content", "%% unclosed", "still in comment"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("returns lines.length when the last block has content after it", () => {
     const lines = ["%% comment %%", "content after"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("returns lines.length when a multi-line block's closing line continues with text", () => {
     const lines = ["## Notes", "Content", "", "%%", "settings", "%% visible text"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(6)
+    expect(findEndBeforeTrailingComment(lines)).toBe(6)
   })
 
   it("returns lines.length when the text after a mid-line close ends in %%", () => {
     const lines = ["## Notes", "%%", "settings", "%% visible 100%%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+    expect(findEndBeforeTrailingComment(lines)).toBe(4)
   })
 
   it("starts the block at its first line when the comment is closed and reopened", () => {
     const lines = ["## Notes", "%%", "close %% %% again", "%%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(1)
+    expect(findEndBeforeTrailingComment(lines)).toBe(1)
   })
 
   it("returns lines.length when a code block follows the comment", () => {
     const lines = ["## Notes", "body", "%% reminder %%", "```ts", "const result = 1", "```"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(6)
+    expect(findEndBeforeTrailingComment(lines)).toBe(6)
   })
 
   it("counts a comment in a quote as part of the quote", () => {
     const lines = ["## Notes", "> [!note] Title", "> %%", "> private", "> %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(5)
+    expect(findEndBeforeTrailingComment(lines)).toBe(5)
   })
 
   it("counts a comment opened on a bullet as part of the list item", () => {
     const lines = ["## Notes", "- %% private", "  more private", "  %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(4)
+    expect(findEndBeforeTrailingComment(lines)).toBe(4)
   })
 
   it.each([
@@ -740,27 +740,27 @@ describe("findTrailingCommentBlockStart", () => {
     { label: "a comment that never closes", commentLines: ["  %% ask Sam", "  before Friday"] },
   ])("counts $label under a list item as part of the item", ({ commentLines }) => {
     const lines = ["## Notes", "- [ ] Task", ...commentLines]
-    expect(findTrailingCommentBlockStart(lines)).toBe(lines.length)
+    expect(findEndBeforeTrailingComment(lines)).toBe(lines.length)
   })
 
   it("finds the settings block below a card whose own comment never closes", () => {
     const lines = ["## Lane", "- [ ] Card", "  %% ask Sam", "", "%% kanban:settings", "{}", "%%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(3)
+    expect(findEndBeforeTrailingComment(lines)).toBe(3)
   })
 
   it("finds the settings block right below a quote whose comment never closes", () => {
     const lines = ["## Lane", "> %% private", "%% kanban:settings", "{}", "%%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("absorbs blank lines preceding the trailing block", () => {
     const lines = ["## Done", "Content", "", "", "%% settings %%"]
-    expect(findTrailingCommentBlockStart(lines)).toBe(2)
+    expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
   it("allows trailing blank lines after the closing %%", () => {
     const lines = ["%% block %%", ""]
-    expect(findTrailingCommentBlockStart(lines)).toBe(0)
+    expect(findEndBeforeTrailingComment(lines)).toBe(0)
   })
 
   it("ignores a single mid-line %% before a multi-line trailing block", () => {
@@ -778,7 +778,7 @@ describe("findTrailingCommentBlockStart", () => {
       "```",
       "%%",
     ]
-    expect(findTrailingCommentBlockStart(lines)).toBe(1)
+    expect(findEndBeforeTrailingComment(lines)).toBe(1)
   })
 
   it("ignores an odd count of mid-line %% before a multi-line trailing block", () => {
@@ -797,7 +797,7 @@ describe("findTrailingCommentBlockStart", () => {
       "```",
       "%%",
     ]
-    expect(findTrailingCommentBlockStart(lines)).toBe(3)
+    expect(findEndBeforeTrailingComment(lines)).toBe(3)
   })
 
   it("ignores %% embedded mid-word with no surrounding whitespace", () => {
@@ -813,6 +813,6 @@ describe("findTrailingCommentBlockStart", () => {
       "```",
       "%%",
     ]
-    expect(findTrailingCommentBlockStart(lines)).toBe(1)
+    expect(findEndBeforeTrailingComment(lines)).toBe(1)
   })
 })
