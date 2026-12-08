@@ -62,8 +62,9 @@ WORKDIR /app
 # apt-get upgrade: applies Debian security fixes at build time, covering
 # the window between a Debian security release and the next upstream
 # node:24-trixie-slim rebuild + digest-pin refresh. APT_UPGRADE_DATE busts the
-# Docker layer cache daily in CI so security patches stay current even
-# when the Dockerfile hasn't changed.
+# Docker layer cache on every release build, and daily in the other CI
+# builds, so security patches stay current even when the Dockerfile hasn't
+# changed.
 ARG APT_UPGRADE_DATE
 RUN apt-get update -qq && apt-get upgrade -y && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
 # VAULT_PATH and INDEX_DB_PATH are deliberately NOT set here: the remote
