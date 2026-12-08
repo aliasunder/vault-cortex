@@ -530,19 +530,15 @@ regression and re-verify each contract against the new source before merging:
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
-- A rename that changes only letter case waits for that removed row
-  (`letter-case-renamer.ts`) before it creates the new name, so it relies on
-  four engine behaviours. The remote-boot oracle
-  (`fixtures/sync-engine-oracle.ts`) runs the image's own rename code against
-  the engine for the first; re-check the other three by hand:
-  1. The engine pushes the deletion of a file whose row is gone before it
-     uploads a new file.
+- A rename that changes only letter case (`letter-case-renamer.ts`) waits for
+  that removed row. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  runs it against the engine and covers the first behaviour it relies on;
+  re-check the other three by hand:
+  1. Deletions are pushed before new files.
   2. The row and the engine's in-memory entry for the file go in one step.
   3. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
-     replaced by plain spaces (`sync-client-record.ts` looks paths up that
-     way).
-  4. The database is in WAL mode, so the server can read it while the engine
-     writes.
+     replaced by plain spaces.
+  4. The database is in WAL mode, so the server can read it during a write.
 - `init-first-sync` queues every file the engine knows about but this
   device has no local record of (its header explains why). That step
   relies on five engine behaviours. The oracle runs the image's own engine on
