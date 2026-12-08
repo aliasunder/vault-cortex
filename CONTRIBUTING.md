@@ -251,8 +251,25 @@ updating each doc or generated file the change affects.
    npm test && npm run build
    ```
 
-4. **Fill out the PR template** — its checklist repeats step 3
-5. **Required checks must pass** — the `main` ruleset requires all seven;
+4. **Start the PR title with a type** — `type: description` or
+   `type(scope): description`. A squash merge lands the title as the commit,
+   and the [release notes](#release-process) group commits by type, so the
+   `pr-title` check fails a title without one. Pick the type by what the PR
+   changes in what this repo ships, the server's Docker images and the
+   `vault-cortex` npm CLI:
+
+   | Type            | Use it when the PR                                          |
+   | --------------- | ----------------------------------------------------------- |
+   | `feat` / `fix`  | Adds or repairs something in the server or the CLI          |
+   | `perf`          | Makes the server or the CLI faster with the same behavior   |
+   | `refactor`      | Restructures code with the same behavior                    |
+   | `docs`          | Changes what a reader learns from the documentation         |
+   | `ci` / `build`  | Changes the CI workflows, or the build and the Docker image |
+   | `test` / `eval` | Changes only tests, or only the search eval                 |
+   | `chore`         | Is upkeep: dependency bumps, agent hooks, dev scripts       |
+
+5. **Fill out the PR template** — its checklist repeats step 3
+6. **Required checks must pass** — the `main` ruleset requires these;
    each blocks the merge and the finding details are in its job log:
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
      build
@@ -346,6 +363,7 @@ What each release's notes list:
     change only `devDependencies` or `overrides` in the root `package.json`,
     and in `package-lock.json` only packages marked `"dev": true`
   - Claude Code hook changes (commit scope `hooks`)
+  - test changes (commit type `test`)
   - commits that change only these files:
     - `AGENTS.md` and `CHANGELOG.md`
     - dotfiles at the repository root, such as `.gitignore` and

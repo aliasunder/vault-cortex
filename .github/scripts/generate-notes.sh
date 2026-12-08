@@ -6,6 +6,7 @@
 # Left out of the notes:
 # - release bump commits
 # - dev-dependency bumps and Claude Code hook changes (scopes `deps-dev`, `hooks`)
+# - test changes (type `test`)
 # - commits that change only AGENTS.md, CHANGELOG.md, dotfiles at the repository
 #   root (.gitignore, .trivyignore; not .dockerignore or .env.example), or files
 #   under .claude/, .devin/ or .husky/
@@ -52,13 +53,16 @@ with open(sys.argv[1], "rb") as log_file:
     log_text = log_file.read().decode("utf-8", "replace")
 records = [record for record in log_text.split("\x00") if record.strip()]
 
-# Category config: (commit type, heading)
+# Category config: (commit type, heading). check-pr-title.sh tells an author
+# which types a pull request title can have, so list a new one there too.
 categories = [
     ("feat", "Features"),
     ("fix", "Bug Fixes"),
+    ("perf", "Performance"),
     ("refactor", "Refactoring"),
     ("docs", "Documentation"),
     ("ci", "CI / Infrastructure"),
+    ("build", "Build"),
     ("eval", "Evals"),
     ("chore", "Maintenance"),
 ]
@@ -154,8 +158,10 @@ def pr_info(pr_number):
              f"falling back to commit-only signals")
     return info
 
-# Commits with these scopes change nothing a user installs. Hook commits also
-# change their tests in src/__tests__/, so a path rule alone would miss them.
+# Commits with this type or these scopes change nothing a user installs. Hook
+# commits also change their tests in src/__tests__/, so a path rule alone would
+# miss them.
+CONTRIBUTOR_ONLY_TYPE = "test"
 CONTRIBUTOR_ONLY_SCOPES = {"deps-dev", "hooks"}
 
 # Root dotfiles users depend on: .dockerignore decides what the image build
@@ -269,10 +275,13 @@ for record in records:
         continue
 
     subject_match = subject_pat.match(subject)
-    has_contributor_only_scope = bool(subject_match) and subject_match["scope"] in CONTRIBUTOR_ONLY_SCOPES
-    # The scope check comes first: a failed path lookup warns that the commit
+    has_contributor_only_subject = bool(subject_match) and (
+        subject_match["type"] == CONTRIBUTOR_ONLY_TYPE
+        or subject_match["scope"] in CONTRIBUTOR_ONLY_SCOPES
+    )
+    # The subject check comes first: a failed path lookup warns that the commit
     # is listed.
-    if has_contributor_only_scope:
+    if has_contributor_only_subject:
         continue
     paths = changed_paths(commit_hash)
     # An empty commit has no paths, and all() of nothing is True; keep it listed.
