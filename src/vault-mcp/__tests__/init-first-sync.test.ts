@@ -386,7 +386,7 @@ const runGateScript = (options: GateRunOptions): GateRun => {
       ...(options.syncModeEnv ? { SYNC_MODE: options.syncModeEnv } : {}),
       ...(options.syncErasesQueue ? { OB_SYNC_ERASES_QUEUE_IN: activeStateDbPath } : {}),
       ...(options.queuedDownloadCountFails
-        ? { SETUIDGID_FAIL_IF_COMMAND_HAS: "COUNT(DISTINCT pending.path)" }
+        ? { SETUIDGID_FAIL_IF_COMMAND_HAS: "COUNT(DISTINCT queued.path)" }
         : {}),
     },
   })

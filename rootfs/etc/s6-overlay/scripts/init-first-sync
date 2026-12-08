@@ -193,6 +193,7 @@ sync_config_field() {
       }
     }
     const value = parseConfig(process.argv[1])?.[process.argv[2]]
+
     if (typeof value !== "string" || value === "") {
       process.exit(1)
     }
@@ -222,6 +223,7 @@ CHECK_SYNC_STATE_COLUMNS_JS='
       .all(table)
       .map((column) => column.name)
     const missingColumns = columns.filter((column) => !presentColumns.includes(column))
+
     if (missingColumns.length > 0) {
       console.error(`${table} has no ${missingColumns.join(", ")} column`)
       process.exit(1)
@@ -258,10 +260,11 @@ queue_absent_files() {
     // whose target is missing, and one that leads back up would loop.
     const listPaths = (folder) => {
       return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
-        const path = join(folder, entry.name)
         if (entry.isSymbolicLink()) {
           return []
         }
+
+        const path = join(folder, entry.name)
         return entry.isDirectory() ? [path, ...listPaths(path)] : [path]
       })
     }
@@ -271,28 +274,36 @@ queue_absent_files() {
     // taken for lost is safe: two-way sync keeps the local copy.
     const findLostPaths = (recordedPaths) => {
       const pathsNotFound = recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
+
       if (pathsNotFound.length === 0) {
         return []
       }
+
       const pathsOnDisk = new Set(listPaths("").map(toRecordedPath))
       return pathsNotFound.filter((path) => !pathsOnDisk.has(path))
     }
 
     db.exec("BEGIN IMMEDIATE")
+
     // Every live server row with no queued entry. The subquery leaves out NULL
     // paths, because one NULL in a NOT IN list makes it match no row, and then
     // nothing would be queued.
     const unqueuedServerRows = db
       .prepare(`
-        SELECT server.path AS path, local.path IS NOT NULL AS isRecorded
+        SELECT server.path AS path, local.path IS NOT NULL AS hasLocalRecord
         FROM server_files AS server
         LEFT JOIN local_files AS local ON local.path = server.path
         WHERE COALESCE(json_extract(server.data, ?), 0) = 0
           AND server.path NOT IN (SELECT queued.path FROM pending_files AS queued WHERE queued.path IS NOT NULL)
       `)
       .all("$.deleted")
-    const neverDownloadedPaths = unqueuedServerRows.filter((row) => !row.isRecorded).map((row) => row.path)
-    const recordedPaths = unqueuedServerRows.filter((row) => row.isRecorded).map((row) => row.path)
+
+    const neverDownloadedPaths = unqueuedServerRows
+      .filter((serverRow) => !serverRow.hasLocalRecord)
+      .map((serverRow) => serverRow.path)
+    const recordedPaths = unqueuedServerRows
+      .filter((serverRow) => serverRow.hasLocalRecord)
+      .map((serverRow) => serverRow.path)
     const lostPaths = syncMode === "bidirectional" ? findLostPaths(recordedPaths) : []
 
     // OR IGNORE skips a row whose uid is already queued (uid is the PK).
@@ -300,9 +311,11 @@ queue_absent_files() {
       INSERT OR IGNORE INTO pending_files (uid, path, data)
       SELECT json_extract(data, ?), path, data FROM server_files WHERE path = ?
     `)
-    const rowsAdded = [...neverDownloadedPaths, ...lostPaths].map((path) => {
+    const rowsAddedPerPath = [...neverDownloadedPaths, ...lostPaths].map((path) => {
       return queueServerRow.run("$.uid", path).changes
     })
+    const rowsAdded = rowsAddedPerPath.reduce((total, added) => total + added, 0)
+
     db.exec("COMMIT")
     db.close()
 
@@ -310,7 +323,7 @@ queue_absent_files() {
       console.error(`[obsidian-sync] WARNING: ${lostPaths.length} synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.`)
       console.error("[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.")
     }
-    console.log(rowsAdded.reduce((total, added) => total + added, 0))
+    console.log(rowsAdded)
   ' "$ACTIVE_SYNC_STATE" "$VAULT_PATH" "$SYNC_MODE_IN_EFFECT"
 }
 
@@ -356,6 +369,7 @@ drop_pull_only_replays() {
     const db = new DatabaseSync(stateDbPath)
   '"$CHECK_SYNC_STATE_COLUMNS_JS"'
     db.exec("BEGIN IMMEDIATE")
+
     // Conditions 1 to 3 of the shell comment above; the JSON paths are bound
     // as parameters because this program sits inside shell single quotes.
     // The IN subquery groups pending_files once; a COUNT(*) per row would
@@ -377,6 +391,7 @@ drop_pull_only_replays() {
     // The Sync client runs as the same user, so a path the stat cannot reach
     // for one of these reasons holds no file it could write over.
     const unreachableCodes = ["ELOOP", "ENAMETOOLONG", "EACCES"]
+
     // Such a path keeps its queued download. Any other stat error stops the
     // boot, because a file that is there could hold a local edit.
     const isFileOnDisk = (replay) => {
@@ -421,9 +436,9 @@ queued_downloads_remaining() {
     const db = new DatabaseSync(process.argv[1], { readOnly: true })
     const { count } = db
       .prepare(`
-        SELECT COUNT(DISTINCT pending.path) AS count
-        FROM pending_files AS pending
-        JOIN server_files AS server ON server.path = pending.path
+        SELECT COUNT(DISTINCT queued.path) AS count
+        FROM pending_files AS queued
+        JOIN server_files AS server ON server.path = queued.path
         WHERE COALESCE(json_extract(server.data, ?), 0) = 0
       `)
       .get("$.deleted")
@@ -432,27 +447,12 @@ queued_downloads_remaining() {
   ' "$ACTIVE_SYNC_STATE"
 }
 
-# Mirrors how config.ts reads these two settings — keep them in lockstep:
-# - MEMORY_DIR: no-break spaces (U+00A0, U+202F) read as plain spaces, then
-#   whitespace trimmed and a backslash read as a folder separator; empty or
-#   whitespace-only means "About Me". config.ts also collapses ./, // and /./,
-#   which the -d check below resolves to the same folder.
-# - MEMORY_ENABLED: case-insensitive, default true; "false" or "0" turns it
-#   off (env-var's asBool).
-NO_BREAK_SPACE=$(printf '\302\240')
-NARROW_NO_BREAK_SPACE=$(printf '\342\200\257')
-MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" \
-  | sed "s/$NO_BREAK_SPACE/ /g;s/$NARROW_NO_BREAK_SPACE/ /g" \
-  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s|\\|/|g')
-MEMORY_DIR="${MEMORY_DIR:-About Me}"
-MEMORY_ENABLED=$(printf '%s' "${MEMORY_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')
-MEMORY_IS_ENABLED=true
-if [ "$MEMORY_ENABLED" = "false" ] || [ "$MEMORY_ENABLED" = "0" ]; then
-  MEMORY_IS_ENABLED=false
-fi
-
 drop_pull_only_replays
+
+# A brief network failure gets two retries here. The failure policy at the top
+# of this file covers a longer one.
 MAX_ATTEMPTS=3
+RETRY_DELAY_SECONDS=10
 
 ATTEMPT=1
 while :; do
@@ -466,8 +466,8 @@ while :; do
     break
   fi
   ATTEMPT=$((ATTEMPT + 1))
-  echo "[obsidian-sync] First sync failed — retrying in 10s..." >&2
-  sleep 10
+  echo "[obsidian-sync] First sync failed — retrying in ${RETRY_DELAY_SECONDS}s..." >&2
+  sleep "$RETRY_DELAY_SECONDS"
 done
 
 # Queued once more after the last attempt. When the engine skips a queued
@@ -486,6 +486,25 @@ if [ "$SYNC_MODE_IN_EFFECT" = "bidirectional" ] && [ "$QUEUED_DOWNLOADS" -gt 0 ]
   echo "[obsidian-sync] Check the network, your Obsidian Sync login, and the log above for a file that keeps failing to download — the container's restart policy retries." >&2
   echo "[obsidian-sync] To start the MCP server while the downloads retry, set SYNC_MODE=pull-only — it never deletes anything from Obsidian Sync." >&2
   exit 1
+fi
+
+# Mirrors how config.ts reads these two settings — keep them in lockstep:
+# - MEMORY_DIR: no-break spaces (U+00A0, U+202F) read as plain spaces, then
+#   whitespace trimmed and a backslash read as a folder separator; empty or
+#   whitespace-only means "About Me". config.ts also collapses ./, // and /./,
+#   which the -d check below resolves to the same folder.
+# - MEMORY_ENABLED: case-insensitive, default true; "false" or "0" turns it
+#   off (env-var's asBool).
+NO_BREAK_SPACE=$(printf '\302\240')
+NARROW_NO_BREAK_SPACE=$(printf '\342\200\257')
+MEMORY_DIR=$(printf '%s' "${MEMORY_DIR:-}" \
+  | sed "s/$NO_BREAK_SPACE/ /g;s/$NARROW_NO_BREAK_SPACE/ /g" \
+  | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s|\\|/|g')
+MEMORY_DIR="${MEMORY_DIR:-About Me}"
+MEMORY_ENABLED=$(printf '%s' "${MEMORY_ENABLED:-true}" | tr '[:upper:]' '[:lower:]')
+MEMORY_IS_ENABLED=true
+if [ "$MEMORY_ENABLED" = "false" ] || [ "$MEMORY_ENABLED" = "0" ]; then
+  MEMORY_IS_ENABLED=false
 fi
 
 # Checked at decision time, not before the attempts: a failed sync may still
