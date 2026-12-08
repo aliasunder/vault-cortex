@@ -5,44 +5,47 @@
 # against a still-empty vault, bootstraps default About Me/ templates, and
 # bidirectional sync pushes them over the user's real memory files.
 #
-# Pre-sync guard: the sync engine keeps a per-device record of the files
-# it holds locally and, at startup, pushes every recorded file that is
-# missing from disk as a deletion. A non-empty record alongside a vault
-# with no content means the vault volume was wiped, detached or replaced
-# while the device state was kept. The guard exits FATAL before any sync
-# runs. The lost-file step below would download the whole vault again, but a
-# person should see an empty volume before anything syncs.
+# The sync engine keeps three tables for the vault:
+# - server_files lists the files it knows are on the server, including the
+#   ones a filter kept from downloading.
+# - local_files records the files this device holds.
+# - pending_files queues the files to download.
+# A sync runs in this order:
+# 1. The engine drops the local_files row of each path missing from disk.
+# 2. Its pending loop downloads each queued file, or drops the entry when the
+#    filter excludes the file. A one-shot `ob sync` stops at the first failed
+#    download.
+# 3. In two-way sync (SYNC_MODE=bidirectional), its deletion scan pushes a
+#    deletion for each server_files row with no local_files row.
+#
+# Pre-sync guard: local_files rows alongside a vault with no content mean the
+# vault volume was wiped, detached or replaced while the device state was
+# kept. The guard exits FATAL before any sync runs. In two-way sync, the
+# lost-file step below would download the whole vault again. But a person
+# should see an empty volume before anything syncs, so the guard stops every
+# sync mode.
 #
 # Never-downloaded files: before each attempt, and once more after the last,
 # the script queues every file the engine knows about but this device has no
 # local record of, so widening a filter can't delete the files it kept out.
-# - The engine records a filtered-out file in its copy of the server's file
-#   list (server_files) without downloading it, so the file has no local
-#   record (local_files).
-# - The engine reads a server_files row with no local_files row as a file
-#   deleted on this device, since a local deletion removes that record
-#   within seconds. Its deletion scan then pushes that deletion to the
-#   server. A never-downloaded file looks the same.
-# - The engine queues newly allowed files itself (pending_files) when a
-#   filter changes, but init-setup-vault's `ob sync-setup` resets the filter
-#   to the default on every boot. The engine then compares the new value
-#   against the default, not the previous boot's value, so a change back
-#   toward the default (removing an excluded folder, re-adding a type)
-#   queues nothing.
-# - The script copies each such row into pending_files instead. The engine's
-#   pending loop runs before the scan and downloads the file, or drops it if
-#   the filter still excludes it.
-# - A file another device adds reaches server_files only after it
-#   downloads, so it never needs queuing.
-# - A one-shot `ob sync` stops at the first failed download, before the scan,
-#   so a failed first-sync attempt can't push deletions either.
+# - The deletion scan can't tell a file the filter kept out from a file
+#   deleted on this device, because neither has a local record.
+# - The engine queues newly allowed files itself when a filter changes, but
+#   init-setup-vault's `ob sync-setup` resets the filter to the default on
+#   every boot. The engine then compares the new value against the default,
+#   not the previous boot's value, so a change back toward the default
+#   (removing an excluded folder, re-adding a type) queues nothing.
+# - The script copies each such row into pending_files instead, so the pending
+#   loop handles it before the scan.
+# - A file the filter allows reaches server_files only after it downloads, so
+#   a file another device adds never needs queuing.
+# - A failed first-sync attempt stops before the scan, so it can't push
+#   deletions either.
 #
 # Lost files: in two-way sync, the same step also queues every file or folder
 # that has a local record but is gone from the vault folder, such as after a
 # restore that left some files out. They download again instead of being
 # deleted from every device.
-# - At startup the engine drops the record of each path its vault listing
-#   lacks, and the deletion scan then reads the file as deleted here.
 # - A file deleted while the engine runs loses its record within seconds, so
 #   a recorded file is missing only when it went away while the engine was
 #   stopped, or in those last seconds. The engine can't tell whether that was
@@ -174,7 +177,8 @@ fi
 # Sync is always configured here — init-setup-vault requires VAULT_NAME and
 # has just written the Sync client's settings for this vault, so a missing or
 # unreadable config means the client can't read its own state either. The
-# vault ID in those settings names the store the client syncs from. Any other
+# vault ID in those settings names the store the client syncs from, and their
+# sync mode is the one the client runs, whatever SYNC_MODE says. Any other
 # store under SYNC_STATE_ROOT belongs to an earlier registration.
 if ! SYNC_CONFIG_JSON=$(s6-setuidgid obsidian ob sync-config --json); then
   echo "[obsidian-sync] ERROR: Could not read this vault's Sync settings (ob sync-config --json failed)." >&2
@@ -232,12 +236,13 @@ CHECK_SYNC_STATE_COLUMNS_JS='
 '
 
 # Queues every file and folder on the server that this device does not hold,
-# and prints how many rows it added. One with a local record is checked on
-# disk only in two-way sync. The "Never-downloaded files" and "Lost files"
-# notes at the top of this file say why. The queued row is the
-# server_files data verbatim, the same row the engine writes when a filter
-# change queues a file. A path that already has a queued entry is left alone,
-# because that entry may be a newer version.
+# and prints how many rows it added. The "Never-downloaded files" and "Lost
+# files" notes at the top of this file say why.
+# - A path with a local record is checked on disk only in two-way sync.
+# - The queued row is the server_files data verbatim, the same row the engine
+#   writes when a filter change queues a file.
+# - A path that already has a queued entry is left alone, because that entry
+#   may be a newer version.
 queue_absent_files() {
   # A device that has never synced has no store yet, so nothing to queue.
   [ -e "$ACTIVE_SYNC_STATE" ] || { echo 0; return 0; }
@@ -256,8 +261,9 @@ queue_absent_files() {
     // composed Unicode, with a plain space for each no-break space.
     const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
 
-    // Every path below a vault folder, except links: the engine ignores one
-    // whose target is missing, and one that leads back up would loop.
+    // Lists every path below a vault folder except links. The engine ignores a
+    // link whose target is missing, and following one that leads back up would
+    // loop. The recursive option of readdirSync follows links.
     const listPaths = (folder) => {
       return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
         if (entry.isSymbolicLink()) {
@@ -336,14 +342,14 @@ queue_absent_files_or_exit() {
     exit 1
   fi
   if [ "$QUEUED_FILES" -gt 0 ]; then
-    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) to download."
+    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) or folder(s) to download in total."
   fi
 }
 
-# In pull-only, deletes each queued download of the server version this
-# device last synced, so the download cannot replace a local edit. The "Local
-# edits in pull-only" note at the top of this file says why. Exits the script
-# when the store can't be updated.
+# In pull-only, deletes each replay from the queue. A replay is a queued
+# download of the server version this device last synced, and running it would
+# replace a local edit. The "Local edits in pull-only" note at the top of this
+# file says why. Exits the script when the store can't be updated.
 # A row is deleted, by uid, only when all of these hold:
 # 1. It and its local record are files, not folders, it is not a deletion,
 #    and it carries a hash.
@@ -425,10 +431,14 @@ drop_pull_only_replays() {
 }
 
 # Prints how many paths are still queued for download and not marked deleted
-# on the server. Folders count too, because the deletion scan can remove a
-# remote folder the same way. Local records are ignored: a record can outlive
-# its file when the engine's startup scan fails, so excluding recorded paths
-# could hide a file the scan would still delete.
+# on the server.
+# - Folders count too, because the deletion scan can remove a remote folder
+#   the same way.
+# - A queued path with no server_files row is left out, because the deletion
+#   scan takes paths only from server_files.
+# - A path with a local record still counts. A record can outlive its file when
+#   the engine's startup listing fails, and the deletion scan would still
+#   delete that file.
 queued_downloads_remaining() {
   [ -e "$ACTIVE_SYNC_STATE" ] || { echo 0; return 0; }
   s6-setuidgid obsidian node --no-warnings -e '
@@ -447,6 +457,8 @@ queued_downloads_remaining() {
   ' "$ACTIVE_SYNC_STATE"
 }
 
+# The queue step below can't put these rows back: each file has a local
+# record, and pull-only skips the lost-file check.
 drop_pull_only_replays
 
 # A brief network failure gets two retries here. The failure policy at the top
@@ -507,9 +519,9 @@ if [ "$MEMORY_ENABLED" = "false" ] || [ "$MEMORY_ENABLED" = "0" ]; then
   MEMORY_IS_ENABLED=false
 fi
 
-# Checked at decision time, not before the attempts: a failed sync may still
-# have delivered the memory folder, and a partially delivered folder already
-# defuses the bootstrap (it only writes templates when the folder is absent).
+# Checked at decision time, not before the attempts. A failed sync may still
+# have delivered part of the memory folder, and the bootstrap writes templates
+# only when the folder is absent.
 # Two-way sync only: pull-only and mirror-remote never upload, and the real
 # memory files overwrite the templates once they arrive.
 if [ "$SYNC_MODE_IN_EFFECT" = "bidirectional" ] && [ "$MEMORY_IS_ENABLED" = "true" ] && [ ! -d "$VAULT_PATH/$MEMORY_DIR" ]; then

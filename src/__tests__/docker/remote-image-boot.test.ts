@@ -1064,7 +1064,7 @@ describe("remote image boot — one synced note lost from the vault folder", () 
       stdout: stdout.split("\n").filter(isQueueStepLine),
       stderr: stderr.split("\n").filter(isQueueStepLine),
     }).toEqual({
-      stdout: ["[obsidian-sync] Queued 1 file(s) to download."],
+      stdout: ["[obsidian-sync] Queued 1 file(s) or folder(s) to download in total."],
       stderr: [
         "[obsidian-sync] WARNING: 1 synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.",
         "[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.",
@@ -1541,7 +1541,9 @@ describe("remote image boot — a file the device never downloaded", () => {
   it("queues it for download before the first sync", async () => {
     const queuedPaths = await readQueuedPaths({ name, configDir: "/home/obsidian/.config" })
     expect(queuedPaths).toEqual(["Archive/old.md"])
-    expect(await containerLogs(name)).toContain("[obsidian-sync] Queued 1 file(s) to download.")
+    expect(await containerLogs(name)).toContain(
+      "[obsidian-sync] Queued 1 file(s) or folder(s) to download in total.",
+    )
   })
 
   it("leaves the sync state owned by the obsidian user", async () => {
