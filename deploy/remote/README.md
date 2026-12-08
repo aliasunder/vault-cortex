@@ -716,9 +716,9 @@ In the other two modes nothing uploads, so a deleted note or file comes back:
 - under `SYNC_MODE=pull-only`, at the next restart;
 - under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
 
-Files you remove from the vault volume by hand while the container is stopped
-come back from Obsidian Sync. To delete them for good, use Obsidian, or your
-AI agent with the default `SYNC_MODE=bidirectional`.
+A file you remove from the vault volume by hand while the container is stopped
+comes back from Obsidian Sync. To delete it for good, delete it in Obsidian, or
+through your AI agent under the default `SYNC_MODE=bidirectional`.
 
 ## Daily notes
 
@@ -860,7 +860,7 @@ Obsidian Sync.
 
 - **The vault is on another volume:** `docker volume ls` lists your volumes.
   In `docker-compose.yml` or your `docker run` command, mount the vault volume
-  this install used until now, then re-create the container, because
+  this install synced into before, then re-create the container, because
   `docker start` keeps the old volumes.
 - **The vault is gone:** delete the Sync setup too, and the server downloads
   the vault from Obsidian Sync:

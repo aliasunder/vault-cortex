@@ -1139,10 +1139,12 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   branch. Its steps, in order:
   1. **Deletion-storm guard** (before sync runs): the container refuses to
      start when the Sync client's own record of the files this device holds
-     lists files but the vault has no content. That means the vault volume
-     was wiped, detached or replaced, and its owner should see that before
-     anything syncs. A record that cannot be read also stops the container; no
-     record means a fresh device, which downloads without deleting.
+     lists files but the vault has no content, which means the vault volume
+     was wiped, detached or replaced. Two-way sync would download the vault
+     again through the missing-file queue, but the owner should see an empty
+     volume before anything syncs, so the guard stops every mode. A record
+     that cannot be read also stops the container; no record means a fresh
+     device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
      the version an edit through Vault Cortex replaced. Every boot re-applies
@@ -1151,13 +1153,13 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   3. **Missing-file queue** (before each attempt, and once after the last):
      the script queues for download every file the Sync client knows is in
      the vault but this server does not hold, so the first sync does not
-     delete it on every device:
+     delete it on every device. A file deleted through Vault Cortex whose
+     deletion had not uploaded when the container restarted looks the same to
+     this step, so it downloads again. The step protects:
      - a file a filter kept out, so widening `SYNC_FILE_TYPES`,
        `SYNC_EXCLUDED_FOLDERS` or `SYNC_CONFIGS` cannot delete it;
      - under two-way sync, a file this server had synced that is gone from
-       the vault folder, such as after a restore that left some files out;
-     - a file deleted through Vault Cortex whose deletion had not uploaded
-       when the container restarted, because it looks the same to this step.
+       the vault folder, such as after a restore that left some files out.
   4. **Failure policy:** the first sync runs to completion before any
      service starts. When it fails, the container stops if files are still
      queued for download under two-way sync, because continuous sync would

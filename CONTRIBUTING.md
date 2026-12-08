@@ -512,8 +512,8 @@ re-verify each contract against the new source before merging:
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
   explains why. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
-  runs the image's own engine through those steps. Re-check these by hand in
-  the new `cli.js`:
+  runs the image's own engine through those steps. It does not cover these
+  four, so re-check them by hand in the new `cli.js`:
   1. `server_files` and `pending_files` rows share one record shape
      (`addPendingFile` writes `uid, path, data`), and the three tables keep
      the columns the script's schema check lists.
