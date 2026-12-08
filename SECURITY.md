@@ -331,13 +331,10 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Container hardening
 
 - PDF text extraction (reads and indexing) runs in one child process
-  the server can lose without going down: a 512 MiB V8 heap limit, on
-  Linux a data limit of 512 MiB above its startup footprint and a
-  best-effort `oom_score_adj=1000`, a 20 s deadline per request, and a
-  replacement child after a crash. The child receives only `PATH`,
-  `HOME`, `TMPDIR`, `TZ` and `LANG` from the server's environment, never
-  a token or vault setting. The limits are not an RSS ceiling, and the
-  data limit does not apply on macOS
+  the server can lose without going down: memory limits, a 20 s deadline
+  per request, and a new child for the next request after a crash. The
+  child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
+  server's environment, never a token or vault setting
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
   starts after the HTTP server listens. PDF page rendering (`raw: true`)
   runs in the server process, outside the child's limits
@@ -349,8 +346,7 @@ The server, and the `:remote` image's setup mode, set these headers:
 - Multi-stage build — build deps (`python3`, `make`, `g++`) never enter
   the runtime image
 - Digest-pinned base image (`node:24-trixie-slim@sha256:...`)
-- Debian security fixes applied at build time — every release build runs
-  `apt-get upgrade` again instead of reusing a cached layer
+- Debian security fixes applied in every release build (`apt-get upgrade`)
 - Graceful shutdown: SIGTERM handler drains in-flight requests (10s
   timeout) before exiting
 - Loopback by default: the local installs (the CLI, the local Compose file
