@@ -280,14 +280,17 @@ queue_absent_files() {
       .map((serverRow) => serverRow.path)
 
     // A present file stored under another Unicode form of its name also reads
-    // as lost. Queueing it is safe, because two-way sync keeps the local copy.
+    // as lost. Queueing it deletes nothing, and two-way sync replaces the local
+    // text only when the version in Obsidian Sync is newer.
     const lostPaths =
       syncMode === "bidirectional"
         ? recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
         : []
 
-    // OR IGNORE skips a row whose uid (the PK) is already queued. A folder this
-    // device uploaded has uid 0 until the server confirms it, so two can match.
+    // OR IGNORE skips a row whose uid (the PK) is already queued. Only folders
+    // this device uploaded share a uid, 0, until the server confirms them. A
+    // skipped folder still comes back, because the server sends it again when
+    // the engine connects.
     const queueServerRow = db.prepare(`
       INSERT OR IGNORE INTO pending_files (uid, path, data)
       SELECT json_extract(data, ?), path, data FROM server_files WHERE path = ?
