@@ -40,7 +40,7 @@ const CARRY_TEXT_REPAIR_STEPS =
   "To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, without the --- lines."
 
 const TAG_REPAIR_STEPS =
-  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again."
+  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
 const OBSIDIAN_ONLY_STEP = "Fix the properties block in Obsidian."
 

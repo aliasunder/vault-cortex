@@ -1502,7 +1502,7 @@ const OPENING_BLOCK_STEP =
   "To write it, give the note at least one property, put a line of text above the --- lines, or remove those lines."
 
 const TAG_REPAIR_STEPS =
-  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again."
+  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
 describe("unreadable properties blocks", () => {
   /** Plants a note straight on disk, as a hand edit or a sync would, and

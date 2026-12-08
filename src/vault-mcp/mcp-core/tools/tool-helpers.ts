@@ -257,8 +257,10 @@ const describePropertiesBlockRepair = (params: {
   if (!repairToolsServed) return "Fix the properties block in Obsidian."
 
   switch (params.kind) {
+    // The tag can be on a property the call does not name, so the step asks for
+    // that property's value instead of leaving the property removed
     case "explicit-tag":
-      return "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again."
+      return "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
     // replace drops the whole block, and a block of invalid YAML, a list or a
     // single value is often prose written as body text, so that text has to
     // be copied before the replace and put back after it

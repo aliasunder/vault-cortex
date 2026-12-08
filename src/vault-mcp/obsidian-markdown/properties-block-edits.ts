@@ -482,10 +482,10 @@ const blockTextReadsAs = (params: {
  * Replaces text values in the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it. `rewriteText` gets every text value, also
  * inside lists and mappings, and returns it changed or as it was; property names
- * are not passed to it. A changed value keeps its place and its quoting style,
- * and every other character of the block stays. A value that other properties
- * refer to through an alias is passed once. A block with no readable properties
- * is returned as it is.
+ * are not passed to it. A changed value keeps its place, and its quoting style
+ * when the new text can be written in it. Every other character of the block
+ * stays. A value that other properties refer to through an alias is passed once.
+ * A block with no readable properties is returned as it is.
  */
 export const rewritePropertyTexts = (
   textBeforeBody: string,
