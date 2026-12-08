@@ -275,7 +275,7 @@ if (pageBytes > DOCKER_HUB_CAP_BYTES) {
   console.error(
     `DOCKERHUB.md not written: the page is ${pageBytes} bytes, and Docker Hub cuts it at ${DOCKER_HUB_CAP_BYTES}.\n` +
       `Largest sections: ${describeLargestSections(page)}.\n` +
-      "Shorten one in README.md, or drop it from the page with EXCLUDED_H2 or COMPACT_H2 in scripts/generate-dockerhub-readme.ts.",
+      "Shorten one in README.md, or edit scripts/generate-dockerhub-readme.ts: EXCLUDED_H2 drops a section from the page, and COMPACT_H2 keeps only its intro and tables.",
   )
   process.exit(1)
 }

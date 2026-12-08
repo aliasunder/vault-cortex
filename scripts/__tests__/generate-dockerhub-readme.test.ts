@@ -75,8 +75,8 @@ describe("generate-dockerhub-readme script", () => {
         `Largest sections: Long (${Buffer.byteLength(longSection)} bytes), ` +
         `the text above the first section (${Buffer.byteLength(PAGE_HEADER)} bytes), ` +
         `Short (${Buffer.byteLength(SHORT_SECTION)} bytes).\n` +
-        "Shorten one in README.md, or drop it from the page with EXCLUDED_H2 or COMPACT_H2 " +
-        "in scripts/generate-dockerhub-readme.ts.\n",
+        "Shorten one in README.md, or edit scripts/generate-dockerhub-readme.ts: " +
+        "EXCLUDED_H2 drops a section from the page, and COMPACT_H2 keeps only its intro and tables.\n",
       page: PREVIOUS_PAGE,
     })
   })
