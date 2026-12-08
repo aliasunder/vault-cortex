@@ -74,11 +74,8 @@ const LIST_POLL_INTERVAL_MS = 50
 /** Another writer created a spelling of the name while the entry was parked.
  *  `takenName` is that spelling. */
 class SpellingTakenError extends Error {
-  constructor(
-    readonly takenName: string,
-    options?: ErrorOptions,
-  ) {
-    super(`"${takenName}" was created during the rename`, options)
+  constructor(readonly takenName: string) {
+    super(`"${takenName}" was created during the rename`)
   }
 }
 
@@ -248,14 +245,7 @@ const giveParkedEntryName = async (
   // leave the entry in .trash/.
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
-  try {
-    return await linkOrRenameParkedEntry(params, logger)
-  } catch (error) {
-    if (!isErrnoException(error, "EEXIST")) throw error
-
-    // A file appeared at the target after the listing was read
-    throw new SpellingTakenError(basename(targetFullPath), { cause: error })
-  }
+  return linkOrRenameParkedEntry(params, logger)
 }
 
 /** Removes what parking left in .trash/. The entry already has its name, so a

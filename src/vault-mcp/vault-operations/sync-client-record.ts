@@ -9,7 +9,6 @@
  *    relies on. */
 import Database from "better-sqlite3"
 import { toPlainSpaces } from "../obsidian-markdown/vault-paths.js"
-import { isErrnoException } from "../../utils/is-errno-exception.js"
 
 /** How long a read waits for the client's write to finish. The caller reads
  *  again every few dozen milliseconds, so a long wait would only block the
@@ -17,8 +16,7 @@ import { isErrnoException } from "../../utils/is-errno-exception.js"
 const BUSY_TIMEOUT_MS = 100
 
 export type SyncClientRecord = {
-  /** True while the client lists the vault-relative path as a file it holds, or
-   *  is too busy writing its list to say. */
+  /** True while the client lists the vault-relative path as a file it holds. */
   listsPath: (path: string) => boolean
   close: () => void
 }
@@ -46,13 +44,7 @@ export const openSyncClientRecord = (stateDbPath: string): SyncClientRecord => {
   const selectListedFile = prepareListedFileQuery()
 
   const listsPath = (path: string): boolean => {
-    try {
-      return Boolean(selectListedFile.get(toRecordKey(path)))
-    } catch (error) {
-      // The client is mid-write, so nothing shows yet that the file has left
-      if (isErrnoException(error, "SQLITE_BUSY")) return true
-      throw error
-    }
+    return Boolean(selectListedFile.get(toRecordKey(path)))
   }
 
   const close = (): void => {

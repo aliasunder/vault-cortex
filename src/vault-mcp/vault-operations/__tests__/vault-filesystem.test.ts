@@ -3233,7 +3233,7 @@ describe("deleteNote — trash behavior", () => {
     // The failed cleanup is visible in the logs, and the placeholder it could
     // not remove genuinely survives — proof the injected rm was the cleanup
     expect(warnSpy).toHaveBeenCalledWith("failed to remove reservation placeholder", {
-      path: ".trash/cleanupfail.md",
+      path: join(vault, ".trash", "cleanupfail.md"),
       error: "[Error]: EPERM: injected cleanup failure",
     })
     expect(warnSpy).toHaveBeenCalledWith("failed to move to trash", {

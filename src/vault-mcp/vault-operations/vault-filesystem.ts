@@ -461,17 +461,14 @@ const removeTempFile = async (tmpPath: string, logger: Logger): Promise<void> =>
 /** Removes the empty file that reserved a name, after the rename onto it failed.
  *  A file with content stays. A network disk can report a failure for a rename it
  *  carried out, and that file is then the only copy. */
-const removeEmptyReservation = async (
-  params: { fullPath: string; loggedPath: string },
-  logger: Logger,
-): Promise<void> => {
+const removeEmptyReservation = async (reservedPath: string, logger: Logger): Promise<void> => {
   try {
-    const reservedStats = await lstatOrNull(params.fullPath)
+    const reservedStats = await lstatOrNull(reservedPath)
 
-    if (reservedStats?.size === 0) await rm(params.fullPath, { force: true })
+    if (reservedStats?.size === 0) await rm(reservedPath, { force: true })
   } catch (cleanupError) {
     logger.warn("failed to remove reservation placeholder", {
-      path: params.loggedPath,
+      path: reservedPath,
       error: describeError(cleanupError),
     })
   }
@@ -593,8 +590,8 @@ const setStagedMode = async (
   }
 }
 
-/** Renames without replacing a file at `toPath`, for a disk without hard links.
- *  Throws `EEXIST` when something is there. */
+/** Throws `EEXIST` when something is at `toPath`, where a plain rename replaces
+ *  it. */
 export const renameToReservedName = async (
   params: { fromPath: string; toPath: string },
   logger: Logger,
@@ -609,7 +606,7 @@ export const renameToReservedName = async (
   } catch (renameError) {
     // The reservation took but the rename failed — drop the placeholder so a
     // failed write never strands a 0-byte file at the destination.
-    await removeEmptyReservation({ fullPath: params.toPath, loggedPath: params.toPath }, logger)
+    await removeEmptyReservation(params.toPath, logger)
     throw renameError
   }
 }
@@ -1034,17 +1031,15 @@ export const readTrashFileState = async (fullPath: string): Promise<TrashFileSta
  *  file's `TrashFileState.identity`. */
 type RecordTrashEntry = (entry: { trashPath: string; fileIdentity: string }) => void
 
-/** Claims a trash destination with an exclusive create — the empty placeholder
- *  appears atomically, and only when nothing occupies the name. Returns false
- *  when the name is occupied by anything: a regular file, a directory, or a
- *  symlink (even dangling, which a stat-based existence check would report as
- *  free). */
-const claimTrashTarget = async (targetPath: string): Promise<boolean> => {
+/** Renames an entry to a name in `.trash/`. Returns false when the name is
+ *  occupied by anything: a regular file, a directory, or a symlink (even
+ *  dangling, which a stat-based existence check would report as free). */
+const renameToFreeTrashName = async (
+  params: { fromPath: string; toPath: string },
+  logger: Logger,
+): Promise<boolean> => {
   try {
-    // "wx" opens with O_CREAT|O_EXCL — the create succeeds only when nothing
-    // occupies the path and fails with EEXIST otherwise. The check and the
-    // create are one atomic operation, so two claimants can't both win.
-    await writeFile(targetPath, "", { flag: "wx" })
+    await renameToReservedName(params, logger)
     return true
   } catch (error) {
     if (isErrnoException(error, "EEXIST")) return false
@@ -1150,20 +1145,12 @@ export const moveToTrash = async (
 
     for (const candidateRelativePath of candidateRelativePaths) {
       const candidateFullPath = join(params.vaultPath, candidateRelativePath)
+      const landed = await renameToFreeTrashName(
+        { fromPath: params.fullPath, toPath: candidateFullPath },
+        logger,
+      )
 
-      if (!(await claimTrashTarget(candidateFullPath))) continue
-
-      try {
-        await rename(params.fullPath, candidateFullPath)
-      } catch (renameError) {
-        // The claim took but the move failed — drop our placeholder so it
-        // doesn't strand a 0-byte file occupying a suffix.
-        await removeEmptyReservation(
-          { fullPath: candidateFullPath, loggedPath: candidateRelativePath },
-          logger,
-        )
-        throw renameError
-      }
+      if (!landed) continue
 
       await replaceOrClearTrashRow(
         {

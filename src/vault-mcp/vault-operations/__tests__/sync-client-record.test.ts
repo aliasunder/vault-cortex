@@ -82,17 +82,4 @@ describe("openSyncClientRecord", () => {
       new Database.SqliteError("no such table: local_files", "SQLITE_ERROR"),
     )
   })
-
-  it("counts a path as listed while the client's write locks the list", () => {
-    const { stateDbPath, clientDb } = createClientDb([])
-    // Without WAL, any write locks readers out. WAL does so only for moments a
-    // test cannot hold open.
-    clientDb.pragma("journal_mode = DELETE")
-    const record = openForTest(stateDbPath)
-    expect(record.listsPath("Spec.md")).toBe(false)
-
-    clientDb.exec("BEGIN EXCLUSIVE")
-
-    expect(record.listsPath("Spec.md")).toBe(true)
-  })
 })
