@@ -340,8 +340,45 @@ describe("findLineKinds", () => {
     ])
   })
 
+  it("keeps an item's comment open through a wrapped line inside it", () => {
+    expect(findLineKinds(["- item", "  %%", "wrapped", "  %%", "- next"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("ends an item's comment at an unindented line below a blank one", () => {
+    expect(findLineKinds(["- item", "  %% open", "wrapped", "", "after"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  // The unindented %% ends the item, so it opens a comment of its own.
+  it("keeps a list open through a line that wraps its item's text", () => {
+    expect(findLineKinds(["- item", "prose", "  %% open", "hidden", "%%", "hidden"])).toEqual([
+      "text",
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "comment",
+    ])
+  })
+
+  it("reads a line of four million rule characters and text below an item", () => {
+    expect(findLineKinds(["- item", `${"*".repeat(4_000_000)}x`])).toEqual(["text", "text"])
+  })
+
   it("reads an indented comment after the list as one that indentation does not end", () => {
-    expect(findLineKinds(["- item", "prose", "  %% open", "hidden", "%%", "after"])).toEqual([
+    expect(findLineKinds(["- item", "", "prose", "  %% open", "hidden", "%%", "after"])).toEqual([
+      "text",
       "text",
       "text",
       "comment",

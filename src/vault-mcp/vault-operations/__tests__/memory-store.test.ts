@@ -1515,6 +1515,42 @@ describe("updateMemory auto-creation", () => {
     expect(await readFile(filePath, "utf8")).toBe(contentAfterFirst)
   })
 
+  it("adds a new section right below a list item's open comment, which the heading ends", async () => {
+    const commentedVault = await mkdtemp(join(tmpdir(), "open-item-comment-"))
+    onTestFinished(() => rm(commentedVault, { recursive: true }))
+    const filePath = join(commentedVault, "About Me", "Notes.md")
+    await mkdir(join(commentedVault, "About Me"))
+    const contentBefore =
+      "## Kept (newest first)\n- **2026-01-01**: Kept entry\n  %% private\nwrapped"
+    await writeFile(filePath, contentBefore, "utf8")
+    const params = {
+      vaultPath: commentedVault,
+      file: "Notes",
+      section: "Added",
+      entry: "New entry",
+      date: "2026-05-15",
+    }
+
+    const firstOutcome = await updateMemory(params, logger)
+    const contentAfterFirst = await readFile(filePath, "utf8")
+    const entries = await getMemoryEntries({ vaultPath: commentedVault, file: "Notes" }, logger)
+    const retryOutcome = await updateMemory(params, logger)
+
+    expect(firstOutcome).toBe("created-section")
+    expect(contentAfterFirst).toBe(
+      `${contentBefore}\n## Added (newest first)\n- **2026-05-15**: New entry\n`,
+    )
+    expect(entries.map(({ section, text }) => ({ section, text }))).toEqual([
+      {
+        section: "Kept (newest first)",
+        text: "- **2026-01-01**: Kept entry\n  %% private\nwrapped",
+      },
+      { section: "Added (newest first)", text: "- **2026-05-15**: New entry" },
+    ])
+    expect(retryOutcome).toBe("unchanged")
+    expect(await readFile(filePath, "utf8")).toBe(contentAfterFirst)
+  })
+
   it("auto-created file has correct H1 and H2 structure", async () => {
     const emptyVault = await mkdtemp(join(tmpdir(), "structure-"))
     onTestFinished(() => rm(emptyVault, { recursive: true }))

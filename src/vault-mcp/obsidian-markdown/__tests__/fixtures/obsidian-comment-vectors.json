@@ -270,6 +270,84 @@
     "taskLines": [1, 5]
   },
   {
+    "label": "a wrapped line inside an item's comment",
+    "input": "- [ ] item\n  %%\nwrapped\n  %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a wrapped line inside a quoted item's comment",
+    "input": "> - [ ] item\n>   %%\n> wrapped\n>   %%\n> - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5, 6]
+  },
+  {
+    "label": "a wrapped line that starts with a tag inside an item's comment",
+    "input": "- [ ] item\n  %%\n#tag\n  %%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a wrapped line inside a comment opened right after a list marker",
+    "input": "- %% open\nwrapped\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
+    "label": "a comment under an item whose text wraps",
+    "input": "- [ ] item\nwrapped\n  %% open\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 5]
+  },
+  {
+    "label": "a wrapped line in an open item comment, then a blank line and prose",
+    "input": "- [ ] item\n  %% open\nwrapped\n\nprose\n  - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 6, 7]
+  },
+  {
+    "label": "a heading right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n## Shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Shown", "## Later"],
+    "taskLines": [1, 4]
+  },
+  {
+    "label": "a bullet right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n- bullet\n  - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 4, 5]
+  },
+  {
+    "label": "a delimiter right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n%%\n- [ ] hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 6]
+  },
+  {
+    "label": "a backtick code block right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n```\n## code\n```\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 6]
+  },
+  {
+    "label": "a tilde code block right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n~~~\n## code\n~~~\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 6]
+  },
+  {
+    "label": "a rule right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n***\n  - [ ] shown\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 4, 5]
+  },
+  {
+    "label": "a comment after a list, a blank line and prose",
+    "input": "- item\n\nprose\n  %% open\n- [ ] hidden\n%%\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [7]
+  },
+  {
     "label": "a comment opened right after a list marker",
     "input": "- %% open\n  - [ ] hidden\n  %%\n- [ ] shown\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],

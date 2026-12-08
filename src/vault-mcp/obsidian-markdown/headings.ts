@@ -126,8 +126,8 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     }
 
     // A comment in a quote or list item is part of it, so it starts no block.
-    // The next unquoted, unindented line ends it, so text added below it is not
-    // hidden.
+    // A task or heading added right below ends the quote or item, so the comment
+    // does not hide it.
     const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
     const isWholeLineComment = lineKind === "text" && WHOLE_LINE_COMMENT.test(line)
     const startsBlock = !isInQuoteOrList && (lineKind === "comment" || isWholeLineComment)

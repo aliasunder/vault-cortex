@@ -338,13 +338,21 @@ const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
 const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
 
+/** Matches a line that ends the list item right above it even with no blank line
+ *  between them: a list marker, a heading, a code fence, `%%` or a rule. The rule
+ *  part repeats its group a fixed number of times, because an open-ended repeat
+ *  overflows the stack on a line of millions of `*`. */
+const LIST_ITEM_END =
+  /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|`{3,}[^`]*$|~{3}|%%|([-*_])(?:[ \t]*\1){2}[-*_ \t]*$)/
+
 /** Matches a line indented by four or more columns. Outside a list, Obsidian
  *  opens no comment on one. */
 const DEEP_INDENT = /^(?: {4}| {0,3}\t)/
 
 /** An open comment, as the limits of the quote or list item it is in. A line
  *  belongs to it while its blockquote depth is at least `quoteDepth` and the
- *  line is blank or indented by at least `minIndent` characters. */
+ *  line is blank, indented by at least `minIndent` characters, or a lazy
+ *  continuation of the list item. */
 type OpenComment = Readonly<{ quoteDepth: number; minIndent: number }>
 
 /** What a line-by-line walk carries from one line to the next. A fence and a
@@ -354,6 +362,7 @@ export type LineState = Readonly<{
   openFence: OpenFence
   openComment: OpenComment | null
   isListOpen: boolean
+  isLastLineBlank: boolean
 }>
 
 /** The state before a note body's first line. */
@@ -361,6 +370,7 @@ export const INITIAL_LINE_STATE: LineState = {
   openFence: null,
   openComment: null,
   isListOpen: false,
+  isLastLineBlank: false,
 }
 
 /** What a line is to a reader of headings, tasks or memory entries: part of a
@@ -377,14 +387,13 @@ export type LineStep = Readonly<{
 
 const countIndent = (text: string): number => text.length - text.trimStart().length
 
-/** Whether a line belongs to an open comment. Only the quote markers the comment
- *  itself is in are stripped. A quote inside a list item's comment (`  > text`)
- *  keeps the indent before its own marker, which is what puts it in the item. */
-const isInsideComment = (line: string, { quoteDepth, minIndent }: OpenComment): boolean => {
-  const { depth, innerContent } = stripBlockquotePrefix(line, quoteDepth)
-
-  if (depth < quoteDepth) return false
-  return innerContent.trim() === "" || countIndent(innerContent) >= minIndent
+/** Whether a line continues the list item above it without being indented into
+ *  it. CommonMark allows such a lazy continuation line for paragraph continuation
+ *  text (§5.1 and §5.2, https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
+ *  Obsidian allows one inside an item's comment too, so a wrapped line there does
+ *  not end the comment. */
+const isLazyContinuation = (text: string, state: LineState): boolean => {
+  return state.isListOpen && !state.isLastLineBlank && !LIST_ITEM_END.test(text)
 }
 
 /** The comment open after a line inside `openComment`. The first `%%` closes the
@@ -431,17 +440,33 @@ const findOpenedComment = ({
  *    that ends it can open a fence or another comment.
  *  - A comment can open right after a list marker. The bullet or task on that
  *    line is still text, and the comment holds the lines indented deeper.
- *  - A list stays open until an unindented line without a list marker. While it
- *    is open, an indented `%%` line is taken to be inside an item. */
+ *  - A list stays open through indented lines, blank lines and lazy continuation
+ *    lines (isLazyContinuation). While it is open, an indented `%%` line is taken
+ *    to be inside an item. */
 export const advanceLineState = (line: string, state: LineState): LineStep => {
   const { openComment } = state
-  const continuesComment = openComment !== null && isInsideComment(line, openComment)
 
-  if (continuesComment) {
-    return {
-      state: { ...state, openComment: advanceOpenComment(line, openComment) },
-      lineKind: "comment",
-      continuesComment,
+  if (openComment) {
+    // Only the quote markers the comment itself is in are stripped. A quote inside
+    // a list item's comment (`  > text`) keeps the indent before its own marker,
+    // which is what puts it in the item.
+    const { depth, innerContent: commentText } = stripBlockquotePrefix(line, openComment.quoteDepth)
+    const isCommentTextBlank = commentText.trim() === ""
+    const isInItem =
+      isCommentTextBlank ||
+      countIndent(commentText) >= openComment.minIndent ||
+      isLazyContinuation(commentText, state)
+
+    if (depth === openComment.quoteDepth && isInItem) {
+      return {
+        state: {
+          ...state,
+          openComment: advanceOpenComment(line, openComment),
+          isLastLineBlank: isCommentTextBlank,
+        },
+        lineKind: "comment",
+        continuesComment: true,
+      }
     }
   }
 
@@ -452,13 +477,19 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
   // A quote inside a list item (`  > text`) is indented before its marker.
   const isIndented = indent > 0 || countIndent(line) > 0
   const isBlank = innerContent.trim() === ""
-  const listStaysOpen = state.isListOpen && (isBlank || isIndented)
+  const listStaysOpen =
+    state.isListOpen && (isBlank || isIndented || isLazyContinuation(line, state))
 
   if (lineIsCode) {
     return {
-      state: { openFence, openComment: null, isListOpen: listStaysOpen },
+      state: {
+        openFence,
+        openComment: null,
+        isListOpen: listStaysOpen,
+        isLastLineBlank: isBlank,
+      },
       lineKind: "code",
-      continuesComment,
+      continuesComment: false,
     }
   }
 
@@ -475,9 +506,10 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
       openFence,
       openComment: openedComment,
       isListOpen: Boolean(listItemStart) || listStaysOpen,
+      isLastLineBlank: isBlank,
     },
     lineKind: openedComment && !listItemStart ? "comment" : "text",
-    continuesComment,
+    continuesComment: false,
   }
 }
 
