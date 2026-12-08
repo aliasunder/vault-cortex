@@ -1,6 +1,10 @@
 /** Edits to a properties block made in its own text. Only the properties an edit
  *  names change; every other line keeps its comments, number forms (`007`, `1.0`,
- *  a 20-digit ID) and formatting, which a block dumped from parsed values loses. */
+ *  a 20-digit ID) and formatting, which a block dumped from parsed values loses.
+ *
+ *  - A block text is a text value written with `|` or `>`. "The block" alone is
+ *    the properties block.
+ *  - An anchor (`&b`) names a value, and an alias (`*b`) uses that value again. */
 
 import { isDeepStrictEqual } from "node:util"
 import { CST, isAlias, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
@@ -17,9 +21,11 @@ import {
 const FENCE = "---"
 
 /**
- * Splits the text `splitNoteKeepingBlock` returns before a body:
+ * Splits the text `splitNoteKeepingBlock` returns before a body, which always
+ * holds a closer unless it is empty:
  * - `blockLines`: the line break that ends the opener, then the block's lines,
- *   each with its own line break, so line N of it is line N of the note;
+ *   each with its own line break, so line N of it is line N of the note. A read
+ *   of the note leaves out the last of those line breaks;
  * - `closer`: the rest, from the closer's `---`.
  */
 const splitTextBeforeBody = (textBeforeBody: string): { blockLines: string; closer: string } => {
@@ -79,6 +85,7 @@ const findTokenContentEnd = (token: CST.Token): number | undefined => {
     case "block-seq":
       return findContentEnd(token.items.flatMap(getItemTokens))
     case "flow-collection":
+      // The closing bracket is in `end`, after every item
       return findContentEnd(token.end)
     case "block-scalar":
       return token.offset + CST.stringify(token).length
@@ -118,16 +125,23 @@ const findOwnLines = (pair: Pair, blockLines: string): OwnLines | undefined => {
   const keyOffset = pair.key.range[0]
   return {
     start: blockLines.lastIndexOf("\n", keyOffset - 1) + 1,
-    // Every line ends in a line break. A block text's last content is its own.
+    // Every line ends in a line break. A block text's last content is its own
+    // line break, so the search starts on it.
     end: blockLines.indexOf("\n", contentEnd - 1) + 1,
     colonOffset: colon.offset,
   }
 }
 
-/** The first comment after a property's colon on its own lines, or `""`. It can
- *  follow a one-line value (`status: draft  # or done`), the colon of a list or
- *  mapping, or a block text's `|` or `>`. The text starts with what separates
- *  the comment from them: a space, or a line break at the block's first column. */
+/**
+ * The first comment after a property's colon on its own lines, or `""`. Later
+ * comments inside a replaced value go with that value. The comment can follow:
+ * - a one-line value (`status: draft  # or done`);
+ * - the colon of a list or mapping, on the same line or the next;
+ * - a block text's `|` or `>`.
+ *
+ * The returned text starts with the spaces before the comment, or with a line
+ * break when the comment starts its line.
+ */
 const findOwnComment = (pair: Pair, ownLines: OwnLines): string => {
   const { sep = [], value } = pair.srcToken ?? {}
   const headerTokens = value?.type === "block-scalar" ? value.props : []
@@ -187,8 +201,10 @@ const VALUE_STYLES = [
   YAML_DUMP_OPTIONS,
   {
     ...YAML_DUMP_OPTIONS,
+    // No `|` or `>`
     blockQuote: false,
     singleQuote: false,
+    // No line break inside the quotes, however long the text is
     doubleQuotedMinMultiLineLength: Infinity,
   },
 ] as const
@@ -220,8 +236,9 @@ const buildRemovalEdit = (params: {
   const { blockLines, ownLines, blockIndent } = params
   const { start, end } = ownLines
 
-  // An indented comment below the removed lines would become part of a block
-  // text above them, so it moves to the block's own indentation
+  // An indented comment below the removed lines moves to the block's own
+  // indentation. Left indented, it would become the next line of a block text
+  // above them.
   const commentLines = LEADING_COMMENT_LINES.exec(blockLines.slice(end))?.[0] ?? ""
   const replacement = commentLines.replaceAll(COMMENT_INDENT, blockIndent)
   return { start, end: end + commentLines.length, replacement }
@@ -294,9 +311,9 @@ const editPropertyLines = (params: {
 }
 
 /** Rewrites a block written as one `{…}` mapping, such as JSON properties, with
- *  each property on its own line. Keys, values and the lines around the mapping
- *  keep their source text. A comment inside the braces, which JSON has none of,
- *  is dropped. */
+ *  each property on its own line, because editPropertyLines edits whole lines.
+ *  Keys, values and the lines around the mapping keep their source text. A
+ *  comment inside the braces, which JSON has none of, is dropped. */
 const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
   if (!map.range) return blockLines
   const [mapStart, mapEnd] = map.range
@@ -324,6 +341,8 @@ const findEditThatReadsBack = (params: {
   mergedData: Readonly<Record<string, unknown>>
 }): string | undefined => {
   const { blockLines, changes, mergedData } = params
+
+  // Read again, because splitFlowMapIntoLines can have moved every offset
   const reading = readPropertiesBlock(blockLines)
 
   if (reading.status !== "properties") return undefined
@@ -352,9 +371,12 @@ const findEditThatReadsBack = (params: {
  * or not key-value properties, and when the merge would replace a value that
  * has an explicit YAML tag.
  *
- * A few blocks cannot be edited in their text, such as one where another
- * property refers to the anchor of a removed one. Those are written again from
- * their merged values, and a tag anywhere in them is refused.
+ * A few blocks cannot be edited in their text. Those are written again from
+ * their merged values, which loses their comments and number forms, and a tag
+ * on any property they keep is refused. Examples are a block where:
+ * - another property uses the anchor of a removed one;
+ * - a property name is an alias (`*a : 1`);
+ * - a changed property has no colon (`? key`).
  */
 export const mergePropertiesIntoBlock = (params: {
   textBeforeBody: string
@@ -391,11 +413,19 @@ export const mergePropertiesIntoBlock = (params: {
     if (isReplaced && isNode(pair.value)) assertNoExplicitTag(pair.value)
   }
 
+  const isRemoved = (pair: Pair): boolean => {
+    const name = findPropertyName(pair)
+    return name !== undefined && changes.get(name) === null
+  }
   const mergedData = mergeFrontmatter(baselineReading.data, Object.fromEntries(changes))
   const linesToEdit = map?.flow ? splitFlowMapIntoLines(map, blockLines) : blockLines
   const editedLines = findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
 
   if (editedLines === undefined) {
+    // A removed property is not written again, so its own tag is no reason to
+    // refuse. Removing it is also the repair that a refused tag asks for.
+    if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
+
     assertNoExplicitTag(document)
     return serializePropertiesBlock(mergedData)
   }
@@ -447,14 +477,16 @@ export const rewritePropertyTexts = (
       const start = srcToken.offset
       const end = start + CST.stringify(srcToken).length
 
-      // Changes the token in place. afterKey indents a block text one level
-      // below its parent, which a list item needs as much as a property.
+      // Changes the token in place. The token's text runs on through the comment
+      // and the line break after the value, so the edit keeps them. afterKey
+      // indents a block text one level below its parent, which a list item needs
+      // as much as a property.
       CST.setScalarValue(srcToken, rewrittenText, { afterKey: true })
       const commentIndent = NEXT_COMMENT_INDENT.exec(blockLines.slice(end))?.[1]?.length ?? 0
 
-      // The text can have been indented deeper before. A comment below it that is
-      // indented at least as far as the new text would become part of it, so the
-      // text goes in double quotes.
+      // The note can have indented the text deeper than the library does. A
+      // comment below it that is indented at least as far as the new text would
+      // become part of it, so the text goes in double quotes.
       if (srcToken.type === "block-scalar" && commentIndent >= srcToken.indent + AFTER_KEY_INDENT) {
         CST.setScalarValue(srcToken, rewrittenText, { afterKey: true, type: "QUOTE_DOUBLE" })
       }

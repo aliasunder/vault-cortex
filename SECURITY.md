@@ -231,9 +231,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   given, and a move changes only the links. A property update refuses a
   block it cannot merge into (invalid YAML, or a list or a single value
   instead of key-value properties) and a new value for a property with an
-  explicit YAML tag such as `!!str`, and a write is refused when it would
+  explicit YAML tag such as `!!str`. Any write is refused when it would
   leave `---` lines at the top of a note that the server cannot read as
-  properties, so no write silently drops a block's properties.
+  properties. So no write silently drops a block's properties.
   `vault_update_properties` with `replace: true` replaces the whole block
   with the properties it is given, and drops its YAML comments
 - First-sync gate (remote image): the init chain runs Obsidian Sync to

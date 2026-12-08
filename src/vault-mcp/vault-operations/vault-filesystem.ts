@@ -630,9 +630,8 @@ export const readExistingNote = async ({
 }
 
 /** Merges properties into the block of a note an overwrite replaces the body
- *  of. A refused block becomes an OverwriteBlockedError. The tool layer answers
- *  it with repair steps that skip moving the block's text into the body, since
- *  the overwrite replaces that body. */
+ *  of. A refused merge becomes an OverwriteBlockedError, so the tool layer can
+ *  tell it from a refused property update. */
 const mergePropertiesForOverwrite = (params: {
   textBeforeBody: string
   updates: Record<string, unknown>
@@ -651,8 +650,9 @@ const serializeNote = (
   body: string,
   frontmatter?: Record<string, unknown>,
 ): string => {
-  // A new note has no properties to delete, so the merge only drops the keys
-  // the caller set to null rather than writing them as empty properties
+  // A new note or an empty file has no properties to delete, so the merge only
+  // drops the keys the caller set to null rather than writing them as empty
+  // properties
   if (!existing) return stringifyNote(body, mergeFrontmatter({}, frontmatter ?? {}))
 
   const { textBeforeBody } = splitNoteKeepingBlock(existing)

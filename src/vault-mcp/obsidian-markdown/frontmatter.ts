@@ -40,7 +40,8 @@ export class UnsupportedPropertiesBlockError extends Error {
  * note's existing block. Its own class lets the tool layer pick the overwrite's
  * repair steps: the overwrite replaces the body anyway, so the repair is a
  * block replace and a second try. The not-key-value repair, which moves
- * the block's text into the body, does not apply.
+ * the block's text into the body, does not apply. A refused tag keeps the
+ * steps of a merge, which touch no body text.
  */
 export class OverwriteBlockedError extends UnsupportedPropertiesBlockError {}
 
@@ -309,7 +310,9 @@ export const parseYamlWithFirstError = (
   //   compares each key with every earlier key in its map; findFirstDuplicateKey
   //   finds the same first duplicate in one pass.
   // - keepSourceTokens keeps the source tokens duplicateKeyOffset reads to
-  //   place that error where the library would.
+  //   place that error where the library would. properties-block-edits.ts finds
+  //   each property's text by them too. Without them a move would leave the
+  //   links in properties as they were, with no error.
   const document = parseDocument(yamlText, {
     prettyErrors: false,
     lineCounter,
@@ -331,9 +334,9 @@ export const parseYamlWithFirstError = (
  * that would stringify back as UTC-Z.
  */
 export const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
-  // The block text from splitPropertiesBlock starts with the end of the opener
-  // line, line break included, and keeps the note's line breaks, so line N of
-  // the block is line N of the note.
+  // The block text starts with the end of the opener line, line break
+  // included, and has every line break of the note's block, so line N of the
+  // block is line N of the note.
   const { document, firstError } = parseYamlWithFirstError(blockText)
 
   if (firstError) {
@@ -477,7 +480,7 @@ export const stringifyNote = (body: string, data: object): string => {
 const CRLF_NOT_AFTER_CR = /(?<!\r)\r\n/g
 
 /**
- * Splits a note for an edit that leaves its properties unchanged, without
+ * Splits a note into the text of its properties block and its body, without
  * parsing the YAML, so a block the server cannot read or keep still splits.
  * - `textBeforeBody`: the opener, the block and the closer as the note holds
  *   them, with line breaks made LF except a CRLF after another CR; `""` when
@@ -516,7 +519,7 @@ export const joinNoteKeepingBlock = (params: { textBeforeBody: string; body: str
   const { textBeforeBody, body } = params
   const bodyWithTrailingNewline = body.endsWith("\n") ? body : `${body}\n`
 
-  // A kept block was already in the note and the edit leaves it unchanged, so
+  // A note with a properties block opens with that block, changed or not, so
   // only a note without one can gain a new opening block from its body
   if (!textBeforeBody) {
     assertOpeningBlockIsKeepable(bodyWithTrailingNewline)

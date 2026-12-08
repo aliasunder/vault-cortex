@@ -616,8 +616,8 @@ const rewriteBody = (
 
 /** Rewrites the wikilinks in a note's property values, in the text before its
  *  body, and leaves the rest of that text as it is. Markdown links are body-only
- *  and left untouched. A block that is not valid YAML reads as no properties, as
- *  Obsidian's metadata cache reads it, so its links stay as they are. */
+ *  and left untouched. rewritePropertyTexts returns a block that is not valid
+ *  YAML as it is, as Obsidian's metadata cache reads no properties in it. */
 const rewritePropertyLinks = (
   textBeforeBody: string,
   rewriteLink: RewriteLink,

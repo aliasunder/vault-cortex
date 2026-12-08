@@ -346,6 +346,12 @@ describe("mergePropertiesIntoBlock", () => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
     })
 
+    it("removes a property that has a tag itself", () => {
+      expect(mergeIntoLines("a: !!str &x 1\nb: *x\nlead: 007\n", { a: null })).toBe(
+        '---\nb: "1"\nlead: 7\n---\n',
+      )
+    })
+
     it("refuses a tag the rebuild would drop", () => {
       const thrown = catchThrown(() => {
         return mergeIntoLines("base: &b [x]\ncopy: *b\nstatus: !done\n", { base: null })

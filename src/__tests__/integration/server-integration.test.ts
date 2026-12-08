@@ -1221,17 +1221,22 @@ describe("default config", () => {
         name: "vault_update_properties",
         args: { path, properties: { status: "done" } },
       })
+      const dateBeforeWrite = DateTime.now().toISODate()
       const completed = await callTool({
         client,
         name: "vault_update_task",
         args: { path, block_id: "ship", status: "done" },
       })
+      const dateAfterWrite = DateTime.now().toISODate()
 
       expect(merged).toEqual({ content: [{ type: "text", text: `Updated properties on ${path}` }] })
       expect(completed.isError).not.toBe(true)
-      expect(await readFile(join(vaultPath, path), "utf8")).toBe(
-        buildNote("done", `- [x] Ship it ✅ ${DateTime.now().toISODate()} ^ship`),
-      )
+
+      // The server stamps its own date, so the test may cross midnight around the call
+      const possibleNotes = [dateBeforeWrite, dateAfterWrite].map((date) => {
+        return buildNote("done", `- [x] Ship it ✅ ${date} ^ship`)
+      })
+      expect(possibleNotes).toContain(await readFile(join(vaultPath, path), "utf8"))
     })
 
     it("write → patch → replace → delete_span → replace_span → insert_at_anchor → update_properties → move → delete", async () => {
