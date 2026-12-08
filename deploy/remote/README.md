@@ -846,6 +846,23 @@ pass `-e VAULT_NAME=...`) and re-create the container, because `docker start`
 keeps the old settings. The **Changed `.env`?** note under [Restart](#restart)
 gives the command for each setup method.
 
+**"The vault is empty but this device has previously synced" in
+`docker logs`, and the container stops.** The server's Sync setup has synced
+before, but its vault volume holds no files. The container stops because
+two-way sync could delete your notes from your other devices. Your notes are
+still in Obsidian Sync.
+
+- **The vault is on another volume:** `docker volume ls` lists your volumes.
+  Mount the one that holds the vault, then start the container again.
+- **The vault is gone:** use the **Stop and delete all volumes** commands
+  under [Stop](#stop), then start the container again. It downloads the vault
+  from Obsidian Sync. If you signed in on the `/setup` page, sign in there
+  again, and remove and re-add the server in each MCP client. Deleting only
+  the `obsidian_config` volume is enough while the vault is empty, and keeps
+  your MCP clients connected.
+- **You have a backup:** the note under [Stop](#stop) says what to restore
+  together.
+
 **"First sync failed with N file(s) still waiting to download" in
 `docker logs`, and the container stops.** The container stopped on purpose.
 Some files in your Obsidian Sync vault haven't downloaded to the server yet,

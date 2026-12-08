@@ -20,9 +20,9 @@
 #   list (server_files) without downloading it, so the file has no local
 #   record (local_files).
 # - The engine reads a server_files row with no local_files row as a file
-#   deleted on this device, since a local deletion removes that record at
-#   once. Its deletion scan then pushes that deletion to the server. A
-#   never-downloaded file looks the same.
+#   deleted on this device, since a local deletion removes that record
+#   within seconds. Its deletion scan then pushes that deletion to the
+#   server. A never-downloaded file looks the same.
 # - The engine queues newly allowed files itself (pending_files) when a
 #   filter changes, but init-setup-vault's `ob sync-setup` resets the filter
 #   to the default on every boot. The engine then compares the new value
@@ -46,11 +46,17 @@
 # - A file deleted while the engine runs loses its record within seconds, so
 #   a recorded file is missing only when it went away while the engine was
 #   stopped, or in those last seconds. The engine can't tell whether that was
-#   meant, so the file comes back, like a deletion that had not uploaded.
-# - Two engine defects limit this. A name holding ":" or "\" never downloads,
-#   and the scan still deletes it. An attempt that stops after the engine
-#   skipped a queued entry for a newer version can bring back the older one.
+#   meant, so the file comes back. The never-downloaded step does the same
+#   with a deletion that had not uploaded.
+# - Two engine defects limit this:
+#   - It drops a queued name holding ":" or "\" without counting a failed
+#     download, so the scan still deletes that file.
+#   - An attempt that stops after the engine skipped a queued entry for a
+#     newer version can bring back the older one. The comment at the final
+#     queue step gives the sequence.
 # - pull-only and mirror-remote never push a deletion, so they skip this.
+#   mirror-remote restores the file itself, and in pull-only the file
+#   downloads at the start after this one.
 #
 # Local edits in pull-only: once before the attempts, the script drops each
 # queued download that would only bring back the version this device last
@@ -157,11 +163,11 @@ fi
 
 if [ "$KNOWN_SYNC_FILES" -gt 0 ] && ! vault_has_content; then
   echo "[obsidian-sync] ERROR: The vault is empty but this device has previously synced." >&2
-  echo "[obsidian-sync] Two-way sync can delete files that are missing here from your other devices, so the container stops instead." >&2
+  echo "[obsidian-sync] Two-way sync can delete files from your other devices when they are missing here, so the container stops instead." >&2
   echo "[obsidian-sync] If the vault volume is detached, re-attach it." >&2
   echo "[obsidian-sync] Otherwise, start fresh: remove the Obsidian config directory (${XDG_CONFIG_HOME:-$HOME/.config} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT). The server then downloads the vault from Obsidian Sync." >&2
-  echo "[obsidian-sync] If you signed in on the /setup page, sign in there again: that directory holds the sign-in." >&2
-  echo "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault on its own uploads old versions of your notes over newer ones." >&2
+  echo "[obsidian-sync] That directory also holds a sign-in made on the /setup page. If you used it, sign in there again after the next start." >&2
+  echo "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault next to a newer config directory uploads old versions of your notes over newer ones." >&2
   exit 1
 fi
 
@@ -224,8 +230,9 @@ CHECK_SYNC_STATE_COLUMNS_JS='
 '
 
 # Queues every file and folder on the server that this device does not hold,
-# and prints how many rows it added. The "Never-downloaded files" and "Lost
-# files" notes at the top of this file say why. The queued row is the
+# and prints how many rows it added. One with a local record is checked on
+# disk only in two-way sync. The "Never-downloaded files" and "Lost files"
+# notes at the top of this file say why. The queued row is the
 # server_files data verbatim, the same row the engine writes when a filter
 # change queues a file. A path that already has a queued entry is left alone,
 # because that entry may be a newer version.
@@ -247,9 +254,8 @@ queue_absent_files() {
     // composed Unicode, with a plain space for each no-break space.
     const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
 
-    // Every path below a vault folder, except links. existsSync has found each
-    // link that works, the engine ignores one whose target is missing, and a
-    // link that leads back up would loop.
+    // Every path below a vault folder, except links: the engine ignores one
+    // whose target is missing, and one that leads back up would loop.
     const listPaths = (folder) => {
       return readdirSync(join(vaultPath, folder), { withFileTypes: true }).flatMap((entry) => {
         const path = join(folder, entry.name)
@@ -260,8 +266,9 @@ queue_absent_files() {
       })
     }
 
-    // existsSync finds most paths, also inside linked folders. The listing is
-    // read only when a path is not found, for names stored in another form.
+    // existsSync finds most paths, and follows links. The listing is read only
+    // when a path is not found, for names stored in another form. A file wrongly
+    // taken for lost is safe: two-way sync keeps the local copy.
     const findLostPaths = (recordedPaths) => {
       const pathsNotFound = recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
       if (pathsNotFound.length === 0) {
@@ -272,9 +279,10 @@ queue_absent_files() {
     }
 
     db.exec("BEGIN IMMEDIATE")
-    // The subquery leaves out NULL paths, because one NULL in a NOT IN list
-    // makes it match no row, and then nothing would be queued.
-    const unqueuedRows = db
+    // Every live server row with no queued entry. The subquery leaves out NULL
+    // paths, because one NULL in a NOT IN list makes it match no row, and then
+    // nothing would be queued.
+    const unqueuedServerRows = db
       .prepare(`
         SELECT server.path AS path, local.path IS NOT NULL AS isRecorded
         FROM server_files AS server
@@ -283,8 +291,8 @@ queue_absent_files() {
           AND server.path NOT IN (SELECT queued.path FROM pending_files AS queued WHERE queued.path IS NOT NULL)
       `)
       .all("$.deleted")
-    const neverDownloadedPaths = unqueuedRows.filter((row) => !row.isRecorded).map((row) => row.path)
-    const recordedPaths = unqueuedRows.filter((row) => row.isRecorded).map((row) => row.path)
+    const neverDownloadedPaths = unqueuedServerRows.filter((row) => !row.isRecorded).map((row) => row.path)
+    const recordedPaths = unqueuedServerRows.filter((row) => row.isRecorded).map((row) => row.path)
     const lostPaths = syncMode === "bidirectional" ? findLostPaths(recordedPaths) : []
 
     // OR IGNORE skips a row whose uid is already queued (uid is the PK).

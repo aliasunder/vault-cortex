@@ -434,11 +434,11 @@ describe("init-first-sync gate script", () => {
   const emptyVaultRefusal = (configDir: string): string => {
     return (
       "[obsidian-sync] ERROR: The vault is empty but this device has previously synced.\n" +
-      "[obsidian-sync] Two-way sync can delete files that are missing here from your other devices, so the container stops instead.\n" +
+      "[obsidian-sync] Two-way sync can delete files from your other devices when they are missing here, so the container stops instead.\n" +
       "[obsidian-sync] If the vault volume is detached, re-attach it.\n" +
       `[obsidian-sync] Otherwise, start fresh: remove the Obsidian config directory (${configDir} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT). The server then downloads the vault from Obsidian Sync.\n` +
-      "[obsidian-sync] If you signed in on the /setup page, sign in there again: that directory holds the sign-in.\n" +
-      "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault on its own uploads old versions of your notes over newer ones.\n"
+      "[obsidian-sync] That directory also holds a sign-in made on the /setup page. If you used it, sign in there again after the next start.\n" +
+      "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault next to a newer config directory uploads old versions of your notes over newer ones.\n"
     )
   }
 
