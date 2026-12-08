@@ -586,12 +586,12 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
-**Another embedding model:** the default embedding model is trained on English, so `EMBEDDING_MODEL` can replace it for a vault in another language ([steps](./deploy/remote/README.md#search-in-another-language)).
+`EMBEDDING_MODEL` replaces the embedding model, for a vault that is not in English ([steps](./deploy/remote/README.md#search-in-another-language)):
 
-- **Width:** the embedder refuses a vector that is not `EMBEDDING_DIMENSIONS` wide, so a wrong setting leaves search on keywords.
-- **Query and passage prefixes** (`EMBEDDING_QUERY_PREFIX`, `EMBEDDING_PASSAGE_PREFIX`): the embedder adds them as it calls the model, so stored chunk text, snippets and the reranker never see them.
-- **Version:** a configured model has no pinned commit. It downloads from its `main` branch once, so an install keeps the version it first downloaded.
-- **Reranker:** no setting replaces it. The multilingual cross-encoders Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its scores.
+- **Width:** a vector that is not `EMBEDDING_DIMENSIONS` wide is refused, which leaves search on keywords.
+- **Prefixes** are added as the model is called, so stored chunks, snippets and the reranker never see them.
+- **Version:** not pinned. An install keeps the version it first downloaded from `main`.
+- **Reranker:** not replaceable. The multilingual ones Transformers.js can load are about twelve times its size, and memory recall's relevance floor is tuned to its scores.
 
 ### Query fusion
 

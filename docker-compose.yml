@@ -101,7 +101,8 @@ services:
       LOG_MAX_DAILY_MB: ${LOG_MAX_DAILY_MB:-25}
       TZ: ${TZ:-UTC}
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
-      # Left empty, each of these four takes the default model's value (see .env.example).
+      # The server holds these four defaults (see .env.example), because a new
+      # default model would change them together.
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
       EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}
