@@ -1487,6 +1487,7 @@ By file:
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
 - `.env.example` (root): New env var or changed default for the Lightsail reference deployment
 - `cli/README.md`: Feature description or search capability changes — this is the npmjs.com landing page
+- `llms-install.md`: New tool category or prompt — its connection check names both
 - `cli/src/rules/env-templates.ts`: Auto-synced optional blocks from `deploy/*/.env.example` via `npm run sync:cli-env-blocks` — run the script after editing deploy/ env files
 - `CONTRIBUTING.md`: CI pipeline, repo settings, or release conventions change
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
