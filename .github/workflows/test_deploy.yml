@@ -77,6 +77,7 @@ jobs:
           ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: ${{ vars.ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED }}
           CUSTOM_DOMAIN: ${{ secrets.CUSTOM_DOMAIN }}
           CUSTOM_DOMAIN_CERT_ARN: ${{ secrets.CUSTOM_DOMAIN_CERT_ARN }}
+          CUSTOM_DOMAIN_TRUSTSTORE_URI: ${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}
           DISABLE_EXECUTE_API_ENDPOINT: ${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}
           PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
           # sst.config.ts refuses a bind that would leave the gateway calling
