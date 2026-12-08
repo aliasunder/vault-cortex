@@ -190,6 +190,8 @@ describe("generate-notes.sh", () => {
       repo.commit("fix(server): handle a missing note", { "src/a.ts": "a\n" })
       repo.commit("feat: add search", { "src/b.ts": "b\n" })
       repo.commit("feat(cli): add a flag", { "src/c.ts": "c\n" })
+      repo.commit("build(docker): pin the base image", { Dockerfile: "FROM node\n" })
+      repo.commit("perf: cache the note list", { "src/d.ts": "d\n" })
       repo.commit("Update the readme", { "README.md": "readme\n" })
 
       expect(repo.generateNotes()).toEqual({
@@ -197,6 +199,8 @@ describe("generate-notes.sh", () => {
         stdout:
           "### Features\n\n- **cli:** Add a flag\n- Add search\n\n" +
           "### Bug Fixes\n\n- **server:** Handle a missing note\n\n" +
+          "### Performance\n\n- Cache the note list\n\n" +
+          "### Build\n\n- **docker:** Pin the base image\n\n" +
           "### Other Changes\n\n- Update the readme\n",
         stderr: "",
       })
@@ -596,7 +600,15 @@ describe("generate-notes.sh", () => {
     })
   })
 
-  describe("contributor-only scopes", () => {
+  describe("contributor-only types and scopes", () => {
+    it("leaves out a test commit", () => {
+      const repo = createReleaseRepo()
+      commitListedFeature(repo)
+      repo.commit("test(search): cover an empty query", { "src/search.test.ts": "test\n" })
+
+      expect(repo.generateNotes()).toEqual({ status: 0, stdout: LISTED_FEATURE_ONLY, stderr: "" })
+    })
+
     it("leaves out a deps-dev commit", () => {
       const repo = createReleaseRepo()
       commitListedFeature(repo)
