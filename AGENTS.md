@@ -118,7 +118,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   pure parser layer — Obsidian format parsers belong here regardless of whether
   the format is markdown, JSON, or YAML. `lines.ts` is the single home of the
   [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
-  fence state machine and of the `%%` comment rule. A function that walks a
+  fence state machine and of the `%%` comment rule for every reader except
+  body tags, which use `obsidian-remark-parser.ts`. A function that walks a
   note's lines calls `findLineKinds` or `advanceLineState` for headings, tasks
   and memory entries, and `classifyLines` for links, because Obsidian stores
   the links inside comments.

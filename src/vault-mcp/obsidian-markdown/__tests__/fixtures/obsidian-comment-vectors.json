@@ -445,7 +445,7 @@
   },
   {
     "label": "a delimiter after a full-width space",
-    "input": "　%% text\n- [ ] Later task\n\n## Later\n",
+    "input": "\u3000%% text\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [2]
   },
@@ -472,5 +472,17 @@
     "input": "%%a%% Plan %%b%%\n---\n- [ ] Later task\n\n## Later\n",
     "headings": ["## %%a%% Plan %%b%%", "## Later"],
     "taskLines": [3]
+  },
+  {
+    "label": "a quote right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n> - [ ] quoted\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 4]
+  },
+  {
+    "label": "a quote and an underlined title right below an item's open comment",
+    "input": "- [ ] item\n  %% open\n> note\nTitle\n---\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1, 6]
   }
 ]

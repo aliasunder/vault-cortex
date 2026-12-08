@@ -401,7 +401,8 @@ const countIndent = (text: string): number => text.length - text.trimStart().len
  *  it. CommonMark allows such a lazy continuation line for paragraph continuation
  *  text (§5.1 and §5.2, https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
  *  Obsidian allows one inside an item's comment too, so a wrapped line there does
- *  not end the comment. */
+ *  not end the comment. Unlike CommonMark, it also reads an unindented quote
+ *  right below an item as part of it. */
 const isLazyContinuation = (text: string, state: LineState): boolean => {
   const endsItem =
     LIST_ITEM_END.test(text) || FENCE_OPEN.test(text.trimStart()) || isThematicBreak(text)
