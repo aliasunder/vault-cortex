@@ -19,7 +19,7 @@ remote/VPS access (Obsidian Sync + OAuth 2.1), see [`deploy/remote/`](./deploy/r
 
 ## Prerequisites
 
-- **Docker** with Compose v2 (`docker compose`, v20.10+). If `docker` isn't installed, stop and ask the user to install Docker Desktop / Docker Engine.
+- **Docker** (v20.10+) with Compose v2 (`docker compose`). If `docker` isn't installed, stop and ask the user to install Docker Desktop / Docker Engine.
 - An **Obsidian vault** — any folder of `.md` files. You need its **absolute path** on this machine.
 
 ## Step 1 — Collect the two required values
@@ -46,7 +46,7 @@ curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/lo
 cp .env.example .env
 ```
 
-Edit `.env` and set both required values **before** starting — the container reads `.env` only at boot:
+Edit `.env` and set both required values **before** starting — the container reads `.env` only when it is created:
 
 ```dotenv
 MCP_AUTH_TOKEN=<paste the exact token from Step 1 — no quotes, no surrounding spaces>
@@ -174,6 +174,6 @@ To serve a second vault from the same machine:
 
 ## More
 
-- Full configuration (memory folder, protected paths, timezone, logging): [README → Configuration](./README.md#configuration)
+- Full configuration (memory folder, protected paths, timezone, logging): [local guide → Configuration](./deploy/local/README.md#configuration)
 - Remote / multi-device setup (Obsidian Sync + OAuth 2.1): [`deploy/remote/`](./deploy/remote/)
 - Architecture and auth flow: [ARCHITECTURE.md](./ARCHITECTURE.md)

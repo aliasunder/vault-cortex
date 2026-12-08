@@ -10,7 +10,10 @@
 import { Buffer } from "node:buffer"
 import { posix } from "node:path"
 import parseEntities from "parse-entities"
-import { createTextJoiner, replaceAllInBatches } from "./batched-text.js"
+import { MAX_PATH_BYTES } from "../../utils/assert-path-within-max-length.js"
+import { createTextJoiner, replaceAllInBatches } from "../../utils/batched-text.js"
+import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
+import { isRecord } from "../../utils/is-record.js"
 import { classifyLines } from "./lines.js"
 
 // ── Grammar (private) ───────────────────────────────────────────
@@ -1276,11 +1279,6 @@ const splitMarkdownLink = (linkText: string): MarkdownLinkParts | null => {
 
 // ── Link-target limits ──────────────────────────────────────────
 
-/** Linux's PATH_MAX is 4,096 bytes and counts the terminating NUL, so no file
- *  path is longer than this. It must match MAX_PATH_BYTES in
- *  utils/assert-path-within-max-length.ts, which this leaf layer cannot import. */
-const MAX_PATH_BYTES = 4095
-
 /** The longest link Obsidian writes from the current file, 10,236 bytes. Such
  *  a link climbs at most one "../" per folder of the linking note, and a note
  *  sits at most 2,047 folders deep (a folder takes at least 2 bytes with its
@@ -1389,7 +1387,6 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
   // `targets`. A string holds links, an array or object recurses into its
   // values, and anything else (a number, a boolean, null) holds no link.
   const collectWikilinksFrom = (frontmatterValue: unknown): void => {
-    // Leaf: a string may hold one or more wikilinks — pull out each target.
     if (typeof frontmatterValue === "string") {
       scanWikilinks(frontmatterValue, ({ targetStart, targetEnd }) => {
         const rawTarget = frontmatterValue.slice(targetStart, targetEnd)
@@ -1399,14 +1396,13 @@ const extractFromFrontmatter = (data: Record<string, unknown>): string[] => {
       })
       return
     }
-    // Array (e.g. a multi-value `related:`): recurse into every element.
+
     if (Array.isArray(frontmatterValue)) {
-      for (const item of frontmatterValue) collectWikilinksFrom(item)
+      for (const listValue of frontmatterValue) collectWikilinksFrom(listValue)
       return
     }
-    // Nested object: recurse into every value. The null guard is required —
-    // `typeof null === "object"`, and Object.values(null) would throw.
-    if (frontmatterValue !== null && typeof frontmatterValue === "object") {
+
+    if (isRecord(frontmatterValue)) {
       for (const nestedValue of Object.values(frontmatterValue)) {
         collectWikilinksFrom(nestedValue)
       }
@@ -1436,9 +1432,7 @@ const compareShortestPathFirst = (leftPath: string, rightPath: string): number =
 
   if (lengthDifference !== 0) return lengthDifference
 
-  // This leaf layer cannot import utils, so it compares the bytes here rather
-  // than calling compareByUtf8Bytes.
-  return Buffer.compare(Buffer.from(leftPath), Buffer.from(rightPath))
+  return compareByUtf8Bytes(leftPath, rightPath)
 }
 
 /** Wraps `build` so it runs on the first call only; every call returns what it built. */

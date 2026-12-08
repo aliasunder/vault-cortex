@@ -17,16 +17,15 @@ notes below describe what the maintainer uses.
   front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
-  page until the container logs in to Obsidian at boot (see
-  [Setup mode](#setup-mode-remote-image))
+  page in setup mode (see [Setup mode](#setup-mode-remote-image))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked
   by a resolve + prefix check on every path, and hidden paths (any name
   whose first visible character is a dot, e.g. `.obsidian/`) are rejected
-  for every read and write. Notes and files in protected folders
-  (`PROTECTED_PATHS`) can't be deleted or moved, and no note or file can be
-  moved into one. The hidden-path and protected-folder checks
+  for every read and write that names them. Notes and files in protected
+  folders (`PROTECTED_PATHS`) can't be deleted or moved, and no note or
+  file can be moved into one. The hidden-path and protected-folder checks
   both judge a path under any spelling the filesystem opens.
   `READONLY_MODE=true` removes every vault-writing tool from the server
   entirely
@@ -107,9 +106,11 @@ mechanism-level detail.
   filesystem access — every read, write, move, and delete refuses hidden
   paths; Obsidian ignores dot-prefixed names entirely. The refusal also
   keeps any third-party API keys community plugins store in
-  `.obsidian/plugins/*/data.json` out of a compromised MCP token's reach —
-  relevant in the default remote configuration, where `SYNC_CONFIGS` syncs
-  community plugin settings to the server whenever the desktop pushes them.
+  `.obsidian/plugins/*/data.json` out of a compromised MCP token's reach,
+  which matters in the default remote configuration, where `SYNC_CONFIGS`
+  syncs community plugin settings to the server whenever the desktop pushes
+  them. A visible symlink into `.obsidian/` is the exception;
+  [Symlink safety](#symlink-safety) covers it.
 - The hidden-path check also judges the names a path's entries are stored
   under, before the first read or write, so a spelling that a filesystem
   opens as a hidden entry is refused even when the spelling itself looks
@@ -135,6 +136,12 @@ These effects are by design:
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
+- Search indexes the first 100 KiB of each visible text file in the formats
+  [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) lists (`.txt`, `.json`
+  and `.yaml` among them), so `vault_search` returns snippets of a credential
+  kept in one.
+  `FILE_TOOLS_ENABLED=false` removes the file tools and file-content search
+  together.
 - On the `:remote` image, the default `SYNC_FILE_TYPES` downloads the text
   files of every device that has **Sync all other types** turned on.
   `SYNC_FILE_TYPES=image,audio,video,pdf` keeps new ones off the server.
@@ -172,10 +179,11 @@ These effects are by design:
 
 ### TOCTOU race prevention
 
-- `atomicWriteFileExclusive()` uses `link()` on POSIX, or an `O_EXCL`
-  reserve + rename fallback when hard links are unavailable (Windows-drive
-  Docker bind mounts), to atomically create the destination — no
-  check-then-write window
+- `atomicWriteFileExclusive()` creates the destination with `link()` on
+  POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
+  a Windows-drive bind mount has no hard links, it reserves the path with an
+  `O_EXCL` create and renames the staged file over it, so a file that lands
+  between the reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
@@ -355,12 +363,12 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 ### Setup mode (remote image)
 
-When the `:remote` image starts without a working Obsidian Sync token —
-none set, or the one saved on the volume keeps failing to log in — it
-serves a `/setup` page where the owner signs in to Obsidian from the
-browser instead of running `get-sync-token` on their own computer. The
-sign-in form is served only until the container logs in to Obsidian at
-boot:
+The `:remote` image serves a `/setup` page when it starts with no Obsidian
+Sync token, or when it keeps failing to log in with the token saved on the
+volume. There the owner signs in to Obsidian from the browser instead of
+running `get-sync-token` on their own computer. Besides `/setup` and
+`/healthz`, every path redirects a browser to `/setup` and answers any
+other client with 503. The page has these protections:
 
 - **Gated by `MCP_AUTH_TOKEN` before any upstream call** — the token is
   checked (constant-time) before the server contacts Obsidian, so the
@@ -382,17 +390,26 @@ boot:
 - **Only the Sync token is written**, where the Sync client keeps its own
   copy (`<config home>/obsidian-headless/auth_token`, directory 0700,
   file 0600, owned by UID 1000) — the same file `ob login` writes
-- **No re-entry while the full server runs** — it answers `/setup` with a
-  static page, and only a later boot without a working token serves the
-  form again; changing accounts goes through `OBSIDIAN_AUTH_TOKEN`
+- **No re-entry while the full server runs** — the full server answers
+  `/setup` with a static page. The form returns only on a later boot that
+  meets the conditions above, whether Obsidian rejected the saved token or
+  could not be reached. With
+  `OBSIDIAN_AUTH_TOKEN` set, a failed login stops the container and no
+  form is served; changing accounts goes through the same setting
 - **Plain-HTTP warning** — the page tells the owner when it was served
   without HTTPS from a non-local address, since the form carries a password
 
 ### OAuth consent requests
 
-`/authorize` needs no sign-in, so the consent requests it holds in memory
-while the owner decides are bounded:
+`/authorize` and its consent form need no sign-in, so the server names the
+destination before approval, bounds the consent requests it holds and the
+submissions it accepts while the owner decides, and never redirects on an
+error:
 
+- **Disclosed before approval** — the page shows the scheme and host of the
+  client's redirect address (the whole address when it has no host), which is
+  where Approve sends access, and a fixed description of the grant, so the
+  owner approves a named destination, never a bare client ID
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with
@@ -420,11 +437,11 @@ while the owner decides are bounded:
   send no `Origin`; a browser page on another site does, so a page cannot
   reach a local install through DNS rebinding with a token it holds
 - **Failed sign-ins are rate-limited only for a short token** — when
-  `MCP_AUTH_TOKEN` is under 32 characters, 30 answers of 401 a minute from
-  one client IP (an IPv6 client by its /56) turn into 429 for the rest of
-  that minute, valid tokens from that IP included, and the server warns at
-  boot. A generated token (every install guide makes one of 256 random
-  bits) cannot be guessed, so the limiter stays off and no one sharing the
+  `MCP_AUTH_TOKEN` is under 32 characters, once one client IP (an IPv6
+  client by its /56) has 30 requests in a minute answered 401 or still
+  unanswered, that IP gets 429 for the rest of that minute, valid tokens
+  included. The server also warns at boot about a short token. A generated
+  token (every install guide makes one of 256 random bits) cannot be guessed, so the limiter stays off and no one sharing the
   owner's IP or proxy can lock the owner's clients out
 - **Sessions expire** — an MCP session idle for 24 hours closes, and the
   server keeps at most 300 open, closing the least recently used one when a

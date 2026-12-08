@@ -9,32 +9,41 @@ Everything runs in **one container**: the `vault-cortex:remote` image bundles
 the Obsidian Sync process and the MCP server, supervised together so both
 restart automatically
 ([how the container is put together →](../../ARCHITECTURE.md#container-startup)).
-The CLI setup below manages that container with plain `docker run`; the
-manual setup offers a Docker Compose file that declares the same
-configuration. Both produce an identical container — restart policy, log
-rotation, and health check included — and Podman or any OCI-compatible
-container runtime works in place of Docker.
+
+The CLI, the Compose file and the spelled-out `docker run` commands below all
+set the same restart policy, log rotation and health check. Podman or any OCI-compatible container runtime works in place of
+Docker. A hosting platform that allows only one volume runs the same image with
+everything on that volume, as **Single persistent volume** under
+[Setup](#setup) describes.
 
 **Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
-- A VPS or cloud server with [Docker](https://docs.docker.com/engine/install/)
+- A VPS or cloud server from any provider ([AWS Lightsail](https://aws.amazon.com/lightsail/), DigitalOcean, Hetzner) with [Docker](https://docs.docker.com/engine/install/)
   installed (Ubuntu/Debian: `curl -fsSL https://get.docker.com | sh`)
-- An [Obsidian Sync](https://obsidian.md/sync) subscription
+- Memory:
+  - 2 GiB handles semantic search for a typical vault
+  - 4 GiB adds headroom for larger vaults
+  - keyword-only search (`EMBEDDING_ENABLED=false`) fits in less
+- An [Obsidian Sync](https://obsidian.md/sync) subscription ($4 USD/mo)
 - A domain name or public IP address for your server
 
 ## Setup
+
+Set up an [HTTPS access](#https-access) option before running the CLI,
+because the CLI asks for the public URL that option gives you.
 
 ```bash
 npx vault-cortex@latest init --mode remote
 ```
 
-The CLI walks through your public URL, Obsidian Sync token (it can sign in to
-your Obsidian account and [capture the token](../../cli/#get-sync-token) for
-you), and auth config, then
-starts the server and prints the connection details for your MCP client
-([CLI reference →](../../cli/)).
+The CLI asks for that public URL, your vault name and, for an encrypted
+vault, its password. It can sign in to your Obsidian account and
+[capture the Sync token](../../cli/#get-sync-token) for you. It then writes
+the config files and the MCP token (`MCP_AUTH_TOKEN`) to a new `vault-cortex`
+folder, starts the server and prints the token with the connection details
+for your MCP client ([CLI reference →](../../cli/)).
 
 <details>
 <summary><strong>Don't have Node.js installed?</strong></summary>
@@ -84,8 +93,8 @@ docker run --rm -it --entrypoint get-sync-token \
 ```
 
 Or leave `OBSIDIAN_AUTH_TOKEN` blank in `.env` and sign in through the
-`/setup` page after starting the container — you sign in with Obsidian
-directly; the server keeps only the Sync token from that sign-in
+`/setup` page after starting the container. The server passes that sign-in
+to Obsidian and keeps only the Sync token Obsidian returns
 ([Sign in to Obsidian Sync](#sign-in-to-obsidian-sync) walks through it).
 Configure [HTTPS access](#https-access) first, since the sign-in form
 sends your Obsidian password to the server.
@@ -96,14 +105,14 @@ sends your Obsidian password to the server.
 cp .env.example .env
 ```
 
-**5. Fill in the required values:**
+**5. Fill in these values:**
 
-| Variable              | Value                                                                                                                                                                                                                        |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                                         |
-| `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below)                     |
-| `OBSIDIAN_AUTH_TOKEN` | Output from step 3. Or leave empty to sign in through the `/setup` page after starting. To sign in with a different account, set a new token and re-create the container — it always overrides the saved login on the volume |
-| `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                                              |
+| Variable              | Value                                                                                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_AUTH_TOKEN`      | Generate with `openssl rand -hex 32`                                                                                                                                                                     |
+| `PUBLIC_URL`          | Your server's public base URL, e.g. `https://vault.example.com` — no `/mcp` at the end; it's appended automatically, and clients connect at `<PUBLIC_URL>/mcp` (see [HTTPS access](#https-access) below) |
+| `OBSIDIAN_AUTH_TOKEN` | Output from step 3, or empty to sign in through the `/setup` page after starting                                                                                                                         |
+| `VAULT_NAME`          | Your exact Obsidian vault name (case-sensitive)                                                                                                                                                          |
 
 **6. Start the server:**
 
@@ -115,17 +124,18 @@ No Compose? The **docker run (no Compose)** block below starts the same
 server directly.
 
 If you set `OBSIDIAN_AUTH_TOKEN`, first start pulls the image, logs in to
-Obsidian Sync, and syncs your vault from Obsidian's servers — 30–120
-seconds, depending on vault size. The MCP server waits for that sync to
+Obsidian Sync, and syncs your vault from Obsidian's servers — a minute or
+two for a small vault, two to three minutes for a few thousand notes, longer
+for a large vault. The MCP server waits for that sync to
 finish before starting, so it begins with your full vault, memory files
 included. If you left the token empty, the container starts in setup mode
 and serves the `/setup` sign-in page instead
 ([Sign in to Obsidian Sync](#sign-in-to-obsidian-sync)); after you sign in
 there it restarts and performs this first sync.
 
-If the sync can't complete on a brand-new setup, the server stops instead
-of starting with an incomplete vault, and Docker retries automatically. On
-later boots a catch-up sync runs before the server starts.
+On a brand-new setup with the default two-way sync, a first sync that can't
+complete stops the server instead of starting it with an incomplete vault,
+and Docker retries automatically.
 
 **docker run (no Compose):** The command the CLI runs for you, spelled out —
 for when you have neither Node.js nor Compose, invoke a different runtime
@@ -165,14 +175,18 @@ the vault, the search index and its models, Obsidian Sync state, and log files u
 directory
 ([how the paths are laid out →](../../ARCHITECTURE.md#single-volume-layout)).
 
-The CLI's `init` always creates the three-volume layout, so single-volume
-mode is set up with `docker run` or through a hosting platform. The same
-`.env` file works; the command sets `LOG_DIR` explicitly because the
-`.env.example` default, `/data/logs`, falls outside the volume. The
-command's `-p 8000:8000` publishes on every address, so `BIND_ADDRESS` in
-`.env` has no effect here. For a server behind a tunnel or reverse proxy,
-pass `-p 127.0.0.1:8000:8000` instead. On a plain Docker host the complete
-command is:
+Single-volume mode is set up with `docker run`, using the same `.env` file,
+or in a hosting platform's environment settings. Three things to know:
+
+- The CLI's `init` cannot create this layout.
+- The command sets `LOG_DIR` with its own `-e` flag, because the
+  `.env.example` value, `/data/logs`, falls outside the volume, so a `LOG_DIR`
+  in `.env` has no effect here.
+- As with the three-volume command, this command's `-p 8000:8000` publishes
+  on every address and ignores `BIND_ADDRESS`, so behind a tunnel or reverse
+  proxy pass `-p 127.0.0.1:8000:8000` instead.
+
+On a plain Docker host the complete command is:
 
 ```bash
 docker run -d --name vault-cortex \
@@ -205,9 +219,9 @@ the platform. Three things to know:
   days on hobby plans (Railway and Render both do). Set `LOG_DIR=none` to
   keep logs in the platform viewer only.
 - **PID 1** — the image's own entrypoint must be the container's first
-  process. If the platform adds its own init process or lets you override the
-  start command, leave the override empty; otherwise the container exits at
-  startup.
+  process, or the container exits at startup. Leave any start-command
+  override empty, and pick a platform that does not wrap containers in its
+  own init process.
 
 </details>
 
@@ -239,16 +253,16 @@ Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connectio
 on your server, create a tunnel in the Cloudflare dashboard
 ([Zero Trust](https://one.dash.cloudflare.com/) → Networks → Tunnels), and
 point it at `http://localhost:8000`. Set `PUBLIC_URL` to the tunnel URL
-(e.g. `https://vault.yourdomain.com`) and `TRUST_PROXY_HOPS=1` in `.env` —
-with a proxy in front, that's what lets OAuth rate limiting tell clients
-apart (otherwise they all share the tunnel's budget).
+(e.g. `https://vault.yourdomain.com`) in `.env`.
 
 Once the tunnel is working, stop publishing port 8000 to the internet, as
 [Close port 8000](#hardening-recommended) describes. The tunnel runs on the
 same machine and reaches `localhost:8000`, so nothing else needs the port.
-Set `TRUST_PROXY_HOPS=1` only after the port is closed: while it stays open,
-anyone reaching it directly can write their own `X-Forwarded-For` header
-and pick their own rate-limit budget.
+Then set `TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients
+apart (otherwise they all share the tunnel's budget). Set it only once the
+port is closed, because while the port stays open, anyone reaching it
+directly can write their own `X-Forwarded-For` header and pick their own
+rate-limit budget.
 
 ### API Gateway (AWS — no domain needed)
 
@@ -266,24 +280,14 @@ requests/month for 12 months — effectively free for personal use.
 Create an HTTP API in API Gateway with a route that proxies to
 `http://<your-server-ip>:8000/{proxy+}`. Set `PUBLIC_URL` to the API Gateway
 URL in `.env`, and leave `TRUST_PROXY_HOPS` and `TRUST_FORWARDED_HOPS` at
-their default of `0` while port 8000 is reachable from the internet. The
-gateway reports each visitor through the
-[RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header and
-sends no `X-Forwarded-For`, but anyone reaching port 8000 directly can write
-either header and pick their own OAuth rate-limit budget, so the server
-reads neither until the gateway is the only way in. Until then every visitor
-through the gateway shares one budget, the gateway's address, and one
+their default of `0` while port 8000 is reachable from the internet, because
+anyone reaching the port directly could write a `Forwarded` or
+`X-Forwarded-For` header and pick their own OAuth rate-limit budget. Until
+the gateway is the only way in, every visitor shares one budget, so one
 client's burst of sign-ins can block another's for a minute. The project's
 [full cloud deployment](../../DEPLOY.md) closes port 8000 behind a locked
-tunnel and then sets `TRUST_FORWARDED_HOPS=1`; it also adds a Lambda
-authorizer for an extra auth layer.
-
-> **Need a VPS?** Any provider works — [AWS Lightsail](https://aws.amazon.com/lightsail/),
-> DigitalOcean, Hetzner, etc. A 2 GiB instance handles semantic search fine for
-> a typical vault; 4 GiB adds headroom for concurrent search and larger vaults.
-> Add $4 USD/mo for [Obsidian Sync](https://obsidian.md/sync). For a fully automated
-> AWS setup, Vault Cortex also includes an [SST IaC deployment](../../DEPLOY.md)
-> that provisions Lightsail, API Gateway, and a Lambda authorizer in one command.
+tunnel, then sets `TRUST_FORWARDED_HOPS=1` and adds a Lambda authorizer as
+an extra auth layer.
 
 ### Reverse proxy (requires a domain)
 
@@ -299,16 +303,16 @@ vault.yourdomain.com {
 }
 ```
 
-Set `PUBLIC_URL` to `https://vault.yourdomain.com` and `TRUST_PROXY_HOPS=1`
-in `.env` — with a proxy in front, that's what lets OAuth rate limiting tell
-clients apart (otherwise they all share the proxy's budget).
+Set `PUBLIC_URL` to `https://vault.yourdomain.com` in `.env`.
 
 The proxy runs on the same machine and reaches `localhost:8000`, so stop
 publishing port 8000 to the internet, as
-[Close port 8000](#hardening-recommended) describes. Set `TRUST_PROXY_HOPS=1`
-only after the port is closed: while it stays open, anyone reaching it
-directly can write their own `X-Forwarded-For` header and pick their own
-rate-limit budget.
+[Close port 8000](#hardening-recommended) describes. Then set
+`TRUST_PROXY_HOPS=1`, which lets OAuth rate limiting tell clients apart
+(otherwise they all share the proxy's budget). Set it only once the port is
+closed, because while the port stays open, anyone reaching it directly can
+write their own `X-Forwarded-For` header and pick their own rate-limit
+budget.
 
 ### Direct access (testing only)
 
@@ -327,10 +331,9 @@ accepts `https` URLs, so with an `http` PUBLIC_URL connect via Claude Code
 > it for you, so a `PUBLIC_URL` ending in `/mcp` becomes `…/mcp/mcp` and won't
 > connect.
 >
-> The base must be exactly the one clients reach the server through (scheme
-> and host, with no path — the server's routes live at the root) — OAuth
-> discovery metadata uses this URL, so a mismatch causes authentication
-> failures.
+> The base must be exactly the address clients reach the server through,
+> scheme and host with no path, because OAuth discovery metadata carries it
+> and a mismatch fails authentication.
 
 ## Sign in to Obsidian Sync
 
@@ -347,8 +350,8 @@ your Obsidian password to the server:
 1. **Open the setup page**: visit your `PUBLIC_URL` in a browser — the
    server sends your browser straight to the sign-in page. (Adding
    `/setup` to the address goes to the same place.)
-2. **Paste your `MCP_AUTH_TOKEN`** — the value you set in `.env` — in the
-   token field.
+2. **Paste your `MCP_AUTH_TOKEN`** from `.env`, or from the CLI's output, in
+   the token field.
 3. **Enter your Obsidian account email and password.** If you use
    two-factor authentication, the page asks for the code on the next step.
 
@@ -369,7 +372,9 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
 browser; enter your `MCP_AUTH_TOKEN` to approve. The client receives a JWT
-access token (6h) with automatic refresh (60-day sliding window).
+access token (6h) with automatic refresh (60-day sliding window). On
+claude.ai, add the server under Settings → Connectors → **Add custom
+connector**; the connector then works in the Claude mobile app too.
 
 Claude Code also accepts `http` URLs directly:
 
@@ -382,8 +387,11 @@ claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 ### Static bearer token (CLI tools, curl)
 
 ```bash
-curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
+curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
 ```
+
+The first line shows the status. `405` means the token was accepted (MCP
+clients use `POST`), and `401` means it was not.
 
 ## Verify
 
@@ -417,7 +425,7 @@ docker ps
 ```
 
 Log files pause at `LOG_MAX_DAILY_MB` (25 MB per day by default), while the
-container log continues. If `file_logging_stopped` appears, free disk space
+container log continues. If `file_logging_stopped` appears in the container log (`docker logs`), free disk space
 or fix folder access, then [restart the container](#restart) to resume file logging.
 
 ## Updating
@@ -457,21 +465,14 @@ and unchanged notes are not re-embedded.
 
 ## Restart
 
-On every boot, a catch-up sync runs before the server starts. The server then runs these startup tasks:
-
-1. Create memory template files if the memory folder doesn't exist (skipped
-   when `MEMORY_ENABLED=false` or `READONLY_MODE=true`).
-2. Start the file watcher, which holds the changes it sees until step 4.
-3. Rebuild the search index, including any new memory template files.
-4. Apply the changes the watcher held, so search reflects notes added, edited
-   or deleted while the server started.
-
-Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for every setup method; an install with
-its own `INSTANCE_NAME` uses that name in place of `vault-cortex`:
+A restart runs a catch-up sync, then the server's startup: the server
+recreates the memory template files if the memory folder is missing (skipped
+when `MEMORY_ENABLED=false` or `READONLY_MODE=true`) and rebuilds the search
+index, including notes changed while it started. The command is the same for
+every setup method:
 
 ```bash
-# Sync and the MCP server both restart; the startup steps re-run cleanly:
+# Sync and the MCP server both restart:
 docker restart vault-cortex
 ```
 
@@ -481,8 +482,8 @@ docker restart vault-cortex
 > `docker restart`, it re-creates the container, so your edits take effect
 > ([`upgrade`](../../cli/#upgrade) also applies `.env` edits and pulls the
 > latest image on the way). Using Compose? Run `docker compose up -d` — it
-> re-creates services whose configuration changed. Using `docker run`?
-> Remove the container (`docker rm -f vault-cortex`) and re-run the
+> re-creates services whose configuration changed. Using `docker run`, with
+> three volumes or one? Remove the container (`docker rm -f vault-cortex`) and re-run the
 > `docker run` command from [Setup](#setup).
 
 The container also restarts automatically on crash (`restart: unless-stopped`
@@ -495,20 +496,20 @@ policy), Docker daemon restart, or system reboot.
 npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 
-# Stop and delete all volumes (vault re-syncs on next start; index rebuilds):
-docker compose down -v                                                   # Compose
+# Stop and delete all volumes (vault re-syncs on next start; index rebuilds; reconnect each MCP client):
 docker rm -f vault-cortex && docker volume rm vault-cortex_vault_data \
-  vault-cortex_mcp_data vault-cortex_obsidian_config                     # docker run / CLI
+  vault-cortex_mcp_data vault-cortex_obsidian_config                     # set up with the CLI, or docker run
+docker compose down -v                                                   # Compose
 docker rm -f vault-cortex && docker volume rm vault-cortex_storage       # single volume
 
 # Stop without removing (any setup method; docker start resumes):
 docker stop vault-cortex
 ```
 
-> **Never delete just the vault volume while keeping `obsidian_config`**
-> (or, with a single volume, just the `vault` directory while keeping
-> `config`). The container refuses to start to prevent the sync engine from
-> pushing mass deletions to every connected device. Restore the vault, or
+> **Never delete the vault volume, or the `vault` directory of a single
+> volume, while keeping the Sync setup** in `obsidian_config` or the `config`
+> directory. If you do, the container refuses to start, so the sync engine
+> can't push mass deletions to every connected device. Restore the vault, or
 > delete everything together to start fresh.
 
 **Set up with the CLI?** Start again any time with
@@ -588,9 +589,9 @@ For each install:
 
 ### Another vault's Sync setup
 
-The container keeps an Obsidian Sync setup in its `obsidian_config` volume
-(the `config` folder with a single volume): the record of which vault in your
-account it syncs. When that setup is for a different vault than `VAULT_NAME`,
+The container keeps an Obsidian Sync setup in its `obsidian_config` volume,
+or the `config` directory of a single volume. That setup is the record of
+which vault in your account it syncs. When that setup is for a different vault than `VAULT_NAME`,
 the container stops before it syncs or changes anything, because starting
 would merge the two vaults' notes through Obsidian Sync. `docker logs` then
 shows:
@@ -616,7 +617,9 @@ first one's volumes. Fix it one of these ways:
   volumes also deletes the server's record of signed-in clients, so remove
   and re-add the server in each MCP client. Deleting only `obsidian_config`
   would upload the old vault's notes into the new one. On Render or Railway,
-  follow the entry in that platform's guide.
+  follow the **This install is set up to sync a different vault** entry
+  under Troubleshooting in the [Render](../render/#troubleshooting) or
+  [Railway](../railway/#troubleshooting) guide.
 - **You re-created the same vault in Obsidian**, the second log line ends
   with "which is no longer in your account", and the notes on the server are
   that vault's notes: remove only the old setup folder the log names, then
@@ -667,12 +670,13 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
 `vault_move_file`, `vault_list_files`) are enabled by default. Set
-`FILE_TOOLS_ENABLED=false` in your `.env` to hide them, or
+`FILE_TOOLS_ENABLED=false` in your `.env` to hide them and leave file content
+out of search, or
 `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` to keep
 reading files but turn off writing, deleting and moving them.
 
-By default, CSV, JSON, TXT, HTML and script files sync only with devices that
-have **Sync all other types** turned on in Obsidian's Settings → Sync, so the
+Obsidian syncs CSV, JSON, TXT, HTML and script files only to devices that
+have **Sync all other types** turned on in Settings → Sync, so the
 ones an agent writes reach only those devices (see `SYNC_FILE_TYPES` under
 [Configuration](#configuration)).
 
@@ -691,103 +695,102 @@ or another setting has already hidden.
 
 ## Deleting notes and files
 
-Deletes are permanent, and with the default `SYNC_MODE=bidirectional` they
-sync to your other devices like a delete made in Obsidian. To recover a
-deleted note or file that Sync uploaded, use Obsidian Sync's version history
-(Settings → Sync → Deleted files). It keeps a deleted note for 1 month on
-Sync Standard and 12 months on Sync Plus, and a deleted attachment for two
-weeks on either plan.
+A delete skips the vault's trash, and with the default
+`SYNC_MODE=bidirectional` it syncs to your other devices like a delete made
+in Obsidian. To recover a deleted note or file that Sync uploaded, use
+Obsidian Sync's version history (Settings → Sync → Deleted files). It keeps a
+deleted note for 1 month on Sync Standard and 12 months on Sync Plus, and a
+deleted attachment for two weeks on either plan.
+
+In the other two modes nothing uploads, so a deleted note or file comes back:
+
+- under `SYNC_MODE=pull-only`, at the next restart;
+- under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
 
 ## Daily notes
 
-`vault_get_daily_note` finds your daily notes using the folder and date
-format set in Obsidian's Daily notes options. Obsidian stores those settings
-in `.obsidian/daily-notes.json`, and in remote mode the server only receives
-that file when settings syncing is turned on in two places:
+`vault_get_daily_note` uses the folder and date format set in Obsidian's
+Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
+which reaches the server only when settings sync is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: daily notes settings
-  (Obsidian's **Core plugin settings** toggle), community plugin settings
-  such as the Tasks plugin's format (**Installed community plugins**), and
-  the new-note location (**Main settings**). It takes a
-  comma-separated list of Obsidian's settings categories (`app`,
-  `appearance`, `appearance-data`, `hotkey`, `core-plugin`,
-  `core-plugin-data`, `community-plugin`, `community-plugin-data`); set
-  `SYNC_CONFIGS=none` in `.env` to disable.
+  `core-plugin-data,community-plugin-data,app`: the Daily notes options
+  (Obsidian's **Core plugin settings**), community plugin settings such as
+  the Tasks plugin's format (**Installed community plugins**), and the
+  new-note location (**Main settings**); the
+  [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
-  enabled per device. Obsidian only pushes categories you enable there.
+  per device; Obsidian pushes only the categories you turn on there.
 
-Some community plugins keep API keys in their settings. Server tools never
-read `.obsidian/`, and the server itself opens only `daily-notes.json`, the
-Tasks plugin's settings, and `app.json` (for the new-note location, when the
-daily notes folder is blank) — other synced settings just sit in the vault's
-`.obsidian/` folder.
+The server itself opens only three of the synced files (`daily-notes.json`,
+the Tasks plugin's settings and `app.json`), and no tool can read
+`.obsidian/`, so a community plugin's API keys sit unread on the server. A
+change in Obsidian applies on the next call once it syncs, with no restart.
 
-If you turn on **Core plugin settings** syncing after the server is
-already running, `daily-notes.json` is picked up automatically once it
-lands; no restart needed.
+Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
+`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
+**Default location for new notes**, read once **Main settings** has synced
+and the vault root until then. Daily notes kept there or in the vault root
+are not protected by default
+([Data Integrity](../../README.md#data-integrity) says why).
 
-If the folder box in Obsidian's Daily notes options is empty, Obsidian puts
-daily notes where **Default location for new notes** says, a setting stored
-in `.obsidian/app.json`. The server reads that file once **Main settings** is
-turned on under Vault configuration sync; until then it looks in the vault
-root. **Same folder as current file** also means the vault root, as it does
-in Obsidian for daily notes. If you can't sync Main settings, set
-`DAILY_NOTES_FOLDER`, as described below.
-
-Daily notes in the vault root, or in the new-note folder because the folder
-box is empty, aren't protected from delete and move and can appear in orphan
-results; the [main README's Daily notes section](../../README.md#daily-notes)
-explains why.
-
-If the settings can't sync — or you use the Periodic Notes plugin, whose
-settings the core config file doesn't track — set `DAILY_NOTES_FOLDER` (any
-vault-relative path: `Journal`, `Planner/Daily`, or `/` for the vault root)
-and `DAILY_NOTES_FORMAT` (same tokens as Obsidian's date format setting) in
-`.env`. You can set one or both — a set value always wins over the config
-file. A value you leave unset while `daily-notes.json` hasn't reached the
-server comes from the fallbacks: the `Daily Notes` folder and `YYYY-MM-DD`.
-
-`.env` edits take effect when the container is re-created: set up with the
-CLI, run `npx vault-cortex@latest restart`; with Compose, `docker compose up -d`;
-with `docker run`, re-create the container as described in the
-**Changed `.env`?** note under [Restart](#restart).
+If the settings can't sync, or you use the Periodic Notes plugin, whose
+settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
+`Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
+date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
+`.env`; a set value wins over `daily-notes.json`. Ordinals (`Do`, `Mo`,
+`DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized
+formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
+makes `vault_get_daily_note` return an error, so change the format in
+Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
 ## Configuration
 
-Only `MCP_AUTH_TOKEN`, `PUBLIC_URL`, and `VAULT_NAME` are required.
-`OBSIDIAN_AUTH_TOKEN` can be filled via the `/setup` page when left blank.
-These optional settings are worth knowing about:
+Only `MCP_AUTH_TOKEN`, `PUBLIC_URL`, and `VAULT_NAME` are required, and Render
+and Railway fill in `PUBLIC_URL` themselves. The `/setup` page supplies
+`OBSIDIAN_AUTH_TOKEN` when it is left blank.
+The table lists every optional setting, and [`.env.example`](./.env.example)
+documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
+**Changed `.env`?** note under [Restart](#restart) says.
 
-| Setting                 | Default                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TZ`                    | `UTC`                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `VAULT_PASSWORD`        | —                             | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `EMBEDDING_ENABLED`     | `true`                        | Set `false` to skip AI models (~59MB) and use keyword search only — saves memory on smaller instances                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `RERANK_MODE`           | `blended`                     | Set `none` to skip reranking for lower latency                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `MEMORY_ENABLED`        | `true`                        | Set `false` to disable the structured memory layer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `FILE_TOOLS_ENABLED`    | `true`                        | Set `false` to hide the file tools; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `READONLY_MODE`         | `false`                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `DISABLED_TOOLS`        | none hidden                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `SYNC_CONFIGS`          | daily notes, plugins, and app | Obsidian settings categories synced to the server (see [Daily notes](#daily-notes)); `none` disables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `INSTANCE_NAME`         | `vault-cortex`                | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `DEVICE_NAME`           | `vault-cortex`                | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `SYNC_MODE`             | `bidirectional`               | Sync direction: `bidirectional`, `pull-only` (edits made on the server stay on the server and are never uploaded), or `mirror-remote` (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `CONFLICT_STRATEGY`     | `merge`                       | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `SYNC_EXCLUDED_FOLDERS` | _(empty)_                     | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `SYNC_FILE_TYPES`       | _(empty)_                     | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync. |
-| `DAILY_NOTES_FOLDER`    | from vault config             | Sets the daily notes folder (see [Daily notes](#daily-notes))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `DAILY_NOTES_FORMAT`    | from vault config             | Sets the daily note filename format (see [Daily notes](#daily-notes))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `BIND_ADDRESS`          | every address                 | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `TRUST_PROXY_HOPS`      | `0`                           | Set `1` when a tunnel or reverse proxy fronts the server — OAuth rate limiting then buckets by the real client IP, not the proxy's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `TRUST_FORWARDED_HOPS`  | `0`                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `LOG_RETENTION_DAYS`    | `90`                          | Days to keep log files; cleanup runs at startup and each day. The current day is also kept.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `LOG_MAX_DAILY_MB`      | `25`                          | Maximum MB per daily log file. At the cap, file logging pauses until midnight in `TZ` (UTC by default); the container log continues. Whole numbers of at least 1, or `none` to disable the cap. On small disks, lower this or `LOG_RETENTION_DAYS`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `STORAGE_ROOT`          | —                             | One directory for everything that must persist, for hosting platforms that allow a single volume (see **Single persistent volume** under [Setup](#setup)). Must not contain `*`, `?`, or `[`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-
-All settings are documented in `.env.example`; the settings the server reads
-are also documented in the [Configuration](../../README.md#configuration)
-section of the main README.
+| Setting                     | Default                                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                      | `8000`                                                      | Host port the CLI and Compose publish the server on. The `docker run` commands keep it at `8000` (see [Run more than one vault](#run-more-than-one-vault))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `BIND_ADDRESS`              | every address                                               | The address on this server that the server's port (`PORT`, 8000 by default) is published on. Set `127.0.0.1` once a tunnel or reverse proxy on this server fronts it (see **Close port 8000** under [Hardening](#hardening-recommended)). The CLI and Compose read it; the `docker run` commands ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `INSTANCE_NAME`             | `vault-cortex`                                              | Names this install's container, Compose project and volumes. Set it before the first start to run another vault on the same server (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `TZ`                        | `UTC`                                                       | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `OBSIDIAN_AUTH_TOKEN`       | —                                                           | Your Obsidian Sync token (Setup step 3). Left empty, the server uses the login saved on the volume. If no login is saved, or the server keeps failing to log in with the saved one, it starts on the `/setup` page so you can sign in. A set token that keeps failing to log in stops the container instead, because a `/setup` sign-in cannot replace it. The restart policy retries; when the log says Obsidian rejected the token, fix or clear the value and re-create the container. To sign in with a different account, set a new token and re-create the container; a set value always overrides the saved login                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `VAULT_PASSWORD`            | —                                                           | Set this if your vault has end-to-end encryption enabled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `EMBEDDING_ENABLED`         | `true`                                                      | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `RERANK_MODE`               | `blended`                                                   | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking for lower latency. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `MEMORY_ENABLED`            | `true`                                                      | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `MEMORY_DIR`                | `About Me`                                                  | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `FILE_TOOLS_ENABLED`        | `true`                                                      | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` hides only writing, deleting and moving                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `READONLY_MODE`             | `false`                                                     | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `DISABLED_TOOLS`            | none hidden                                                 | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder                            | Comma-separated folders whose notes and files can't be deleted or moved, and that no note or file can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR`               | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                                     | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                                     | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (edits made on the server stay on the server and are never uploaded, and a note or file the server deletes comes back at the next restart), or `mirror-remote` (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
+| `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `PUID`, `PGID`              | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `WINDOWS_MODE`              | `false`                                                     | Set `true` only when the vault is a folder on a Windows drive mounted into the container; the Docker volumes this guide sets up don't need it. With `true`, the file watcher switches to polling and creating or moving a file stops using hard links                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `MAX_FILE_BYTES`            | `52428800` (50 MiB)                                         | Largest file `vault_read_file` reads, in bytes; a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                                            | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `MAX_PDF_RENDER_PAGES`      | `5`                                                         | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `SERVICE_DOCUMENTATION_URL` | the GitHub repo URL                                         | URL returned in OAuth discovery metadata                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `TRUST_PROXY_HOPS`          | `0`                                                         | Set `1` when exactly one tunnel or reverse proxy you control (Caddy, nginx, Cloudflare Tunnel) fronts the server and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For` rather than the proxy's. With `0`, `X-Forwarded-For` is ignored                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `TRUST_FORWARDED_HOPS`      | `0`                                                         | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `LOG_LEVEL`                 | `info`                                                      | Logging verbosity: `debug`, `info`, `warn`, `error`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `LOG_DIR`                   | `/data/logs`; `$STORAGE_ROOT/data/logs` with `STORAGE_ROOT` | Directory for log files that survive container re-creation; `none` keeps only the container log (what `docker logs` shows), which Docker discards when the container is re-created. The single-volume `docker run` command under [Setup](#setup) passes its own `-e LOG_DIR`, which overrides `.env`, so change it in that command                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `LOG_RETENTION_DAYS`        | `90`                                                        | Days to keep log files; cleanup runs at startup and each day. Digits only; `0` keeps today, and invalid values warn and use `90`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LOG_MAX_DAILY_MB`          | `25`                                                        | Maximum MB per daily log file: whole numbers of at least 1, or `none` for no cap. At the cap, file logging pauses until midnight in `TZ`; the container log continues. On small disks, lower this or `LOG_RETENTION_DAYS`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `STORAGE_ROOT`              | —                                                           | One directory for everything that must persist, for hosting platforms that allow a single volume (see **Single persistent volume** under [Setup](#setup)). Must not contain `*`, `?`, or `[`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Hardening (recommended)
 

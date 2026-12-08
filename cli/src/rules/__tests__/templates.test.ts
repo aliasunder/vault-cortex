@@ -237,21 +237,28 @@ describe("port publishing in the MCP registry manifest", () => {
 
 describe("hosted platform templates", () => {
   describe("render.yaml", () => {
-    it("runs the image with the single-volume boot variables fixed", () => {
+    it("runs the image with the single-volume boot variables fixed and two trusted proxy hops", () => {
       const blueprint = readRenderBlueprint()
       const envVars = renderEnvVarsByKey(blueprint)
       const fixedValues = Object.fromEntries(
         Object.keys(HOSTED_FIXED_ENV).map((key) => [key, envVars.get(key)?.value]),
       )
-      expect(blueprint.services[0].runtime).toBe("image")
-      expect(fixedValues).toEqual(HOSTED_FIXED_ENV)
-      expect(envVars.get("TRUST_PROXY_HOPS")?.value).toBe("2")
+      expect({
+        runtime: blueprint.services[0].runtime,
+        fixedValues,
+        trustProxyHops: envVars.get("TRUST_PROXY_HOPS")?.value,
+      }).toEqual({ runtime: "image", fixedValues: HOSTED_FIXED_ENV, trustProxyHops: "2" })
     })
 
     it("provisions the Standard instance and a 5 GB disk the guides quote as the cost", () => {
       const blueprint = readRenderBlueprint()
-      expect(blueprint.services[0].plan).toBe("standard")
-      expect(blueprint.services[0].disk.sizeGB).toBe(5)
+      expect({
+        plan: blueprint.services[0].plan,
+        diskSizeGB: blueprint.services[0].disk.sizeGB,
+      }).toEqual({
+        plan: "standard",
+        diskSizeGB: 5,
+      })
     })
 
     it("mounts the disk at STORAGE_ROOT and health-checks /healthz", () => {
@@ -263,23 +270,20 @@ describe("hosted platform templates", () => {
 
     it("generates MCP_AUTH_TOKEN and accepts optional Sync token, vault name, vault password, and timezone", () => {
       const envVars = renderEnvVarsByKey(readRenderBlueprint())
-      expect(envVars.get("MCP_AUTH_TOKEN")).toEqual({
-        key: "MCP_AUTH_TOKEN",
-        generateValue: true,
+      const operatorInputs = [
+        "MCP_AUTH_TOKEN",
+        "OBSIDIAN_AUTH_TOKEN",
+        "VAULT_NAME",
+        "VAULT_PASSWORD",
+        "TZ",
+      ]
+      expect(Object.fromEntries(operatorInputs.map((key) => [key, envVars.get(key)]))).toEqual({
+        MCP_AUTH_TOKEN: { key: "MCP_AUTH_TOKEN", generateValue: true },
+        OBSIDIAN_AUTH_TOKEN: { key: "OBSIDIAN_AUTH_TOKEN", sync: false },
+        VAULT_NAME: { key: "VAULT_NAME", sync: false },
+        VAULT_PASSWORD: { key: "VAULT_PASSWORD", sync: false },
+        TZ: { key: "TZ", sync: false },
       })
-      expect(envVars.get("OBSIDIAN_AUTH_TOKEN")).toEqual({
-        key: "OBSIDIAN_AUTH_TOKEN",
-        sync: false,
-      })
-      expect(envVars.get("VAULT_NAME")).toEqual({
-        key: "VAULT_NAME",
-        sync: false,
-      })
-      expect(envVars.get("VAULT_PASSWORD")).toEqual({
-        key: "VAULT_PASSWORD",
-        sync: false,
-      })
-      expect(envVars.get("TZ")).toEqual({ key: "TZ", sync: false })
     })
 
     it("leaves the boot-derived variables to init-derive-env", () => {

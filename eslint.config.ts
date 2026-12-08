@@ -6,8 +6,8 @@ import eslintConfigPrettier from "eslint-config-prettier"
 
 // no-restricted-syntax options replace rather than merge across overlapping
 // config blocks, so any block that narrows the file set has to restate every
-// selector it still wants. These shared arrays are spread into each such block
-// so a new restriction can't silently lapse in the narrower one.
+// selector it still wants. The two selector arrays below are spread into each
+// such block so a new restriction can't silently lapse in the narrower one.
 
 /** AGENTS.md → Code style: Luxon DateTime over the native Date API. */
 const LUXON_OVER_DATE_RESTRICTIONS = [
@@ -36,6 +36,17 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
     message:
       "Key tool references on the enabled set (isToolEnabled / whenToolEnabledText), not on config.readOnlyMode — the flag misses DISABLED_TOOLS (AGENTS.md → Module layering)",
   },
+]
+
+/** utils/ and obsidian-markdown/ never import these src/ modules outside
+ *  vault-mcp/ at runtime. A new top-level src/ module goes here, so both
+ *  layer blocks ban it. */
+const SRC_INFRASTRUCTURE_MODULES = [
+  "**/functions/**",
+  "**/auth.js",
+  "**/jwt.js",
+  "**/http-error-middleware.js",
+  "**/logger.js",
 ]
 
 /**
@@ -165,8 +176,10 @@ export default defineConfig(
   // are erased at compile time. Tests are exempt (they may compose layers to
   // build fixtures).
   {
-    // obsidian-markdown/ is a leaf layer of pure parsers: no I/O, no SDKs, no
-    // runtime imports of other internal modules.
+    // obsidian-markdown/ is a layer of pure parsers: no I/O, no SDKs, and no
+    // runtime imports of other internal modules except the pure utils/
+    // helpers the group below re-allows one by one. Naming each helper keeps
+    // an I/O helper such as utils/fs.ts out of reach.
     files: ["src/vault-mcp/obsidian-markdown/**/*.ts"],
     ignores: ["**/__tests__/**", "**/*.test.ts"],
     rules: {
@@ -181,12 +194,21 @@ export default defineConfig(
                 "**/mcp-core/**",
                 "**/oauth/**",
                 "**/setup/**",
+                "**/config.js",
+                "**/server.js",
+                ...SRC_INFRASTRUCTURE_MODULES,
                 "**/utils/**",
-                "**/logger.js",
+                // A "!" pattern re-allows what an earlier pattern bans, so each
+                // pure helper a parser needs is listed after "**/utils/**".
+                "!**/utils/assert-path-within-max-length.js",
+                "!**/utils/batched-text.js",
+                "!**/utils/compare-utf8-bytes.js",
+                "!**/utils/is-record.js",
+                "!**/utils/truncate-to-code-point-limit.js",
               ],
               allowTypeImports: true,
               message:
-                "obsidian-markdown/ is a leaf layer — no runtime imports of other internal modules (AGENTS.md → Module layering)",
+                "obsidian-markdown/ imports no other internal module at runtime, except the pure utils/ helpers this rule re-allows (AGENTS.md → Module layering)",
             },
             {
               group: [
@@ -218,7 +240,7 @@ export default defineConfig(
         {
           patterns: [
             {
-              group: ["**/vault-mcp/**", "**/logger.js"],
+              group: ["**/vault-mcp/**", ...SRC_INFRASTRUCTURE_MODULES],
               allowTypeImports: true,
               message:
                 "utils/ has zero domain knowledge — no runtime imports of domain or infrastructure modules (AGENTS.md → utils/ admission)",

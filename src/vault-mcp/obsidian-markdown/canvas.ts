@@ -1,4 +1,6 @@
 import { posix } from "node:path"
+import { isRecord } from "../../utils/is-record.js"
+import { truncateToCodePointLimit } from "../../utils/truncate-to-code-point-limit.js"
 import { stripLeadingBom } from "./frontmatter.js"
 import { links } from "./links.js"
 
@@ -62,10 +64,6 @@ type RankedNode = CanvasNode & Readonly<{ idRank: number }>
 
 /** An edge with the ranks of its two endpoint ids (rankCanvasIds). */
 type RankedEdge = CanvasEdge & Readonly<{ fromRank: number; toRank: number }>
-
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 const optionalString = (value: unknown): string | undefined => {
   return typeof value === "string" ? value : undefined
@@ -258,33 +256,15 @@ const displayName = (node: CanvasNode): string => {
 // text.
 const EDGE_NAME_CODE_POINT_LIMIT = 100
 
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" })
-
 /** Cuts the node's display name to whole graphemes within
  *  EDGE_NAME_CODE_POINT_LIMIT code points, ending in an ellipsis when anything
  *  was cut. */
 const edgeLineName = (node: CanvasNode): string => {
   const name = displayName(node)
+  const nameWithinLimit = truncateToCodePointLimit(name, EDGE_NAME_CODE_POINT_LIMIT)
 
-  // A string never holds more code points than UTF-16 units.
-  if (name.length <= EDGE_NAME_CODE_POINT_LIMIT) return name
-
-  const codePointPrefix = name[Symbol.iterator]()
-    .take(EDGE_NAME_CODE_POINT_LIMIT)
-    .toArray()
-    .join("")
-  const cutIndex = codePointPrefix.length
-  const nameFitsLimit = cutIndex === name.length
-
-  if (nameFitsLimit) return name
-
-  // Whether the cut splits a grapheme depends on the text before it and the
-  // one code point after it, at most two UTF-16 units.
-  const graphemeAtCut = graphemeSegmenter.segment(name.slice(0, cutIndex + 2)).containing(cutIndex)
-
-  // cutIndex is inside the segmented text, so a segment always contains it.
-  if (!graphemeAtCut) throw new Error(`no grapheme contains index ${cutIndex}`)
-  return `${name.slice(0, graphemeAtCut.index)}…`
+  if (nameWithinLimit === name) return name
+  return `${nameWithinLimit}…`
 }
 
 /** One node's rendition: a `[type]` marker, then its content. */
@@ -324,27 +304,6 @@ const renderFlatNode = (node: CanvasNode): string => {
   return renderNode(node)
 }
 
-/** Groups a list by a key function, preserving each bucket's insertion order. */
-const groupBy = <Key, Item>(
-  items: readonly Item[],
-  keyOf: (item: Item) => Key,
-): Map<Key, Item[]> => {
-  // Plain loop with bucket mutation: building a multi-bucket Map immutably
-  // would re-spread every bucket per item for no readability gain.
-  const buckets = new Map<Key, Item[]>()
-  for (const item of items) {
-    const key = keyOf(item)
-    const bucket = buckets.get(key)
-
-    if (bucket) {
-      bucket.push(item)
-      continue
-    }
-    buckets.set(key, [item])
-  }
-  return buckets
-}
-
 /** The node sections with group nesting: ungrouped content first, then each
  *  top-level group's heading, its content and its child groups, depth first,
  *  all in reading order. Every node appears once, even when IDs repeat,
@@ -356,8 +315,8 @@ const renderNestedNodes = ({
   contentNodes: readonly RankedNode[]
   groups: readonly RankedNode[]
 }): string[] => {
-  const membersByGroup = groupBy(contentNodes, (node) => smallestContainingGroup(node, groups))
-  const childGroupsByParent = groupBy(groups, (group) => smallestContainingGroup(group, groups))
+  const membersByGroup = Map.groupBy(contentNodes, (node) => smallestContainingGroup(node, groups))
+  const childGroupsByParent = Map.groupBy(groups, (group) => smallestContainingGroup(group, groups))
   const ungroupedNodes = membersByGroup.get(undefined) ?? []
   const topLevelGroups = childGroupsByParent.get(undefined) ?? []
   const sections = ungroupedNodes.map(renderNode)
@@ -432,29 +391,30 @@ export const linearizeCanvas = (canvasJson: string): string => {
     nodes: rawNodes.map(parseNode).filter((node) => node !== null),
     edges: rawEdges.map(parseEdge).filter((edge) => edge !== null),
   })
-  const nodes = ranked.nodes.toSorted(byReadingOrder)
+  const nodesInReadingOrder = ranked.nodes.toSorted(byReadingOrder)
   const { edges } = ranked
 
-  const groups = nodes.filter((node) => node.type === "group")
-  const contentNodes = nodes.filter((node) => node.type !== "group")
+  const groups = nodesInReadingOrder.filter((node) => node.type === "group")
+  const contentNodes = nodesInReadingOrder.filter((node) => node.type !== "group")
   const keepNesting = canNestCanvasGroups({
     contentNodes: contentNodes.length,
     groups: groups.length,
   })
   const nodeSections = keepNesting
     ? renderNestedNodes({ contentNodes, groups })
-    : nodes.map(renderFlatNode)
+    : nodesInReadingOrder.map(renderFlatNode)
 
   // Each node's name is worked out once, because an edge list can name the
   // same node on every line and a text card's name scans its whole text:
   // - The names sit in an array indexed by rank, not a Map. V8 hashes integer
-  //   Map keys with a fixed function, so a canvas could pick ids whose ranks
-  //   share one bucket and make each lookup of those ranks walk it.
+  //   Map keys with a fixed function, and edge endpoint ids that sort between
+  //   a canvas's node ids decide which ranks its nodes get, so a canvas could
+  //   give its nodes ranks that share one bucket and make each lookup walk it.
   // - The array is filled to its full length first, so V8 keeps it a plain
   //   array instead of a hash table keyed by index.
   // - A later node with a repeated ID replaces the earlier one's entry.
   const edgeNameByRank = Array.from<string | undefined>({ length: ranked.rankCount })
-  for (const node of nodes) {
+  for (const node of nodesInReadingOrder) {
     edgeNameByRank[node.idRank] = edgeLineName(node)
   }
   const edgeEndpointName = (endpoint: { rank: number; id: string }): string => {
@@ -468,10 +428,10 @@ export const linearizeCanvas = (canvasJson: string): string => {
     return `${fromName} → ${toName}${label}`
   })
 
-  const nodeWord = nodes.length === 1 ? "node" : "nodes"
+  const nodeWord = nodesInReadingOrder.length === 1 ? "node" : "nodes"
   const edgeWord = edges.length === 1 ? "edge" : "edges"
   const sections = [
-    `# Canvas: ${nodes.length} ${nodeWord}, ${edges.length} ${edgeWord}`,
+    `# Canvas: ${nodesInReadingOrder.length} ${nodeWord}, ${edges.length} ${edgeWord}`,
     ...nodeSections,
     ...(edgeLines.length > 0 ? [["## Connections", ...edgeLines].join("\n\n")] : []),
   ]
