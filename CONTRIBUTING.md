@@ -258,15 +258,15 @@ updating each doc or generated file the change affects.
    changes. `feat`, `fix` and `perf` are only for what this repo ships, the
    server's Docker images and the `vault-cortex` npm CLI:
 
-   | Type            | Use it when the PR                                          |
-   | --------------- | ----------------------------------------------------------- |
-   | `feat` / `fix`  | Adds or repairs something in the server or the CLI          |
-   | `perf`          | Makes the server or the CLI faster with the same behavior   |
-   | `refactor`      | Restructures code with the same behavior                    |
-   | `docs`          | Changes what a reader learns from the documentation         |
-   | `ci` / `build`  | Changes the CI workflows, or how the code or image is built |
-   | `test` / `eval` | Changes only tests, or only the search eval                 |
-   | `chore`         | Is upkeep: dependency bumps, agent hooks, dev scripts       |
+   | Type            | Use it when the PR                                             |
+   | --------------- | -------------------------------------------------------------- |
+   | `feat` / `fix`  | Adds or repairs something in the server or the CLI             |
+   | `perf`          | Makes the server or the CLI faster with the same behavior      |
+   | `refactor`      | Restructures code with the same behavior                       |
+   | `docs`          | Changes what a reader learns from the documentation            |
+   | `ci` / `build`  | Changes CI or the AWS setup, or how the code or image is built |
+   | `test` / `eval` | Changes only tests, or only the search eval                    |
+   | `chore`         | Is upkeep: dependency bumps, agent hooks, dev scripts          |
 
 5. **Fill out the PR template** — its checklist repeats step 3
 6. **Required checks must pass** — the `main` ruleset requires these;
