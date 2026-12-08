@@ -25,6 +25,7 @@ import {
   dockerReadyEmptyHost,
   fetchNever,
   fetchOk,
+  fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
 } from "../../__tests__/command-stubs.js"
 
@@ -955,6 +956,42 @@ describe("runInit remote flow", () => {
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=existing-token$/m)
   })
 
+  it("replaces the existing Sync token with the one captured on re-init", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup
+      "https://vault.example.com",
+      "MyVault",
+      true, // generate the token now
+      "user@example.com", // email
+      "password", // password
+      false, // no encryption
+      [], // no optional settings
+      true, // overwrite the existing file
+      false, // don't start the server
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDaemonOnly,
+        fetchFn: fetchSigninSuccess("captured-token"),
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    const syncTokenLines = readEnvLines(targetDir).filter((line) => {
+      return line.startsWith("OBSIDIAN_AUTH_TOKEN=")
+    })
+    expect(syncTokenLines).toEqual(["OBSIDIAN_AUTH_TOKEN=captured-token"])
+  })
+
   it("asks the config dir first, then the mode-specific inputs", async () => {
     const configDir = makeTargetDir()
     const scripted = createScriptedPrompts([
@@ -1228,6 +1265,31 @@ describe("runInit with a kept existing .env", () => {
     expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
   })
 
+  it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const existingEnv = `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=https://vault.example.com\n`
+    writeFileSync(join(targetDir, ".env"), existingEnv)
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      ["PORT"], // change the host port
+      "9000",
+      false, // keep the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toContain(PORT_QUESTION)
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
+    expect(scripted.warnings).toEqual([])
+  })
+
   it("polls health and prints URLs on the PORT from the .env on disk", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
@@ -1456,7 +1518,8 @@ describe("runInit --vault-path flag in interactive mode", () => {
       "Where should I put the config files?",
       "Any optional settings to change? (press enter to skip)",
     ])
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${plainDir}\n`)
+    const vaultPathLines = readEnvLines(targetDir).filter((line) => line.startsWith("VAULT_PATH="))
+    expect(vaultPathLines).toEqual([`VAULT_PATH=${plainDir}`])
   })
 })
 
@@ -1598,6 +1661,35 @@ describe("runInit remote with a kept existing .env", () => {
     ])
     expect(recording.runParams).toEqual([])
     expect(scripted.prints).toEqual([])
+  })
+
+  it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const existingEnv =
+      "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=sync-token\nVAULT_NAME=MyVault\nPUBLIC_URL=https://vault.example.com\n"
+    writeFileSync(join(targetDir, ".env"), existingEnv)
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      "https://vault.example.com", // public URL
+      "MyVault", // vault name
+      false, // don't generate a new token
+      false, // no end-to-end encryption
+      ["PORT"], // change the host port
+      "9000",
+      false, // keep the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toContain(PORT_QUESTION)
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
+    expect(scripted.warnings).toEqual([])
   })
 
   /** Captures a Sync token this run, then keeps an existing .env that has none, and starts. */
@@ -1877,6 +1969,35 @@ describe("runInit guided optional settings", () => {
     // motivation for offering the chooser on consented re-inits.
     expect(envContent.split("\n")).toContain("TZ=America/Toronto")
     expect(envContent).not.toContain("MCP_AUTH_TOKEN=existing")
+  })
+
+  it("warns when a port picked in the remote flow leaves the typed PUBLIC_URL as it was", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "https://vault.example.com", // public URL
+      "MyVault", // vault name
+      false, // don't generate the token now
+      false, // no end-to-end encryption
+      ["PORT"], // change the host port
+      "9000",
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=https://vault.example.com",
+      "INSTANCE_NAME=vault-cortex",
+      "PORT=9000",
+      "DEVICE_NAME=vault-cortex",
+    ])
+    expect(scripted.warnings).toEqual([
+      "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+    ])
   })
 
   it("writes the chosen SYNC_MODE in the remote flow", async () => {

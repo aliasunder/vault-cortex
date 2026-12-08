@@ -219,6 +219,16 @@ describe("applyPickedSettings", () => {
     })
   })
 
+  it("stays quiet about a new PORT when the file has no PUBLIC_URL", () => {
+    expect(
+      applyPickedSettings({ envContent: "MEMORY_ENABLED=true\nPORT=8000\n" }, { PORT: "9000" }),
+    ).toEqual({
+      envContent: "MEMORY_ENABLED=true\nPORT=9000\n",
+      publicUrlWarning: undefined,
+      changedNames: ["PORT"],
+    })
+  })
+
   it("keeps an earlier warning when no PORT is picked", () => {
     expect(
       applyPickedSettings(
