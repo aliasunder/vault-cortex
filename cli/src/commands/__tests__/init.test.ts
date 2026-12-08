@@ -25,6 +25,7 @@ import {
   dockerReadyEmptyHost,
   fetchNever,
   fetchOk,
+  fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
 } from "../../__tests__/command-stubs.js"
 
@@ -45,6 +46,15 @@ const makeVault = (): string => {
 }
 
 const makeTargetDir = (): string => join(makeTempDir("vault-cli-target-"), "out")
+
+const readEnvLines = (targetDir: string): string[] => {
+  return readFileSync(join(targetDir, ".env"), "utf8").split("\n")
+}
+
+/** Every uncommented line that sets the var, so a duplicate fails the assertion too. */
+const readActiveLines = (targetDir: string, name: string): string[] => {
+  return readEnvLines(targetDir).filter((line) => line.startsWith(`${name}=`))
+}
 
 describe("runInit flag validation", () => {
   const invalidFlagScenarios = [
@@ -100,7 +110,7 @@ describe("runInit --yes (non-interactive local)", () => {
     expect(existsSync(join(targetDir, "docker-compose.yml"))).toBe(false)
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
     expect(envContent).toMatch(/^MCP_AUTH_TOKEN=[0-9a-f]{64}$/m)
-    expect(envContent).toContain(`VAULT_PATH=${vaultDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
     expect(scripted.prints[0]).toContain(
       "Adjust optional settings (memory layer and folder, daily notes\nfolder and format, file tools, read-only mode, semantic search, port,\ntimezone):",
     )
@@ -507,7 +517,7 @@ describe("runInit interactive local flow", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.errors).toEqual([`Path does not exist: ${missingPath}`])
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${vaultDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
   })
 
   it("warns and skips the start offer when Docker is installed but the daemon is down", async () => {
@@ -594,7 +604,7 @@ describe("runInit interactive local flow", () => {
       "Where should I put the config files?",
       "Any optional settings to change? (press enter to skip)",
     ])
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toContain(`VAULT_PATH=${plainDir}\n`)
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${plainDir}`])
   })
 })
 
@@ -629,8 +639,10 @@ describe("runInit remote flow", () => {
     ])
     expect(existsSync(join(targetDir, "docker-compose.yml"))).toBe(false)
     const envContent = readFileSync(join(targetDir, ".env"), "utf8")
-    expect(envContent).toContain("PUBLIC_URL=https://vault.example.com\n")
-    expect(envContent).toContain("VAULT_NAME=MyVault\n")
+    expect(readActiveLines(targetDir, "PUBLIC_URL")).toEqual([
+      "PUBLIC_URL=https://vault.example.com",
+    ])
+    expect(readActiveLines(targetDir, "VAULT_NAME")).toEqual(["VAULT_NAME=MyVault"])
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=$/m)
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
@@ -955,6 +967,42 @@ describe("runInit remote flow", () => {
     expect(envContent).toMatch(/^OBSIDIAN_AUTH_TOKEN=existing-token$/m)
   })
 
+  it("replaces the existing Sync token with the one captured on re-init", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(
+      join(targetDir, ".env"),
+      "MCP_AUTH_TOKEN=old\nOBSIDIAN_AUTH_TOKEN=existing-token\nPUBLIC_URL=https://vault.example.com\nVAULT_NAME=MyVault\n",
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup
+      "https://vault.example.com",
+      "MyVault",
+      true, // generate the token now
+      "user@example.com", // email
+      "password", // password
+      false, // no encryption
+      [], // no optional settings
+      true, // overwrite the existing file
+      false, // don't start the server
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDaemonOnly,
+        fetchFn: fetchSigninSuccess("captured-token"),
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    const syncTokenLines = readEnvLines(targetDir).filter((line) => {
+      return line.startsWith("OBSIDIAN_AUTH_TOKEN=")
+    })
+    expect(syncTokenLines).toEqual(["OBSIDIAN_AUTH_TOKEN=captured-token"])
+  })
+
   it("asks the config dir first, then the mode-specific inputs", async () => {
     const configDir = makeTargetDir()
     const scripted = createScriptedPrompts([
@@ -1228,6 +1276,31 @@ describe("runInit with a kept existing .env", () => {
     expect(scripted.logs).not.toContain("Generated MCP auth token (saved to .env).")
   })
 
+  it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const existingEnv = `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=https://vault.example.com\n`
+    writeFileSync(join(targetDir, ".env"), existingEnv)
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      ["PORT"], // change the host port
+      "9000",
+      false, // keep the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toContain(PORT_QUESTION)
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
+    expect(scripted.warnings).toEqual([])
+  })
+
   it("polls health and prints URLs on the PORT from the .env on disk", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
@@ -1430,6 +1503,34 @@ describe("runInit --vault-path flag in interactive mode", () => {
       "Any optional settings to change? (press enter to skip)",
     ])
   })
+
+  it("accepts a flag path without an .obsidian folder, asking nothing about it", async () => {
+    const plainDir = makeTempDir("vault-cli-plain-")
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "local",
+      targetDir,
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      { vaultPath: plainDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerDown,
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(scripted.asked).toEqual([
+      "How do you want to run Vault Cortex?",
+      "Where should I put the config files?",
+      "Any optional settings to change? (press enter to skip)",
+    ])
+    expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${plainDir}`])
+  })
 })
 
 describe("runInit remote encryption password", () => {
@@ -1570,6 +1671,35 @@ describe("runInit remote with a kept existing .env", () => {
     ])
     expect(recording.runParams).toEqual([])
     expect(scripted.prints).toEqual([])
+  })
+
+  it("gives no PUBLIC_URL warning for a picked port that was not written", async () => {
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const existingEnv =
+      "MCP_AUTH_TOKEN=existing\nOBSIDIAN_AUTH_TOKEN=sync-token\nVAULT_NAME=MyVault\nPUBLIC_URL=https://vault.example.com\n"
+    writeFileSync(join(targetDir, ".env"), existingEnv)
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      "https://vault.example.com", // public URL
+      "MyVault", // vault name
+      false, // don't generate a new token
+      false, // no end-to-end encryption
+      ["PORT"], // change the host port
+      "9000",
+      false, // keep the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked).toContain(PORT_QUESTION)
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
+    expect(scripted.warnings).toEqual([])
   })
 
   /** Captures a Sync token this run, then keeps an existing .env that has none, and starts. */
@@ -1851,6 +1981,35 @@ describe("runInit guided optional settings", () => {
     expect(envContent).not.toContain("MCP_AUTH_TOKEN=existing")
   })
 
+  it("warns when a port picked in the remote flow leaves the typed PUBLIC_URL as it was", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([
+      "https://vault.example.com", // public URL
+      "MyVault", // vault name
+      false, // don't generate the token now
+      false, // no end-to-end encryption
+      ["PORT"], // change the host port
+      "9000",
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=https://vault.example.com",
+      "INSTANCE_NAME=vault-cortex",
+      "PORT=9000",
+      "DEVICE_NAME=vault-cortex",
+    ])
+    expect(scripted.warnings).toEqual([
+      "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+    ])
+  })
+
   it("writes the chosen SYNC_MODE in the remote flow", async () => {
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
@@ -1998,10 +2157,6 @@ const dockerWithPorts = (params: {
 /** One container publishing every host port from 8000 to 65535, so no port from the default up is free. */
 const everyPortFromDefaultTaken = (): Array<readonly [number, string]> => {
   return Array.from({ length: 65535 - 8000 + 1 }, (_, offset) => [8000 + offset, "ranged"] as const)
-}
-
-const readEnvLines = (targetDir: string): string[] => {
-  return readFileSync(join(targetDir, ".env"), "utf8").split("\n")
 }
 
 const IDENTITY_KEYS = ["PUBLIC_URL", "INSTANCE_NAME", "PORT", "DEVICE_NAME"]
@@ -3127,6 +3282,78 @@ describe("runInit re-run keeps the instance identity", () => {
     ])
     expect(scripted.warnings).toEqual([
       "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+    ])
+  })
+
+  it("stays quiet when the chosen port is the one a re-run's localhost PUBLIC_URL names", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    // Without a PORT line the install runs on 8000, which PUBLIC_URL does not name.
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nINSTANCE_NAME=work\nPUBLIC_URL=http://localhost:9001\n`,
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      ["PORT"], // change the host port
+      "9001",
+      true, // overwrite the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerWithExisting(["vault-cortex", "work"]),
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:9001",
+      "INSTANCE_NAME=work",
+      "PORT=9001",
+    ])
+    expect(scripted.warnings).toEqual([])
+  })
+
+  it("warns when a re-run's localhost PUBLIC_URL names another port and the current port is picked again", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    // Without a PORT line the install runs on 8000, which PUBLIC_URL does not name.
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nINSTANCE_NAME=work\nPUBLIC_URL=http://localhost:9001\n`,
+    )
+    const scripted = createScriptedPrompts([
+      true, // re-run setup anyway
+      ["PORT"], // open the host port setting
+      "8000", // and keep the current port
+      true, // overwrite the existing file
+      false, // don't start now
+    ])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: vaultDir, dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: dockerWithExisting(["vault-cortex", "work"]),
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readIdentityLines(targetDir)).toEqual([
+      "PUBLIC_URL=http://localhost:9001",
+      "INSTANCE_NAME=work",
+      "PORT=8000",
+    ])
+    expect(scripted.warnings).toEqual([
+      "PUBLIC_URL (http://localhost:9001) names port 9001, but this install uses port 8000 — make sure it still reaches the server.",
     ])
   })
 

@@ -399,7 +399,7 @@ const askSettingValue = async (
  * - one multiselect chooser (enter with nothing picked = change nothing), then
  *   one prompt per picked setting;
  * - returns the chosen values keyed by var name, which the caller applies with
- *   applyOptionalSettings.
+ *   applyPickedSettings.
  */
 export const askOptionalSettings = async (
   params: {
@@ -411,8 +411,8 @@ export const askOptionalSettings = async (
   prompts: Prompts,
 ): Promise<Record<string, string>> => {
   const { mode, envContent, portsInUse } = params
-  // Hints, prompt seeding and the PUBLIC_URL derivation reason from the value
-  // that takes effect, so each one reads the parsed value, quotes removed.
+  // Hints, prompt defaults and the kept-value check use the value that takes
+  // effect, so each one reads the parsed value, quotes removed.
   const envValues = parseEnvValues(envContent)
   const offeredSettings = OPTIONAL_SETTINGS.filter(
     (setting) => !setting.remoteOnly || mode === "remote",

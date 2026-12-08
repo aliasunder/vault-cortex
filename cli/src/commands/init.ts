@@ -5,13 +5,7 @@ import { envFile, type EnvWriteStatus } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { generateToken } from "../adapters/token.js"
 import { validateVaultPath } from "../adapters/vault.js"
-import {
-  applyInstanceIdentity,
-  applyOptionalSettings,
-  describeStrandedCarriedPublicUrl,
-  describeStrandedPublicUrl,
-  withPublicUrlOverride,
-} from "../rules/env-edits.js"
+import { applyInstanceIdentity, applyPickedSettings } from "../rules/env-edits.js"
 import { buildLocalEnv, buildRemoteEnv } from "../rules/env-templates.js"
 import {
   detectMode,
@@ -123,6 +117,32 @@ const askVaultPath = async (prompts: Prompts): Promise<string> => {
   return validation.path
 }
 
+/**
+ * The vault path from --vault-path, or from the prompt when the flag is
+ * missing or unusable. Undefined when --yes got an unusable path: there is no
+ * prompt to fall back to, so the run stops on the reported error. runInit has
+ * already refused --yes without --vault-path.
+ */
+const resolveVaultPath = async (
+  flags: InitFlags,
+  prompts: Prompts,
+): Promise<string | undefined> => {
+  if (flags.vaultPath === undefined) return askVaultPath(prompts)
+  const validation = validateVaultPath(flags.vaultPath)
+
+  // A warn-level flag path (no .obsidian/) is accepted without the confirm a
+  // prompted path gets — passing the flag is already an explicit choice.
+  if (validation.kind !== "error") return validation.path
+  if (flags.yes) {
+    prompts.error(validation.message)
+    return undefined
+  }
+
+  // Reported before the prompt, or the flag would look silently ignored.
+  prompts.error(`--vault-path: ${validation.message}`)
+  return askVaultPath(prompts)
+}
+
 const askTargetDir = async (prompts: Prompts): Promise<string> => {
   return await prompts.text("Where should I put the config files?", {
     defaultValue: DEFAULT_TARGET_DIR,
@@ -207,7 +227,7 @@ const describeModeMismatch = (params: { targetDir: string; mode: Mode }): string
  * checks intent before any further questions are spent — re-running init over
  * a deployment is usually an accident, and settings changes belong to
  * `configure`. Declining (the default) backs out with pointers; accepting
- * continues, still protected by the per-file overwrite confirms at write time.
+ * continues, still protected by the overwrite confirm at write time.
  */
 const confirmReinitOverExistingEnv = async (
   targetDir: string,
@@ -218,8 +238,8 @@ const confirmReinitOverExistingEnv = async (
   const reinitAnyway = await prompts.confirm("Re-run setup for this directory anyway?", false)
 
   if (reinitAnyway) return true
-  // No outro here: declining still exits 0, and the runInit wrapper owns the
-  // closing outro (mirroring configure's declined-restart path).
+  // No outro here, because declining exits 0 and runInit prints the closing
+  // outro.
   prompts.log(
     `Nothing changed. To adjust settings instead: ${vaultCortexCommand("configure", targetDir)}`,
   )
@@ -228,21 +248,34 @@ const confirmReinitOverExistingEnv = async (
 
 const ENV_WRITE_VERBS: Readonly<Record<EnvWriteStatus, string>> = {
   created: "created",
-  unchanged: "unchanged (already up to date)",
   overwritten: "overwritten",
   kept: "kept existing file (new content NOT written)",
 }
 
-const reportEnvWrite = (
-  params: { targetDir: string; writeStatus: EnvWriteStatus },
+/**
+ * Writes this run's .env and reports what happened. Returns false when an
+ * existing .env was kept: this run's generated token was not saved, and the
+ * server reads only that file, so a client given the token would fail auth.
+ */
+const writeGeneratedEnv = async (
+  params: {
+    targetDir: string
+    envContent: string
+    publicUrlWarning: string | undefined
+    resolveConflict: () => Promise<boolean>
+  },
   prompts: Prompts,
-): void => {
-  prompts.log(`${params.targetDir}/.env — ${ENV_WRITE_VERBS[params.writeStatus]}`)
-}
+): Promise<boolean> => {
+  const { targetDir, envContent, publicUrlWarning, resolveConflict } = params
+  const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
+  prompts.log(`${targetDir}/.env — ${ENV_WRITE_VERBS[writeStatus]}`)
 
-/** Whether this run's .env landed on disk, carrying its generated token. */
-const isEnvWritten = (writeStatus: EnvWriteStatus): boolean => {
-  return writeStatus === "created" || writeStatus === "overwritten"
+  // The warning is about the text this run generated, so a kept .env gets none.
+  if (writeStatus === "kept") return false
+  prompts.log("Generated MCP auth token (saved to .env).")
+
+  if (publicUrlWarning) prompts.warn(publicUrlWarning)
+  return true
 }
 
 /**
@@ -295,37 +328,11 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
 // Local flow: resolve vault path → resolve target dir → generate token →
 // write .env → optionally start the container → print connect instructions.
 // Returns a process exit code.
-// eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts } = deps
+  const vaultPath = await resolveVaultPath(flags, prompts)
 
-  // Vault path comes from --vault-path when given and valid; interactive
-  // runs fall back to prompting on a bad flag, while --yes must fail hard
-  // because there is no prompt to fall back to.
-  const vaultPathResult =
-    flags.vaultPath === undefined ? undefined : validateVaultPath(flags.vaultPath)
-
-  if (flags.yes) {
-    if (!vaultPathResult || vaultPathResult.kind === "error") {
-      // runInit rejects --yes without --vault-path before calling this, so the
-      // fallback message is unreachable; it covers vaultPathResult's undefined type.
-      prompts.error(vaultPathResult?.message ?? "--yes requires --vault-path.")
-      return 1
-    }
-  }
-  // Interactive: surface a bad flag before falling back to the prompt —
-  // otherwise the flag appears silently ignored.
-  if (!flags.yes && vaultPathResult?.kind === "error") {
-    prompts.error(`--vault-path: ${vaultPathResult.message}`)
-  }
-
-  // A warn-level flag path (no .obsidian/) is accepted without the confirm a
-  // prompted path gets — passing the flag is already an explicit choice.
-  const vaultPath =
-    vaultPathResult && vaultPathResult.kind !== "error"
-      ? vaultPathResult.path
-      : await askVaultPath(prompts)
-
+  if (!vaultPath) return 1
   const requestedTargetDir =
     flags.dir ?? (flags.yes ? DEFAULT_TARGET_DIR : await askTargetDir(prompts))
   const targetDir = resolveTargetDir(requestedTargetDir)
@@ -350,6 +357,10 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (identityResult.kind === "exit") return 1
 
   const token = generateToken()
+  const identityEnv = applyInstanceIdentity(
+    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
+    identityResult.identity,
+  )
 
   // Guided optional settings: the chooser reads current values from the
   // generated defaults; enter with nothing picked keeps them all. --yes
@@ -358,52 +369,31 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   // user asked for a full re-run — the answers land in the regenerated file
   // when they overwrite at the conflict prompt (keeping it discards them,
   // which the write report states). In-place edits stay configure's job.
-  const templateEnvContent = buildLocalEnv({ mcpAuthToken: token, vaultPath })
-  const generatedEnvContent = applyInstanceIdentity(templateEnvContent, identityResult.identity)
-  const optionalOverrides = flags.yes
+  const pickedSettings: Record<string, string> = flags.yes
     ? {}
     : await askOptionalSettings(
         {
           mode: "local",
-          envContent: generatedEnvContent,
+          envContent: identityEnv.envContent,
           portsInUse: identityResult.portsInUse,
         },
         prompts,
       )
-  const appliedOverrides = withPublicUrlOverride({
-    overrides: optionalOverrides,
-    envContent: generatedEnvContent,
-  })
-  const envContent = applyOptionalSettings(generatedEnvContent, appliedOverrides)
-  // Both checks give the same warning, so it prints once. Only a local re-run
-  // carries its PUBLIC_URL, so the remote flow has no carried check.
-  const publicUrlWarning =
-    describeStrandedPublicUrl({
-      envContent: generatedEnvContent,
-      pickedOverrides: optionalOverrides,
-      appliedOverrides,
-    }) ?? describeStrandedCarriedPublicUrl(templateEnvContent, identityResult.identity)
+  const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
 
-  // Conflict policy: an identical existing .env is skipped silently; a
-  // differing one prompts (default keep). --yes never overwrites — a
-  // differing .env becomes an exit-1 below, leaving it untouched.
+  // Conflict policy: an existing .env prompts (default keep). --yes never
+  // overwrites — an existing .env becomes an exit-1 below, leaving it untouched.
   const resolveConflict = flags.yes ? keepExisting : confirmOverwrite(prompts)
-  const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
-  reportEnvWrite({ targetDir, writeStatus }, prompts)
+  const tokenWritten = await writeGeneratedEnv(
+    { targetDir, envContent, publicUrlWarning, resolveConflict },
+    prompts,
+  )
 
-  if (flags.yes && writeStatus === "kept") {
+  if (flags.yes && !tokenWritten) {
     prompts.error("The existing .env differs — refusing to overwrite in --yes mode.")
     return 1
   }
 
-  // When an existing .env was kept, this run's generated token was never
-  // saved — the connect message must point at the token (and PUBLIC_URL)
-  // actually on disk, or a pasted token fails auth with no hint why.
-  const tokenWritten = isEnvWritten(writeStatus)
-
-  if (tokenWritten) prompts.log("Generated MCP auth token (saved to .env).")
-  // Only a written .env carries the picked port, so a kept one needs no warning.
-  if (tokenWritten && publicUrlWarning) prompts.warn(publicUrlWarning)
   // The .env on disk decides what starts, with start's own checks: a kept
   // file may hold another name, port, vault folder or PUBLIC_URL than this run's.
   const deployment = resolveDeployment(targetDir, prompts)
@@ -464,10 +454,9 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
   // in the on-disk .env (a re-init over an existing deployment). Only show
   // the sign-in guidance when neither source has a token.
   const capturedToken = await offerSyncTokenCapture(prompts, fetchFn)
-  const existingEnvToken = readTargetObsidianToken(targetDir)
-  const hasSyncToken = Boolean(capturedToken ?? existingEnvToken)
+  const syncToken = capturedToken ?? readTargetObsidianToken(targetDir)
 
-  if (!hasSyncToken) {
+  if (!syncToken) {
     prompts.log(
       "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
@@ -480,47 +469,36 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     : undefined
 
   const token = generateToken()
+  const identityEnv = applyInstanceIdentity(
+    buildRemoteEnv({
+      mcpAuthToken: token,
+      publicUrl,
+      obsidianAuthToken: syncToken,
+      vaultName,
+      vaultPassword,
+    }),
+    identityResult.identity,
+  )
 
   // Guided optional settings, mirroring the local flow — remote also offers
   // SYNC_MODE. Remote init is always interactive (no --yes), and any existing
   // .env passed the re-init guard — a consented re-run gets the full setup,
   // chooser included (see the local flow's comment for the overwrite/keep
   // semantics).
-  const generatedEnvContent = applyInstanceIdentity(
-    buildRemoteEnv({
-      mcpAuthToken: token,
-      publicUrl,
-      obsidianAuthToken: capturedToken ?? existingEnvToken,
-      vaultName,
-      vaultPassword,
-    }),
-    identityResult.identity,
-  )
-  const optionalOverrides = await askOptionalSettings(
-    { mode: "remote", envContent: generatedEnvContent, portsInUse: identityResult.portsInUse },
+  const pickedSettings = await askOptionalSettings(
+    {
+      mode: "remote",
+      envContent: identityEnv.envContent,
+      portsInUse: identityResult.portsInUse,
+    },
     prompts,
   )
-  const appliedOverrides = withPublicUrlOverride({
-    overrides: optionalOverrides,
-    envContent: generatedEnvContent,
-  })
-  const envContent = applyOptionalSettings(generatedEnvContent, appliedOverrides)
-  const publicUrlWarning = describeStrandedPublicUrl({
-    envContent: generatedEnvContent,
-    pickedOverrides: optionalOverrides,
-    appliedOverrides,
-  })
-  const writeStatus = await envFile.write({ targetDir, envContent }, confirmOverwrite(prompts))
-  reportEnvWrite({ targetDir, writeStatus }, prompts)
+  const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
+  const tokenWritten = await writeGeneratedEnv(
+    { targetDir, envContent, publicUrlWarning, resolveConflict: confirmOverwrite(prompts) },
+    prompts,
+  )
 
-  // Same kept-.env handling as the local flow: the server only reads config
-  // from the .env on disk, so when an existing file was kept, this run's
-  // generated token was never saved (printing it would fail auth) and PORT
-  // may differ from the default.
-  const tokenWritten = isEnvWritten(writeStatus)
-
-  if (tokenWritten) prompts.log("Generated MCP auth token (saved to .env).")
-  if (tokenWritten && publicUrlWarning) prompts.warn(publicUrlWarning)
   if (capturedToken && !tokenWritten) {
     prompts.warn(
       `The Sync token from this sign-in wasn't saved, because ${targetDir}/.env was kept. To add it, run:\n` +
