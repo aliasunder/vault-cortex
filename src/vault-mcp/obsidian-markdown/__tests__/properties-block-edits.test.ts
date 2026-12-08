@@ -412,10 +412,16 @@ describe("mergePropertiesIntoBlock", () => {
       {
         label: "and keeps every digit of its whole numbers",
         blockLines:
-          "{id: 12345678901234567890, ids: [-98765432109876543210, 1.5, 0x1F], status: draft}\n",
+          "{id: &a 12345678901234567890, ids: [-98765432109876543210, 1.5, 0x1F, -0, 1e30], copy: *a, status: draft}\n",
         updates: { status: "done" },
         mergedLines:
-          "id: 12345678901234567890\nids:\n  - -98765432109876543210\n  - 1.5\n  - 31\nstatus: done\n",
+          "id: 12345678901234567890\nids:\n  - -98765432109876543210\n  - 1.5\n  - 31\n  - -0\n  - 1e+30\ncopy: 12345678901234567890\nstatus: done\n",
+      },
+      {
+        label: "and removes a property by the name a read gives its long number",
+        blockLines: "{12345678901234567890: a, status: draft}\n",
+        updates: { "12345678901234567000": null },
+        mergedLines: "status: draft\n",
       },
     ])("$label", ({ blockLines, updates, mergedLines }) => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)

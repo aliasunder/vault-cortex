@@ -1,6 +1,6 @@
 /** Edits to a properties block made in its own text. Only the properties an edit
- *  names change; every other line keeps its comments, number forms (`007`, `1.0`,
- *  a 20-digit ID) and formatting, which a block dumped from parsed values loses.
+ *  names change; every other line keeps its comments, number forms (`007`, `1.0`)
+ *  and formatting, which a block written again from its values loses.
  *
  *  - A block text is a text value written with `|` or `>`. "The block" alone is
  *    the properties block.
@@ -361,6 +361,34 @@ const findEditThatReadsBack = (params: {
   return undefined
 }
 
+/** Matches a whole number as YAML writes it, in decimal, octal or hexadecimal. */
+const WHOLE_NUMBER = /^(?:[-+]?\d+|0o[0-7]+|0x[\da-fA-F]+)$/
+
+/**
+ * The block's properties, with a BigInt for each value that a number would round,
+ * such as a 20-digit ID. Property names stay as every read gives them, because an
+ * update finds its property by that name.
+ */
+const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
+  const reading = readPropertiesBlock(blockLines)
+
+  if (reading.status !== "properties") throw reading.error
+  const { document } = reading
+  visit(document, {
+    Node: (position, node) => {
+      if (position === "key") return visit.SKIP
+      if (!isScalar(node) || typeof node.value !== "number" || !node.source) return undefined
+      const isRounded = !Number.isSafeInteger(node.value) && WHOLE_NUMBER.test(node.source)
+
+      if (isRounded) node.value = BigInt(node.source)
+      return undefined
+    },
+  })
+
+  // toJS() gives null for a block that holds no properties
+  return Object.fromEntries(Object.entries(document.toJS() ?? {}))
+}
+
 /**
  * Merges `updates` into the block in the text before a note's body, as
  * `splitNoteKeepingBlock` returns it, and returns that text for
@@ -432,13 +460,8 @@ export const mergePropertiesIntoBlock = (params: {
     if (map) map.items = map.items.filter((pair) => !isRemoved(pair))
 
     assertNoExplicitTag(document)
-
-    // From a number, a 20-digit ID would be written rounded
-    const exactReading = readPropertiesBlock(blockLines, { intAsBigInt: true })
-
-    if (exactReading.status !== "properties") throw exactReading.error
     return serializePropertiesBlock(
-      mergeFrontmatter(exactReading.data, Object.fromEntries(changes)),
+      mergeFrontmatter(readDataWithAllDigits(blockLines), Object.fromEntries(changes)),
     )
   }
 
