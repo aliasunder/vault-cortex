@@ -3329,6 +3329,26 @@ describe("moveNote — guards", () => {
     expect(clearStaleTrashEntry).toHaveBeenCalledWith(".trash/Foo.md")
   })
 
+  it("keeps an edit the renamed note gets during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    // The self-link makes the rename save the note's text again
+    await writeFixture("Foo.md", "Self [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    // On a Docker Desktop mount, another program's save at the new spelling can
+    // land in the parked note
+    stubRenameWait(() => writeFixture(".trash/Foo.md", "Self [[Foo]], edited.\n"))
+
+    const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
+
+    expect(await readNote("foo.md")).toBe("Self [[foo]], edited.\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 1,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
   it("keeps an edit a linking note gets during the wait of a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")

@@ -1084,7 +1084,10 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
 /** Gives the moved note or file its new letter case, then saves a note's own
  *  rewritten links over it. The old name is gone when this returns. */
 const commitLetterCaseRename = async (
-  params: CommitParams & Pick<MoveParams, "syncClient" | "clearStaleTrashEntry">,
+  params: CommitParams &
+    Pick<MoveParams, "syncClient" | "clearStaleTrashEntry"> & {
+      rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
+    },
   logger: Logger,
 ): Promise<void> => {
   const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
@@ -1111,10 +1114,13 @@ const commitLetterCaseRename = async (
 
   if (moved.kind === "file" || moved.linksRewritten === 0) return
 
-  // The text planned before the wait is still current, because the note was in
-  // .trash/ meanwhile, where no other writer looks for it
+  // The note is read again, because the planned text can be old by now. Another
+  // program can save the note before it is parked, and on a Docker Desktop mount
+  // a save at the new spelling can reach the parked note (letter-case-renamer.ts).
   try {
-    await atomicWriteFile({ filePath: newFullPath, content: moved.content }, logger)
+    const rewrite = params.rewriteMovedNote(await readFile(newFullPath, "utf8"))
+
+    if (rewrite) await atomicWriteFile({ filePath: newFullPath, content: rewrite.content }, logger)
   } catch (error) {
     logger.error("note move failed while rewriting the renamed note's links", {
       from: oldPath,
@@ -1645,16 +1651,20 @@ const moveNoteOrFile = async (
 
         // ── Preflight: read every file and compute its rewrite, mutating nothing. ──
 
+        const rewriteMovedNote = (rawContent: string): ReturnType<typeof rewriteNoteContent> => {
+          return rewriteNoteContent(
+            rawContent,
+            rewriteLinkForSource({ before: listedOldPath, after: newPath }),
+          )
+        }
+
         // Rewrite the moved note's self-links and source-relative links so they still
         // resolve from the new folder. A read failure aborts before any write.
         // A moved file is never decoded, so its content is not planned.
         const planMovedNote = async (): Promise<MovedContent> => {
           try {
             const rawContent = await readFile(oldFullPath, "utf8")
-            const rewrite = rewriteNoteContent(
-              rawContent,
-              rewriteLinkForSource({ before: listedOldPath, after: newPath }),
-            )
+            const rewrite = rewriteMovedNote(rawContent)
             return {
               kind: "note",
               content: rewrite?.content ?? rawContent,
@@ -1709,7 +1719,7 @@ const moveNoteOrFile = async (
         if (isLetterCaseRename) {
           const { syncClient, clearStaleTrashEntry } = params
           await commitLetterCaseRename(
-            { ...commitParams, syncClient, clearStaleTrashEntry },
+            { ...commitParams, syncClient, clearStaleTrashEntry, rewriteMovedNote },
             logger,
           )
         } else {
