@@ -117,15 +117,16 @@ A module's folder is decided by **what it depends on**, not just its topic:
   but its text nodes and its linearized output are markdown, and it's the same
   pure parser layer — Obsidian format parsers belong here regardless of whether
   the format is markdown, JSON, or YAML.
-  - **Line walks:** `lines.ts` is the single home of the
+  - **Fences and comments:** `lines.ts` is the single home of the
     [CommonMark §4.5](https://spec.commonmark.org/0.31.2/#fenced-code-blocks)
-    fence state machine and of the `%%` comment rule.
+    fence state machine and of the `%%` comment rule for every reader that
+    walks a note line by line.
     - Code that reads headings, tasks or memory entries calls `findLineKinds`
       or `advanceLineState`.
     - Code that reads links calls `classifyLines`, which tracks fences only,
-      because Obsidian also stores the links inside comments.
-    - Two readers find comments on their own: body tags in
-      `obsidian-remark-parser.ts`, and embedding text in `plaintext.ts`.
+      because Obsidian also stores links inside comments.
+    - Body tags (`obsidian-remark-parser.ts`) and embedding text
+      (`plaintext.ts`) are not line walks and find comments on their own.
   - **PDF engine exception:** `pdf-engine.ts` is the one module in this folder
     with side effects: it resolves `pdfjs-dist` paths from disk and sets the
     pdfjs build unpdf uses for the whole process. It stays here as the
