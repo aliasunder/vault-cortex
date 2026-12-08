@@ -859,7 +859,7 @@ curl https://mcp.example.com/healthz
 
 ### Refuse clients that skip the CDN (Optional)
 
-With a proxied Cloudflare record in front of the custom domain, the gateway still answers a client that connects to it directly. While it does, you cannot safely set `TRUST_FORWARDED_HOPS=2`, the value that gives OAuth rate limits and request logs each visitor's own address. To make Cloudflare the only way in, give it a client certificate and have the gateway require one (mutual TLS).
+With a proxied Cloudflare record in front of the custom domain, the gateway still answers a client that connects to it directly. While it does, an instance behind a locked tunnel ([Port 8000 Hardening](#port-8000-hardening-optional)) cannot safely use `TRUST_FORWARDED_HOPS=2`, the value that gives OAuth rate limits and request logs each visitor's own address. To make Cloudflare the only way in, give it a client certificate and have the gateway require one (mutual TLS).
 
 Before you start:
 
@@ -925,7 +925,7 @@ While the gateway requires the certificate:
 
 - **`npm run build` fails with `Property 'McpAuthToken' does not exist`** — `sst-env.d.ts` hasn't been generated. Create `~/.config/vault-cortex/.env` (one-time setup step 2), then run `npm run deploy` once for your stage.
 - **Every request gets `403`, `<apiUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check both places that can refuse it:
-  - **The tunnel:** look in Zero Trust for an expired service token. Replace it with steps 5–7 of [Port 8000 Hardening](#port-8000-hardening-optional), then redeploy the gateway (`npm run deploy` or a CI deploy) so that it sends the new token.
+  - **The tunnel:** look in Zero Trust for an expired service token. To replace it, create and store a new one (step 5 of [Port 8000 Hardening](#port-8000-hardening-optional)) and choose it in the existing application's policy. Then redeploy the gateway (`npm run deploy` or a CI deploy) so that it sends the new token.
   - **The custom domain, if it requires a client certificate:** make the checks in step 5 of [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).
 - **Every MCP request gets `403` while `<apiUrl>/healthz` answers** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <apiUrl>/mcp`.
   - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda derives its value at `sst deploy` (the `PUBLIC_URL` env var, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
