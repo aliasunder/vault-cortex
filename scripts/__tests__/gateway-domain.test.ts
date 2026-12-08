@@ -86,14 +86,18 @@ describe("resolveGatewayDomain", () => {
   ])(
     "reads DISABLE_EXECUTE_API_ENDPOINT=$disableExecuteApiEndpointSetting as $closesDefaultHostname",
     ({ disableExecuteApiEndpointSetting, closesDefaultHostname }) => {
-      const gatewayDomain = resolveGatewayDomain({
-        customDomain: "mcp.example.com",
-        customDomainCertArn: CERT_ARN,
-        customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpointSetting,
+      expect(
+        resolveGatewayDomain({
+          customDomain: "mcp.example.com",
+          customDomainCertArn: CERT_ARN,
+          customDomainTruststoreUri: undefined,
+          disableExecuteApiEndpointSetting,
+        }),
+      ).toEqual({
+        domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+        disableExecuteApiEndpoint: closesDefaultHostname,
+        mutualTlsAuthentication: undefined,
       })
-
-      expect(gatewayDomain.disableExecuteApiEndpoint).toBe(closesDefaultHostname)
     },
   )
 
@@ -152,27 +156,66 @@ describe("resolveGatewayDomain", () => {
     },
   )
 
-  // sst.config.ts cannot be imported into a test, so its use of the result is
-  // pinned as source: without these lines the settings pass every test above and
-  // the gateway still accepts any client. The call must also come before the
-  // first resource, so a refusal changes nothing.
-  it("is applied by sst.config.ts, before any resource", () => {
-    const sstConfigSource = readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
+  it("refuses a truststore when the custom domain is unset too", () => {
+    expect(() => {
+      resolveGatewayDomain({
+        customDomain: undefined,
+        customDomainCertArn: undefined,
+        customDomainTruststoreUri: TRUSTSTORE_URI,
+        disableExecuteApiEndpointSetting: undefined,
+      })
+    }).toThrow(
+      new Error(
+        "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — the default execute-api hostname would still accept clients without a certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI as well.",
+      ),
+    )
+  })
+})
 
-    const truststoreArgument =
-      'customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),'
-    const apiTransform =
-      "api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },"
-    const domainNameTransform =
-      "domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },"
-    const firstResource = "new sst."
+// sst.config.ts cannot be imported into a test, so its use of
+// resolveGatewayDomain is pinned as source. Whole lines are compared, so a
+// commented-out line fails.
+describe("resolveGatewayDomain in sst.config.ts", () => {
+  const sstConfigLines = readFileSync(new URL("../../sst.config.ts", import.meta.url), "utf8")
+    .split("\n")
+    .map((line) => line.trim())
 
-    expect(sstConfigSource).toContain(truststoreArgument)
-    expect(sstConfigSource).toContain("domain: gatewayDomain.domain,")
-    expect(sstConfigSource).toContain(apiTransform)
-    expect(sstConfigSource).toContain(domainNameTransform)
-    expect(sstConfigSource.indexOf(truststoreArgument)).toBeLessThan(
-      sstConfigSource.indexOf(firstResource),
+  it("receives each deploy setting from its own variable", () => {
+    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
+
+    expect(sstConfigLines).toContain('const customDomain = env("CUSTOM_DOMAIN").asString()')
+    expect(sstConfigLines).toContain(
+      'const customDomainCertArn = env("CUSTOM_DOMAIN_CERT_ARN").asString()',
+    )
+    expect(sstConfigLines.slice(callStart, callStart + 6)).toEqual([
+      "const gatewayDomain = resolveGatewayDomain({",
+      "customDomain,",
+      "customDomainCertArn,",
+      'customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),',
+      'disableExecuteApiEndpointSetting: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),',
+      "})",
+    ])
+  })
+
+  it("runs before any resource, so a refusal changes nothing", () => {
+    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
+    const firstResource = sstConfigLines.findIndex((line) => {
+      return line.includes("new sst.") || line.includes("new aws.")
+    })
+
+    expect(callStart).toBeGreaterThan(-1)
+    expect(callStart).toBeLessThan(firstResource)
+  })
+
+  // Without these lines the settings pass every test above and the gateway
+  // still accepts any client.
+  it("sets the gateway's domain, default hostname and certificate requirement", () => {
+    expect(sstConfigLines).toContain("domain: gatewayDomain.domain,")
+    expect(sstConfigLines).toContain(
+      "api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },",
+    )
+    expect(sstConfigLines).toContain(
+      "domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },",
     )
   })
 })
