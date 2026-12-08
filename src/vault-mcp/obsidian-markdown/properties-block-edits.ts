@@ -367,7 +367,9 @@ const WHOLE_NUMBER = /^(?:[-+]?\d+|0o[0-7]+|0x[\da-fA-F]+)$/
 /**
  * The block's properties, with a BigInt for each value that a number would round,
  * such as a 20-digit ID. Property names stay as every read gives them, because an
- * update finds its property by that name.
+ * update finds its property by that name. Two values stay numbers:
+ * - one with an anchor, because an alias of it can be a name (`*a : 1`);
+ * - one of over 308 digits, which no ID has and which is slow to print.
  */
 const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
   const reading = readPropertiesBlock(blockLines)
@@ -380,7 +382,10 @@ const readDataWithAllDigits = (blockLines: string): Record<string, unknown> => {
       if (!isScalar(node) || typeof node.value !== "number" || !node.source) return undefined
       const isRounded = !Number.isSafeInteger(node.value) && WHOLE_NUMBER.test(node.source)
 
-      if (isRounded) node.value = BigInt(node.source)
+      // A number of over 308 digits reads as infinity
+      const staysNumber = Boolean(node.anchor) || !Number.isFinite(node.value)
+
+      if (isRounded && !staysNumber) node.value = BigInt(node.source)
       return undefined
     },
   })
