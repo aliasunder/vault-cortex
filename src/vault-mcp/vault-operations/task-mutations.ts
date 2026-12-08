@@ -383,9 +383,13 @@ const readListItemPrefix = (line: string): string => {
   return prefixMatch[0]
 }
 
+const countQuoteMarkers = (line: string): number => readListItemPrefix(line).split(">").length - 1
+
 /** Prefix for a new checklist item under a task: the first existing child's
  *  prefix, or the parent's prefix + 2 spaces. Carrying the prefix rather than
- *  a space count keeps a quoted card's children inside the blockquote. */
+ *  a space count keeps a quoted card's children inside the blockquote. A child
+ *  in a quote of its own (`  > text`) is passed over, because its prefix would
+ *  put the new item in that quote, where it is not the task's child. */
 const subtaskIndentUnder = ({
   lines,
   parentLineIndex,
@@ -393,21 +397,20 @@ const subtaskIndentUnder = ({
   lines: readonly string[]
   parentLineIndex: number
 }): string => {
-  const blockEnd = findTaskBlockEnd(lines, parentLineIndex)
-  // A blank line can sit between the parent and its first child, so the child
-  // is the block's first non-blank line.
-  const firstChild = lines
-    .slice(parentLineIndex + 1, blockEnd)
-    .find((blockLine) => blockLine.trim() !== "")
-
-  if (firstChild) return readListItemPrefix(firstChild)
-
   const parentLine = lines[parentLineIndex]
 
   if (!parentLine) {
     throw new Error(`parent line index ${parentLineIndex} out of bounds`)
   }
-  return `${readListItemPrefix(parentLine)}  `
+
+  const blockEnd = findTaskBlockEnd(lines, parentLineIndex)
+  const parentQuoteDepth = countQuoteMarkers(parentLine)
+  // A blank line can sit between the parent and its first child.
+  const firstChild = lines.slice(parentLineIndex + 1, blockEnd).find((blockLine) => {
+    return blockLine.trim() !== "" && countQuoteMarkers(blockLine) === parentQuoteDepth
+  })
+
+  return firstChild ? readListItemPrefix(firstChild) : `${readListItemPrefix(parentLine)}  `
 }
 
 /** Skips past a `**Complete**` marker when present — inserting above it

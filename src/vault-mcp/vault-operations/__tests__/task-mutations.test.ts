@@ -3386,6 +3386,58 @@ kanban-plugin: board
 ## Done
 `)
     })
+
+    it("writes an added checklist item below a quote under the card, not inside it", async () => {
+      const vault = await createVault()
+      await writeTestNote(
+        vault,
+        "notes.md",
+        "- [ ] Card ^card\n  > [!note] Why\n  > Because\n- [ ] Next ^next\n",
+      )
+
+      const result = await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          blockId: "card",
+          addSubtasks: ["Stage 1"],
+        },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "notes.md",
+        line: 1,
+        description: "Card",
+        block_id: "card",
+        subtasks: [{ line: 4, description: "Stage 1" }],
+        changes: ["subtasks: 0 → 1"],
+      })
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        "- [ ] Card ^card\n  > [!note] Why\n  > Because\n  - [ ] Stage 1\n- [ ] Next ^next\n",
+      )
+    })
+
+    it("indents an added checklist item like the card's first child outside a quote", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "notes.md", "- [ ] Card ^card\n    > Quote\n    - [ ] Stage 1\n")
+
+      await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          blockId: "card",
+          addSubtasks: ["Stage 2"],
+        },
+        logger,
+      )
+
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        "- [ ] Card ^card\n    > Quote\n    - [ ] Stage 1\n    - [ ] Stage 2\n",
+      )
+    })
   })
 
   // ── position param ──────────────────────────────────────────────
