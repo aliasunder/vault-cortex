@@ -113,6 +113,8 @@ type GateRun = {
   setuidgidCalls: string[]
   /** The active store's state.db, for reading what the script wrote. */
   activeStateDbPath: string
+  /** The directory the script publishes the services' variables to. */
+  containerEnvironmentDir: string
 }
 
 type GateRunOptions = {
@@ -275,7 +277,9 @@ const runGateScript = (options: GateRunOptions): GateRun => {
   const xdgConfigDir = join(tempDir, "persist", "config")
   const configDir = options.xdgConfigHome ? xdgConfigDir : legacyConfigDir
   const syncStateDir = join(configDir, "obsidian-headless", "sync", "vault-id")
+  const containerEnvironmentDir = join(tempDir, "container-environment")
   mkdirSync(stubBinDir)
+  mkdirSync(containerEnvironmentDir)
   mkdirSync(legacyConfigDir, { recursive: true })
   mkdirSync(xdgConfigDir, { recursive: true })
   if (options.vaultExists ?? true) {
@@ -378,6 +382,7 @@ const runGateScript = (options: GateRunOptions): GateRun => {
       OB_SYNC_OUTCOMES: outcomesPath,
       OB_SYNC_CONFIG_JSON: syncConfigJsonPath,
       SETUIDGID_CALL_LOG: setuidgidCallLogPath,
+      CONTAINER_ENVIRONMENT_DIR: containerEnvironmentDir,
       ...(options.setupMode ? { SETUP_MODE: "1" } : {}),
       ...(options.vaultName === undefined ? {} : { VAULT_NAME: options.vaultName }),
       ...(options.memoryDir === undefined ? {} : { MEMORY_DIR: options.memoryDir }),
@@ -407,6 +412,7 @@ const runGateScript = (options: GateRunOptions): GateRun => {
     obCalls,
     setuidgidCalls: readLoggedCalls(setuidgidCallLogPath),
     activeStateDbPath,
+    containerEnvironmentDir,
   }
 }
 
@@ -475,6 +481,27 @@ describe("init-first-sync gate script", () => {
     expect(run.syncCalls).toBe(1)
     expect(run.stdout).toBe(attemptLine(1) + SYNC_COMPLETE)
   })
+
+  it.each([
+    { label: "in the home folder", xdgConfigHome: false },
+    { label: "in the single volume", xdgConfigHome: true },
+  ])(
+    "publishes the active Sync store $label to the services, not an earlier one",
+    ({ xdgConfigHome }) => {
+      const run = runGateScript({
+        syncOutcomes: [0],
+        xdgConfigHome,
+        vaultFiles: ["note.md"],
+        knownSyncFiles: 1,
+        secondStoreSyncFiles: 1,
+      })
+
+      expect(run.status).toBe(0)
+      expect(readFileSync(join(run.containerEnvironmentDir, "SYNC_STATE_DB_PATH"), "utf8")).toBe(
+        run.activeStateDbPath,
+      )
+    },
+  )
 
   it("retries and succeeds when a later attempt completes", () => {
     const run = runGateScript({ syncOutcomes: [1, 0], vaultName: "Test" })

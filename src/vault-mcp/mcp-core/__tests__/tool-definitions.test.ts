@@ -3396,7 +3396,8 @@ describe("vault_move_note handler", () => {
     const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
-    const search = stubSearchIndex({ getBacklinks })
+    const deleteTrashEntry = vi.fn()
+    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
     // Windows mode and pruning are both off by default, so the test turns
     // them on to see the handler pass each setting through
     const moveCall = registerWithConfig(
@@ -3431,6 +3432,8 @@ describe("vault_move_note handler", () => {
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        syncClient: { kind: "unknown" },
+        clearStaleTrashEntry: deleteTrashEntry,
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -3458,11 +3461,12 @@ describe("vault_move_file handler", () => {
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
-    const search = stubSearchIndex({ getBacklinks })
-    // Windows mode and pruning are both off by default, so the test turns
-    // them on to see the handler pass each setting through
+    const deleteTrashEntry = vi.fn()
+    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    // Windows mode, the container's Sync client and pruning are all off by
+    // default, so the test turns them on to see the handler pass each through
     const moveCall = registerWithConfig(
-      { WINDOWS_MODE: "true" },
+      { WINDOWS_MODE: "true", OBSIDIAN_SYNC: "true", SYNC_STATE_DB_PATH: "/sync/state.db" },
       { vaultPath: tempVault, search },
     ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
 
@@ -3493,6 +3497,8 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
+        clearStaleTrashEntry: deleteTrashEntry,
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare

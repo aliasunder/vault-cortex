@@ -190,6 +190,10 @@ export type VaultConfig = Readonly<{
   /** True when this is a `:remote` deploy with Obsidian Sync. Set by
    *  `ENV OBSIDIAN_SYNC=true` baked into the `:remote` Docker target. */
   obsidianSyncEnabled: boolean
+  /** The SQLite file where the `:remote` image's Sync client lists the files it
+   *  holds, undefined on the local image. init-first-sync sets
+   *  SYNC_STATE_DB_PATH at boot; it is not a setting for users. */
+  syncStateDbPath: string | undefined
   /** Days a note or file this server moved to `.trash/` is kept before the retention
    *  sweep removes it; null (TRASH_RETENTION_DAYS=none) keeps entries
    *  forever. Only entries the server itself trashed under the `system`
@@ -319,6 +323,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   }
 
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
+  const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
 
   return Object.freeze({
     memoryEnabled,
@@ -341,5 +346,6 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     maxPdfRenderPages,
     trashRetentionDays,
     obsidianSyncEnabled,
+    syncStateDbPath,
   })
 }

@@ -1049,7 +1049,7 @@ const claimTrashTarget = async (targetPath: string): Promise<boolean> => {
  *    `clearStaleTrashEntry` drops any earlier row at the landed path, so the
  *    sweep never deletes the new trash entry. A caller that passes neither
  *    leaves such a row in place. */
-const moveToTrash = async (
+export const moveToTrash = async (
   params: {
     vaultPath: string
     relativePath: string

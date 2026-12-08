@@ -68,6 +68,8 @@ port.on("message", async () => {
       allAssetPaths: isCanvas ? [backlinkingFile.path] : [],
       pruneEmptyFolders: false,
       windowsBindMount: false,
+      syncClient: { kind: "unknown" },
+      clearStaleTrashEntry: () => {},
     },
     logger,
   )
