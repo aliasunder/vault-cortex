@@ -52,6 +52,12 @@ export type VectorSettings = Pick<EmbedderSettings, "model" | "dimensions" | "pa
  *  thousands of tokens, and memory use grows with the square of that count. */
 const MAX_INPUT_TOKENS = 512
 
+/** How long a query waits for a model that is still loading before its search answers by keyword.
+ *  - A model already on disk loads within it: the default one takes about a second.
+ *  - A first download can take minutes, and a client or gateway gives up on a search long before
+ *    that (API Gateway after 30 seconds). */
+const QUERY_MODEL_WAIT_MS = 5_000
+
 /** SHA-256 content hash — used to skip re-embedding unchanged chunks. */
 export const contentHash = (text: string): string => createHash("sha256").update(text).digest("hex")
 
@@ -184,7 +190,23 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
     return vectorData
   }
 
-  const embedQuery = (query: string): Promise<Float32Array> => {
+  /** Throws when the model is still loading after QUERY_MODEL_WAIT_MS. The load goes on, so a later
+   *  query can use the model. */
+  const waitForModelWithinLimit = async (): Promise<void> => {
+    const { promise: deadlinePassed, reject: rejectAtDeadline } = Promise.withResolvers<never>()
+    const deadline = setTimeout(() => {
+      rejectAtDeadline(new Error(`embedding model ${model} is still loading`))
+    }, QUERY_MODEL_WAIT_MS).unref()
+
+    try {
+      await Promise.race([getModel(), deadlinePassed])
+    } finally {
+      clearTimeout(deadline)
+    }
+  }
+
+  const embedQuery = async (query: string): Promise<Float32Array> => {
+    await waitForModelWithinLimit()
     return computeVectors([joinPrefix(queryPrefix, query)])
   }
 

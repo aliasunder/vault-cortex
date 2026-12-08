@@ -172,6 +172,64 @@ describe("createEmbedder", () => {
     })
   })
 
+  describe("a model that is still downloading", () => {
+    /** Holds the download of the weights until the test finishes it. */
+    const startDownload = () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      const download = Promise.withResolvers<typeof library.model>()
+      library.loadWeights.mockReturnValueOnce(download.promise)
+      return { finishDownload: () => download.resolve(library.model) }
+    }
+
+    it("gives up on a query after 5 seconds and serves a later one from the same load", async () => {
+      const { finishDownload } = startDownload()
+      const embedder = createEmbedder(E5_SETTINGS, logger)
+      const onSettled = vi.fn()
+      const query = embedder.embedQuery("garden water")
+      const refusal = expect(query.finally(onSettled)).rejects.toThrow(
+        new Error("embedding model example/e5-model is still loading"),
+      )
+
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(onSettled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      await refusal
+
+      finishDownload()
+      expect(await embedder.embedQuery("garden water")).toEqual(new Float32Array(384).fill(0.1))
+      expect(library.loadWeights).toHaveBeenCalledTimes(1)
+    })
+
+    it("keeps a passage waiting until the download ends", async () => {
+      const { finishDownload } = startDownload()
+      const embedder = createEmbedder(E5_SETTINGS, logger)
+      const passage = embedder.embedPassage("Water the garden.")
+
+      await vi.advanceTimersByTimeAsync(600_000)
+      finishDownload()
+
+      expect(await passage).toEqual(new Float32Array(384).fill(0.1))
+    })
+
+    it("leaves no timer running once a query has its model", async () => {
+      const { finishDownload } = startDownload()
+      const embedder = createEmbedder(E5_SETTINGS, logger)
+      const query = embedder.embedQuery("garden water")
+      const timersWhileLoading = vi.getTimerCount()
+      finishDownload()
+
+      await query
+
+      expect({ timersWhileLoading, timersAfter: vi.getTimerCount() }).toEqual({
+        timersWhileLoading: 1,
+        timersAfter: 0,
+      })
+    })
+  })
+
   describe("text sent to the model", () => {
     it("adds the query prefix to a query and cuts it at 512 tokens", async () => {
       const embedder = createEmbedder(E5_SETTINGS, logger)
