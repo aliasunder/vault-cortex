@@ -230,8 +230,8 @@ docker compose pull && docker compose up -d
 
 ## Restart
 
-A restart re-runs the server's startup: it recreates the memory template
-files if the memory folder is missing (skipped when `MEMORY_ENABLED=false` or
+A restart runs the server's startup again: the server recreates the memory
+template files if the memory folder is missing (skipped when `MEMORY_ENABLED=false` or
 `READONLY_MODE=true`) and rebuilds the search index, including notes changed
 while it started. The command is the same for both setup methods:
 
@@ -416,9 +416,8 @@ To restore a trashed note or file, move it out of `.trash` by hand.
 Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
 there is nothing to set up; a change in Obsidian applies on the next call. When
 **New file location** is empty, the server uses Obsidian's **Default location
-for new notes**, and daily notes kept there or in the vault root are not
-protected by default ([Data Integrity](../../README.md#data-integrity) says
-why).
+for new notes**. Daily notes kept there or in the vault root are not protected
+by default ([Data Integrity](../../README.md#data-integrity) says why).
 
 If you use the Periodic Notes plugin, whose settings `daily-notes.json`
 doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
@@ -426,8 +425,9 @@ for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
 such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
 wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
 `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized formats (`L`–`LLLL`,
-`LT`, `LTS`) are unsupported: `vault_get_daily_note` returns an error, so
-change the format in Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
+`LT`, `LTS`) are unsupported; a format that uses one makes
+`vault_get_daily_note` return an error, so change the format in Obsidian or
+set `DAILY_NOTES_FORMAT` to one without them.
 
 ## Configuration
 

@@ -280,11 +280,11 @@ requests/month for 12 months — effectively free for personal use.
 Create an HTTP API in API Gateway with a route that proxies to
 `http://<your-server-ip>:8000/{proxy+}`. Set `PUBLIC_URL` to the API Gateway
 URL in `.env`, and leave `TRUST_PROXY_HOPS` and `TRUST_FORWARDED_HOPS` at
-their default of `0` while port 8000 is reachable from the internet: anyone
-reaching the port directly could write the forwarding headers and pick their
-own OAuth rate-limit budget, so until the gateway is the only way in, every
-visitor shares one budget and one client's burst of sign-ins can block
-another's for a minute. The project's
+their default of `0` while port 8000 is reachable from the internet, because
+anyone reaching the port directly could write a `Forwarded` or
+`X-Forwarded-For` header and pick their own OAuth rate-limit budget. Until
+the gateway is the only way in, every visitor shares one budget, so one
+client's burst of sign-ins can block another's for a minute. The project's
 [full cloud deployment](../../DEPLOY.md) closes port 8000 behind a locked
 tunnel, then sets `TRUST_FORWARDED_HOPS=1` and adds a Lambda authorizer as
 an extra auth layer.
@@ -465,9 +465,9 @@ and unchanged notes are not re-embedded.
 
 ## Restart
 
-A restart runs a catch-up sync, then the server's startup: it recreates the
-memory template files if the memory folder is missing (skipped when
-`MEMORY_ENABLED=false` or `READONLY_MODE=true`) and rebuilds the search
+A restart runs a catch-up sync, then the server's startup: the server
+recreates the memory template files if the memory folder is missing (skipped
+when `MEMORY_ENABLED=false` or `READONLY_MODE=true`) and rebuilds the search
 index, including notes changed while it started. The command is the same for
 every setup method:
 
@@ -716,24 +716,22 @@ which reaches the server only when settings sync is on at both ends:
   `core-plugin-data,community-plugin-data,app`: the Daily notes options
   (Obsidian's **Core plugin settings**), community plugin settings such as
   the Tasks plugin's format (**Installed community plugins**), and the
-  new-note location (**Main settings**). It takes any of Obsidian's settings
-  categories (`app`, `appearance`, `appearance-data`, `hotkey`,
-  `core-plugin`, `core-plugin-data`, `community-plugin`,
-  `community-plugin-data`), comma-separated; `SYNC_CONFIGS=none` syncs none.
+  new-note location (**Main settings**); the
+  [Configuration](#configuration) row lists the other categories.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
   per device; Obsidian pushes only the categories you turn on there.
 
-The server reads three of the synced files (`daily-notes.json`, the Tasks
-plugin's settings and `app.json`) and no tool reads `.obsidian/`, so a
-community plugin's API keys sit unread on the server. A change in Obsidian
-applies on the next call once it syncs, with no restart.
+The server itself opens only three of the synced files (`daily-notes.json`,
+the Tasks plugin's settings and `app.json`), and no tool can read
+`.obsidian/`, so a community plugin's API keys sit unread on the server. A
+change in Obsidian applies on the next call once it syncs, with no restart.
 
 Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
 `YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
-**Default location for new notes** once **Main settings** has synced (the
-vault root before), and daily notes kept there or in the vault root are not
-protected by default ([Data Integrity](../../README.md#data-integrity) says
-why).
+**Default location for new notes**, read once **Main settings** has synced
+and the vault root until then. Daily notes kept there or in the vault root
+are not protected by default
+([Data Integrity](../../README.md#data-integrity) says why).
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
 settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
@@ -741,9 +739,9 @@ settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
 date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
 `.env`; a set value wins over `daily-notes.json`. Ordinals (`Do`, `Mo`,
 `DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized
-formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported: `vault_get_daily_note`
-returns an error, so change the format in Obsidian or set
-`DAILY_NOTES_FORMAT` to one without them.
+formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
+makes `vault_get_daily_note` return an error, so change the format in
+Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
 ## Configuration
 
@@ -773,7 +771,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR`               | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                                     | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                                     | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` hasn't reached the server                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server (see [Daily notes](#daily-notes)); `none` disables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SYNC_CONFIGS`              | `core-plugin-data,community-plugin-data,app`                | Obsidian settings categories synced to the server, comma-separated (see [Daily notes](#daily-notes)). **Valid values:** `app`, `appearance`, `appearance-data`, `hotkey`, `core-plugin`, `core-plugin-data`, `community-plugin`, `community-plugin-data`; `none` syncs none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SYNC_MODE`                 | `bidirectional`                                             | Sync direction: `bidirectional`, `pull-only` (edits made on the server stay on the server and are never uploaded, and a note or file the server deletes comes back at the next restart), or `mirror-remote` (Obsidian Sync overwrites edits made on the server, so the server always matches your vault). An invalid value stops the container at boot                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `CONFLICT_STRATEGY`         | `merge`                                                     | Obsidian Sync conflict resolution: `merge` integrates changes automatically; `conflict` writes a separate conflict file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `SYNC_EXCLUDED_FOLDERS`     | _(empty)_                                                   | Folders to leave out of sync, comma-separated — the same list as Obsidian's Sync → Excluded folders. Empty excludes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
