@@ -250,7 +250,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 
 `vault_delete_note`, `vault_delete_file`, `vault_move_note` and `vault_move_file` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file. The two share one core in `vault-operations/mover.ts` and follow the rules below; [Files](#files) lists what differs for a file:
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename. `vault_move_file` does the same for a non-markdown file, with the differences listed under [Files](#files). The two share one core in `vault-operations/mover.ts` and follow these rules:
 
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
@@ -386,8 +386,6 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 | `vault_get_outgoing_links` | `path`                     | readOnlyHint |
 | `vault_find_orphans`       | `exclude_folders?, limit?` | readOnlyHint |
 
-`vault_get_backlinks` and `vault_get_outgoing_links` take a note or canvas path. The queries beneath them take any target, which is how `vault_move_file` finds the links to a file.
-
 Link queries use a `links` table populated during indexing:
 
 - **Sources:** `[[wikilink]]` and `[text](target)` / `![alt](target)` markdown links in the note body (links inside code blocks, inline code and Templater `<% %>` expressions are skipped), plus `[[wikilink]]`s in frontmatter property values (e.g. `related:`). A Canvas contributes two kinds of link: each file card within the [link-target limit](#note-content-parsers), stored as the exact vault path it names, and the links typed in its text cards, read with the note-body grammar and resolved like a note's links. Markdown links to any vault target — notes (`.md`), images, PDFs, extensionless paths — are recognized:
@@ -469,7 +467,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 
 `vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in three ways:
 
-- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (a Windows-drive bind mount, or a destination on another filesystem).
+- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, or to another filesystem).
 - **A move that changes only letter case is refused.** Obsidian Sync can delete the file everywhere after one, because a device that ignores letter case sees the old and new names as one file. `vault_move_note` still allows it, because its description offers that rename as a supported call.
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
@@ -1342,13 +1340,12 @@ Docker hardening, and durability seatbelts above.
   A failed save removes its temp file, and an exclusive create removes it
   after every call, because after a link it is a second name for the new file.
 
-- **Exclusive atomic creates** (`vault-filesystem.ts`): a move's
-  destination, and a new file from `vault_write_file`, are created with
-  `link()` for POSIX no-clobber semantics — it fails atomically with
-  `EEXIST` if the target already exists, closing the TOCTOU race between
-  the existence check and the write.
+- **Exclusive atomic creates** (`vault-filesystem.ts`, and `mover.ts` for a
+  moved file): uses `link()` for POSIX no-clobber semantics — fails
+  atomically with `EEXIST` if the target already exists, closing the TOCTOU
+  race on a move's destination and on a new file from `vault_write_file`.
   Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
-  links, the server reserves the target with a `'wx'` create, then renames the
+  links, it reserves the target with a `'wx'` create, then renames the
   staged temp file over that empty placeholder, so only a newly created
   file can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
