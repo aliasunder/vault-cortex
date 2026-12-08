@@ -186,8 +186,8 @@ jobs:
       # between. Both targets get the same value, so they share one layer.
       - name: Cache-bust time for apt-get upgrade
         if: ${{ !inputs.skip_build }}
-        id: date
-        run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+        id: apt-upgrade
+        run: echo "time=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       # The built-in GITHUB_TOKEN pushes to the repo-linked GHCR package
       # (packages: write above) — no PAT to expire or rotate.
@@ -226,7 +226,7 @@ jobs:
             ${{ env.IMAGE }}:remote
             ${{ env.IMAGE_HUB != '' && format('{0}:v{1}-remote', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:remote', env.IMAGE_HUB) || '' }}
-          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          build-args: APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.time }}
           # The revision label records which commit this image was built from —
           # `docker inspect` on the instance proves what the moving :remote tag
           # currently runs, same verification test_deploy.yml enables for :test.
@@ -257,7 +257,7 @@ jobs:
             ${{ env.IMAGE_HUB != '' && format('{0}:v{1}', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:{1}', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:latest', env.IMAGE_HUB) || '' }}
-          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          build-args: APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.time }}
           # Same commit-provenance label as the remote target above.
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
