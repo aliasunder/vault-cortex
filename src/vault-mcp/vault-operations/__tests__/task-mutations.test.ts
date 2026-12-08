@@ -9168,6 +9168,30 @@ title: Tasks
       )
     })
 
+    it("createTask adds a task above a comment that never closes, where a retry finds its block id", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "notes.md", "- [ ] First ^first\n\n%% draft\nhidden\n")
+      const params = {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        description: "New task",
+        blockId: "new-task",
+      }
+
+      const created = await taskMutations.createTask(params, logger)
+
+      expect(created.line).toBe(2)
+      const written = await readTestNote(vault, "notes.md")
+      expect(written).toBe(
+        `- [ ] First ^first\n- [ ] New task ➕ ${today()} ^new-task\n\n%% draft\nhidden\n`,
+      )
+      await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
+        new Error('blockId "new-task" already exists in this note'),
+      )
+      expect(await readTestNote(vault, "notes.md")).toBe(written)
+    })
+
     // Obsidian registers no block id on a line that opens a comment, so a new
     // task can take it.
     it("createTask takes a block id that ends a line opening a comment", async () => {

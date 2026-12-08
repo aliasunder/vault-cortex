@@ -216,6 +216,24 @@
     "taskLines": [7]
   },
   {
+    "label": "a delimiter in space-indented code outside a list",
+    "input": "para\n\n    %%time\n    x = 1\n\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [6]
+  },
+  {
+    "label": "a delimiter in tab-indented code outside a list",
+    "input": "para\n\n\t%%time\n\tx = 1\n\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [6]
+  },
+  {
+    "label": "a comment under an empty list item",
+    "input": "-\n  %% open\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [4]
+  },
+  {
     "label": "Windows line endings",
     "input": "- [ ] First %%c%%\r\n%%\r\n- [ ] hidden\r\n%%\r\n- [ ] Later task\r\n\r\n## Later\r\n",
     "headings": ["## Later"],

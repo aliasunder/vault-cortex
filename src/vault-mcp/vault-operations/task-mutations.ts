@@ -14,6 +14,7 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
+  findTrailingCommentBlockStart,
   formatHeadingList,
   parseHeadings,
   type HeadingInfo,
@@ -676,7 +677,8 @@ const headingNotFoundError = ({
 }
 
 /** Where a created task goes: under its parent's block, under a named
- *  heading, or at the end of the body. Kanban boards require a heading.
+ *  heading, or at the end of the body, above a trailing `%%` comment block.
+ *  Kanban boards require a heading.
  *  Position is silently ignored for parent and no-heading cases. */
 const resolveNewTaskPlacement = ({
   bodyLines,
@@ -752,9 +754,11 @@ const resolveNewTaskPlacement = ({
   if (isKanbanBoard) {
     throw new Error("heading required for Kanban boards (note has kanban-plugin frontmatter)")
   }
-  // End of body — under the note's last heading, if any
+  // End of body — under the note's last heading, if any. Below a comment that
+  // never closes, the task would be inside the comment, where nothing lists it
+  // and a retry with the same block id adds a second copy.
   return {
-    insertAt: bodyLines.length,
+    insertAt: findTrailingCommentBlockStart(bodyLines),
     indent: "",
     heading: headings.at(-1)?.text,
   }

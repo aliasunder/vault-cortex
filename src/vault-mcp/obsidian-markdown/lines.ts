@@ -341,8 +341,12 @@ export const COMMENT_DELIMITER = "%%"
 const COMMENT_OPENER = /^\s*%%[^%]*$/
 
 /** Matches everything before a list item's own text: indentation, the list
- *  marker and a checkbox, if any. */
-const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?/
+ *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
+const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
+
+/** Matches a line indented by four or more columns. Outside a list, Obsidian
+ *  opens no comment on one. */
+const DEEP_INDENT = /^(?: {4}| {0,3}\t)/
 
 /** An open comment, as the limits of the quote or list item it is in. A line
  *  belongs to it while its blockquote depth is at least `quoteDepth` and the
@@ -426,7 +430,9 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
   }
 
   const listItemStart = LIST_ITEM_START.exec(innerContent)?.[0]
-  const opensComment = COMMENT_OPENER.test(innerContent.slice(listItemStart?.length ?? 0))
+  const isDeepOutsideList = !listItemStart && !listStaysOpen && DEEP_INDENT.test(innerContent)
+  const opensComment =
+    !isDeepOutsideList && COMMENT_OPENER.test(innerContent.slice(listItemStart?.length ?? 0))
   const ownLineMinIndent = listStaysOpen ? indent : 0
   const minIndent = listItemStart ? indent + 1 : ownLineMinIndent
   return {
