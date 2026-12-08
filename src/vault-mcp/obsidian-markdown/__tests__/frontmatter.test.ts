@@ -845,7 +845,7 @@ describe("splitNoteKeepingBlock", () => {
 
   it("leaves a loose closer's trailing text in the body, as every read splits it", () => {
     expect(splitNoteKeepingBlock("---\na: 1\n--- suffix\nbody")).toEqual({
-      textBeforeBody: "---\na: 1\n---",
+      textBeforeBody: "---\na: 1\n---\n",
       body: " suffix\nbody",
     })
   })

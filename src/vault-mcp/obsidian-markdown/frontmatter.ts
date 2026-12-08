@@ -165,14 +165,6 @@ const isYamlMappingValue = (value: unknown): value is object => {
   )
 }
 
-/** A YAML mapping's top-level entries as properties. Any other value (a
- *  list, a single value, null) holds no properties, so it becomes `{}`. */
-const yamlValueToProperties = (value: unknown): Record<string, unknown> => {
-  if (!isYamlMappingValue(value)) return {}
-  // Rebuilding from entries types the mapping as Record<string, unknown> without a cast
-  return Object.fromEntries(Object.entries(value))
-}
-
 const unreadableReading = (params: {
   message: string
   cause?: unknown
@@ -358,15 +350,18 @@ export const readPropertiesBlock = (blockText: string): PropertiesBlockReading =
     )
   }
 
-  // A null value passes this check on purpose: an empty block, or one holding
-  // only `null` or `~`, reads as no properties in Obsidian, and a merge can
-  // add some
-  if (value !== null && !isYamlMappingValue(value)) {
+  // An empty block, or one holding only `null` or `~`, reads as no properties in
+  // Obsidian, and a merge can add some
+  if (value === null) return { status: "properties", data: {}, document }
+
+  if (!isYamlMappingValue(value)) {
     return notKeyValueReading(
       "properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
     )
   }
-  return { status: "properties", data: yamlValueToProperties(value), document }
+
+  // Rebuilding from entries types the mapping as Record<string, unknown> without a cast
+  return { status: "properties", data: Object.fromEntries(Object.entries(value)), document }
 }
 
 /** A readable block's properties. A list or a single value holds none. */
@@ -484,6 +479,7 @@ const CRLF_NOT_AFTER_CR = /(?<!\r)\r\n/g
  * - `textBeforeBody`: the opener, the block and the closer as the note holds
  *   them, with line breaks made LF except a CRLF after another CR; `""` when
  *   the note has no properties block. A leading BOM is dropped, as on every split.
+ *   Text that is not empty always ends in a line break.
  * - `body`: the body `splitPropertiesBlock` finds, the boundary every read uses.
  */
 export const splitNoteKeepingBlock = (
@@ -499,14 +495,17 @@ export const splitNoteKeepingBlock = (
   // A CR inside a line stays, because the YAML parser reads it as text, not a line break
   const blockWithCrlfAsLf = blockAsWritten.replace(CRLF_NOT_AFTER_CR, "\n")
 
-  // gray-matter, which splitPropertiesBlock calls, starts the body after a
-  // lone CR that follows the closer (`---\r`), reading that CR as the closer's
-  // line break
-  const textBeforeBody = blockWithCrlfAsLf.endsWith("\r")
-    ? `${blockWithCrlfAsLf.slice(0, -1)}\n`
-    : blockWithCrlfAsLf
+  if (!blockWithCrlfAsLf || blockWithCrlfAsLf.endsWith("\n")) {
+    return { textBeforeBody: blockWithCrlfAsLf, body }
+  }
 
-  return { textBeforeBody, body }
+  // The closer line gets its line break here in three cases:
+  // - the closer ends the note;
+  // - the closer has text past its `---` (`----`): that text is body text, as
+  //   Obsidian reads it, so a write puts it on its own line;
+  // - a lone CR follows the closer (`---\r`), which gray-matter, called by
+  //   splitPropertiesBlock, reads as the closer's line break.
+  return { textBeforeBody: `${blockWithCrlfAsLf.replace(/\r$/, "")}\n`, body }
 }
 
 /**
@@ -525,30 +524,19 @@ export const joinNoteKeepingBlock = (params: { textBeforeBody: string; body: str
     assertOpeningBlockIsKeepable(bodyWithTrailingNewline)
     return bodyWithTrailingNewline
   }
-
-  // A line break goes before the body when the text ends without one, so the body
-  // never joins the closer line. The text ends that way in two cases:
-  // - a closer at the end of the note;
-  // - a closer with text past its `---` (`----`): that text is body text, as
-  //   Obsidian reads it, and it moves to its own line.
-  const separator = textBeforeBody.endsWith("\n") ? "" : "\n"
-  return `${textBeforeBody}${separator}${bodyWithTrailingNewline}`
+  return `${textBeforeBody}${bodyWithTrailingNewline}`
 }
 
 /**
  * The 0-based index of the line the body starts on in the note
  * `joinNoteKeepingBlock` writes: the number of lines in the text before the
  * body, 0 when there is none. It can be one more than `findBodyStartLine`
- * gives for the note as read, because the join moves the body off a closer
- * line with text past its `---` (`----`).
+ * gives for the note as read, because `splitNoteKeepingBlock` ends a closer line
+ * that has text past its `---` (`----`).
  */
 export const findJoinedBodyStartLine = (textBeforeBody: string): number => {
-  if (!textBeforeBody) return 0
-
-  // Splitting text that ends in a line break yields one empty element past its
-  // last line; the join ends any other text with a line break of its own
-  const lineCount = splitIntoLines(textBeforeBody).length
-  return textBeforeBody.endsWith("\n") ? lineCount - 1 : lineCount
+  // Splitting yields one empty element past the last line break
+  return splitIntoLines(textBeforeBody).length - 1
 }
 
 /**

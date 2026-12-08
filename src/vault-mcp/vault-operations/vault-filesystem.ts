@@ -820,7 +820,9 @@ const writeNote = async (
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
   return withExclusiveFileLock(fullPath, async () => {
+    // The walk runs before mkdir, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
+    await mkdir(dirname(fullPath), { recursive: true })
 
     const existing = await readFileOrNull(fullPath)
 
@@ -838,9 +840,6 @@ const writeNote = async (
       }
     }
     const serialized = serializeNote(existing, params.body, params.properties)
-
-    // The checks above run before mkdir, so a refused write creates no folders
-    await mkdir(dirname(fullPath), { recursive: true })
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
     logger.info("wrote note", {
       path: params.path,

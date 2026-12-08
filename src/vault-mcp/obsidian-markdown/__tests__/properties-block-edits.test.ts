@@ -304,7 +304,7 @@ describe("mergePropertiesIntoBlock", () => {
     )
   })
 
-  describe("a block written as one {…} mapping", () => {
+  describe("a JSON block", () => {
     it("puts each property on its own line and keeps the source of the values it does not change", () => {
       const jsonLines =
         '{\n  "status": "draft",\n  "id": 12345678901234567890,\n  "meta": {\n    "ver": 1.0\n  }\n}\n'
@@ -324,34 +324,22 @@ describe("mergePropertiesIntoBlock", () => {
       )
     })
 
-    it("keeps the tags and anchors of the values it does not change and the lines around the braces", () => {
-      const blockLines = "# top\n{status: draft, id: !!int 007, base: &b x}\n# bottom\n"
-
-      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
-        "---\n# top\nstatus: review\nid: !!int 007\nbase: &b x\n# bottom\n---\n",
-      )
-    })
-
-    it("keeps the tags and anchors of the names it does not change", () => {
-      const blockLines = "{!!str id: 007, &k !!str name: x, status: draft, copy: *k}\n"
-
-      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
-        "---\n!!str id: 007\n&k !!str name: x\nstatus: review\ncopy: *k\n---\n",
-      )
-    })
-
     it("starts every property at the line's start when the mapping is indented", () => {
-      const blockLines = '# json\n  {"id": 12345678901234567890, "status": "draft"}\n'
+      const jsonLines = '  {"id": 12345678901234567890, "status": "draft"}\n'
 
-      expect(mergeIntoLines(blockLines, { status: "review" })).toBe(
-        '---\n# json\n"id": 12345678901234567890\n"status": review\n---\n',
+      expect(mergeIntoLines(jsonLines, { status: "review" })).toBe(
+        '---\n"id": 12345678901234567890\n"status": review\n---\n',
       )
     })
 
-    it("keeps a property that has no value empty", () => {
-      expect(mergeIntoLines("{due, id: 007, status: draft}\n", { status: "review" })).toBe(
-        "---\ndue: \nid: 007\nstatus: review\n---\n",
+    it("keeps a name that starts with --- in its quotes", () => {
+      expect(mergeIntoLines('{"---rule": 1.0, "status": "draft"}\n', { status: "review" })).toBe(
+        '---\n"---rule": 1.0\n"status": review\n---\n',
       )
+    })
+
+    it("adds the first property to empty braces", () => {
+      expect(mergeIntoLines("{}\n", { status: "draft" })).toBe("---\nstatus: draft\n---\n")
     })
 
     it("returns the text unchanged when the merge changes nothing", () => {
@@ -416,7 +404,7 @@ describe("mergePropertiesIntoBlock", () => {
         mergedLines: '"[ a, b ]": y\nlead: 7\n',
       },
       {
-        label: "a name in a {…} block would start a line with --- and close the block",
+        label: "the properties are in braces and are not JSON",
         blockLines: "{lead: 007, ---rule: 1, status: draft}\n",
         updates: { status: "done" },
         mergedLines: 'lead: 7\n"---rule": 1\nstatus: done\n',

@@ -293,42 +293,36 @@ const editPropertyLines = (params: {
   return `${applyTextEdits(blockLines, edits)}${addedLines.join("")}`
 }
 
-/** Matches the line break and the spaces of a last line that holds only spaces. */
-const LAST_LINE_SPACES = /\n[ \t]+$/
+const isJson = (text: string): boolean => {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
 
-/** Rewrites a block written as one `{…}` mapping, such as JSON properties, with
- *  each property on its own line, because editPropertyLines edits whole lines.
- *  Keys, values and the lines around the mapping keep their source text. A
- *  comment inside the braces, which JSON has none of, is dropped. */
-const splitFlowMapIntoLines = (map: YAMLMap, blockLines: string): string => {
-  if (!map.range) return blockLines
-  const [mapStart, mapEnd] = map.range
-  const propertyLines = map.items.map((pair) => {
-    const keyRange = isNode(pair.key) ? pair.key.range : undefined
-    const valueRange = isNode(pair.value) ? pair.value.range : undefined
-    const colon = pair.srcToken?.sep?.find((token) => token.type === "map-value-ind")
+/**
+ * Puts each property of a JSON block on its own line, because editPropertyLines
+ * edits whole lines. Undefined for any other `{…}` block. In JSON every name is in
+ * quotes, and no comment, tag or anchor stands beside a name or a value, so their
+ * source text is all there is to keep.
+ */
+const splitJsonIntoLines = (map: YAMLMap, blockLines: string): string | undefined => {
+  if (!isJson(blockLines)) return undefined
 
-    // A key's range starts after its anchor and tag, which have to come along
-    const keyPrefix = pair.srcToken?.start.find(({ type }) => type === "anchor" || type === "tag")
-    const keyStart = keyPrefix?.offset ?? keyRange?.[0]
-    const keyText = keyRange ? blockLines.slice(keyStart, keyRange[1]) : ""
-
-    // From the colon, so an anchor or a tag before the value comes along
-    const valueText =
-      colon && valueRange ? blockLines.slice(colon.offset + 1, valueRange[1]).trim() : ""
-
-    // A value's later lines have to be indented deeper than its key
-    return `${keyText}: ${valueText.replaceAll("\n", "\n  ")}`
+  const getSource = (node: unknown): string => {
+    return isNode(node) && node.range ? blockLines.slice(node.range[0], node.range[1]) : ""
+  }
+  const propertyLines = map.items.map(({ key, value }) => {
+    // A value's later lines have to be indented deeper than its name
+    return `${getSource(key)}: ${getSource(value).replaceAll("\n", "\n  ")}\n`
   })
-
-  // The spaces before an indented `{` go, or only the first property would have them
-  const textBeforeMap = blockLines.slice(0, mapStart).replace(LAST_LINE_SPACES, "\n")
-  return `${textBeforeMap}${propertyLines.join("\n")}${blockLines.slice(mapEnd)}`
+  return `\n${propertyLines.join("")}`
 }
 
 /** The block's lines with `changes` written into them, or undefined when
- *  editPropertyLines cannot write them, one of them would close the block, or no
- *  style reads back as `mergedData`. */
+ *  editPropertyLines cannot write them or no style reads back as `mergedData`. */
 const findEditThatReadsBack = (params: {
   blockLines: string
   changes: PropertyChanges
@@ -336,7 +330,7 @@ const findEditThatReadsBack = (params: {
 }): string | undefined => {
   const { blockLines, changes, mergedData } = params
 
-  // Read again, because splitFlowMapIntoLines can have moved every offset
+  // Read again, because splitJsonIntoLines can have moved every offset
   const reading = readPropertiesBlock(blockLines)
 
   if (reading.status !== "properties") return undefined
@@ -352,10 +346,6 @@ const findEditThatReadsBack = (params: {
     })
 
     if (editedLines === undefined) return undefined
-
-    // splitFlowMapIntoLines can put a name that starts with `---` at the start of
-    // a line, where it would close the block and leave the rest in the body
-    if (editedLines.includes(`\n${FENCE}`)) return undefined
     const editedReading = readPropertiesBlock(editedLines)
     const readsBack =
       editedReading.status === "properties" && isDeepStrictEqual(editedReading.data, mergedData)
@@ -384,6 +374,7 @@ const findEditThatReadsBack = (params: {
  * A few blocks cannot be edited in their text. Those are written again from
  * their merged values, which loses their comments and number forms, and a tag
  * on any property they keep is refused. Examples are a block where:
+ * - the properties are in braces and are not JSON (`{id: 007}`);
  * - another property uses the anchor of a removed one;
  * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
  * - a changed property has no colon (`? key`).
@@ -428,8 +419,11 @@ export const mergePropertiesIntoBlock = (params: {
     return name !== undefined && changes.get(name) === null
   }
   const mergedData = mergeFrontmatter(baselineReading.data, Object.fromEntries(changes))
-  const linesToEdit = map?.flow ? splitFlowMapIntoLines(map, blockLines) : blockLines
-  const editedLines = findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
+  const linesToEdit = map?.flow ? splitJsonIntoLines(map, blockLines) : blockLines
+  const editedLines =
+    linesToEdit === undefined
+      ? undefined
+      : findEditThatReadsBack({ blockLines: linesToEdit, changes, mergedData })
 
   if (editedLines === undefined) {
     // A removed property is not written again, so its own tag is no reason to
