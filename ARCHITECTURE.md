@@ -1410,8 +1410,8 @@ Docker hardening, and durability seatbelts above.
   `letter-case-renamer.ts` for a rename): a Mac or a Windows PC holds `Spec.md`
   and `spec.md` as one file. When a synced vault has both, even for an instant,
   Obsidian Sync can delete the note on every device or replace its text.
-  - **The server never creates a second spelling** of a note, file or folder.
-    The write or move is refused. A pair that already exists stays usable.
+  - **The server refuses to create a second spelling** of a note, file or
+    folder. A pair that already exists stays usable.
   - **A case-only rename takes the old name away first.** The note or file
     waits in `.trash/` until Sync has noticed, and gets its old name back when
     Sync does not. Other moves are refused meanwhile, because they would miss

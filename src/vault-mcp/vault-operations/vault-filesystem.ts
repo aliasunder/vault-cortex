@@ -445,17 +445,14 @@ export const tempSavePath = (filePath: string): string => {
   return join(dirname(filePath), `.${randomUUID()}.tmp`)
 }
 
-/** Removes a file a write left behind. A failed removal is logged, not thrown,
- *  so the caller's own failure is the one that propagates. */
-const removeLeftoverFile = async (
-  params: { fullPath: string; loggedPath: string; failureLogMessage: string },
-  logger: Logger,
-): Promise<void> => {
+/** Removes a save's temp file. A failed removal is logged, not thrown, so the
+ *  caller's own failure is the one that propagates. */
+const removeTempFile = async (tmpPath: string, logger: Logger): Promise<void> => {
   try {
-    await rm(params.fullPath, { force: true })
+    await rm(tmpPath, { force: true })
   } catch (cleanupError) {
-    logger.warn(params.failureLogMessage, {
-      path: params.loggedPath,
+    logger.warn("failed to remove temp file", {
+      path: tmpPath,
       error: describeError(cleanupError),
     })
   }
@@ -523,10 +520,7 @@ export const atomicWriteFile = async (
     await rename(tmpPath, params.filePath)
   } catch (err) {
     // A failed write never strands its temp file
-    await removeLeftoverFile(
-      { fullPath: tmpPath, loggedPath: tmpPath, failureLogMessage: "failed to remove temp file" },
-      logger,
-    )
+    await removeTempFile(tmpPath, logger)
     throw err
   }
 }
@@ -661,10 +655,7 @@ const publishStagedFileExclusive = async (
     // Always drop the temp file. After a link it is a second name for the
     // target, so removing it leaves the target alone; after the rename it is
     // already gone.
-    await removeLeftoverFile(
-      { fullPath: tmpPath, loggedPath: tmpPath, failureLogMessage: "failed to remove temp file" },
-      logger,
-    )
+    await removeTempFile(tmpPath, logger)
   }
 }
 

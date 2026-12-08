@@ -365,6 +365,7 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
       to: newPath,
       error: describeError(error),
     })
+
     // When a spelling of the name is there again, the old one would be a second
     // spelling beside it. This call refuses that, and the entry stays parked.
     await putEntryBack(parkedEntry, logger)

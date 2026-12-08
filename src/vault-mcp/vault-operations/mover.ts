@@ -26,7 +26,10 @@
  *       set. A moved note is rewritten on the way (its own relative links
  *       shift); a moved file is never decoded, so its bytes are unchanged. A
  *       rename that changes only letter case goes through
- *       letter-case-renamer.ts. */
+ *       letter-case-renamer.ts.
+ *    6. Overlap check (runUnlessLetterCaseRenameOverlaps) — a caller lists the
+ *       vault and moves inside it, because moveNote and moveFile do not check
+ *       for a running letter-case rename themselves. */
 
 import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/promises"
 import { posix } from "node:path"
@@ -1005,7 +1008,7 @@ type CommitParams = {
  *    destination's name and then renames the staged file over it, so a
  *    writer outside the server that replaces the reservation in between is
  *    overwritten.
- *  Returns how many of a note's own links the written text has rewritten. Throws
+ *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
  *  the move's own errors, or the error of the spelling check and folder creation
  *  that run first. No note or file is written when it throws. */
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
@@ -1307,6 +1310,12 @@ const discoverBacklinksFromFilesystem = async (
   return scanResults.filter((sourcePath) => sourcePath !== null)
 }
 
+/** Also true for two Unicode forms of one name and for "Maße" and "Masse",
+ *  because a Mac's disk holds each pair as one file too. */
+const differOnlyInLetterCase = (params: { oldPath: string; newPath: string }): boolean => {
+  return foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
+}
+
 /** Refuses a letter-case rename that changes a folder's name. The caller has
  *  checked that the whole paths differ only in letter case. Two folders
  *  that differ only in letter case are one folder on a device that ignores it,
@@ -1429,9 +1438,7 @@ const moveNoteOrFile = async (
   // stored under the name asked for.
   if (listedOldPath === newPath) throw new Error("source and destination are the same path")
 
-  // Also true for two Unicode forms of one name and for "Maße" and "Masse",
-  // because a Mac's disk holds each pair as one file too
-  const isLetterCaseRename = foldPathAsMacDisk(listedOldPath) === foldPathAsMacDisk(newPath)
+  const isLetterCaseRename = differOnlyInLetterCase({ oldPath: listedOldPath, newPath })
 
   if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
 
@@ -1857,18 +1864,18 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
 const runningMoves = new Set<{ vaultPath: string; isLetterCaseRename: boolean }>()
 
 /** Runs a whole move, its listing of the vault included, unless it would overlap a
- *  letter-case rename in the same vault. Such a rename takes its note out of the
- *  vault for up to 6 seconds (letter-case-renamer.ts), and a move that lists and
- *  scans the vault meanwhile would leave the links in that note broken. The later
- *  call is refused, as it is when a file lock is taken. Ordinary moves can
- *  overlap, because no note is missing while they run.
- *  Both paths are canonical. */
+ *  letter-case rename in the same vault. Both paths are canonical.
+ *  - Such a rename takes its note or file out of the vault for seconds
+ *    (letter-case-renamer.ts). A move that lists and scans the vault meanwhile
+ *    would miss it, and leave the links in a missed note or Canvas broken.
+ *  - The later call is refused, as it is when a file lock is taken.
+ *  - Ordinary moves can overlap, because nothing is missing while they run. */
 const runUnlessLetterCaseRenameOverlaps = async <T>(
   params: { vaultPath: string; oldPath: string; newPath: string },
   listVaultAndMove: () => Promise<T>,
 ): Promise<T> => {
   const { vaultPath } = params
-  const isLetterCaseRename = foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
+  const isLetterCaseRename = differOnlyInLetterCase(params)
   const overlapsLetterCaseRename = [...runningMoves].some((running) => {
     return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
   })

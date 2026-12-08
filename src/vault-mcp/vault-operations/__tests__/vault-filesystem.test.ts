@@ -3212,7 +3212,7 @@ describe("deleteNote — trash behavior", () => {
     vi.mocked(rename).mockImplementationOnce(async () => {
       throw new Error("EIO: injected rename failure")
     })
-    // The next rm call is the placeholder cleanup inside moveNoteToTrash
+    // The next rm call is the placeholder cleanup inside moveToTrash
     vi.mocked(rm).mockImplementationOnce(async () => {
       throw new Error("EPERM: injected cleanup failure")
     })
