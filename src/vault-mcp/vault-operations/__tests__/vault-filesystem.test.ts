@@ -3473,7 +3473,7 @@ describe("readNoteProperties", () => {
   it("returns an empty object for a note whose properties block holds a list", async () => {
     const content = "---\n- a\n- b\n---\nbody\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
+    // A merge refuses this block, so the read below shows that reads still accept it
     expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,
@@ -4172,7 +4172,7 @@ describe("readNoteOutline", () => {
   it("outlines a note whose properties block holds a list the way it outlines its body alone", async () => {
     const content = "---\n- a\n- b\n---\nIntro\n\n## Plan\nStep one\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
+    // A merge refuses this block, so the read below shows that reads still accept it
     expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,
@@ -4532,7 +4532,7 @@ describe("readNoteSection", () => {
   it("reads a section of a note whose properties block holds a list", async () => {
     const content = "---\n- a\n- b\n---\n## Plan\nStep one\n\n## Later\nStep two\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
+    // A merge refuses this block, so the read below shows that reads still accept it
     expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,

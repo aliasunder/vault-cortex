@@ -376,13 +376,27 @@ describe("mergePropertiesIntoBlock", () => {
         mergedLines: 'due: "2026"\nlead: 1\n',
       },
       {
-        label: "a key is an alias",
+        label: "the changed property's name is an alias",
         blockLines: "field: &f status\n*f : draft\n",
         updates: { status: "done" },
         mergedLines: "field: status\nstatus: done\n",
       },
+      {
+        label: "the changed property's name is a list",
+        blockLines: "? [a, b]\n: c\nlead: 007\n",
+        updates: { "[ a, b ]": "y" },
+        mergedLines: '"[ a, b ]": y\nlead: 7\n',
+      },
     ])("$label", ({ blockLines, updates, mergedLines }) => {
       expect(mergeIntoLines(blockLines, updates)).toBe(`---\n${mergedLines}---\n`)
+    })
+
+    it("is not needed for a change beside names that are an alias or a list", () => {
+      expect(
+        mergeIntoLines("field: &f status\n*f : draft # state\n? [a, b]\n: c\nlead: 007\nx: 1\n", {
+          x: 2,
+        }),
+      ).toBe("---\nfield: &f status\n*f : draft # state\n? [a, b]\n: c\nlead: 007\nx: 2\n---\n")
     })
 
     it("removes a property that has a tag itself", () => {

@@ -7,7 +7,7 @@
  *  - An anchor (`&b`) names a value, and an alias (`*b`) uses that value again. */
 
 import { isDeepStrictEqual } from "node:util"
-import { CST, isAlias, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
+import { CST, isMap, isNode, isScalar, stringify as stringifyYaml, visit } from "yaml"
 import type { Document, Node, Pair, YAMLMap } from "yaml"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import {
@@ -185,8 +185,8 @@ const findPropertyChanges = (params: {
   return new Map(changedEntries)
 }
 
-/** The name a pair's key has in the parsed properties, or undefined for a key
- *  that is itself a list or a mapping, or an alias (`*a : 1`). */
+/** The name a pair's key has in the parsed properties, or undefined when the key
+ *  is not a single value: a list, a mapping or an alias (`*a : 1`). */
 const findPropertyName = (pair: Pair): string | undefined => {
   const key: unknown = isScalar(pair.key) ? pair.key.value : pair.key
 
@@ -261,19 +261,26 @@ const buildReplacementEdit = (params: {
 }
 
 /** Writes `changes` into the block's lines: a changed property in its place, a
- *  new one at the end. Undefined for a block with an alias key, and when
- *  findOwnLines finds no lines for a changed property. */
+ *  new one at the end. Undefined when a changed property cannot be found by its
+ *  name (see findPropertyName) or has no lines (see findOwnLines). */
 const editPropertyLines = (params: {
   blockLines: string
   document: Document
+  currentData: Readonly<Record<string, unknown>>
   changes: PropertyChanges
   valueStyle: ValueStyle
 }): string | undefined => {
-  const { blockLines, document, changes, valueStyle } = params
+  const { blockLines, document, currentData, changes, valueStyle } = params
   const map = isMap(document.contents) ? document.contents : undefined
   const namedPairs = (map?.items ?? []).map((pair) => {
     return { pair, name: findPropertyName(pair) }
   })
+  const foundNames = new Set(namedPairs.map(({ name }) => name))
+  const addedNames = [...changes.keys()].filter((name) => !foundNames.has(name))
+
+  // The block has this property under a key with no name of its own, so adding
+  // it would leave the old one in the block too
+  if (addedNames.some((name) => Object.hasOwn(currentData, name))) return undefined
 
   // A block can be indented as a whole, and every line of a value has to be too
   const mapToken = map?.srcToken
@@ -281,9 +288,6 @@ const editPropertyLines = (params: {
 
   const edits: TextEdit[] = []
   for (const { pair, name } of namedPairs) {
-    // findPropertyName gives an alias key no name, so a change to its property
-    // would be added as a second property with that name
-    if (isAlias(pair.key)) return undefined
     if (name === undefined || !changes.has(name)) continue
     const ownLines = findOwnLines(pair, blockLines)
 
@@ -301,13 +305,11 @@ const editPropertyLines = (params: {
     edits.push(buildReplacementEdit({ blockLines, pair, ownLines, newColonAndValue }))
   }
 
-  const existingNames = new Set(namedPairs.map(({ name }) => name))
-  const newPropertyLines = [...changes]
-    .filter(([name, value]) => value !== null && !existingNames.has(name))
-    .map(([name, value]) => dumpProperty({ name, value, valueStyle, blockIndent }))
-    .map((dumpedProperty) => `${blockIndent}${dumpedProperty}`)
+  const addedLines = addedNames.map((name) => {
+    return `${blockIndent}${dumpProperty({ name, value: changes.get(name), valueStyle, blockIndent })}`
+  })
 
-  return `${applyTextEdits(blockLines, edits)}${newPropertyLines.join("")}`
+  return `${applyTextEdits(blockLines, edits)}${addedLines.join("")}`
 }
 
 /** Rewrites a block written as one `{…}` mapping, such as JSON properties, with
@@ -346,10 +348,16 @@ const findEditThatReadsBack = (params: {
   const reading = readPropertiesBlock(blockLines)
 
   if (reading.status !== "properties") return undefined
-  const { document } = reading
+  const { document, data: currentData } = reading
 
   for (const valueStyle of VALUE_STYLES) {
-    const editedLines = editPropertyLines({ blockLines, document, changes, valueStyle })
+    const editedLines = editPropertyLines({
+      blockLines,
+      document,
+      currentData,
+      changes,
+      valueStyle,
+    })
 
     if (editedLines === undefined) return undefined
     const editedReading = readPropertiesBlock(editedLines)
@@ -375,7 +383,7 @@ const findEditThatReadsBack = (params: {
  * their merged values, which loses their comments and number forms, and a tag
  * on any property they keep is refused. Examples are a block where:
  * - another property uses the anchor of a removed one;
- * - a property name is an alias (`*a : 1`);
+ * - a changed property's name is an alias, a list or a mapping (`*a : 1`);
  * - a changed property has no colon (`? key`).
  */
 export const mergePropertiesIntoBlock = (params: {
