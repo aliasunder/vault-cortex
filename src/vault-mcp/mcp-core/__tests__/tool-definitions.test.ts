@@ -3768,6 +3768,17 @@ describe("DISABLED_TOOLS", () => {
       disabledEntry:
         '- "not a file: … is a markdown note" — the path ends in .md; ask the vault\'s owner to write it in Obsidian',
     },
+    {
+      label:
+        "vault_move_file's markdown-note entry keeps a remedy when vault_move_note is disabled",
+      toolName: TOOL_NAMES.VAULT_MOVE_FILE,
+      disabledTool: "vault_move_note",
+      linePrefix: '- "not a file',
+      servedEntry:
+        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; move a note with vault_move_note, and ask the vault\'s owner to move a .MD file in Obsidian.',
+      disabledEntry:
+        '- "not a file: … is a markdown note" — a path ends in .md in any letter case; ask the vault\'s owner to move it in Obsidian.',
+    },
   ])("$label", ({ toolName, disabledTool, linePrefix, servedEntry, disabledEntry }) => {
     const errorEntry = (disabledTools: string): string | undefined => {
       return findDescriptionLine({
