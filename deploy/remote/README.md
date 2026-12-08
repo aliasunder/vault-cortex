@@ -753,9 +753,8 @@ tests its ranking with the default model only.
 
 Before you switch:
 
-- **A larger model needs more memory** than the default one, which takes about
-  200 MB of the 2 GiB under [Prerequisites](#prerequisites), and makes each
-  search slower.
+- **A larger model needs more memory and makes each search slower.** The default
+  one takes about 200 MB of the 2 GiB under [Prerequisites](#prerequisites).
 - **The files of a model you replace stay on disk**, beside the search index.
 - **Japanese, Chinese and Thai** put no spaces between words. With any model,
   keyword search finds a whole phrase, not a word inside it, and semantic
