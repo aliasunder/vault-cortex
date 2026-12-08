@@ -280,17 +280,14 @@ requests/month for 12 months — effectively free for personal use.
 Create an HTTP API in API Gateway with a route that proxies to
 `http://<your-server-ip>:8000/{proxy+}`. Set `PUBLIC_URL` to the API Gateway
 URL in `.env`, and leave `TRUST_PROXY_HOPS` and `TRUST_FORWARDED_HOPS` at
-their default of `0` while port 8000 is reachable from the internet. The
-gateway reports each visitor through the
-[RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header and
-sends no `X-Forwarded-For`, but anyone reaching port 8000 directly can write
-either header and pick their own OAuth rate-limit budget, so the server
-reads neither until the gateway is the only way in. Until then every visitor
-through the gateway shares one budget, the gateway's address, and one
-client's burst of sign-ins can block another's for a minute. The project's
+their default of `0` while port 8000 is reachable from the internet: anyone
+reaching the port directly could write the forwarding headers and pick their
+own OAuth rate-limit budget, so until the gateway is the only way in, every
+visitor shares one budget and one client's burst of sign-ins can block
+another's for a minute. The project's
 [full cloud deployment](../../DEPLOY.md) closes port 8000 behind a locked
-tunnel and then sets `TRUST_FORWARDED_HOPS=1`; it also adds a Lambda
-authorizer for an extra auth layer.
+tunnel, then sets `TRUST_FORWARDED_HOPS=1` and adds a Lambda authorizer as
+an extra auth layer.
 
 ### Reverse proxy (requires a domain)
 
@@ -468,20 +465,14 @@ and unchanged notes are not re-embedded.
 
 ## Restart
 
-On every boot, a catch-up sync runs before the server starts. The server then runs these startup tasks:
-
-1. Create memory template files if the memory folder doesn't exist (skipped
-   when `MEMORY_ENABLED=false` or `READONLY_MODE=true`).
-2. Start the file watcher, which holds the changes it sees until step 4.
-3. Rebuild the search index, including any new memory template files.
-4. Apply the changes the watcher held, so search reflects notes added, edited
-   or deleted while the server started.
-
-Restarting the container re-runs this flow. The command is the same for every
-setup method:
+A restart runs a catch-up sync, then the server's startup: it recreates the
+memory template files if the memory folder is missing (skipped when
+`MEMORY_ENABLED=false` or `READONLY_MODE=true`) and rebuilds the search
+index, including notes changed while it started. The command is the same for
+every setup method:
 
 ```bash
-# Sync and the MCP server both restart; the startup steps re-run cleanly:
+# Sync and the MCP server both restart:
 docker restart vault-cortex
 ```
 
@@ -717,63 +708,42 @@ In the other two modes nothing uploads, so a deleted note or file comes back:
 
 ## Daily notes
 
-`vault_get_daily_note` finds your daily notes using the folder and date
-format set in Obsidian's Daily notes options. Obsidian stores those settings
-in `.obsidian/daily-notes.json`, and in remote mode the server only receives
-that file when settings syncing is turned on in two places:
+`vault_get_daily_note` uses the folder and date format set in Obsidian's
+Daily notes options. Obsidian keeps them in `.obsidian/daily-notes.json`,
+which reaches the server only when settings sync is on at both ends:
 
 - **Server side** — `SYNC_CONFIGS` defaults to
-  `core-plugin-data,community-plugin-data,app`: daily notes settings
-  (Obsidian's **Core plugin settings** toggle), community plugin settings
-  such as the Tasks plugin's format (**Installed community plugins**), and
-  the new-note location (**Main settings**). It takes a
-  comma-separated list of Obsidian's settings categories (`app`,
-  `appearance`, `appearance-data`, `hotkey`, `core-plugin`,
-  `core-plugin-data`, `community-plugin`, `community-plugin-data`); set
-  `SYNC_CONFIGS=none` in `.env` to disable.
+  `core-plugin-data,community-plugin-data,app`: the Daily notes options
+  (Obsidian's **Core plugin settings**), community plugin settings such as
+  the Tasks plugin's format (**Installed community plugins**), and the
+  new-note location (**Main settings**). It takes any of Obsidian's settings
+  categories (`app`, `appearance`, `appearance-data`, `hotkey`,
+  `core-plugin`, `core-plugin-data`, `community-plugin`,
+  `community-plugin-data`), comma-separated; `SYNC_CONFIGS=none` syncs none.
 - **Desktop side** — Obsidian Settings → Sync → **Vault configuration sync**,
-  enabled per device. Obsidian only pushes categories you enable there.
+  per device; Obsidian pushes only the categories you turn on there.
 
-Some community plugins keep API keys in their settings. Server tools never
-read `.obsidian/`, and the server itself opens only three of its files:
-`daily-notes.json`, the Tasks plugin's settings, and `app.json` for the
-new-note location when the daily notes folder is blank. Every other synced
-setting sits unread in the vault's `.obsidian/` folder.
+The server reads three of the synced files (`daily-notes.json`, the Tasks
+plugin's settings and `app.json`) and no tool reads `.obsidian/`, so a
+community plugin's API keys sit unread on the server. A change in Obsidian
+applies on the next call once it syncs, with no restart.
 
-Changes you make in Obsidian to the Daily notes options, the new-note
-location and the Tasks plugin's format apply on the next call once they
-sync to the server, so no restart is needed. That includes turning on
-**Core plugin settings** syncing after the server is already running.
-
-When **New file location** is empty in the Daily notes options, the server
-follows **Default location for new notes** (Settings → Files and links) as
-Obsidian does, with **Same folder as current file** meaning the vault root.
-That setting arrives with **Main settings**, and until it syncs the server
-uses the vault root. Until `daily-notes.json` reaches the server, it uses
-`Daily Notes` and `YYYY-MM-DD`.
-
-When your daily notes sit in the vault root, or in the **Default location
-for new notes** folder because **New file location** is empty, the
-`PROTECTED_PATHS` default leaves them unprotected and orphan results can list
-them, since protecting or excluding that folder would also cover every other
-note in it.
+Until `daily-notes.json` reaches the server, it uses `Daily Notes` and
+`YYYY-MM-DD`. When **New file location** is empty, the server uses Obsidian's
+**Default location for new notes** once **Main settings** has synced (the
+vault root before), and daily notes kept there or in the vault root are not
+protected by default ([Data Integrity](../../README.md#data-integrity) says
+why).
 
 If the settings can't sync, or you use the Periodic Notes plugin, whose
-settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (any
-vault-relative path: `Journal`, `Planner/Daily`, or `/` for the vault root),
-`DAILY_NOTES_FORMAT` (same tokens as Obsidian's date format setting, such as
-`YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both, in `.env`. A set value always
-wins over `daily-notes.json`.
-
-A few date format tokens are unsupported: ordinals (`Do`, `Mo`, `DDDo`,
-`wo`), `dd` (2-letter weekday), `d` (weekday number), `e` (locale weekday
-number), `k`/`kk` (hour 1–24), `w` (week number), `Q` (quarter), `Z`/`ZZ`
-(UTC offset), and the localized formats (`L`–`LLLL`, `LT`, `LTS`). If your
-format uses any of them, `vault_get_daily_note` returns an error; change the format in Obsidian or set
-`DAILY_NOTES_FORMAT` to a supported alternative.
-
-Apply `.env` edits as the **Changed `.env`?** note under [Restart](#restart)
-says.
+settings `daily-notes.json` doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`,
+`Planner/Daily`, or `/` for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's
+date format tokens, such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in
+`.env`; a set value wins over `daily-notes.json`. Ordinals (`Do`, `Mo`,
+`DDDo`, `wo`), `dd`, `d`, `e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized
+formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported: `vault_get_daily_note`
+returns an error, so change the format in Obsidian or set
+`DAILY_NOTES_FORMAT` to one without them.
 
 ## Configuration
 
@@ -810,7 +780,7 @@ documents each one except `STORAGE_ROOT`. Apply `.env` edits as the
 | `SYNC_FILE_TYPES`           | _(empty)_                                                   | Attachment types to sync, comma-separated — the same toggles as Obsidian's Sync → Selective sync. **Valid values:** `image`, `audio`, `video`, `pdf`, `unsupported`. **Empty (default):** `image,audio,video,pdf,unsupported`; a set value replaces the whole list. `unsupported` is Obsidian Sync's **Sync all other types**: the CSV, JSON, TXT, HTML, script and other UTF-8 files Vault Cortex reads and writes, plus archives and office files it stores but can't read; SVG syncs as `image`, and notes, canvases, and bases always sync. While this list includes `unsupported`, the server uploads these files, the ones an agent writes included. Other devices send and receive them only with **Sync all other types** turned on in their own Sync settings, so turn it on for every device that holds or should receive them. To stop syncing them, set `image,audio,video,pdf`; the copies already on the server stay. A value with an invalid entry is skipped whole, with a warning in the logs, and only `image,audio,video,pdf` sync |
 | `DEVICE_NAME`               | `vault-cortex`                                              | The device name that labels this container's changes in Obsidian's sync log                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `PUID`, `PGID`              | `1000`                                                      | User and group IDs the server and Obsidian Sync run as; at startup the container makes them the owner of the vault, search index and config folders                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `WINDOWS_MODE`              | `false`                                                     | Set `true` only when the vault is a folder on a Windows drive mounted into the container; the Docker volumes this guide sets up don't need it. With `true`, the file watcher switches to polling, and note moves and new files from `vault_write_file` switch to rename-based writes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `WINDOWS_MODE`              | `false`                                                     | Set `true` only when the vault is a folder on a Windows drive mounted into the container; the Docker volumes this guide sets up don't need it. With `true`, the file watcher switches to polling and file creation stops using hard links                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `MAX_FILE_BYTES`            | `52428800` (50 MiB)                                         | Largest file `vault_read_file` reads, in bytes; a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                                            | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `MAX_PDF_RENDER_PAGES`      | `5`                                                         | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
