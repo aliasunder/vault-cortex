@@ -64,7 +64,8 @@ const REPLACED_H2: ReadonlyMap<string, readonly string[]> = new Map([
   ["License", LICENSE_REPLACEMENT],
 ])
 
-/** Docker Hub truncates a repository description past this many bytes. */
+/** Docker Hub truncates a repository description past this many bytes, so the
+ *  script refuses to write a longer page. */
 const DOCKER_HUB_CAP_BYTES = 25_000
 
 /** The run warns 1,000 bytes before the cap, so a README edit that brings the
@@ -115,8 +116,7 @@ const compressTableRow = (line: string): string => {
 
 const isContentsLine = (line: string): boolean => line.startsWith("**Contents**")
 
-/** DeepWiki documents the source repo, not the image, and the badge's raw
- *  GitHub URL would push DOCKERHUB.md past Docker Hub's 25000-byte cap. */
+/** DeepWiki documents the source repo, not the image. */
 const isDeepWikiBadge = (line: string): boolean => line.startsWith("[![Ask DeepWiki]")
 
 const parseHeading = (line: string): { level: number; text: string } | undefined => {
@@ -127,8 +127,7 @@ const parseHeading = (line: string): { level: number; text: string } | undefined
 }
 
 // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
-const generate = (): void => {
-  const readme = readFileSync(resolvePath("README.md"), "utf-8")
+const buildPage = (readme: string): string => {
   const lines = readme.split("\n")
   const output: string[] = [HEADER]
 
@@ -245,17 +244,46 @@ const generate = (): void => {
   }
   collapsed.push("")
 
-  const content = collapsed.join("\n")
-  const byteCount = Buffer.byteLength(content, "utf-8")
-
-  writeFileSync(resolvePath("DOCKERHUB.md"), content, "utf-8")
-
-  console.log(`generated DOCKERHUB.md (${byteCount} bytes)`)
-  if (byteCount > SIZE_WARNING_BYTES) {
-    console.warn(
-      `warning: output is ${byteCount} bytes — Docker Hub truncates at ${DOCKER_HUB_CAP_BYTES}`,
-    )
-  }
+  return collapsed.join("\n")
 }
 
-generate()
+/** Matches the start of each H2 line, so a split there keeps the heading with its section. */
+const BEFORE_H2 = /^(?=## )/m
+
+/** Says where a page over the cap has the most to trim. */
+const describeLargestSections = (page: string): string => {
+  const sectionSizes = page.split(BEFORE_H2).map((section) => {
+    const [firstLine = ""] = section.split("\n", 1)
+    return {
+      title: parseHeading(firstLine)?.text ?? "the text above the first section",
+      bytes: Buffer.byteLength(section, "utf-8"),
+    }
+  })
+
+  return sectionSizes
+    .toSorted((first, second) => second.bytes - first.bytes)
+    .slice(0, 3)
+    .map(({ title, bytes }) => `${title} (${bytes} bytes)`)
+    .join(", ")
+}
+
+const page = buildPage(readFileSync(resolvePath("README.md"), "utf-8"))
+const pageBytes = Buffer.byteLength(page, "utf-8")
+
+if (pageBytes > DOCKER_HUB_CAP_BYTES) {
+  console.error(
+    `DOCKERHUB.md not written: the page is ${pageBytes} bytes, and Docker Hub cuts it at ${DOCKER_HUB_CAP_BYTES}.\n` +
+      `Largest sections: ${describeLargestSections(page)}.\n` +
+      "Shorten one in README.md, or edit scripts/generate-dockerhub-readme.ts: EXCLUDED_H2 drops a section from the page, and COMPACT_H2 keeps only its intro and tables.",
+  )
+  process.exit(1)
+}
+
+writeFileSync(resolvePath("DOCKERHUB.md"), page, "utf-8")
+
+console.log(`generated DOCKERHUB.md (${pageBytes} bytes)`)
+if (pageBytes > SIZE_WARNING_BYTES) {
+  console.warn(
+    `warning: output is ${pageBytes} bytes — Docker Hub truncates at ${DOCKER_HUB_CAP_BYTES}`,
+  )
+}
