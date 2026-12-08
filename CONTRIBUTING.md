@@ -532,8 +532,8 @@ regression and re-verify each contract against the new source before merging:
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case (`letter-case-renamer.ts`) waits for
   that removed row. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
-  runs it against the engine and covers the first behaviour it relies on;
-  re-check the other three by hand:
+  runs the rename against the engine, which covers the first of four behaviours
+  the rename relies on; re-check the other three by hand:
   1. Deletions are pushed before new files.
   2. The row and the engine's in-memory entry for the file go in one step.
   3. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
