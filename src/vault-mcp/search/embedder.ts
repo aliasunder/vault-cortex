@@ -101,14 +101,14 @@ export const createEmbedder = (logger: Logger) => {
    *  Inference runs on the calling thread (onnxruntime-node, one intra-op thread), and
    *  the returned promise settles on a later event-loop turn, so a call holds the
    *  thread for one inference and pending I/O callbacks run between two calls. */
-  const embedText = async (text: string): Promise<Float32Array> => {
+  const embedOneText = async (text: string): Promise<Float32Array> => {
     const pipe = await getPipeline()
     const output = await pipe(text, { pooling: "mean", normalize: true })
     return toFloat32Array(output.data)
   }
 
-  /** Embed multiple texts in a single pipeline call. Returns one Float32Array per input. */
-  const embedBatch = async (texts: readonly string[]): Promise<Float32Array[]> => {
+  /** Embed multiple passages in a single pipeline call. Returns one Float32Array per input. */
+  const embedPassages = async (texts: readonly string[]): Promise<Float32Array[]> => {
     if (texts.length === 0) return []
     const pipe = await getPipeline()
     const output = await pipe([...texts], { pooling: "mean", normalize: true })
@@ -121,5 +121,5 @@ export const createEmbedder = (logger: Logger) => {
     })
   }
 
-  return { embedText, embedBatch }
+  return { embedQuery: embedOneText, embedPassage: embedOneText, embedPassages }
 }

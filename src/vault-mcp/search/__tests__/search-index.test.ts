@@ -27,6 +27,7 @@ import {
   createInProcessPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
 import {
   CHILD_DEADLINE_MS,
@@ -123,15 +124,16 @@ const letQueuedWorkRun = async (): Promise<void> => {
 }
 
 /** A fake embedder whose calls the test can read back */
-type RecordingEmbedder = {
-  embedText: Mock<(text: string) => Promise<Float32Array>>
-  embedBatch: Mock<(texts: readonly string[]) => Promise<Float32Array[]>>
+type RecordingEmbedder = typeof DEFAULT_MODEL_STUB & {
+  embedPassage: Mock<(text: string) => Promise<Float32Array>>
+  embedPassages: Mock<(texts: readonly string[]) => Promise<Float32Array[]>>
 }
 
 /** Every text gets the same vector, for tests that count model calls only */
 const createSameVectorEmbedder = (): RecordingEmbedder => ({
-  embedText: vi.fn((_text: string) => Promise.resolve(new Float32Array(384).fill(0.1))),
-  embedBatch: vi.fn((texts: readonly string[]) => {
+  ...DEFAULT_MODEL_STUB,
+  embedPassage: vi.fn((_text: string) => Promise.resolve(new Float32Array(384).fill(0.1))),
+  embedPassages: vi.fn((texts: readonly string[]) => {
     return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
   }),
 })
@@ -617,8 +619,9 @@ describe("equal-score tie-breaking in retrieval legs", () => {
 
   /** Every text embeds to the same vector, so all KNN distances tie. */
   const createUniformEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-    embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+    embedPassages: vi.fn().mockImplementation((texts: string[]) => {
       return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
     }),
   })
@@ -4363,8 +4366,9 @@ describe("rebuildFromVault deferred PDF content", () => {
       return vector
     }
     const embedder = {
-      embedText: vi.fn(async (text: string) => vectorFor(text)),
-      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(vectorFor)),
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn(async (text: string) => vectorFor(text)),
+      embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(vectorFor)),
     }
     const databasePath = join(directory, "index.db")
     const firstIndex = createSearchIndex(databasePath, embedder, undefined, {
@@ -4469,9 +4473,9 @@ describe("rebuildFromVault deferred PDF content", () => {
     }))
     const rebuilt = await fixture.rebuild()
     await rebuilt.embedding
-    fixture.embedder.embedText.mockClear()
+    fixture.embedder.embedPassage.mockClear()
     const heldEmbedding = Promise.withResolvers<Float32Array>()
-    fixture.embedder.embedText.mockImplementationOnce(() => heldEmbedding.promise)
+    fixture.embedder.embedPassage.mockImplementationOnce(() => heldEmbedding.promise)
     fixture.startIndexing()
     const pass = rebuilt.pdfPass
     onTestFinished(async () => {
@@ -4485,11 +4489,11 @@ describe("rebuildFromVault deferred PDF content", () => {
         { path: "Report.PDF" },
       ])
     })
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
     heldEmbedding.resolve(fixture.vectorFor("healthyamber"))
     await pass
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
   })
 
   it("embeds nothing for a rebuild PDF whose extracted text is unchanged", async () => {
@@ -4506,8 +4510,8 @@ describe("rebuildFromVault deferred PDF content", () => {
     })
     const rebuilt = await fixture.rebuild()
     await rebuilt.embedding
-    fixture.embedder.embedText.mockClear()
-    fixture.embedder.embedBatch.mockClear()
+    fixture.embedder.embedPassage.mockClear()
+    fixture.embedder.embedPassages.mockClear()
     fixture.startIndexing()
     await rebuilt.pdfPass
 
@@ -4516,8 +4520,8 @@ describe("rebuildFromVault deferred PDF content", () => {
       { path: fixture.path, content: "Old oldquartz", bytes: 18 },
       { path: "decoy.txt", content: "Decoy controlsun", bytes: 16 },
     ])
-    expect(fixture.embedder.embedText).not.toHaveBeenCalled()
-    expect(fixture.embedder.embedBatch).not.toHaveBeenCalled()
+    expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
+    expect(fixture.embedder.embedPassages).not.toHaveBeenCalled()
     expect(targetChunkIds()).toEqual(chunkIdsBeforeRebuild)
     expect(fixture.targetChunks()).toEqual([{ chunk_text: "Report\n\nOld oldquartz" }])
     expect(
@@ -4650,7 +4654,7 @@ describe("rebuildFromVault deferred PDF content", () => {
     expect(pendingResult.results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
       { path: fixture.path, snippet: "Report Old oldquartz" },
     ])
-    fixture.embedder.embedText.mockClear()
+    fixture.embedder.embedPassage.mockClear()
     const completed = vi.fn()
     fixture.startIndexing()
     const pass = rebuilt.pdfPass
@@ -4663,7 +4667,7 @@ describe("rebuildFromVault deferred PDF content", () => {
     await extractionStarted.promise
     expect(fixture.extractForIndex).toHaveBeenCalledExactlyOnceWith({ path: fixture.path }, logger)
     expect(fixture.keywordPaths("oldquartz")).toEqual([])
-    fixture.embedder.embedText.mockImplementationOnce(async () => {
+    fixture.embedder.embedPassage.mockImplementationOnce(async () => {
       embeddingStarted.resolve(undefined)
       return embedding.promise
     })
@@ -4674,7 +4678,7 @@ describe("rebuildFromVault deferred PDF content", () => {
     expect(fixture.targetChunks()).toEqual([{ chunk_text: "Report\n\nOld oldquartz" }])
     embedding.resolve(fixture.vectorFor("newcobalt"))
     await pass
-    expect(fixture.embedder.embedText).toHaveBeenCalledExactlyOnceWith("Report\n\nNew newcobalt")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("Report\n\nNew newcobalt")
     expect(fixture.fileRows()).toEqual([
       { path: "Report.PDF", content: "New newcobalt", bytes: 18 },
       { path: "decoy.txt", content: "Decoy controlsun", bytes: 16 },
@@ -4884,14 +4888,14 @@ describe("rebuildFromVault deferred PDF content", () => {
       }
       const beforeRelease = fixture.fileRows()
       const chunksBeforeRelease = fixture.targetChunks()
-      fixture.embedder.embedText.mockClear()
+      fixture.embedder.embedPassage.mockClear()
       extraction.resolve({ text: "Stale delayedamber", totalPages: 1 })
       await pass
       expect(fixture.fileRows()).toEqual(beforeRelease)
       expect(fixture.targetChunks()).toEqual(chunksBeforeRelease)
       expect(fixture.keywordPaths("delayedamber")).toEqual([])
       expect(fixture.keywordPaths("oldquartz")).toEqual([])
-      expect(fixture.embedder.embedText).not.toHaveBeenCalled()
+      expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
       expect(fixture.targetChunks()).toEqual(
         outcome === "newer edit" ? [{ chunk_text: "Report\n\nNewer newcobalt" }] : [],
       )
@@ -5018,7 +5022,7 @@ describe("rebuildFromVault deferred PDF content", () => {
       })
       const rebuilt = await fixture.rebuild()
       await rebuilt.embedding
-      fixture.embedder.embedText.mockImplementationOnce(async () => {
+      fixture.embedder.embedPassage.mockImplementationOnce(async () => {
         started.resolve(undefined)
         return model.promise
       })
@@ -5068,14 +5072,15 @@ describe("rebuildFromVault PDF embedding completion", () => {
     await writeFile(join(directory, "report.pdf"), "controlled bytes")
     await writeFile(join(directory, "survivor.pdf"), "other controlled bytes")
     const embedder = {
-      embedText: vi.fn(async (text: string): Promise<Float32Array> => {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn(async (text: string): Promise<Float32Array> => {
         if (text.includes("newcobalt")) throw new Error("controlled PDF embedding failure")
 
         const vector = new Float32Array(384)
         vector[0] = 1
         return vector
       }),
-      embedBatch: vi.fn(async (): Promise<Float32Array[]> => {
+      embedPassages: vi.fn(async (): Promise<Float32Array[]> => {
         throw new Error("unexpected batch")
       }),
     }
@@ -5114,9 +5119,9 @@ describe("rebuildFromVault PDF embedding completion", () => {
     expect(pdfExtractor.extractForIndex).toHaveBeenCalledTimes(2)
     expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith({ path: "report.pdf" }, logger)
     expect(pdfExtractor.extractForIndex).toHaveBeenCalledWith({ path: "survivor.pdf" }, logger)
-    expect(embedder.embedText).toHaveBeenCalledTimes(2)
-    expect(embedder.embedText).toHaveBeenCalledWith("report\n\nNew newcobalt")
-    expect(embedder.embedText).toHaveBeenCalledWith("survivor\n\nHealthy healthycontinuation")
+    expect(embedder.embedPassage).toHaveBeenCalledTimes(2)
+    expect(embedder.embedPassage).toHaveBeenCalledWith("report\n\nNew newcobalt")
+    expect(embedder.embedPassage).toHaveBeenCalledWith("survivor\n\nHealthy healthycontinuation")
     const { results } = await search.hybridSearch({ query: "healthycontinuation" }, logger)
     expect(results.map((result) => result.path)).toEqual(["survivor.pdf"])
   })
@@ -5127,10 +5132,11 @@ describe("rebuildFromVault PDF embedding completion", () => {
     await writeFile(join(directory, "report.pdf"), "controlled bytes")
     const embeddingError = new Error("controlled PDF embedding failure")
     const embedder = {
-      embedText: vi.fn(async (): Promise<Float32Array> => {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn(async (): Promise<Float32Array> => {
         throw embeddingError
       }),
-      embedBatch: vi.fn(async (): Promise<Float32Array[]> => {
+      embedPassages: vi.fn(async (): Promise<Float32Array[]> => {
         throw new Error("unexpected batch")
       }),
     }
@@ -5961,8 +5967,9 @@ describe("rebuildFromVault", () => {
     onTestFinished(() => rm(dbDir, { recursive: true, force: true }))
     const dbPath = join(dbDir, "index.db")
     const embedder = {
-      embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-      embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassages: vi.fn().mockImplementation((texts: string[]) => {
         return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
       }),
     }
@@ -9995,8 +10002,9 @@ describe("embedding pipeline", () => {
   const DIMENSIONS = 384
 
   const createMockEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
-    embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
+    embedPassages: vi.fn().mockImplementation((texts: string[]) => {
       return Promise.resolve(texts.map(() => new Float32Array(DIMENSIONS).fill(0.1)))
     }),
   })
@@ -10025,7 +10033,7 @@ It has multiple sentences to verify chunking works correctly.
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
 
     it("prefixes chunk text with type and tags when enrichChunkMetadata is set", async () => {
@@ -10050,8 +10058,8 @@ It has multiple sentences to verify chunking works correctly.
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
-      expect(mockEmbedder.embedText).toHaveBeenCalledWith(
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
         "Typed Note\nType: reference. Tags: search, ranking.\n\n\nBody content for enrichment.",
       )
     })
@@ -10070,8 +10078,8 @@ It has multiple sentences to verify chunking works correctly.
       })
       await enrichedIndex.embedNote({ sourceVersion, notePath: "tagged.md", rawContent }, logger)
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
-      expect(mockEmbedder.embedText).toHaveBeenCalledWith(
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
         "Tagged Note\nTags: Search.\n\n\nBody content.",
       )
     })
@@ -10096,8 +10104,10 @@ It has multiple sentences to verify chunking works correctly.
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
-      expect(mockEmbedder.embedText).toHaveBeenCalledWith("Bare Note\n\n\nBody without metadata.")
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
+        "Bare Note\n\n\nBody without metadata.",
+      )
     })
 
     it("leaves chunk text unprefixed by default even when frontmatter has type and tags", async () => {
@@ -10120,8 +10130,8 @@ It has multiple sentences to verify chunking works correctly.
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
-      expect(mockEmbedder.embedText).toHaveBeenCalledWith(
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
         "Typed Note\n\n\nBody content for enrichment.",
       )
     })
@@ -10141,8 +10151,8 @@ It has multiple sentences to verify chunking works correctly.
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
-      expect(mockEmbedder.embedText).toHaveBeenCalledWith(
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledWith(
         "Avery Quinn (also known as Avery, Mom)\n\n\nLives near the coast.",
       )
     })
@@ -10161,14 +10171,14 @@ It has multiple sentences to verify chunking works correctly.
         { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       // Second embed with same content — should skip (hash match)
       await embeddingIndex.embedNote(
         { sourceVersion: sourceVersion, notePath: "test.md", rawContent: NOTE_FOR_EMBEDDING },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
 
     it("re-embeds when content changes", async () => {
@@ -10188,7 +10198,7 @@ It has multiple sentences to verify chunking works correctly.
         },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       const updatedNote = NOTE_FOR_EMBEDDING.replace(
         "multiple sentences",
@@ -10203,7 +10213,7 @@ It has multiple sentences to verify chunking works correctly.
         { sourceVersion: updatedSourceVersion, notePath: "test.md", rawContent: updatedNote },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(2)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
     })
 
     it("removeNote deletes associated chunks and vectors", async () => {
@@ -10218,10 +10228,10 @@ It has multiple sentences to verify chunking works correctly.
       expect(fixture.chunks()).toEqual([])
       expect(fixture.vectorCount()).toBe(0)
 
-      fixture.embedder.embedText.mockClear()
+      fixture.embedder.embedPassage.mockClear()
       const updatedSourceVersion = fixture.upsert(NOTE_FOR_EMBEDDING)
       await fixture.embed(NOTE_FOR_EMBEDDING, updatedSourceVersion)
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(fixture.chunks().map((chunk) => chunk.chunk_index)).toEqual([0])
       expect(fixture.vectorCount()).toBe(1)
     })
@@ -10241,13 +10251,13 @@ It has multiple sentences to verify chunking works correctly.
       )
 
       // chunker returns at least one chunk (the title-only fallback), so
-      // embedText is called even for empty content
-      expect(mockEmbedder.embedText).toHaveBeenCalledExactlyOnceWith("empty")
+      // embedPassage is called even for empty content
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledExactlyOnceWith("empty")
     })
 
     it("embedNote propagates embedder errors to the caller", async () => {
       const mockEmbedder = createMockEmbedder()
-      mockEmbedder.embedText.mockRejectedValueOnce(new Error("embedding failed"))
+      mockEmbedder.embedPassage.mockRejectedValueOnce(new Error("embedding failed"))
       const embeddingIndex = createSearchIndex(":memory:", mockEmbedder)
 
       const sourceVersion = seedEmbeddingSource(embeddingIndex, {
@@ -10332,14 +10342,14 @@ It has multiple sentences to verify chunking works correctly.
       await embedding
 
       expect(count).toBe(2)
-      // Both notes are short → 1 chunk each → exactly 2 embedText calls
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(2)
+      // Both notes are short → 1 chunk each → exactly 2 embedPassage calls
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
     })
 
     it("continues embedding remaining notes when one fails during rebuild", async () => {
       const mockEmbedder = createMockEmbedder()
-      // First embedText call rejects, subsequent calls use the default (resolve)
-      mockEmbedder.embedText.mockRejectedValueOnce(new Error("embedding failed"))
+      // First embedPassage call rejects, subsequent calls use the default (resolve)
+      mockEmbedder.embedPassage.mockRejectedValueOnce(new Error("embedding failed"))
       const embeddingIndex = createSearchIndex(":memory:", mockEmbedder)
 
       const vaultDir = await mkdtemp(join(tmpdir(), "embed-err-"))
@@ -10369,7 +10379,7 @@ It has multiple sentences to verify chunking works correctly.
         error: "[Error]: embedding failed",
       })
       // Both notes attempted embedding (first failed, second succeeded)
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(2)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
       warnSpy.mockRestore()
     })
 
@@ -11319,8 +11329,9 @@ describe("vectors reused by chunk text", () => {
   }
 
   const createTextVectorEmbedder = (): RecordingEmbedder => ({
-    embedText: vi.fn((text: string) => Promise.resolve(vectorForText(text))),
-    embedBatch: vi.fn((texts: readonly string[]) => Promise.resolve(texts.map(vectorForText))),
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn((text: string) => Promise.resolve(vectorForText(text))),
+    embedPassages: vi.fn((texts: readonly string[]) => Promise.resolve(texts.map(vectorForText))),
   })
 
   /** A section of distinct words, long enough that a note of several sections
@@ -11382,7 +11393,7 @@ describe("vectors reused by chunk text", () => {
       const textsBefore = new Set(
         readStoredChunks(fixture, sourceKind).map((row) => row.chunk_text),
       )
-      embedder.embedText.mockClear()
+      embedder.embedPassage.mockClear()
 
       await saveAndEmbed(fixture, noteOf(["zeta", "alpha", "beta", "gamma", "delta", "epsilon"]))
 
@@ -11391,8 +11402,8 @@ describe("vectors reused by chunk text", () => {
         .map((row) => row.chunk_text)
         .filter((text) => !textsBefore.has(text))
       expect(newTexts.length).toBeLessThan(rowsAfter.length - 1)
-      expect(embedder.embedText).toHaveBeenCalledTimes(newTexts.length)
-      for (const text of newTexts) expect(embedder.embedText).toHaveBeenCalledWith(text)
+      expect(embedder.embedPassage).toHaveBeenCalledTimes(newTexts.length)
+      for (const text of newTexts) expect(embedder.embedPassage).toHaveBeenCalledWith(text)
       const { stored, expected } = vectorsAgainstText(rowsAfter)
       expect(stored).toEqual(expected)
     },
@@ -11424,7 +11435,7 @@ describe("vectors reused by chunk text", () => {
       await saveAndEmbed(fixture, content)
       embedRunning = false
 
-      expect(embedder.embedText).toHaveBeenCalledTimes(2)
+      expect(embedder.embedPassage).toHaveBeenCalledTimes(2)
       // Nothing else in the embed waits for the event loop, so each turn is
       // one yield: before chunks 256, 512 and so on up to 2,560, the
       // table-of-contents chunk
@@ -11441,7 +11452,7 @@ describe("vectors reused by chunk text", () => {
       const textsBefore = new Set(
         readStoredChunks(fixture, sourceKind).map((row) => row.chunk_text),
       )
-      embedder.embedText.mockClear()
+      embedder.embedPassage.mockClear()
 
       await saveAndEmbed(fixture, noteOf(["twin", "twin", "alpha", "beta", "gamma", "delta"]))
 
@@ -11451,8 +11462,8 @@ describe("vectors reused by chunk text", () => {
         ...new Set(rowsAfter.map((row) => row.chunk_text).filter((text) => !textsBefore.has(text))),
       ]
       expect(twinRows.map((row) => row.chunk_index)).toEqual([0, 1])
-      expect(embedder.embedText).toHaveBeenCalledTimes(distinctNewTexts.length)
-      for (const text of distinctNewTexts) expect(embedder.embedText).toHaveBeenCalledWith(text)
+      expect(embedder.embedPassage).toHaveBeenCalledTimes(distinctNewTexts.length)
+      for (const text of distinctNewTexts) expect(embedder.embedPassage).toHaveBeenCalledWith(text)
       const { stored, expected } = vectorsAgainstText(rowsAfter)
       expect(stored).toEqual(expected)
     },
@@ -11466,11 +11477,11 @@ describe("vectors reused by chunk text", () => {
       const content = noteOf(["alpha", "beta", "gamma", "delta"])
       await saveAndEmbed(fixture, content)
       const rowIdsBefore = readStoredChunks(fixture, sourceKind).map((row) => row.id)
-      embedder.embedText.mockClear()
+      embedder.embedPassage.mockClear()
 
       await saveAndEmbed(fixture, content)
 
-      expect(embedder.embedText).not.toHaveBeenCalled()
+      expect(embedder.embedPassage).not.toHaveBeenCalled()
       expect(readStoredChunks(fixture, sourceKind).map((row) => row.id)).toEqual(rowIdsBefore)
     },
   )
@@ -11556,12 +11567,12 @@ describe("background embedding waits for foreground work", () => {
       const embedding = fixture.embed(content, sourceVersion)
       await letQueuedWorkRun()
 
-      expect(fixture.embedder.embedText).not.toHaveBeenCalled()
+      expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
 
       await releaseCall()
       await embedding
 
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(fixture.vectorCount()).toBe(1)
     },
   )
@@ -11584,12 +11595,12 @@ describe("background embedding waits for foreground work", () => {
     const embedding = fixture.embed(content, sourceVersion)
     await vi.advanceTimersByTimeAsync(4999)
 
-    expect(fixture.embedder.embedText).not.toHaveBeenCalled()
+    expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(1)
     await embedding
 
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
     expect(fixture.vectorCount()).toBe(1)
   })
 
@@ -11605,11 +11616,11 @@ describe("background embedding waits for foreground work", () => {
     })
     // The first pass stores the note's chunks but no entry vectors, so the
     // second pass has work for the memory loop alone
-    embedder.embedBatch.mockRejectedValueOnce(new Error("model unavailable"))
+    embedder.embedPassages.mockRejectedValueOnce(new Error("model unavailable"))
     await expect(
       searchIndex.embedNote({ notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion }, logger),
     ).rejects.toThrow(new Error("model unavailable"))
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     onTestFinished(() => {
       vi.useRealTimers()
@@ -11627,12 +11638,12 @@ describe("background embedding waits for foreground work", () => {
     )
     await vi.advanceTimersByTimeAsync(4999)
 
-    expect(embedder.embedBatch).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(1)
     await embedding
 
-    expect(embedder.embedBatch).toHaveBeenCalledTimes(1)
+    expect(embedder.embedPassages).toHaveBeenCalledTimes(1)
   })
 
   it("memory-entry batches wait while a tool call runs and embed after it returns", async () => {
@@ -11647,12 +11658,12 @@ describe("background embedding waits for foreground work", () => {
     })
     // The first pass stores the note's chunks but no entry vectors, so the
     // second pass has work for the memory loop alone
-    embedder.embedBatch.mockRejectedValueOnce(new Error("model unavailable"))
+    embedder.embedPassages.mockRejectedValueOnce(new Error("model unavailable"))
     await expect(
       searchIndex.embedNote({ notePath, rawContent: MEMORY_FILE_CONTENT, sourceVersion }, logger),
     ).rejects.toThrow(new Error("model unavailable"))
-    embedder.embedText.mockClear()
-    embedder.embedBatch.mockClear()
+    embedder.embedPassage.mockClear()
+    embedder.embedPassages.mockClear()
     const releaseCall = holdForegroundCall(searchIndex)
 
     const embedding = searchIndex.embedNote(
@@ -11661,13 +11672,13 @@ describe("background embedding waits for foreground work", () => {
     )
     await letQueuedWorkRun()
 
-    expect(embedder.embedText).not.toHaveBeenCalled()
-    expect(embedder.embedBatch).not.toHaveBeenCalled()
+    expect(embedder.embedPassage).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
 
     await releaseCall()
     await embedding
 
-    expect(embedder.embedBatch).toHaveBeenCalledTimes(1)
+    expect(embedder.embedPassages).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -11686,7 +11697,7 @@ describe("background embedding waits for foreground work", () => {
       await releaseCall()
       await firstEmbedding
 
-      expect(fixture.embedder.embedText).not.toHaveBeenCalled()
+      expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
       expect(fixture.vectorCount()).toBe(0)
     },
   )
@@ -13013,8 +13024,9 @@ describe("HTML pages", () => {
   it("embeds a page's visible text, not its source, for semantic search", async () => {
     const vector = new Float32Array(384).fill(0.1)
     const embedder = {
-      embedText: vi.fn().mockResolvedValue(vector),
-      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(vector),
+      embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
 
     await rebuildVaultOf(
@@ -13022,7 +13034,7 @@ describe("HTML pages", () => {
       embedder,
     )
 
-    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("runbook\n\nvisiblequartz")
+    expect(embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("runbook\n\nvisiblequartz")
   })
 
   it("indexes a page's last paragraph when its markup passes the 100 KiB cap but its text does not", async () => {
@@ -13136,8 +13148,9 @@ describe("scripts", () => {
   it("embeds a text file but no script after a rebuild with embedding on, while both stay found by keyword", async () => {
     const vector = new Float32Array(384).fill(0.1)
     const embedder = {
-      embedText: vi.fn().mockResolvedValue(vector),
-      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(vector),
+      embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
     }
     const infoSpy = vi.spyOn(logger, "info")
     onTestFinished(() => {
@@ -13168,7 +13181,7 @@ describe("scripts", () => {
     expect(database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()).toEqual({
       count: 1,
     })
-    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
+    expect(embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
     // The embedding pass never queues the scripts, so it counts the text file alone
     expect(infoSpy).toHaveBeenCalledWith("file content embedding pass complete", {
       files: 1,
@@ -13237,8 +13250,9 @@ describe("files indexed by name only", () => {
   const constantVector = new Float32Array(384).fill(0.1)
   const createConstantEmbedder = () => {
     return {
-      embedText: vi.fn().mockResolvedValue(constantVector),
-      embedBatch: vi.fn(async (texts: readonly string[]) => texts.map(() => constantVector)),
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(constantVector),
+      embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => constantVector)),
     }
   }
 
@@ -13462,7 +13476,7 @@ describe("files indexed by name only", () => {
     expect(database.prepare("SELECT DISTINCT file_path FROM file_content_chunks").all()).toEqual([
       { file_path: "notes.txt" },
     ])
-    expect(embedder.embedText).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
+    expect(embedder.embedPassage).toHaveBeenCalledExactlyOnceWith("notes\n\nplain text control")
   })
 
   it("removes a page's chunks when a later rebuild finds it no longer UTF-8 text", async () => {
@@ -13680,13 +13694,13 @@ describe("committed embedding source versions", () => {
     async (sourceKind) => {
       const fixture = await createEmbeddingRaceIndex(sourceKind)
       const model = Promise.withResolvers<Float32Array>()
-      fixture.embedder.embedText.mockImplementationOnce(() => model.promise)
+      fixture.embedder.embedPassage.mockImplementationOnce(() => model.promise)
       const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {})
       onTestFinished(() => debugSpy.mockRestore())
       const sourceVersion = fixture.upsert("Old oldquartz")
       const job = fixture.embed("Old oldquartz", sourceVersion)
       await letQueuedWorkRun()
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
       fixture.remove()
       expect(fixture.inspect.prepare(`SELECT path FROM ${fixture.sourceTable}`).all()).toEqual([])
@@ -13705,8 +13719,8 @@ describe("committed embedding source versions", () => {
       const fixture = await createEmbeddingRaceIndex(sourceKind)
       const oldModel = Promise.withResolvers<Float32Array>()
       const replacementModel = Promise.withResolvers<Float32Array>()
-      fixture.embedder.embedText.mockImplementationOnce(() => oldModel.promise)
-      fixture.embedder.embedText.mockImplementationOnce(() => replacementModel.promise)
+      fixture.embedder.embedPassage.mockImplementationOnce(() => oldModel.promise)
+      fixture.embedder.embedPassage.mockImplementationOnce(() => replacementModel.promise)
       const originalContent =
         sourceKind === "note" ? "---\ntitle: Old\n---\nOld oldquartz" : "Old oldquartz"
       const replacementContent =
@@ -13724,12 +13738,12 @@ describe("committed embedding source versions", () => {
       const replacementJob = fixture.embed(replacementContent, replacementVersion)
       await letQueuedWorkRun()
       // Embedding jobs take turns, so the replacement waits behind the held old job
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
       oldModel.resolve(new Float32Array(384).fill(0.1))
       await oldJob
       await letQueuedWorkRun()
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
       expect(
         fixture.inspect.prepare(`SELECT title, content FROM ${fixture.sourceTable}`).all(),
       ).toEqual([{ title: replacementTitle, content: "New newcobalt" }])
@@ -13780,7 +13794,7 @@ describe("committed embedding source versions", () => {
       // the long content is committed again and its own job has not run: a
       // stale prune would remove the long source's stored tail
       const shortVersion = fixture.upsert("Short obsolete body.")
-      fixture.embedder.embedText.mockImplementationOnce(() => staleModel.promise)
+      fixture.embedder.embedPassage.mockImplementationOnce(() => staleModel.promise)
       const staleJob = fixture.embed("Short obsolete body.", shortVersion)
       await letQueuedWorkRun()
       fixture.upsert(longContent)
@@ -13808,7 +13822,7 @@ describe("committed embedding source versions", () => {
       poison.disarm()
 
       await fixture.embed(originalContent, sourceVersion)
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(fixture.chunks()).toEqual([
         { chunk_index: 0, chunk_text: "reuse\n\nOriginal committed content." },
       ])
@@ -13832,7 +13846,7 @@ describe("committed embedding source versions", () => {
       poison.disarm()
 
       await fixture.embed(content, sourceVersion)
-      expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+      expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
       expect(fixture.chunks()).toEqual([
         { chunk_index: 0, chunk_text: "reuse\n\nOriginal retained source." },
       ])
@@ -13855,7 +13869,7 @@ describe("committed embedding source versions", () => {
     await fixture.embed(originalContent, originalVersion)
     expect(fixture.chunks()).toEqual([])
     await fixture.embed(replacementContent, replacementVersion)
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
     expect(fixture.chunks()).toEqual([{ chunk_index: 0, chunk_text: "reuse\n\nReplacement." }])
     expect(fixture.inspect.prepare("SELECT title, content FROM notes").all()).toEqual([
       { title: "reuse", content: "Replacement." },
@@ -13872,7 +13886,7 @@ describe("committed embedding source versions", () => {
     await writeFile(join(vaultPath, "b.md"), "Old queued snapshot.")
     await writeFile(join(vaultPath, "queued.txt"), "Old file snapshot.")
     const model = Promise.withResolvers<Float32Array>()
-    fixture.embedder.embedText.mockImplementationOnce(() => model.promise)
+    fixture.embedder.embedPassage.mockImplementationOnce(() => model.promise)
     const { embedding } = await fixture.searchIndex.rebuildFromVault(
       {
         vaultPath,
@@ -13883,7 +13897,7 @@ describe("committed embedding source versions", () => {
       logger,
     )
     await letQueuedWorkRun()
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
     const secondMtime = fixture.inspect
       .prepare<[], { mtime: number }>("SELECT mtime FROM notes WHERE path = 'b.md'")
       .get()?.mtime
@@ -13923,7 +13937,7 @@ describe("committed embedding source versions", () => {
     await embedding
     await watcherJobs
 
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(3)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(3)
     expect(
       fixture.inspect
         .prepare("SELECT note_path, chunk_text FROM note_chunks ORDER BY note_path")
@@ -13948,8 +13962,9 @@ describe("committed embedding source versions", () => {
     await mkdir(vaultPath)
     await writeFile(join(vaultPath, "new.md"), "New successfully parsed source.")
     const embedder = {
-      embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-      embedBatch: vi.fn().mockResolvedValue([]),
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassages: vi.fn().mockResolvedValue([]),
     }
     const index = createSearchIndex(join(dir, "index.db"), embedder, undefined, {
       memoryDir: "About Me",
@@ -13991,8 +14006,8 @@ describe("committed embedding source versions", () => {
     expect(inspect.prepare("SELECT entry_text FROM memory_entries").all()).toEqual([
       { entry_text: "- **2026-07-01**: Old memory entry." },
     ])
-    expect(embedder.embedText).not.toHaveBeenCalled()
-    expect(embedder.embedBatch).not.toHaveBeenCalled()
+    expect(embedder.embedPassage).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
 
     poison.disarm()
     const recovered = await index.rebuildFromVault(
@@ -14007,7 +14022,7 @@ describe("committed embedding source versions", () => {
     await recovered.embedding
     await recovered.pdfPass
     expect(recovered.count).toBe(1)
-    expect(embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(embedder.embedPassage).toHaveBeenCalledTimes(1)
     expect(inspect.prepare("SELECT note_path, chunk_text FROM note_chunks").all()).toEqual([
       { note_path: "new.md", chunk_text: "new\n\nNew successfully parsed source." },
     ])
@@ -14026,8 +14041,9 @@ describe("committed embedding source versions", () => {
       "## Practices\n\n- **2026-07-01**: Keep current entries.",
     )
     const embedder = {
-      embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-      embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassages: vi.fn().mockImplementation((texts: string[]) => {
         return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
       }),
     }
@@ -14098,8 +14114,8 @@ describe("committed embedding source versions", () => {
       expect(nearestParents.all(queryBytes, 2)).toEqual([])
       return { ...store, parents, vectors, nearestParents, expectedHits }
     })
-    embedder.embedText.mockClear()
-    embedder.embedBatch.mockClear()
+    embedder.embedPassage.mockClear()
+    embedder.embedPassages.mockClear()
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
     onTestFinished(() => infoSpy.mockRestore())
 
@@ -14134,8 +14150,8 @@ describe("committed embedding source versions", () => {
       orphanFileVectorsRemoved: 2,
       orphanMemoryVectorsRemoved: 2,
     })
-    expect(embedder.embedText).not.toHaveBeenCalled()
-    expect(embedder.embedBatch).not.toHaveBeenCalled()
+    expect(embedder.embedPassage).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
 
     infoSpy.mockClear()
     const repeated = await index.rebuildFromVault(
@@ -14165,8 +14181,8 @@ describe("committed embedding source versions", () => {
           .all(),
       ).toEqual(store.vectors)
     }
-    expect(embedder.embedText).not.toHaveBeenCalled()
-    expect(embedder.embedBatch).not.toHaveBeenCalled()
+    expect(embedder.embedPassage).not.toHaveBeenCalled()
+    expect(embedder.embedPassages).not.toHaveBeenCalled()
   })
 })
 
@@ -14178,7 +14194,7 @@ describe("embedding job queue", () => {
     const firstModel = Promise.withResolvers<Float32Array>()
     onTestFinished(() => firstModel.resolve(modelVector()))
     const firstNoteChunksAtSecondCall: number[] = []
-    fixture.embedder.embedText
+    fixture.embedder.embedPassage
       .mockImplementationOnce(() => firstModel.promise)
       .mockImplementationOnce(() => {
         const firstNoteChunks = fixture.inspect
@@ -14205,13 +14221,13 @@ describe("embedding job queue", () => {
       logger,
     )
     await letQueuedWorkRun()
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
-    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("first\n\nFirst quartz note.")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenLastCalledWith("first\n\nFirst quartz note.")
 
     firstModel.resolve(modelVector())
     await Promise.all([firstJob, secondJob])
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
-    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("second\n\nSecond cobalt note.")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedPassage).toHaveBeenLastCalledWith("second\n\nSecond cobalt note.")
     expect(firstNoteChunksAtSecondCall).toEqual([1])
   })
 
@@ -14222,7 +14238,7 @@ describe("embedding job queue", () => {
     await writeFile(join(vaultPath, "rebuilt.md"), "Rebuilt quartz note.")
     const rebuildModel = Promise.withResolvers<Float32Array>()
     onTestFinished(() => rebuildModel.resolve(modelVector()))
-    fixture.embedder.embedText.mockImplementationOnce(() => rebuildModel.promise)
+    fixture.embedder.embedPassage.mockImplementationOnce(() => rebuildModel.promise)
     const { embedding, pdfPass } = await fixture.searchIndex.rebuildFromVault(
       {
         vaultPath,
@@ -14233,7 +14249,7 @@ describe("embedding job queue", () => {
       logger,
     )
     await letQueuedWorkRun()
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
     const watchedVersion = seedEmbeddingSource(fixture.searchIndex, {
       notePath: "watched.md",
@@ -14244,20 +14260,26 @@ describe("embedding job queue", () => {
       logger,
     )
     await letQueuedWorkRun()
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
     rebuildModel.resolve(modelVector())
     await Promise.all([embedding, pdfPass, watchedJob])
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
-    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(1, "rebuilt\n\nRebuilt quartz note.")
-    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(2, "watched\n\nWatched cobalt note.")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedPassage).toHaveBeenNthCalledWith(
+      1,
+      "rebuilt\n\nRebuilt quartz note.",
+    )
+    expect(fixture.embedder.embedPassage).toHaveBeenNthCalledWith(
+      2,
+      "watched\n\nWatched cobalt note.",
+    )
   })
 
   it("runs a file's job after a held note job", async () => {
     const fixture = await createEmbeddingRaceIndex("note")
     const noteModel = Promise.withResolvers<Float32Array>()
     onTestFinished(() => noteModel.resolve(modelVector()))
-    fixture.embedder.embedText.mockImplementationOnce(() => noteModel.promise)
+    fixture.embedder.embedPassage.mockImplementationOnce(() => noteModel.promise)
     const noteVersion = seedEmbeddingSource(fixture.searchIndex, {
       notePath: "held.md",
       rawContent: "Held quartz note.",
@@ -14276,18 +14298,21 @@ describe("embedding job queue", () => {
       logger,
     )
     await letQueuedWorkRun()
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
 
     noteModel.resolve(modelVector())
     await Promise.all([noteJob, fileJob])
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
-    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(1, "held\n\nHeld quartz note.")
-    expect(fixture.embedder.embedText).toHaveBeenNthCalledWith(2, "queued\n\nQueued cobalt file.")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedPassage).toHaveBeenNthCalledWith(1, "held\n\nHeld quartz note.")
+    expect(fixture.embedder.embedPassage).toHaveBeenNthCalledWith(
+      2,
+      "queued\n\nQueued cobalt file.",
+    )
   })
 
   it("runs the next note's job after a job whose model call fails", async () => {
     const fixture = await createEmbeddingRaceIndex("note")
-    fixture.embedder.embedText.mockImplementationOnce(() => {
+    fixture.embedder.embedPassage.mockImplementationOnce(() => {
       return Promise.reject(new Error("model crashed"))
     })
     const failedVersion = seedEmbeddingSource(fixture.searchIndex, {
@@ -14310,8 +14335,8 @@ describe("embedding job queue", () => {
     await expect(failedJob).rejects.toThrow(new Error("model crashed"))
     await nextJob
 
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(2)
-    expect(fixture.embedder.embedText).toHaveBeenLastCalledWith("next\n\nNext cobalt note.")
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(2)
+    expect(fixture.embedder.embedPassage).toHaveBeenLastCalledWith("next\n\nNext cobalt note.")
     expect(fixture.inspect.prepare("SELECT note_path, chunk_text FROM note_chunks").all()).toEqual([
       { note_path: "next.md", chunk_text: "next\n\nNext cobalt note." },
     ])
@@ -14379,8 +14404,8 @@ describe("embedding a source stored past the chunk count cap", () => {
     await fixture.searchIndex.embedNote({ notePath: "big.md", rawContent, sourceVersion }, logger)
 
     // Only index 16,384 changed, from a section to the table of contents
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
-    expect(fixture.embedder.embedText).toHaveBeenCalledWith(tableOfContentsText)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledWith(tableOfContentsText)
     expect(fixture.chunks()).toEqual([
       ...sectionIndices.slice(0, 16_384).map((sectionIndex) => ({
         chunk_index: sectionIndex,
@@ -14412,8 +14437,8 @@ describe("embedding a source stored past the chunk count cap", () => {
     await fixture.embed(rawContent, sourceVersion)
 
     // Only index 16,384 changed, from a section to the table of contents
-    expect(fixture.embedder.embedText).toHaveBeenCalledTimes(1)
-    expect(fixture.embedder.embedText).toHaveBeenCalledWith(tableOfContentsText)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledTimes(1)
+    expect(fixture.embedder.embedPassage).toHaveBeenCalledWith(tableOfContentsText)
     expect(fixture.chunks()).toEqual([
       ...Array.from({ length: 16_384 }, (_, chunkIndex) => ({
         chunk_index: chunkIndex,
@@ -14428,8 +14453,9 @@ describe("embedding a source stored past the chunk count cap", () => {
 describe("file content vector embeddings", () => {
   const DIMENSIONS = 384
   const createMockEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
-    embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
+    embedPassages: vi.fn().mockImplementation((texts: string[]) => {
       return Promise.resolve(texts.map(() => new Float32Array(DIMENSIONS).fill(0.1)))
     }),
   })
@@ -14457,7 +14483,7 @@ describe("file content vector embeddings", () => {
         logger,
       )
 
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
 
     it("content-hash gating skips unchanged chunks on re-embed", async () => {
@@ -14479,13 +14505,13 @@ describe("file content vector embeddings", () => {
         { sourceVersion: sourceVersion, filePath: "docs/overview.txt" },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       await index.embedFileContent(
         { sourceVersion: sourceVersion, filePath: "docs/overview.txt" },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
     })
 
     it("re-embeds when content changes", async () => {
@@ -14507,7 +14533,7 @@ describe("file content vector embeddings", () => {
         { sourceVersion: originalSourceVersion, filePath: "docs/overview.txt" },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       const updatedSourceVersion = index.upsertFileContent(
         {
@@ -14521,7 +14547,7 @@ describe("file content vector embeddings", () => {
         { sourceVersion: updatedSourceVersion, filePath: "docs/overview.txt" },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(2)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(2)
     })
 
     it("is a no-op when the captured file source was removed", async () => {
@@ -14530,7 +14556,7 @@ describe("file content vector embeddings", () => {
       fixture.remove()
       expect(fixture.inspect.prepare("SELECT path FROM file_content").all()).toEqual([])
       await fixture.embed(TEXT_FILE_CONTENT, sourceVersion)
-      expect(fixture.embedder.embedText).not.toHaveBeenCalled()
+      expect(fixture.embedder.embedPassage).not.toHaveBeenCalled()
     })
 
     it("is a no-op when no embedder is provided", async () => {
@@ -14581,7 +14607,7 @@ describe("file content vector embeddings", () => {
         { sourceVersion: sourceVersion, filePath: "docs/overview.txt" },
         logger,
       )
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
 
       const inspectDb = new Database(dbPath, { readonly: true })
       sqliteVec.load(inspectDb)
@@ -14934,8 +14960,9 @@ describe("trash entries (retention-sweep bookkeeping)", () => {
 
 describe("note aliases in stored chunk text", () => {
   const uniformEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-    embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+    ...DEFAULT_MODEL_STUB,
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+    embedPassages: vi.fn().mockImplementation((texts: string[]) => {
       return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
     }),
   })
@@ -15009,8 +15036,9 @@ describe("TOC source-path forwarding at the embed call sites", () => {
     const dbPath = join(dir, "index.db")
 
     const uniformEmbedder = {
-      embedText: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
-      embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+      ...DEFAULT_MODEL_STUB,
+      embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassages: vi.fn().mockImplementation((texts: string[]) => {
         return Promise.resolve(texts.map(() => new Float32Array(384).fill(0.1)))
       }),
     }

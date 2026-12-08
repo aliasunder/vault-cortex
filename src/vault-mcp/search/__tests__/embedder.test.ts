@@ -34,10 +34,10 @@ describe("createEmbedder", () => {
     return createEmbedder(logger)
   }
 
-  describe("embedText", () => {
+  describe("embedPassage", () => {
     it("returns a Float32Array with the correct dimensions", async () => {
       const embedder = await loadEmbedder()
-      const result = await embedder.embedText("hello world")
+      const result = await embedder.embedPassage("hello world")
 
       expect(result).toBeInstanceOf(Float32Array)
       expect(result).toHaveLength(EMBEDDING_DIMENSIONS)
@@ -45,7 +45,7 @@ describe("createEmbedder", () => {
 
     it("returns the embedding values from the pipeline", async () => {
       const embedder = await loadEmbedder()
-      const result = await embedder.embedText("hello world")
+      const result = await embedder.embedPassage("hello world")
 
       expect(result).toEqual(MOCK_EMBEDDING_FIRST)
     })
@@ -54,8 +54,8 @@ describe("createEmbedder", () => {
       const infoSpy = vi.spyOn(logger, "info")
       onTestFinished(() => infoSpy.mockRestore())
       const embedder = await loadEmbedder()
-      await embedder.embedText("hello")
-      await embedder.embedText("again")
+      await embedder.embedPassage("hello")
+      await embedder.embedPassage("again")
 
       expect(infoSpy).toHaveBeenCalledTimes(1)
       expect(infoSpy).toHaveBeenCalledWith(
@@ -70,7 +70,7 @@ describe("createEmbedder", () => {
       const mockedPipeline = vi.mocked(transformers.pipeline)
 
       const embedder = await loadEmbedder()
-      await embedder.embedText("trigger load")
+      await embedder.embedPassage("trigger load")
 
       expect(mockedPipeline).toHaveBeenCalledTimes(1)
       expect(mockedPipeline).toHaveBeenCalledWith(
@@ -118,7 +118,7 @@ describe("createEmbedder", () => {
         mockedPipeline.mockResolvedValueOnce(badPipeline)
 
         const embedder = await loadEmbedder()
-        await expect(embedder.embedText("test")).rejects.toThrow(
+        await expect(embedder.embedPassage("test")).rejects.toThrow(
           new Error(`expected Float32Array from embedding pipeline, got ${receivedType}`),
         )
       },
@@ -133,7 +133,9 @@ describe("createEmbedder", () => {
       onTestFinished(() => warnSpy.mockRestore())
       const embedder = await loadEmbedder()
 
-      await expect(embedder.embedText("test")).rejects.toThrow(new Error("model download failed"))
+      await expect(embedder.embedPassage("test")).rejects.toThrow(
+        new Error("model download failed"),
+      )
       expect(warnSpy).toHaveBeenCalledTimes(1)
       expect(warnSpy).toHaveBeenCalledWith("embedding model failed to load", {
         model: "Xenova/bge-small-en-v1.5",
@@ -148,19 +150,21 @@ describe("createEmbedder", () => {
       mockedPipeline.mockRejectedValueOnce(new Error("model download failed"))
       const embedder = await loadEmbedder()
 
-      await expect(embedder.embedText("test")).rejects.toThrow(new Error("model download failed"))
+      await expect(embedder.embedPassage("test")).rejects.toThrow(
+        new Error("model download failed"),
+      )
 
       // pipelineLoading was reset in the catch block, allowing retry.
       // The pipeline mock reverts to its default (success), proving retry works.
-      const result = await embedder.embedText("retry text")
+      const result = await embedder.embedPassage("retry text")
       expect(result).toEqual(MOCK_EMBEDDING_FIRST)
     })
   })
 
-  describe("embedBatch", () => {
+  describe("embedPassages", () => {
     it("returns one Float32Array per input text", async () => {
       const embedder = await loadEmbedder()
-      const results = await embedder.embedBatch(["hello", "world", "test"])
+      const results = await embedder.embedPassages(["hello", "world", "test"])
 
       expect(results).toHaveLength(3)
       for (const result of results) {
@@ -172,7 +176,7 @@ describe("createEmbedder", () => {
     it("returns an empty array for empty input without loading the model", async () => {
       const transformers = await import("@huggingface/transformers")
       const embedder = await loadEmbedder()
-      const results = await embedder.embedBatch([])
+      const results = await embedder.embedPassages([])
 
       expect(results).toEqual([])
       expect(vi.mocked(transformers.pipeline)).not.toHaveBeenCalled()
@@ -180,7 +184,7 @@ describe("createEmbedder", () => {
 
     it("slices the pipeline output correctly per input", async () => {
       const embedder = await loadEmbedder()
-      const results = await embedder.embedBatch(["a", "b"])
+      const results = await embedder.embedPassages(["a", "b"])
 
       expect(results).toEqual([
         new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1),

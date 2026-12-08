@@ -509,7 +509,7 @@ const readStoredBodyTags = (
 /** How long a background model call (a chunk's text, or a batch of memory
  *  entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
- *    `embedText` in embedder.ts), so one made during a tool call delays that
+ *    `embedPassage` in embedder.ts), so one made during a tool call delays that
  *    call by one inference.
  *  - The cap keeps a stream of overlapping calls from stalling the index for
  *    good: a tool call that runs longer than 5 seconds is delayed by one
@@ -2288,7 +2288,7 @@ export const createSearchIndex = (
     if (!embedder) throw new Error("background embedding ran without an embedder")
 
     const embedding = await callModelWhenIdle(
-      { sourcePath, sourceVersion, callModel: () => embedder.embedText(text) },
+      { sourcePath, sourceVersion, callModel: () => embedder.embedPassage(text) },
       logger,
     )
 
@@ -2470,7 +2470,7 @@ export const createSearchIndex = (
     return runEmbeddingJob(() => embedAndStoreChunksNow(params, logger))
   }
 
-  /** How many memory entries go to the embedder per embedBatch call. Entries
+  /** How many memory entries go to the embedder per embedPassages call. Entries
    *  are uniformly short (~20–80 tokens), so padding waste inside a batch is
    *  negligible while the initial whole-corpus backfill collapses from one
    *  pipeline call per entry to one per 16. */
@@ -2506,7 +2506,11 @@ export const createSearchIndex = (
       const batchRows = unembeddedRows.slice(batchStart, batchStart + MEMORY_EMBED_BATCH_SIZE)
       const batchTexts = batchRows.map(memoryEntryModelText)
       const embeddings = await callModelWhenIdle(
-        { sourcePath: notePath, sourceVersion, callModel: () => embedder.embedBatch(batchTexts) },
+        {
+          sourcePath: notePath,
+          sourceVersion,
+          callModel: () => embedder.embedPassages(batchTexts),
+        },
         logger,
       )
 
@@ -2523,7 +2527,7 @@ export const createSearchIndex = (
 
           if (embedding === undefined) {
             throw new Error(
-              `embedBatch returned ${String(embeddings.length)} vectors for ${String(batchRows.length)} entries`,
+              `embedPassages returned ${String(embeddings.length)} vectors for ${String(batchRows.length)} entries`,
             )
           }
 

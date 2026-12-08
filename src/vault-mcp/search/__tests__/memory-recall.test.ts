@@ -4,6 +4,7 @@ import { createSearchIndex } from "../search-index.js"
 import { sigmoid, type Reranker } from "../reranker.js"
 import { logger } from "../../../logger.js"
 import { withBodyTags } from "./body-tag-test-helpers.js"
+import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 
 const DIMENSIONS = 384
 
@@ -36,10 +37,14 @@ const topicSeedFor = (text: string): number => {
 
 /** Content-aware mock embedder — same topic → identical vector. */
 const createTopicMockEmbedder = () => ({
-  embedText: vi
+  ...DEFAULT_MODEL_STUB,
+  embedQuery: vi
     .fn()
     .mockImplementation((text: string) => Promise.resolve(seededEmbedding(topicSeedFor(text)))),
-  embedBatch: vi
+  embedPassage: vi
+    .fn()
+    .mockImplementation((text: string) => Promise.resolve(seededEmbedding(topicSeedFor(text)))),
+  embedPassages: vi
     .fn()
     .mockImplementation((texts: string[]) =>
       Promise.resolve(texts.map((text) => seededEmbedding(topicSeedFor(text)))),
@@ -268,8 +273,8 @@ describe("memoryRecall", () => {
       },
     ])
     const fullModelText = `Opinions > Working style (newest first)\n${entryText}`
-    expect(embedder.embedBatch).toHaveBeenCalledTimes(1)
-    expect(embedder.embedBatch).toHaveBeenCalledWith([fullModelText.slice(0, 32_768)])
+    expect(embedder.embedPassages).toHaveBeenCalledTimes(1)
+    expect(embedder.embedPassages).toHaveBeenCalledWith([fullModelText.slice(0, 32_768)])
     expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
     expect(reranker.rerankPairs).toHaveBeenCalledWith("pacing recovery", [
       fullModelText.slice(0, 32_768),
@@ -311,8 +316,10 @@ describe("memoryRecall", () => {
       return text.includes("Rest blocks") ? selectedEmbedding : seededEmbedding(1)
     }
     const embedder = {
-      embedText: async (text: string): Promise<Float32Array> => embeddingForText(text),
-      embedBatch: async (texts: readonly string[]): Promise<Float32Array[]> => {
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: async (text: string): Promise<Float32Array> => embeddingForText(text),
+      embedPassage: async (text: string): Promise<Float32Array> => embeddingForText(text),
+      embedPassages: async (texts: readonly string[]): Promise<Float32Array[]> => {
         return texts.map(embeddingForText)
       },
     }
@@ -525,7 +532,7 @@ describe("memoryRecall", () => {
 
     // Break the embedder for the recall query — memoryVectorSearch catches
     // the error and returns [], triggering the lexical-only early return.
-    failingEmbedder.embedText.mockRejectedValue(new Error("ONNX runtime error"))
+    failingEmbedder.embedQuery.mockRejectedValue(new Error("ONNX runtime error"))
 
     const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
     expect(result.search_mode).toBe("fts")
@@ -686,12 +693,14 @@ describe("memoryRecall", () => {
     // upserted first to take the lower rowid; a rowid-keyed fusion would
     // return Zzz's entry.
     const embedderFavoringZzz = {
-      embedText: vi
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockResolvedValue(seededEmbedding(5)),
+      embedPassage: vi
         .fn()
         .mockImplementation((text: string) =>
           Promise.resolve(seededEmbedding(text.includes("alpha-topic") ? 6 : 5)),
         ),
-      embedBatch: vi
+      embedPassages: vi
         .fn()
         .mockImplementation((texts: string[]) =>
           Promise.resolve(
@@ -745,8 +754,12 @@ describe("memoryRecall", () => {
       return seededEmbedding(7)
     }
     const tieEmbedder = {
-      embedText: vi.fn().mockImplementation((text: string) => Promise.resolve(embeddingFor(text))),
-      embedBatch: vi
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockImplementation((text: string) => Promise.resolve(embeddingFor(text))),
+      embedPassage: vi
+        .fn()
+        .mockImplementation((text: string) => Promise.resolve(embeddingFor(text))),
+      embedPassages: vi
         .fn()
         .mockImplementation((texts: string[]) => Promise.resolve(texts.map(embeddingFor))),
     }

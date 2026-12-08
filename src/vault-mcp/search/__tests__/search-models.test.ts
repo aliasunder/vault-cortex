@@ -46,7 +46,11 @@ const mockTransformers = () => {
   }
 }
 
-const EMBEDDER_API = { embedText: expect.any(Function), embedBatch: expect.any(Function) }
+const EMBEDDER_API = {
+  embedQuery: expect.any(Function),
+  embedPassage: expect.any(Function),
+  embedPassages: expect.any(Function),
+}
 const RERANKER_API = { rerankPairs: expect.any(Function) }
 
 describe("createSearchModels", () => {
@@ -174,7 +178,7 @@ describe("createSearchModels", () => {
 
     // Both loads fail on the first 404, while the library is still requesting other files.
     await Promise.allSettled([
-      embedder?.embedText("text"),
+      embedder?.embedQuery("text"),
       reranker?.rerankPairs("query", ["document"]),
     ])
 
@@ -224,7 +228,7 @@ describe("createSearchModels", () => {
           logger,
         );
         await Promise.allSettled([
-          embedder.embedText("text"),
+          embedder.embedQuery("text"),
           reranker.rerankPairs("query", ["document"]),
         ]);
       `)
