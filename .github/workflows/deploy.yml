@@ -60,6 +60,7 @@ jobs:
       # commit, while github.sha is the pre-bump dispatch commit — checking out
       # the latter stamps the image one version behind the release it ships as.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           ref: v${{ inputs.version }}
           persist-credentials: false
@@ -228,7 +229,7 @@ jobs:
           # `docker inspect` on the instance proves what the moving :remote tag
           # currently runs, same verification test_deploy.yml enables for :test.
           labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # Mirror the remote-stage Dockerfile LABEL description.
           annotations: |
             index:org.opencontainers.image.title=vault-cortex
@@ -257,7 +258,7 @@ jobs:
           build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
           # Same commit-provenance label as the remote target above.
           labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # GHCR shows a multi-arch package's description from the image *index*
           # annotation (a Dockerfile LABEL alone doesn't surface on the package
           # page). Mirror the server.json / Dockerfile description here.
