@@ -2502,8 +2502,8 @@ describe("parameter combinations", () => {
 // ── Concurrent writes ────────────────────────────────────────
 
 describe("concurrent write in progress", () => {
-  // One server boot for the block: a write it refuses changes nothing, so the
-  // tests cannot affect each other.
+  // The tests share one server, because a refused write changes nothing and so
+  // cannot affect another test.
   let lockedClient: Client
   let stopLockedServer: (() => Promise<void>) | undefined
 
@@ -2511,8 +2511,9 @@ describe("concurrent write in progress", () => {
     const preloadUrl = new URL("./helpers/hold-write-locks.ts", import.meta.url)
     const port = await freePort()
     const server = await startServer(port, {
-      // tsx comes first, so the preload's import of file-write-lock.js finds
-      // the same .ts module the server loads, and both share one lock map.
+      // tsx comes first, because without it the preload cannot import
+      // file-write-lock.ts. The server loads that same module, and the locks
+      // live in its memory, so the server sees the ones the preload took.
       NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
     })
     stopLockedServer = server.cleanup
@@ -2527,10 +2528,12 @@ describe("concurrent write in progress", () => {
     }
   })
 
-  // The paths hold-write-locks.ts keeps locked. Each call would succeed on a
-  // free path, so the lock is the only reason for its refusal.
+  // These are the two paths that hold-write-locks.ts keeps locked.
   const lockedNote = "Projects/alpha.md"
   const lockedFile = "test-data.txt"
+
+  // Without the lock, each of these calls would succeed on the fixture vault,
+  // so the lock is the only reason for its refusal.
   const refusedWrites: { toolName: string; args: Record<string, unknown> }[] = [
     {
       toolName: "vault_write_note",
