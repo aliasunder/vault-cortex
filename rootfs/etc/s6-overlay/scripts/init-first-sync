@@ -8,8 +8,10 @@
 # Pre-sync guard: the sync engine keeps a per-device record of the files
 # it holds locally and, at startup, pushes every recorded file that is
 # missing from disk as a deletion. A non-empty record alongside a vault
-# with no content means the vault volume was wiped while the device state
-# was kept. The guard exits FATAL before any sync runs.
+# with no content means the vault volume was wiped, detached or replaced
+# while the device state was kept. The guard exits FATAL before any sync
+# runs. The lost-file step below would download the whole vault again, but a
+# person should see an empty volume before anything syncs.
 #
 # Never-downloaded files: before each attempt, and once more after the last,
 # the script queues every file the engine knows about but this device has no
@@ -34,6 +36,21 @@
 #   downloads, so it never needs queuing.
 # - A one-shot `ob sync` stops at the first failed download, before the scan,
 #   so a failed first-sync attempt can't push deletions either.
+#
+# Lost files: in two-way sync, the same step also queues every file or folder
+# that has a local record but is gone from the vault folder, such as after a
+# restore that left some files out. They download again instead of being
+# deleted from every device.
+# - At startup the engine drops the record of each path its vault listing
+#   lacks, and the deletion scan then reads the file as deleted here.
+# - A file deleted while the engine runs loses its record within seconds, so
+#   a recorded file is missing only when it went away while the engine was
+#   stopped, or in those last seconds. The engine can't tell whether that was
+#   meant, so the file comes back, like a deletion that had not uploaded.
+# - Two engine defects limit this. A name holding ":" or "\" never downloads,
+#   and the scan still deletes it. An attempt that stops after the engine
+#   skipped a queued entry for a newer version can bring back the older one.
+# - pull-only and mirror-remote never push a deletion, so they skip this.
 #
 # Local edits in pull-only: once before the attempts, the script drops each
 # queued download that would only bring back the version this device last
@@ -140,13 +157,11 @@ fi
 
 if [ "$KNOWN_SYNC_FILES" -gt 0 ] && ! vault_has_content; then
   echo "[obsidian-sync] ERROR: The vault is empty but this device has previously synced." >&2
-  echo "[obsidian-sync] Starting sync in this state would cause the sync engine to interpret" >&2
-  echo "[obsidian-sync] every previously-synced file as a local deletion, pushing mass" >&2
-  echo "[obsidian-sync] deletions to all connected devices." >&2
-  echo "[obsidian-sync] To restore the vault: re-attach the vault volume or restore from backup." >&2
-  echo "[obsidian-sync] If you emptied the vault on purpose, this stop is expected." >&2
-  echo "[obsidian-sync] Re-register the device as below. A fresh device downloads the empty vault without deleting anything." >&2
-  echo "[obsidian-sync] To start fresh: remove the Obsidian config directory (${XDG_CONFIG_HOME:-$HOME/.config} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT) to re-register the device." >&2
+  echo "[obsidian-sync] Two-way sync can delete files that are missing here from your other devices, so the container stops instead." >&2
+  echo "[obsidian-sync] If the vault volume is detached, re-attach it." >&2
+  echo "[obsidian-sync] Otherwise, start fresh: remove the Obsidian config directory (${XDG_CONFIG_HOME:-$HOME/.config} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT). The server then downloads the vault from Obsidian Sync." >&2
+  echo "[obsidian-sync] If you signed in on the /setup page, sign in there again: that directory holds the sign-in." >&2
+  echo "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault on its own uploads old versions of your notes over newer ones." >&2
   exit 1
 fi
 
@@ -208,13 +223,13 @@ CHECK_SYNC_STATE_COLUMNS_JS='
   }
 '
 
-# Queues every server_files row that has no local_files row, and prints how
-# many rows it added. The "Never-downloaded files" note at the top of this
-# file says why. The queued row is the server_files data verbatim, the same
-# row the engine writes when a filter change queues a file. A path that
-# already has a queued entry is left alone, because that entry may be a
-# newer version.
-queue_never_downloaded_files() {
+# Queues every file and folder on the server that this device does not hold,
+# and prints how many rows it added. The "Never-downloaded files" and "Lost
+# files" notes at the top of this file say why. The queued row is the
+# server_files data verbatim, the same row the engine writes when a filter
+# change queues a file. A path that already has a queued entry is left alone,
+# because that entry may be a newer version.
+queue_absent_files() {
   # A device that has never synced has no store yet, so nothing to queue.
   [ -e "$ACTIVE_SYNC_STATE" ] || { echo 0; return 0; }
 
@@ -222,43 +237,73 @@ queue_never_downloaded_files() {
   # Sync client.
   # shellcheck disable=SC2016 # the JavaScript's "$.uid" and "$.deleted" must reach node unexpanded
   s6-setuidgid obsidian node --no-warnings -e '
+    const { existsSync, readdirSync } = require("node:fs")
+    const { join } = require("node:path")
     const { DatabaseSync } = require("node:sqlite")
-    const db = new DatabaseSync(process.argv[1])
+    const [stateDbPath, vaultPath, syncMode] = process.argv.slice(1)
+    const db = new DatabaseSync(stateDbPath)
   '"$CHECK_SYNC_STATE_COLUMNS_JS"'
+    // The form the engine records a name in, whatever form it has on disk:
+    // composed Unicode, with a plain space for each no-break space.
+    const toRecordedPath = (path) => path.replace(/[\u00a0\u202f]/g, " ").normalize("NFC")
+
+    // The listing is read only when a path is not found as recorded. It finds
+    // names stored in another form, and existsSync finds files inside linked
+    // folders, which the listing does not enter.
+    const findLostPaths = (recordedPaths) => {
+      const pathsNotFound = recordedPaths.filter((path) => !existsSync(join(vaultPath, path)))
+      if (pathsNotFound.length === 0) {
+        return []
+      }
+      const pathsOnDisk = new Set(readdirSync(vaultPath, { recursive: true }).map(toRecordedPath))
+      return pathsNotFound.filter((path) => !pathsOnDisk.has(path))
+    }
+
     db.exec("BEGIN IMMEDIATE")
-    // OR IGNORE skips a row whose uid is already queued (uid is the PK);
-    // NOT IN skips a path with an existing queued entry (may be a newer
-    // version). Both are needed: uid dedupes by identity, path by location.
     // The subquery leaves out NULL paths, because one NULL in a NOT IN list
     // makes it match no row, and then nothing would be queued.
-    const { changes } = db
+    const unqueuedRows = db
       .prepare(`
-        INSERT OR IGNORE INTO pending_files (uid, path, data)
-        SELECT json_extract(server.data, ?), server.path, server.data
+        SELECT server.path AS path, local.path IS NOT NULL AS isRecorded
         FROM server_files AS server
         LEFT JOIN local_files AS local ON local.path = server.path
-        WHERE local.path IS NULL
-          AND COALESCE(json_extract(server.data, ?), 0) = 0
+        WHERE COALESCE(json_extract(server.data, ?), 0) = 0
           AND server.path NOT IN (SELECT queued.path FROM pending_files AS queued WHERE queued.path IS NOT NULL)
       `)
-      // Positional params: first ? → $.uid (the SELECT), second ? → $.deleted (the WHERE)
-      .run("$.uid", "$.deleted")
+      .all("$.deleted")
+    const neverDownloadedPaths = unqueuedRows.filter((row) => !row.isRecorded).map((row) => row.path)
+    const recordedPaths = unqueuedRows.filter((row) => row.isRecorded).map((row) => row.path)
+    const lostPaths = syncMode === "bidirectional" ? findLostPaths(recordedPaths) : []
+
+    // OR IGNORE skips a row whose uid is already queued (uid is the PK).
+    const queueServerRow = db.prepare(`
+      INSERT OR IGNORE INTO pending_files (uid, path, data)
+      SELECT json_extract(data, ?), path, data FROM server_files WHERE path = ?
+    `)
+    const rowsAdded = [...neverDownloadedPaths, ...lostPaths].map((path) => {
+      return queueServerRow.run("$.uid", path).changes
+    })
     db.exec("COMMIT")
     db.close()
-    console.log(changes)
-  ' "$ACTIVE_SYNC_STATE"
+
+    if (lostPaths.length > 0) {
+      console.error(`[obsidian-sync] WARNING: ${lostPaths.length} synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.`)
+      console.error("[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.")
+    }
+    console.log(rowsAdded.reduce((total, added) => total + added, 0))
+  ' "$ACTIVE_SYNC_STATE" "$VAULT_PATH" "$SYNC_MODE_IN_EFFECT"
 }
 
-# Runs queue_never_downloaded_files and exits the script when it fails:
-# syncing without that step could delete files this device never had.
-queue_never_downloaded_files_or_exit() {
-  if ! QUEUED_FILES=$(queue_never_downloaded_files); then
-    echo "[obsidian-sync] ERROR: Could not queue the files this device has not downloaded yet (${ACTIVE_SYNC_STATE})." >&2
+# Runs queue_absent_files and exits the script when it fails: syncing without
+# that step could delete files this device does not hold.
+queue_absent_files_or_exit() {
+  if ! QUEUED_FILES=$(queue_absent_files); then
+    echo "[obsidian-sync] ERROR: Could not queue the files missing from this device (${ACTIVE_SYNC_STATE})." >&2
     echo "[obsidian-sync] Refusing to sync: without that step, a sync could delete those files from Obsidian Sync and your other devices." >&2
     exit 1
   fi
   if [ "$QUEUED_FILES" -gt 0 ]; then
-    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) this device has not downloaded yet."
+    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) to download."
   fi
 }
 
@@ -391,7 +436,7 @@ MAX_ATTEMPTS=3
 
 ATTEMPT=1
 while :; do
-  queue_never_downloaded_files_or_exit
+  queue_absent_files_or_exit
   echo "[obsidian-sync] First sync (attempt ${ATTEMPT}/${MAX_ATTEMPTS}) — waiting for completion before starting services..."
   if s6-setuidgid obsidian ob sync; then
     echo "[obsidian-sync] First sync complete."
@@ -409,7 +454,7 @@ done
 # entry because a newer version of the file arrived, it deletes every queued
 # entry for that path. If the newer download then fails, the file is left
 # unqueued, and the count below would miss it.
-queue_never_downloaded_files_or_exit
+queue_absent_files_or_exit
 if ! QUEUED_DOWNLOADS=$(queued_downloads_remaining); then
   echo "[obsidian-sync] ERROR: Could not read this device's sync state (${ACTIVE_SYNC_STATE})." >&2
   exit 1

@@ -434,13 +434,11 @@ describe("init-first-sync gate script", () => {
   const emptyVaultRefusal = (configDir: string): string => {
     return (
       "[obsidian-sync] ERROR: The vault is empty but this device has previously synced.\n" +
-      "[obsidian-sync] Starting sync in this state would cause the sync engine to interpret\n" +
-      "[obsidian-sync] every previously-synced file as a local deletion, pushing mass\n" +
-      "[obsidian-sync] deletions to all connected devices.\n" +
-      "[obsidian-sync] To restore the vault: re-attach the vault volume or restore from backup.\n" +
-      "[obsidian-sync] If you emptied the vault on purpose, this stop is expected.\n" +
-      "[obsidian-sync] Re-register the device as below. A fresh device downloads the empty vault without deleting anything.\n" +
-      `[obsidian-sync] To start fresh: remove the Obsidian config directory (${configDir} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT) to re-register the device.\n`
+      "[obsidian-sync] Two-way sync can delete files that are missing here from your other devices, so the container stops instead.\n" +
+      "[obsidian-sync] If the vault volume is detached, re-attach it.\n" +
+      `[obsidian-sync] Otherwise, start fresh: remove the Obsidian config directory (${configDir} — the obsidian_config volume under Compose, or the config directory under STORAGE_ROOT). The server then downloads the vault from Obsidian Sync.\n` +
+      "[obsidian-sync] If you signed in on the /setup page, sign in there again: that directory holds the sign-in.\n" +
+      "[obsidian-sync] If you restore a backup, restore the vault and that directory from the same backup. An older vault on its own uploads old versions of your notes over newer ones.\n"
     )
   }
 
@@ -938,7 +936,7 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(0)
     expect(run.stdout).toBe(
-      "[obsidian-sync] Queued 1 file(s) this device has not downloaded yet.\n" +
+      "[obsidian-sync] Queued 1 file(s) to download.\n" +
         "[obsidian-sync] First sync (attempt 1/3) — waiting for completion before starting services...\n" +
         "[obsidian-sync] First sync complete.\n",
     )
@@ -969,6 +967,7 @@ describe("init-first-sync gate script", () => {
       syncOutcomes: [0],
       vaultName: "Test",
       knownSyncFolders: 1,
+      vaultDirs: ["folder-0"],
       serverRecords: [{ path: "folder-0", uid: 21, folder: true }],
     })
 
@@ -1132,8 +1131,203 @@ describe("init-first-sync gate script", () => {
     expect(run.syncCalls).toBe(0)
     expect(run.stderr).toBe(
       "pending_files has no uid, path, data column\n" +
-        `[obsidian-sync] ERROR: Could not queue the files this device has not downloaded yet (${run.activeStateDbPath}).\n` +
+        `[obsidian-sync] ERROR: Could not queue the files missing from this device (${run.activeStateDbPath}).\n` +
         "[obsidian-sync] Refusing to sync: without that step, a sync could delete those files from Obsidian Sync and your other devices.\n",
+    )
+  })
+
+  // -- Lost files (recorded as synced, missing from the vault folder) ---------
+
+  const lostFilesWarning = (count: number): string => {
+    return (
+      `[obsidian-sync] WARNING: ${count} synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.\n` +
+      "[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.\n"
+    )
+  }
+
+  const LOST_NOTE = { path: "Projects/Plan.md", uid: 31, folder: false, deleted: false }
+
+  it("queues a synced note, folder and settings file that are gone from the vault folder", () => {
+    const lostFolder = { path: "Projects", uid: 30, folder: true, deleted: false }
+    const lostSettings = { path: ".obsidian/app.json", uid: 32, folder: false, deleted: false }
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [lostFolder, LOST_NOTE, lostSettings, { path: "Notes/kept.md", uid: 33 }],
+      localPaths: ["Projects/Plan.md", ".obsidian/app.json", "Notes/kept.md"],
+      localRecords: [{ path: "Projects", folder: true, hash: "", synchash: "" }],
+    })
+
+    expect(run.status).toBe(0)
+    expect(run.stderr).toBe(lostFilesWarning(3))
+    expect(run.stdout).toBe(
+      "[obsidian-sync] Queued 3 file(s) to download.\n" + attemptLine(1) + SYNC_COMPLETE,
+    )
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 30, path: "Projects", data: JSON.stringify(lostFolder) },
+      { uid: 31, path: "Projects/Plan.md", data: JSON.stringify(LOST_NOTE) },
+      { uid: 32, path: ".obsidian/app.json", data: JSON.stringify(lostSettings) },
+    ])
+  })
+
+  it("warns about lost files only, not about the never-downloaded files queued with them", () => {
+    const neverDownloaded = { path: "Archive/old.md", uid: 11, folder: false, deleted: false }
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [neverDownloaded, LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.stderr).toBe(lostFilesWarning(1))
+    expect(run.stdout).toBe(
+      "[obsidian-sync] Queued 2 file(s) to download.\n" + attemptLine(1) + SYNC_COMPLETE,
+    )
+    expect(readPendingRows(run.activeStateDbPath).map((row) => row.path)).toEqual([
+      "Archive/old.md",
+      "Projects/Plan.md",
+    ])
+  })
+
+  it.each([
+    {
+      label: "the server lists it as deleted",
+      serverRecords: [{ path: "Projects/Plan.md", uid: 31, deleted: true }],
+    },
+    { label: "the server has no row for it", serverRecords: [] },
+  ])("leaves a lost file unqueued when $label", ({ serverRecords }) => {
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords,
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe("")
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([])
+  })
+
+  it("keeps an entry already queued for a lost file, which may be a newer version", () => {
+    const newerVersion = { path: "Projects/Plan.md", uid: 40 }
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [LOST_NOTE],
+      pendingRecords: [newerVersion],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe("")
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([
+      { uid: 40, path: "Projects/Plan.md", data: JSON.stringify(newerVersion) },
+    ])
+  })
+
+  it.each([
+    { label: "pull-only", syncMode: "pull-only" },
+    { label: "mirror-remote", syncMode: "mirror-remote" },
+  ])("leaves a lost file unqueued in $label, which never deletes it remotely", ({ syncMode }) => {
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+      syncConfigJson: JSON.stringify({ vaultId: "vault-id", syncMode }),
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe("")
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([])
+  })
+
+  // The Sync client records composed Unicode and plain spaces, whatever form
+  // the name has on disk, so these files are not lost.
+  it.each([
+    {
+      label: "in decomposed Unicode",
+      recordedPath: "Notes/Caf\u00E9.md",
+      pathOnDisk: "Notes/Cafe\u0301.md",
+    },
+    {
+      label: "with a no-break space",
+      recordedPath: "Notes/Call at 5 PM.md",
+      pathOnDisk: "Notes/Call at 5\u00A0PM.md",
+    },
+    {
+      label: "with a narrow no-break space",
+      recordedPath: "Notes/Call at 5 PM.md",
+      pathOnDisk: "Notes/Call at 5\u202FPM.md",
+    },
+  ])("finds a file whose name is stored $label", ({ recordedPath, pathOnDisk }) => {
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: [pathOnDisk],
+      serverRecords: [{ path: recordedPath, uid: 31 }],
+      localPaths: [recordedPath],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe("")
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([])
+  })
+
+  it("finds a file inside a folder that is a symbolic link", () => {
+    const run = runGateScript({
+      syncOutcomes: [0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md", "../elsewhere/Shared.md"],
+      vaultSymlinks: [{ path: "Linked", target: "../elsewhere" }],
+      serverRecords: [{ path: "Linked/Shared.md", uid: 31 }],
+      localPaths: ["Linked/Shared.md"],
+    })
+
+    expect(run.syncCalls).toBe(1)
+    expect(run.stderr).toBe("")
+    expect(readPendingRows(run.activeStateDbPath)).toEqual([])
+  })
+
+  it.skipIf(runsAsRoot)(
+    "refuses to sync when a file is not found and the vault folder can't be listed",
+    () => {
+      const run = runGateScript({
+        syncOutcomes: [0],
+        vaultName: "Test",
+        vaultFiles: ["Notes/kept.md", "Locked/inside.md"],
+        lockedVaultDirs: ["Locked"],
+        serverRecords: [{ path: "Locked/inside.md", uid: 31 }],
+        localPaths: ["Locked/inside.md"],
+      })
+
+      expect(run.status).toBe(1)
+      expect(run.syncCalls).toBe(0)
+      // Node prints the failed listing's stack first, and its paths vary.
+      expect(scriptLinesFrom(run.stderr)).toBe(
+        `[obsidian-sync] ERROR: Could not queue the files missing from this device (${run.activeStateDbPath}).\n` +
+          "[obsidian-sync] Refusing to sync: without that step, a sync could delete those files from Obsidian Sync and your other devices.\n",
+      )
+    },
+  )
+
+  it("warns once about a lost file when the first attempt fails", () => {
+    const run = runGateScript({
+      syncOutcomes: [1, 0],
+      vaultName: "Test",
+      vaultFiles: ["Notes/kept.md"],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.syncCalls).toBe(2)
+    expect(run.stderr).toBe(
+      lostFilesWarning(1) + "[obsidian-sync] First sync failed — retrying in 10s...\n",
     )
   })
 
@@ -1472,6 +1666,20 @@ describe("init-first-sync gate script", () => {
 
     expect(run.status).toBe(1)
     expect(run.stderr).toBe(FAILED_ATTEMPT_RETRIES + QUEUED_DOWNLOADS_REFUSAL)
+  })
+
+  it("refuses two-way sync when every attempt failed with a lost file still queued", () => {
+    const run = runGateScript({
+      syncOutcomes: [1],
+      vaultName: "Test",
+      vaultFiles: ["About Me/Principles.md"],
+      serverRecords: [LOST_NOTE],
+      localPaths: ["Projects/Plan.md"],
+    })
+
+    expect(run.status).toBe(1)
+    expect(run.syncCalls).toBe(3)
+    expect(run.stderr).toBe(lostFilesWarning(1) + FAILED_ATTEMPT_RETRIES + QUEUED_DOWNLOADS_REFUSAL)
   })
 
   it("counts a queued file even when a stale local record names it", () => {

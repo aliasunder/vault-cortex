@@ -263,6 +263,32 @@ export const countSyncStateFiles = async ({
   return Number(output.trim())
 }
 
+/** The paths queued for download in the stub vault's sync state (under
+ *  `configDir` inside the container), in the order the client takes them. */
+export const readQueuedPaths = async ({
+  name,
+  configDir,
+}: {
+  name: string
+  configDir: string
+}): Promise<unknown> => {
+  const output = await dockerOrThrow([
+    "exec",
+    name,
+    "node",
+    "--no-warnings",
+    "-e",
+    `
+      const { DatabaseSync } = require("node:sqlite")
+      const db = new DatabaseSync(process.argv[1], { readOnly: true })
+      const rows = db.prepare("SELECT path FROM pending_files ORDER BY uid").all()
+      console.log(JSON.stringify(rows.map((row) => row.path)))
+    `,
+    `${configDir}/obsidian-headless/sync/ci-vault-id/state.db`,
+  ])
+  return JSON.parse(output)
+}
+
 /** Seed a named config volume with sync state recording `knownFiles` local
  *  files before any container mounts it — how a scenario fakes a device
  *  that has synced before. Runs `node` from the image under test with its

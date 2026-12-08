@@ -1,16 +1,21 @@
 /**
- * Shows what the image's real Sync engine does with the two cases
- * init-first-sync handles before the first sync: a file the server lists but
- * this device never downloaded (the queue step), and a downloaded file edited
- * here and then queued again in pull-only (the drop step). The other
- * remote-boot tests replace the Sync CLI with a stub, so this script is the
- * only check against the engine itself.
+ * Shows what the image's real Sync engine does with the three cases
+ * init-first-sync handles before the first sync:
+ * - a file the server lists but this device never downloaded (the queue step);
+ * - a file this device synced and then lost from the vault folder (the queue
+ *   step);
+ * - a downloaded file edited here and then queued again in pull-only (the
+ *   drop step).
+ * The other remote-boot tests replace the Sync CLI with a stub, so this script
+ * is the only check against the engine itself.
  *
  * For each scenario in SCENARIOS below, it runs one sync pass (the engine's
- * `_sync()` method) and prints one JSON line. The scenarios vary the sync
- * mode, the local copy, what is queued, and whether the download fails or the
- * filter excludes the file. Each line gives:
- * - how the pass ended, and the engine's log lines, including any deletion it
+ * `_sync()` method) and prints one JSON line. A lost-file scenario runs the
+ * engine's whole one-shot sync (`sync()`) instead, because the engine drops a
+ * lost file's record at startup, outside `_sync()`. The scenarios vary the
+ * sync mode, the local copy, what is queued, and whether the download fails or
+ * the filter excludes the file. Each line gives:
+ * - how the run ended, and the engine's log lines, including any deletion it
  *   pushed;
  * - whether the file is still queued and recorded locally afterwards;
  * - the file's contents on disk, and the stored hash of the server version it
@@ -88,6 +93,7 @@ type SyncEngine = {
   getServer: () => Promise<FakeServer>
   onChange: (...change: unknown[]) => void
   _sync: () => Promise<boolean>
+  sync: () => Promise<void>
   ready: boolean
   initial: boolean
   serverFiles: Record<string, ServerRecord>
@@ -160,6 +166,9 @@ type Scenario = {
   /** The local copy's contents, edited here since it synced from the listed
    *  version; absent when this device never downloaded the file. */
   localEdit?: string
+  /** True when this device synced the listed version and still records it,
+   *  but the file is gone from the vault folder. */
+  lostFromDisk?: boolean
   downloadFails: boolean
   /** The attachment types the filter allows; the file is a CSV. */
   fileTypes: string[]
@@ -350,6 +359,25 @@ const SCENARIOS: Scenario[] = [
     downloadFails: false,
     fileTypes: ["unsupported"],
   },
+  // Why the queue step also takes a file that is recorded but missing from
+  // disk: the engine deletes it everywhere unless it is queued first.
+  {
+    label: "lost from disk, not queued",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, queued",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    queued: syncedTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
 ]
 
 const runScenario = async ({
@@ -373,8 +401,13 @@ const runScenario = async ({
   process.env.XDG_CONFIG_HOME = join(scenarioRoot, "config")
   const SyncEngine = loadSyncEngine(cliPath)
   const vaultPath = join(scenarioRoot, "vault")
-  mkdirSync(join(vaultPath, "Notes"), { recursive: true })
-  writeFileSync(join(vaultPath, "Notes", "kept.md"), "kept")
+  mkdirSync(vaultPath)
+  // A whole sync would upload this file, and the stand-in server never
+  // acknowledges an upload, so the engine would upload it forever.
+  if (!scenario.lostFromDisk) {
+    mkdirSync(join(vaultPath, "Notes"))
+    writeFileSync(join(vaultPath, "Notes", "kept.md"), "kept")
+  }
 
   const engine = new SyncEngine({
     config: {
@@ -407,6 +440,9 @@ const runScenario = async ({
   if (scenario.localEdit) {
     writeLocalEdit({ engine, vaultPath, listed, localEdit: scenario.localEdit })
   }
+  if (scenario.lostFromDisk) {
+    recordAsSynced({ engine, listed })
+  }
   // The "version" is the sync cursor — setting it to the newest uid tells
   // the engine it has already seen this point in the server's history.
   engine.stateStore.setVersion(Math.max(listed.record.uid, queued?.record.uid ?? 0))
@@ -430,11 +466,10 @@ const runScenario = async ({
   }
   engine.getServer = async () => fakeServer
 
-  // The engine lists the vault at startup so the deletion scan sees which
-  // files exist locally.
-  await engine.adapter.watch(engine.onChange.bind(engine))
   engine.ready = true
-  const outcome = await describeSyncOutcome(engine)
+  const outcome = scenario.lostFromDisk
+    ? await describeOutcome(() => engine.sync())
+    : await describeOutcome(() => runOnePass(engine))
   engine.adapter.stopWatch()
   // The next boot's queue step and refusal read this stored state, so a
   // download that logs success without recording the file would loop. Read
@@ -456,10 +491,16 @@ const runScenario = async ({
   }
 }
 
+/** Runs one `_sync()` pass. The engine lists the vault first, as its own
+ *  startup does, so the deletion scan sees which files exist locally. */
+const runOnePass = async (engine: SyncEngine): Promise<boolean> => {
+  await engine.adapter.watch(engine.onChange.bind(engine))
+  return engine._sync()
+}
+
 /** Writes an edited local copy of a file this device downloaded, with the
- *  local record the download left: synchash is the listed version's hash.
- *  The record's mtime differs from the file's, so the engine re-hashes the
- *  file as it would after an edit. */
+ *  local record the download left. The record's mtime differs from the
+ *  file's, so the engine re-hashes the file as it would after an edit. */
 const writeLocalEdit = ({
   engine,
   vaultPath,
@@ -471,9 +512,22 @@ const writeLocalEdit = ({
   listed: ServedVersion
   localEdit: string
 }): void => {
-  const { path, hash, size, ctime, mtime } = listed.record
+  const { path } = listed.record
   mkdirSync(dirname(join(vaultPath, path)), { recursive: true })
   writeFileSync(join(vaultPath, path), localEdit)
+  recordAsSynced({ engine, listed })
+}
+
+/** Writes the local record a download of the listed version leaves: synchash
+ *  is that version's hash. */
+const recordAsSynced = ({
+  engine,
+  listed,
+}: {
+  engine: SyncEngine
+  listed: ServedVersion
+}): void => {
+  const { path, hash, size, ctime, mtime } = listed.record
   const localRecord: LocalRecord = {
     path,
     previouspath: "",
@@ -507,9 +561,9 @@ const readStoredState = ({
   return { stillQueued: Boolean(queuedRow), recordedLocally: Boolean(localRow), synchash }
 }
 
-const describeSyncOutcome = async (engine: SyncEngine): Promise<string> => {
+const describeOutcome = async (run: () => Promise<unknown>): Promise<string> => {
   try {
-    return `returned ${String(await engine._sync())}`
+    return `returned ${String(await run())}`
   } catch (error) {
     return `threw: ${error instanceof Error ? error.message : String(error)}`
   }
