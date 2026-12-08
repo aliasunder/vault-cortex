@@ -235,9 +235,9 @@ CHECK_SYNC_STATE_COLUMNS_JS='
   }
 '
 
-# Queues every file and folder on the server that this device does not hold,
-# and prints how many rows it added. The "Never-downloaded files" and "Lost
-# files" notes at the top of this file say why.
+# Queues every file and folder on the server that this device does not hold.
+# The "Never-downloaded files" and "Lost files" notes at the top of this file
+# say why. Exits the script when the store can't be updated.
 # - A path with a local record is checked on disk only in two-way sync.
 # - The queued row is the server_files data verbatim, the same row the engine
 #   writes when a filter change queues a file.
@@ -245,12 +245,12 @@ CHECK_SYNC_STATE_COLUMNS_JS='
 #   may be a newer version.
 queue_absent_files() {
   # A device that has never synced has no store yet, so nothing to queue.
-  [ -e "$ACTIVE_SYNC_STATE" ] || { echo 0; return 0; }
+  [ -e "$ACTIVE_SYNC_STATE" ] || return 0
 
   # As the obsidian user, so any SQLite journal files stay writable by the
   # Sync client.
   # shellcheck disable=SC2016 # the JavaScript's "$.uid" and "$.deleted" must reach node unexpanded
-  s6-setuidgid obsidian node --no-warnings -e '
+  if ! s6-setuidgid obsidian node --no-warnings -e '
     const { existsSync } = require("node:fs")
     const { join } = require("node:path")
     const { DatabaseSync } = require("node:sqlite")
@@ -308,20 +308,13 @@ queue_absent_files() {
       console.error(`[obsidian-sync] WARNING: ${lostPaths.length} synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.`)
       console.error("[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.")
     }
-    console.log(rowsAdded)
-  ' "$ACTIVE_SYNC_STATE" "$VAULT_PATH" "$SYNC_MODE_IN_EFFECT"
-}
-
-# Runs queue_absent_files and exits the script when it fails: syncing without
-# that step could delete files this device does not hold.
-queue_absent_files_or_exit() {
-  if ! QUEUED_FILES=$(queue_absent_files); then
+    if (rowsAdded > 0) {
+      console.log(`[obsidian-sync] Queued ${rowsAdded} file(s) or folder(s) in total that are not on this device.`)
+    }
+  ' "$ACTIVE_SYNC_STATE" "$VAULT_PATH" "$SYNC_MODE_IN_EFFECT"; then
     echo "[obsidian-sync] ERROR: Could not queue the files missing from this device (${ACTIVE_SYNC_STATE})." >&2
     echo "[obsidian-sync] Refusing to sync: without that step, a sync could delete those files from Obsidian Sync and your other devices." >&2
     exit 1
-  fi
-  if [ "$QUEUED_FILES" -gt 0 ]; then
-    echo "[obsidian-sync] Queued ${QUEUED_FILES} file(s) or folder(s) in total that are not on this device."
   fi
 }
 
@@ -447,7 +440,7 @@ RETRY_DELAY_SECONDS=10
 
 ATTEMPT=1
 while :; do
-  queue_absent_files_or_exit
+  queue_absent_files
   echo "[obsidian-sync] First sync (attempt ${ATTEMPT}/${MAX_ATTEMPTS}) — waiting for completion before starting services..."
   if s6-setuidgid obsidian ob sync; then
     echo "[obsidian-sync] First sync complete."
@@ -465,7 +458,7 @@ done
 # entry because a newer version of the file arrived, it deletes every queued
 # entry for that path. If the newer download then fails, the file is left
 # unqueued, and the count below would miss it.
-queue_absent_files_or_exit
+queue_absent_files
 if ! QUEUED_DOWNLOADS=$(queued_downloads_remaining); then
   echo "[obsidian-sync] ERROR: Could not read this device's sync state (${ACTIVE_SYNC_STATE})." >&2
   exit 1
