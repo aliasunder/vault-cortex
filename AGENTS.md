@@ -843,13 +843,14 @@ the description and each parameter's Zod `.describe()` text.
    - any other read or write: `readVisibleStoredPath` (`stored-path.ts`),
      which refuses hidden entries, or `assertVisibleStoredPath` when the
      names aren't needed;
-   - a write that can create a note, file or folder: also
-     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`) instead
-     of `mkdir`, so a second spelling of an existing name is refused;
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
-     `PROTECTED_PATHS` folders).
+     `PROTECTED_PATHS` folders);
+   - last, a write that can create a note, file or folder:
+     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`) instead
+     of `mkdir`. It refuses a new name that differs from an existing one only
+     in letter case, then creates the parent folders.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -858,10 +859,12 @@ the description and each parameter's Zod `.describe()` text.
      makes `lstat` report the same entry for a second spelling
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
-     the refusal and that the operation never ran. For
-     `assertNoSecondSpellingAndCreateParents`, create one name, ask for it in
-     another letter case, and mark the test
-     `it.skipIf(tempDiskIgnoresLetterCase)`.
+     the refusal and that the operation never ran.
+   - For `assertNoSecondSpellingAndCreateParents`, in the same test file:
+     create one name, ask for it in another letter case and assert the
+     refusal. Mark the test `it.skipIf(tempDiskIgnoresLetterCase)`
+     (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
+     Mac's disk opens both names as one.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
