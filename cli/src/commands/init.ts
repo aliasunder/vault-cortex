@@ -270,7 +270,7 @@ const writeGeneratedEnv = async (
   const writeStatus = await envFile.write({ targetDir, envContent }, resolveConflict)
   prompts.log(`${targetDir}/.env — ${ENV_WRITE_VERBS[writeStatus]}`)
 
-  // Only a written .env carries the picked port, so a kept one needs no warning.
+  // The warning is about the text this run generated, so a kept .env gets none.
   if (writeStatus === "kept") return false
   prompts.log("Generated MCP auth token (saved to .env).")
 
