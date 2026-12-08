@@ -35,9 +35,9 @@ breaking:
 - A fix to behavior that only ever worked by accident and was never
   documented, such as a path spelling the tool's description already said
   is refused
-- A new refusal of a call that would destroy a note or file the call does not
-  name, such as creating `findings.md` beside `Findings.md`, after which
-  Obsidian Sync can replace one note's text with the other's
+- A new refusal of a call that can destroy a note or file the call does not
+  name. Creating `findings.md` beside `Findings.md`, for example, lets Obsidian
+  Sync replace one note's text with the other's
 - A change to anything listed under "Not covered" below
 
 ## Covered

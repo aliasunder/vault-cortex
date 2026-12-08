@@ -22,8 +22,8 @@ const MEMORY_FILE_NAME_ERROR_ENTRY =
 const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
   '- "cannot write memory file …: that path is not a file" — a folder already has this name; choose another file name'
 
-/** The memory store wraps the folder's mkdir failure, since the folder is
- *  server configuration and what stands in its way is the vault owner's. */
+/** The memory store words this failure itself, since the folder is server
+ *  configuration and what stands in its way is the vault owner's. */
 const MEMORY_FOLDER_ERROR_ENTRY =
   '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 

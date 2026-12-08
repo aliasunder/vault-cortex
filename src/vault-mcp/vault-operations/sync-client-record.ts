@@ -1,9 +1,10 @@
 /** Reads the list of vault files that the `:remote` image's Sync client
  *  (obsidian-headless) keeps in its own SQLite file, so a letter-case rename can
  *  tell when the client has noticed a name leave.
- *  - The client removes a file's row in the step that removes it from the list
- *    it syncs from. Each sync pass uploads deletions before new files, so a name
- *    created after that row is gone always follows the deletion.
+ *  - The client removes a file's row in the same step as its own in-memory entry
+ *    for the file, and it syncs from those entries. Each sync pass uploads
+ *    deletions before new files, so a name created after that row is gone always
+ *    follows the deletion.
  *  - CONTRIBUTING.md, "Upgrading obsidian-headless", lists what this module
  *    relies on. */
 import Database from "better-sqlite3"

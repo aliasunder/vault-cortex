@@ -812,8 +812,8 @@ const listedSpellingForAliasedPath = async (params: {
  *  case-insensitive filesystem does for a case-variant pair. Both the lstat
  *  identity and the stored pathname must agree:
  *  - identity alone would admit two hard links to one file, which share device
- *    and inode but are two listed names, so renaming one onto the other would
- *    leave both;
+ *    and inode but are two listed names, and the move would then skip its check
+ *    for an existing destination;
  *  - lstat, not stat, so a symlink and its target are two entries. */
 const namesSameEntryOnDisk = async (params: {
   vaultPath: string
@@ -1040,7 +1040,8 @@ type CommitParams = {
  *    destination's name and then renames the staged file over it, so a
  *    writer outside the server that replaces the reservation in between is
  *    overwritten.
- *  Throws the move's own errors, and nothing is written when it throws. */
+ *  Throws the move's own errors, or the error of the spelling check and folder
+ *  creation that run first. No note or file is written when it throws. */
 const commitDestination = async (params: CommitParams, logger: Logger): Promise<void> => {
   const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } =
     params
@@ -1109,6 +1110,9 @@ const commitLetterCaseRename = async (
   )
 
   if (moved.kind === "file" || moved.linksRewritten === 0) return
+
+  // The text planned before the wait is still current, because the note was in
+  // .trash/ meanwhile, where no other writer looks for it
   try {
     await atomicWriteFile({ filePath: newFullPath, content: moved.content }, logger)
   } catch (error) {
@@ -1326,7 +1330,8 @@ const discoverBacklinksFromFilesystem = async (
   return scanResults.filter((sourcePath) => sourcePath !== null)
 }
 
-/** Refuses a letter-case rename that reaches into a folder's name. Two folders
+/** Refuses a letter-case rename that changes a folder's name. The caller has
+ *  checked that the whole paths differ only in letter case. Two folders
  *  that differ only in letter case are one folder on a device that ignores it,
  *  so the server and that device keep uploading and deleting each other's
  *  copies. This holds whether or not the other folder exists already. */
@@ -1380,7 +1385,8 @@ export type MoveParams = {
  *    2. Preflight — reads all files and computes rewrites, aborting on any
  *       failure before touching the vault.
  *    3. Commit — writes the destination, updates backlink sources, deletes
- *       the original last (so a failure never loses data).
+ *       the original last (so a failure never loses data). A letter-case
+ *       rename takes the original away first (letter-case-renamer.ts).
  *
  *  The lock covers every affected file (moved path, destination, backlink
  *  sources); the move rejects fail-fast when any of them already has a write
@@ -1409,9 +1415,9 @@ const moveNoteOrFile = async (
     vaultPath,
     notePath: params.oldPath,
   })
-  // The destination doesn't exist yet, so the file listing holds no other
-  // spelling of it. This canonical form is final, unlike the source's, which
-  // listedOldPath below replaces with the spelling the moved kind's list has.
+  // The destination is the name the caller chose, so this canonical form is
+  // final. The source's is not: listedOldPath below replaces it with the
+  // spelling the moved kind's list has.
   const newPath = resolveVaultRelativePath({
     vaultPath,
     notePath: params.newPath,
@@ -1446,6 +1452,8 @@ const moveNoteOrFile = async (
   // stored under the name asked for.
   if (listedOldPath === newPath) throw new Error("source and destination are the same path")
 
+  // Also true for two Unicode forms of one name and for "Maße" and "Masse",
+  // because a Mac's disk holds each pair as one file too
   const isLetterCaseRename = foldPathAsMacDisk(listedOldPath) === foldPathAsMacDisk(newPath)
 
   if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
@@ -1686,7 +1694,7 @@ const moveNoteOrFile = async (
           })
         ).filter((planned) => planned !== null)
 
-        // ── Commit: all reads succeeded — write destination, update sources, delete original last. ──
+        // ── Commit: all reads succeeded, so the vault changes from here on. ──
 
         const commitParams: CommitParams = {
           vaultPath,
@@ -1709,7 +1717,8 @@ const moveNoteOrFile = async (
         }
 
         /** The rewrite of a source's text as it is now. A letter-case rename
-         *  waits for seconds, and another writer can save the source meanwhile.
+         *  waits for seconds, and Obsidian or its Sync client can save the
+         *  source meanwhile, because the locks stop only the server's writes.
          *  Returns null for a source that is gone or has no link left to
          *  change, because saving the planned text would undo that. */
         const planFromCurrentText = async (

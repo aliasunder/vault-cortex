@@ -79,9 +79,11 @@ export const OPENING_BLOCK_ERROR_ENTRY =
   '- "the note would open with a properties block …" — a note without properties would start with --- lines around text that can\'t be properties; the error says how to avoid it'
 
 /** The Errors entry of every tool that reads or writes a vault file, for a
- *  raw filesystem error. The message is Node's with the path made
- *  vault-relative, plus the remedy sentence the tool boundary appends
- *  (coded-error-remedy.ts), so the entry names no remedy itself. */
+ *  filesystem error. The message carries its remedy, so the entry names none:
+ *  - Node's own message has its path made vault-relative and a remedy sentence
+ *    appended (coded-error-remedy.ts).
+ *  - A refusal the server words in the same form, such as a second spelling of a
+ *    name, states its remedy itself. */
 export const FILESYSTEM_ERROR_ENTRY =
   '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do'
 

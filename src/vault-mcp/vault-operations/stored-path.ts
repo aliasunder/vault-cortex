@@ -160,8 +160,9 @@ export type NewNameCollision = Readonly<{ newPath: string; existingPath: string 
 
 /** Compares the first name a path would create with its folder's other names.
  *  - Everything below that name is new as well, so nothing there can collide.
- *  - On a filesystem that ignores letter case the other spelling opens, so the
- *    name is not missing and no collision is found.
+ *  - On a filesystem that ignores letter case, the new spelling opens the
+ *    existing entry. The walk then finds that entry, and there is no new name to
+ *    compare.
  *  - `ignoredName` is a sibling to skip: the name a rename takes away. */
 export const findNewNameCollision = async (params: {
   rootPath: string
@@ -177,6 +178,8 @@ export const findNewNameCollision = async (params: {
   const existingFolderNames = names.slice(0, existingNameCount)
   const foldedNewName = foldPathAsMacDisk(newName)
   const collidesWithNewName = (listedName: string): boolean => {
+    // newName itself can appear after the walk. The caller's own check for an
+    // existing file answers that.
     const isOtherName = listedName !== newName && listedName !== params.ignoredName
     return isOtherName && foldPathAsMacDisk(listedName) === foldedNewName
   }

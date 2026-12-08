@@ -937,8 +937,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
           //   layer's remedy hints for those codes (coded-error-remedy.ts)
           //   tell the caller to choose another path or to retry; the memory
           //   tools' Errors entry names the owner's fix instead;
-          // - other failures keep their code, so the tool layer appends its
-          //   remedy hint.
+          // - other failures pass through unchanged. The tool layer appends its
+          //   remedy hint to one with a code, and the refusal of a second
+          //   spelling has no code and states its own remedy.
           const folderPathBlocked =
             isErrnoException(error, "EEXIST") ||
             isErrnoException(error, "ENOTDIR") ||
@@ -1234,6 +1235,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       })
       return
     }
+
+    // A plain mkdir is enough, because this runs at startup, before a tool call
+    // can create another spelling
     await mkdir(dirPath, { recursive: true })
     const created = DateTime.now().toISO()
 

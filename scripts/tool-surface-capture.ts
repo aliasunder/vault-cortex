@@ -73,9 +73,9 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
   }
 }
 
-/** One combo per subset of SURFACE_AXES, plus two single-setting representatives:
- *  - Conjunction combos pin rendered states that exist only in multi-flip
- *    configs (several description clauses drop together).
+/** One combo per subset of SURFACE_AXES, because some text renders only when
+ *  several settings are flipped together. Two more combos change one setting
+ *  each:
  *  - disabled-tools: vault_patch_note and vault_list_tasks are both
  *    cross-referenced from other tools' descriptions, so the combo verifies
  *    those references disappear and their fallback text renders when the

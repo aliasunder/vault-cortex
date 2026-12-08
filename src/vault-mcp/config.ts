@@ -191,8 +191,9 @@ export type VaultConfig = Readonly<{
    *  `ENV OBSIDIAN_SYNC=true` baked into the `:remote` Docker target. */
   obsidianSyncEnabled: boolean
   /** The SQLite file where the `:remote` image's Sync client lists the files it
-   *  holds, undefined on the local image. init-first-sync sets
-   *  SYNC_STATE_DB_PATH at boot; it is not a setting for users. */
+   *  holds. init-first-sync sets SYNC_STATE_DB_PATH at boot, and this is
+   *  undefined when it did not, as on the local image. It is not a setting for
+   *  users. */
   syncStateDbPath: string | undefined
   /** Days a note or file this server moved to `.trash/` is kept before the retention
    *  sweep removes it; null (TRASH_RETENTION_DAYS=none) keeps entries

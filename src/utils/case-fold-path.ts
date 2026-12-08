@@ -26,14 +26,16 @@ export const caseFoldPath = (path: string): string => {
 }
 
 /** The dotless i, the one character caseFoldPath joins with another ("i") that
- *  APFS keeps apart. */
+ *  APFS keeps apart. Every character caseFoldPath changes was tried as a pair of
+ *  file names on an APFS disk. */
 const DOTLESS_I = "ı"
 
 /** Folds a path so that two names with equal results are one entry on a Mac's
  *  disk (APFS, ignoring letter case). It is caseFoldPath with "ı" kept as it is.
  *  Use it to refuse or classify a name, where joining too much would reject
  *  two names every device can hold ("Sınır" and "Sinir"). caseFoldPath suits
- *  locks and protected folders, where joining too much is the safe side. */
+ *  locks and protected folders, where joining too much is the safe side, and a
+ *  search for candidates whose identity is checked next. */
 export const foldPathAsMacDisk = (path: string): string => {
   return path.split(DOTLESS_I).map(caseFoldPath).join(DOTLESS_I)
 }

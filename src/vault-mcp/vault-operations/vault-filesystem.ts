@@ -405,6 +405,8 @@ const newEntryLockKey = (vaultPath: string): string => join(vaultPath, ".new-ent
  *  - The check and the folder creation share one lock per vault. "Notes/a.md"
  *    and "notes/b.md" have separate file locks, so two calls could otherwise
  *    both pass the check and create both folders.
+ *  - Two spellings of one whole path already share the caller's file lock, whose
+ *    key is case-folded, so this lock can end before the file is created.
  *  - `ignoredSiblingName` is the name a rename takes away.
  *  - The message takes a filesystem error's form, which the path tools'
  *    "another filesystem error" entry covers. */
@@ -974,14 +976,15 @@ const TRASH_COLLISION_ERROR_PREFIX = "cannot move to trash"
  *  on (clear old copies) instead of trying names without end. */
 export const TRASH_NAME_SUFFIX_LIMIT = 100
 
-/** The serializing-lock key that every trash move and each retention-sweep
- *  row (trash-sweeper.ts) MUST share.
+/** The serializing-lock key that every trash move, each retention-sweep row
+ *  (trash-sweeper.ts) and a letter-case rename's cleanup
+ *  (letter-case-renamer.ts) MUST share.
  *  - It is an in-memory key for file-write-lock's map, not a lock file on disk.
  *  - The sweep decides what to unlink from a row it re-reads under this lock,
  *    so a trash move interleaving with that decision could hand it a fresh
  *    file at a stale row's path.
- *  - Every other lock is on a note's or file's own path, so none can share
- *    this folder key. */
+ *  - Every other lock is on a note's or file's own path, or on newEntryLockKey,
+ *    so none can share this folder key. */
 export const trashDomainLockKey = (vaultPath: string): string => {
   return join(vaultPath, ".trash")
 }
@@ -1099,7 +1102,9 @@ const replaceOrClearTrashRow = async (
 }
 
 /** Moves a note or file into `.trash/` under the first name it can claim, and
- *  returns the vault-relative trash path.
+ *  returns the vault-relative trash path. A delete calls it, and so does a
+ *  letter-case rename, which keeps the entry here while it waits. When it throws,
+ *  the entry is still at its old path.
  *  - Each candidate name, the original and then `name 1.ext` … `name 100.ext`,
  *    is claimed with an exclusive create before the move. The claim is the
  *    only existence check, so an existing trash copy is never overwritten,

@@ -14,10 +14,12 @@
  *    2. Wait until the old name has left the Sync client's list.
  *    3. Place the entry at the new spelling, or back at the old one when the
  *       wait or the placing fails.
+ *  A server killed between steps 1 and 3 leaves the entry in .trash/.
  *
  *  After step 1 the folder's listing is the only evidence of what is there. A
  *  Docker Desktop mount keeps opening the parked entry under a spelling that was
- *  looked up before, long after the listing has dropped it. */
+ *  looked up before, long after the listing has dropped it. A hard link or an
+ *  exclusive create at that spelling still works there. */
 import { link, lstat, mkdir, readdir, unlink } from "node:fs/promises"
 import { basename, dirname, join, posix, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
@@ -52,8 +54,9 @@ type LetterCaseRename = {
   kind: "note" | "file"
   hardLinksSupported: boolean
   syncClient: SyncClient
-  /** Drops an earlier occupant's row at the parked path, as a delete does, so
-   *  the retention sweep never takes the parked entry for that occupant. */
+  /** Drops the search index's row for a file that was at the parked path before,
+   *  as a delete does. The retention sweep (trash-sweeper.ts) would otherwise
+   *  take the parked entry for that file and could delete it. */
   clearStaleTrashEntry: (trashRelativePath: string) => void
 }
 
@@ -151,11 +154,12 @@ const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<stri
 
 /** Resolves true when the new spelling is safe to create.
  *  - Without a list, time is the only evidence.
- *  - An entry the list did not hold was created a moment ago, and the client can
- *    still add it. So the pause comes first, and the list is read after it.
- *  - The first poll that finds the name gone decides. An upload that is already
- *    running can write the row back after the client has stopped syncing the
- *    file.
+ *  - When the list did not hold the entry, the client may not have noticed it yet
+ *    and can still add it. So the pause comes first, and the list is read after
+ *    it.
+ *  - The first poll that finds the name gone decides, with no second poll to
+ *    confirm it, because an upload that is already running can write the row
+ *    back after the client has stopped syncing the file.
  *  - A list that stops being readable proves nothing, so it resolves false. */
 const waitForOldNameToLeave = async (
   params: { observation: SyncObservation | null; oldPath: string },
@@ -205,8 +209,8 @@ type ParkedEntryPlacement = {
 /** Places the parked entry at the target without replacing a file there, which
  *  fails with EEXIST. Returns whether the parked name remains as a second link
  *  to the entry.
- *  - Where the disk refuses a hard link, the entry is renamed. The same call
- *    parked it, so it works on any disk that got this far.
+ *  - Where the disk refuses a hard link, the entry is renamed. Parking it took a
+ *    rename as well, so a rename works on any disk that got this far.
  *  - A symlink is always renamed, because a hard link to one follows it on some
  *    systems. */
 const linkOrRenameParkedEntry = async (
@@ -226,7 +230,6 @@ const linkOrRenameParkedEntry = async (
         error: describeError(error),
       })
     }
-    await assertNoSpellingListed(targetFullPath)
   }
 
   await renameToReservedName({ fromPath: parkedFullPath, toPath: targetFullPath }, logger)
@@ -240,7 +243,9 @@ const giveParkedEntryName = async (
 ): Promise<{ parkedNameRemains: boolean }> => {
   const { targetFullPath } = params
 
-  // Another call can prune the folder while the entry is parked
+  // Another call can prune the folder while the entry is parked. The folder's
+  // own name is not checked for a second spelling, because a refusal here would
+  // leave the entry in .trash/.
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
   try {

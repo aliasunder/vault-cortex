@@ -514,8 +514,9 @@ re-verify each contract against the new source before merging:
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case waits for that removed row
   (`letter-case-renamer.ts`) before it creates the new name, so it relies on
-  three engine behaviours. The remote-boot oracle runs the image's own rename
-  code against the engine for the first; re-check the other two by hand:
+  three engine behaviours. The remote-boot oracle
+  (`fixtures/sync-engine-oracle.ts`) runs the image's own rename code against
+  the engine for the first; re-check the other two by hand:
   1. The engine pushes the deletion of a file whose row is gone before it
      uploads a new file.
   2. The row and the engine's in-memory entry for the file go in one step.
@@ -524,9 +525,8 @@ re-verify each contract against the new source before merging:
      way).
 - `init-first-sync` queues every file the engine knows about but this
   device has no local record of (its header explains why). That step
-  relies on five engine behaviours. The remote-boot oracle
-  (`fixtures/sync-engine-oracle.ts`) runs the image's own engine on the
-  first; re-check the other four by hand in the new `cli.js`:
+  relies on five engine behaviours. The oracle runs the image's own engine on
+  the first; re-check the other four by hand in the new `cli.js`:
   1. The deletion scan pushes a deletion for a `server_files` row with no
      `local_files` row, and only two-way sync runs it: `pull-only` and
      `mirror-remote` return first. The pending loop runs before the scan,
