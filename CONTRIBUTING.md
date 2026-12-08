@@ -50,9 +50,16 @@ to get started.
    npm run build
    ```
 
-`npm test` runs the full suite: unit tests for individual modules, and
-integration tests that boot a real server as a child process and call
-every tool and prompt over real HTTP. The integration tests verify that
+   Run the same npm checks as CI's `checks` job with:
+
+   ```bash
+   npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
+   ```
+
+`npm test` runs the default suite (the CLI PTY, remote-boot and embedding
+tiers have their own `npm run test:*` commands): unit tests for individual
+modules, and integration tests that boot a real server as a child process and
+call every tool and prompt over real HTTP. The integration tests verify that
 each config combination serves the correct tool surface, that auth
 rejects invalid tokens, that write operations actually mutate the vault
 (read-back verified), and that misconfiguration fails fast at boot.
@@ -118,8 +125,9 @@ mkdir -p .data && PUBLIC_URL=http://localhost:8000 MCP_AUTH_TOKEN=local-dev-toke
 
 ### Docker (local)
 
-Runs the MCP server in Docker against your local vault (the Dockerfile's
-`local` target — no Lightsail, no Obsidian Sync):
+Runs the MCP server in Docker from the Dockerfile's `local` target, with no
+Lightsail and no Obsidian Sync. `docker-compose.local.yml` mounts `~/Vault`
+read-only, so write tools fail until you change that mount:
 
 ```bash
 npm run dev:docker
@@ -137,8 +145,8 @@ mkdir -p .data && PUBLIC_URL=http://localhost:8000 MCP_AUTH_TOKEN=local-dev-toke
 npx @modelcontextprotocol/inspector
 ```
 
-The [README's Development section](./README.md#development) also gives the full
-check suite command, plus the URL and token the MCP Inspector asks for.
+In the Inspector, enter `http://localhost:8000/mcp` as the URL and
+`local-dev-token` as the Bearer token.
 
 ## Agent command setup
 
@@ -610,6 +618,18 @@ description; the maintainer re-publishes the template in the Composer when the
 pull request merges (its Apply is the publish, with no separate step), or the
 deploy form keeps showing the old text. Existing deployments keep their
 settings until their owners redeploy.
+
+## Adding a hosting platform
+
+Before adding a hosting platform, confirm it runs the image's entrypoint as
+PID 1, which s6-overlay v3 requires. Deploy the `:remote` image there with
+only `MCP_AUTH_TOKEN` set, then read the container log:
+
+- A platform that injects its own init stops at
+  `s6-overlay-suexec: fatal: can only run as pid 1`.
+- A platform that passes reaches the init scripts, where `init-check-auth`
+  finds no Sync token and selects setup mode, and `/healthz` answers
+  `{"ok":true,"mode":"setup"}`.
 
 ## License
 

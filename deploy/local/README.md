@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -18,8 +18,9 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 npx vault-cortex@latest init
 ```
 
-The CLI asks for your vault path, generates the auth token and config files,
-starts the server, and prints the connection details for your MCP client
+The CLI asks for your vault path, writes the config files and the MCP token
+(`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
+prints the token with the connection details for your MCP client
 ([CLI reference →](../../cli/)).
 
 What happens on first start:
@@ -38,7 +39,14 @@ What happens on first start:
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
 
-**1. Get the files.** Download this directory, or clone the repo and `cd deploy/local`.
+**1. Get the files:**
+
+```bash
+curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/local/docker-compose.yml
+curl -O https://raw.githubusercontent.com/aliasunder/vault-cortex/main/deploy/local/.env.example
+```
+
+Or clone the repo and `cd deploy/local`.
 
 **2. Create your `.env` file:**
 
@@ -67,9 +75,10 @@ Add `-d` to run in the background.
 
 The server listens at `http://localhost:8000/mcp`.
 
-- "Remote" refers to the connection type (HTTP, as opposed to a stdio process
-  the client launches itself) — this server still runs entirely on your
-  machine, and only this machine can reach it.
+- Some clients call this a "remote MCP server". "Remote" there names the
+  connection type (HTTP, as opposed to a stdio process the client launches
+  itself); this server still runs entirely on your machine, and only this
+  machine can reach it.
 - Claude Mobile and claude.ai web can't reach localhost — use the
   [remote quickstart](../remote/) for access from other devices. To connect
   apps on other computers in your home network, see
@@ -130,14 +139,17 @@ an env var instead: `"--header", "Authorization:${AUTH_HEADER}"` with
 
 ### Bearer token (MCP Inspector, scripts, clients without OAuth)
 
-Enter `http://localhost:8000/mcp` as the server URL and your token as the
-Bearer token.
+Enter `http://localhost:8000/mcp` as the server URL and your
+`MCP_AUTH_TOKEN` as the Bearer token.
 
 **curl:**
 
 ```bash
-curl -H "Authorization: Bearer <your-token>" http://localhost:8000/mcp
+curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" http://localhost:8000/mcp
 ```
+
+The first line shows the status. `405` means the token was accepted (MCP
+clients use `POST`), and `401` means it was not.
 
 ### Other computers on your network
 
@@ -177,13 +189,9 @@ this only on a network you trust.
 curl http://localhost:8000/healthz
 # → {"ok":true}
 
-# OAuth discovery (no auth required — root and RFC 9728 path-suffixed forms):
-curl http://localhost:8000/.well-known/oauth-protected-resource
-curl http://localhost:8000/.well-known/oauth-protected-resource/mcp
-
 # Server logs (structured JSON lines):
 npx vault-cortex@latest logs   # set up with the CLI (run from your init directory)
-docker logs vault-cortex       # Compose or docker run
+docker logs vault-cortex       # Compose
 ```
 
 ## Monitoring
@@ -191,7 +199,7 @@ docker logs vault-cortex       # Compose or docker run
 ```bash
 # Follow the server logs until ctrl-C:
 npx vault-cortex@latest logs --follow   # set up with the CLI
-docker logs -f vault-cortex             # Compose or docker run
+docker logs -f vault-cortex             # Compose
 
 # Container status — "healthy" tracks the server's /healthz:
 docker ps
@@ -222,18 +230,10 @@ docker compose pull && docker compose up -d
 
 ## Restart
 
-The server runs these startup tasks on every boot:
-
-1. Create memory template files if the memory folder doesn't exist (skipped
-   when `MEMORY_ENABLED=false` or `READONLY_MODE=true`).
-2. Start the file watcher, which holds the changes it sees until step 4.
-3. Rebuild the search index, including any new memory template files.
-4. Apply the changes the watcher held, so search reflects notes added, edited
-   or deleted while the server started.
-
-Restarting the container re-runs this flow (useful when testing bootstrap
-behavior). The command is the same for both setup methods, since both name
-the container after `INSTANCE_NAME` (`vault-cortex` unless you set it):
+A restart runs the server's startup again: the server recreates the memory
+template files if the memory folder is missing (skipped when `MEMORY_ENABLED=false` or
+`READONLY_MODE=true`) and rebuilds the search index, including notes changed
+while it started. The command is the same for both setup methods:
 
 ```bash
 docker restart vault-cortex
@@ -257,8 +257,9 @@ policy), Docker daemon restart, or system reboot.
 npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 
-# Stop and delete all volumes (rebuilds the index; reconnect each MCP client):
-docker compose down -v         # Compose
+# Stop and delete all volumes (rebuilds the index and forgets connected clients' sign-ins; reconnect each MCP client):
+npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
+docker compose down -v                                                   # Compose
 
 # Stop without removing (any setup method; docker start resumes):
 docker stop vault-cortex
@@ -316,19 +317,21 @@ For each install:
     to restart.
   - With Compose: `docker compose pull && docker compose up -d` in its folder.
 - **Use its name in `docker` commands.** The commands in this guide that name
-  the container (`docker logs vault-cortex`, `docker restart vault-cortex`,
-  `docker stop vault-cortex`) take the install's `INSTANCE_NAME` instead, for
-  example `docker logs work`.
+  the container or its volume (`docker logs vault-cortex`,
+  `docker restart vault-cortex`, `docker stop vault-cortex`,
+  `docker volume rm vault-cortex_mcp_data`) take the install's
+  `INSTANCE_NAME` instead, for example `docker logs work` and
+  `docker volume rm work_mcp_data`.
 
 ## Windows (Docker Desktop)
 
 Vault Cortex runs in a Linux container, so on Windows it reaches your vault through
-Docker Desktop's WSL2 bridge. Two things need a non-default code path across that
-bridge: live re-indexing (the file watcher's native filesystem events don't cross it)
-and the atomic hard-link write that `vault_move_note` and `vault_write_file` use to
-create a file (hard links aren't supported there). **Setting `WINDOWS_MODE=true`
-handles both** — the watcher switches to polling and that write becomes
-rename-based — so a vault on a `C:\` drive works out of the box:
+Docker Desktop's WSL2 bridge, where two things don't work by default: live
+re-indexing (the file watcher's filesystem events don't cross the bridge) and
+creating files (the hard links the server uses for it aren't supported there).
+**Setting `WINDOWS_MODE=true` handles both** — the watcher switches to polling
+and file creation stops using hard links — so a vault on a `C:\` drive works
+out of the box:
 
 ```bash
 # in .env
@@ -337,8 +340,8 @@ WINDOWS_MODE=true
 ```
 
 `WINDOWS_MODE` is safe to leave on for any Windows setup; reading, search, and other
-writes work with or without it — it only changes how re-indexing and that write are
-done.
+writes work with or without it — it only changes how re-indexing and file creation
+are done.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
 native filesystem events are lighter than polling, and you can leave `WINDOWS_MODE`
@@ -368,8 +371,9 @@ and [templates/memory](../../templates/memory/README.md) for the file format.
 
 File tools (`vault_read_file`, `vault_write_file`, `vault_delete_file`,
 `vault_list_files`) are enabled by default. Set `FILE_TOOLS_ENABLED=false` in
-your `.env` to hide them, or `DISABLED_TOOLS=vault_write_file,vault_delete_file`
-to keep reading files but turn off writing and deleting them.
+your `.env` to hide them and leave file content out of search, or
+`DISABLED_TOOLS=vault_write_file,vault_delete_file` to keep reading files but
+turn off writing and deleting them.
 
 ## Read-only mode
 
@@ -392,15 +396,13 @@ links), for notes and for other files alike:
 - **"Move to system trash" (Obsidian's default)** — the container has no
   system trash, so a deleted note or file moves to the `.trash` folder inside
   your vault, the same fallback Obsidian itself uses when a system trash isn't
-  available. The server cleans up what it put there after 30 days —
-  set `TRASH_RETENTION_DAYS` in `.env` to change the window, or
-  `TRASH_RETENTION_DAYS=none` to keep them forever. Only notes and files the
-  server moved there are cleaned up; anything you or Obsidian put in `.trash`
-  is never touched. Notes the server moved there with version 0.54.11 or
-  earlier also stay. To reclaim space sooner, or to clear those older
-  notes, empty the `.trash` folder yourself (it's hidden — press
-  Cmd+Shift+. in Finder, or Ctrl+H in most Linux file managers, to show
-  it).
+  available. The folder is hidden; Cmd+Shift+. in Finder or Ctrl+H in most
+  Linux file managers shows it.
+  - The server removes what it moved there after 30 days. Set
+    `TRASH_RETENTION_DAYS` in `.env` to change the window, or
+    `TRASH_RETENTION_DAYS=none` to keep everything it moved there.
+  - Anything you or Obsidian put in `.trash` stays until you empty the folder
+    yourself.
 - **"Move to Obsidian trash (.trash folder)"** — a deleted note or file
   moves to the same `.trash` folder and stays there until you empty it,
   exactly as in Obsidian.
@@ -408,20 +410,69 @@ links), for notes and for other files alike:
 
 To restore a trashed note or file, move it out of `.trash` by hand.
 
+## Daily notes
+
+`vault_get_daily_note` uses the folder and date format set in Obsidian's
+Daily notes options, read from `.obsidian/daily-notes.json` in your vault, so
+there is nothing to set up; a change in Obsidian applies on the next call. When
+**New file location** is empty, the server uses Obsidian's **Default location
+for new notes**. Daily notes kept there or in the vault root are not protected
+by default ([Data Integrity](../../README.md#data-integrity) says why).
+
+If you use the Periodic Notes plugin, whose settings `daily-notes.json`
+doesn't hold, set `DAILY_NOTES_FOLDER` (`Journal`, `Planner/Daily`, or `/`
+for the vault root), `DAILY_NOTES_FORMAT` (Obsidian's date format tokens,
+such as `YYYY-MM-DD-dddd` or `YYYY/MM/DD`), or both in `.env`; a set value
+wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
+`e`, `k`/`kk`, `w`, `Q`, `Z`/`ZZ` and the localized formats (`L`–`LLLL`,
+`LT`, `LTS`) are unsupported; a format that uses one makes
+`vault_get_daily_note` return an error, so change the format in Obsidian or
+set `DAILY_NOTES_FORMAT` to one without them.
+
 ## Configuration
 
-Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. For optional settings
-(memory folder, protected paths, orphan exclusions, file tools, read-only
-mode, per-tool disabling, daily notes folder and format, trash retention,
-timezone, log-file limits), see the [Configuration](../../README.md#configuration) section
-in the main README.
+Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
+[`.env.example`](./.env.example) documents each one. Apply `.env` edits as
+the **Changed `.env`?** note under [Restart](#restart) says.
+
+| Setting                     | Default                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`                | `http://localhost:8000`                       | The URL clients connect to, used for OAuth sign-in. When you change `PORT` or reach the server through another address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                        |
+| `PORT`                      | `8000`                                        | Host port the server is published on                                                                                                                                                                                                                                                                                                                                                            |
+| `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                               |
+| `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                             |
+| `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                          |
+| `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                |
+| `RERANK_MODE`               | `blended`                                     | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking for lower latency. Only takes effect when `EMBEDDING_ENABLED` is true                                                                                                                                                                                                                           |
+| `MEMORY_ENABLED`            | `true`                                        | Set `false` to hide the memory tools and skip creating the memory folder. `MEMORY_DIR` still supplies the defaults for `PROTECTED_PATHS` and `ORPHAN_EXCLUDE_FOLDERS`                                                                                                                                                                                                                           |
+| `MEMORY_DIR`                | `About Me`                                    | Vault folder for structured memory files. A memory folder missing at startup is created with starter templates, so rename the existing folder in Obsidian before you change this                                                                                                                                                                                                                |
+| `FILE_TOOLS_ENABLED`        | `true`                                        | Set `false` to hide the file tools and leave file content out of search; `DISABLED_TOOLS=vault_write_file,vault_delete_file` hides only writing and deleting                                                                                                                                                                                                                                    |
+| `READONLY_MODE`             | `false`                                       | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — read and search only                                                                                                                                                                                                                                                                                |
+| `DISABLED_TOOLS`            | none hidden                                   | Hide individual tools by name, comma-separated; names match the [README tools table](https://github.com/aliasunder/vault-cortex#tools). It cannot re-enable a tool another setting hides, and an unknown name stops the server at startup                                                                                                                                                       |
+| `PROTECTED_PATHS`           | `MEMORY_DIR`, daily notes folder              | Comma-separated folders whose notes and files can't be deleted, whose notes can't be moved, and that no note can be moved into; their notes stay editable. The daily notes folder is read from `DAILY_NOTES_FOLDER` or `daily-notes.json` (see [Daily notes](#daily-notes) for root and empty settings). A value you set replaces both default folders, so list them too to keep them protected |
+| `ORPHAN_EXCLUDE_FOLDERS`    | daily notes folder, `Templates`, `MEMORY_DIR` | Comma-separated folders whose notes orphan results (`vault_find_orphans`) leave out by default; a call can pass its own list. A list you set replaces all defaults; `ORPHAN_EXCLUDE_FOLDERS=,` excludes nothing, and an empty value uses the defaults                                                                                                                                           |
+| `DAILY_NOTES_FOLDER`        | from `daily-notes.json`                       | Sets the daily notes folder (see [Daily notes](#daily-notes)); `Daily Notes` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                                                   |
+| `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                       | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                    |
+| `TRASH_RETENTION_DAYS`      | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps it forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                           |
+| `WINDOWS_MODE`              | `false`                                       | On Windows, set `true`: the file watcher switches to polling and file creation stops using hard links, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                                                                         |
+| `MAX_FILE_BYTES`            | `52428800` (50 MiB)                           | Largest file `vault_read_file` reads, in bytes; a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                                                                  |
+| `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                              | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                               |
+| `MAX_PDF_RENDER_PAGES`      | `5`                                           | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                      |
+| `SERVICE_DOCUMENTATION_URL` | the GitHub repo URL                           | URL returned in OAuth discovery metadata                                                                                                                                                                                                                                                                                                                                                        |
+| `TRUST_PROXY_HOPS`          | `0`                                           | Set `1` when exactly one tunnel or reverse proxy you control (Caddy, nginx, Cloudflare Tunnel) fronts the server and nothing else can reach its port, so OAuth rate limiting and logs use the visitor's IP from `X-Forwarded-For` rather than the proxy's. With `0`, `X-Forwarded-For` is ignored                                                                                               |
+| `TRUST_FORWARDED_HOPS`      | `0`                                           | How many trailing `for=` entries in the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header belong to proxies you control. `0` ignores the header; `1` when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; `2` when a CDN fronts that proxy and is the only way to reach it                                                     |
+| `LOG_LEVEL`                 | `info`                                        | Logging verbosity: `debug`, `info`, `warn`, `error`                                                                                                                                                                                                                                                                                                                                             |
+| `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation; use a path under `/data`, where the search index volume is mounted (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                                          |
+| `LOG_RETENTION_DAYS`        | `90`                                          | Days to keep log files once `LOG_DIR` is a path; cleanup runs at startup and each day. Digits only; `0` keeps today, and invalid values warn and use `90`                                                                                                                                                                                                                                       |
+| `LOG_MAX_DAILY_MB`          | `25`                                          | Maximum MB per daily log file: whole numbers of at least 1, or `none` for no cap. At the cap, file logging pauses until midnight in `TZ`; the container log continues                                                                                                                                                                                                                           |
 
 ## Troubleshooting
 
 **"This sign-in can't continue" in the browser instead of the consent page.**
 Your MCP client saved login details the server no longer has. Deleting the
-server's data (`docker compose down -v`, or a fresh install under a new name)
-resets the server's record of connected clients, so the client's saved login
+server's volumes (the **Stop and delete all volumes** commands under
+[Stop](#stop)) or starting a fresh install under a new name leaves the
+server without its record of connected clients, so the client's saved login
 no longer matches. The same happens when a sign-in was started more than an
 hour ago and never approved. That page lists these steps too. Clear the
 client's stored authorization for this server and reconnect so it registers
@@ -455,12 +506,13 @@ up a second vault? Give it its own name instead — see
    [Other computers on your network](#other-computers-on-your-network),
    including step 4, which applies the edits.
 2. On the other computer, open `http://<this computer's address>:8000/healthz`
-   in a browser. `{"ok":true}` means it reaches the server, so go to step 4.
+   in a browser. `{"ok":true}` means it reaches the server, so go to item 4 below.
 3. No answer? A firewall on this computer may block incoming connections.
-   Allow Docker through it, then try step 2 again.
+   Allow Docker through it, then try item 2 again.
 4. The page answers but sign-in fails? `PUBLIC_URL` in `.env` must match the
    address the client uses exactly, port included. Fix it, apply it as in
-   step 4 of that section, and reconnect the client.
+   step 4 of [Other computers on your network](#other-computers-on-your-network),
+   and reconnect the client.
 
 ## Building from source
 

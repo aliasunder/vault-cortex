@@ -9,9 +9,10 @@ Cursor, OpenCode — can read, write, and search your vault from anywhere.
 - [Why This Exists](#why-this-exists)
 - [Capabilities](#capabilities)
 - [Design Constraints](#design-constraints)
+- [Architecture Invariants](#architecture-invariants)
 - [Component Diagram](#component-diagram)
 - [Data Flow](#data-flow)
-- [MCP Tools](#mcp-tools) — [Properties](#property-discovery--daily-notes) · [Memory](#memory) · [Files](#files) · [Tasks](#tasks)
+- [MCP Tools](#mcp-tools) — [Vault read/write](#vault-readwrite) · [Search](#search) · [Properties](#property-discovery--daily-notes) · [Memory](#memory) · [Link queries](#link-queries) · [Files](#files) · [Tasks](#tasks)
 - [MCP Prompts](#mcp-prompts)
 - [Hybrid Search](#hybrid-search)
 - [Infrastructure](#infrastructure) — [Auth](#auth-oauth-21--defense-in-depth) · [Container Startup](#container-startup) · [Data Integrity](#data-integrity)
@@ -33,18 +34,26 @@ server wrapping that API.
 
 See the [README](./README.md) for the full value proposition.
 
-Most of this document is deployment-independent. The
-[Component Diagram](#component-diagram), [Infrastructure](#infrastructure), and
-[Cost](#cost) sections describe the **reference deployment** — the AWS setup
-this repo's own IaC provisions (Lightsail + API Gateway via SST, walkthrough in
-[`DEPLOY.md`](./DEPLOY.md)) — but Vault Cortex runs anywhere Docker does.
+Most of this document is deployment-independent, and Vault Cortex runs
+anywhere Docker does. These parts describe the **reference deployment**, the
+AWS setup this repo's own IaC provisions (Lightsail + API Gateway via SST,
+walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
+
+- the [Component Diagram](#component-diagram)
+- the Read, Write, Sync and Hybrid query flows at the top of
+  [Data Flow](#data-flow)
+- the Lambda authorizer (**Layer 1** under
+  [Auth](#auth-oauth-21--defense-in-depth)),
+  [Optional hardening + customization](#optional-hardening--customization)
+  and [Durability](#durability)
+- [Cost](#cost)
 
 ## Capabilities
 
 The MCP surface is **tools + prompts** — model-driven tools plus user-initiated prompt workflows (see [MCP Prompts](#mcp-prompts)). Behind it, capabilities fall into three groups with different availability semantics:
 
 - **Base surface — always on:** vault CRUD (read/write, heading-targeted patching, note moving with link rewriting), FTS5 keyword search, property discovery, daily notes, task queries and mutations, and the link graph.
-- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs, and data files, each in the form most useful to an agent, with text formats writable and any file deletable. Independent opt-outs — either can be disabled without affecting anything else. A third switch cuts across the groups: `READONLY_MODE` hides every vault-writing tool while leaving all reads, search, and indexing untouched. A fourth, `DISABLED_TOOLS`, subtracts individually named tools for finer control.
+- **Toggleable feature groups:** the About Me/ memory layer for AI personalization (`MEMORY_ENABLED`) and non-markdown file reading, writing and deleting (`FILE_TOOLS_ENABLED`) — images, canvases, PDFs and data files, each in the form most useful to an agent. Each is an independent opt-out. `READONLY_MODE` and `DISABLED_TOOLS` are not group toggles; they remove tools from every group, the always-on base included, as **Tool gating** under [MCP Tools](#mcp-tools) describes.
 - **Search enhancement ladder:** unlike the toggles above, each rung builds on the previous. Keyword search → sqlite-vec vector similarity fused via RRF (`EMBEDDING_ENABLED`; local ONNX embeddings, no external API) → cross-encoder reranking with position-aware score blending for intent-heavy queries where keywords and vectors both miss (`RERANK_MODE`). Each step is opt-out with graceful fallback to the one below.
 
 ## Design Constraints
@@ -55,8 +64,31 @@ The constraints that shaped every decision below:
 - **Design for the Obsidian user** — anything that mirrors an Obsidian concept (links, tags, properties, tasks, daily notes) must match what Obsidian itself does; recognizing a strict subset of Obsidian's behavior is a bug, not a limitation.
 - **Personal scale, zero services** — one user's vault, not a multi-tenant platform. SQLite for the index and OAuth state and the ONNX embedding models run in-process; PDF text extraction runs in a managed child process. No external APIs, no second datastore, no per-query cost.
 - **Low operational overhead** — always-on with no manual intervention; free to run locally, a modest VPS remotely; infrastructure as code.
-- **Secure by default** — the client-facing endpoint uses HTTPS and requires OAuth 2.1 or a bearer token. The reference deployment checks protected requests at two independent layers. Express enforces JWT expiry and revocation.
+- **Secure by default** — the MCP endpoint requires OAuth 2.1 or a bearer token in every deployment, and remote setups put HTTPS in front of it (see [Auth](#auth-oauth-21--defense-in-depth)).
 - **Portable** — nothing depends on the author's machine: any Docker host works, and the reference AWS deployment is one option, not a requirement.
+
+## Architecture Invariants
+
+Each rule below holds everywhere in the server, as a deliberate absence or a bound that every path respects. The linked section carries the mechanism that keeps it.
+
+- **The vault is the source of truth and the index is derived data.** A content edit over MCP writes a vault file, never the index; the watcher and the startup rebuild derive SQLite from the files, so the index can be deleted and rebuilt at any time ([Indexing](#indexing)).
+- **Vault content is indexed only by the startup rebuild and the watcher.** A tool's own vault write reaches the index as a watcher event, so startup can hold back the watcher's events while the rebuild reads. Records the tools write to the database directly, such as trash records, live in the same database but are not vault content ([Indexing](#indexing), [Data integrity](#data-integrity)).
+- **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
+- **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
+- **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
+- **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
+- **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
+- **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
+- **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
+- **A note-content parser does no I/O and does bounded work.** The `obsidian-markdown/` parsers take strings and return data, with the pdfjs bootstrap in `pdf-engine.ts` as the one side-effect exception; their work grows linearly with input size apart from the documented bounds, and AGENTS.md's lint rules keep the folder free of filesystem, SQLite and MCP imports, so one crafted note cannot stall the server ([Note-content parsers](#note-content-parsers)).
+- **Model inference runs on the server's one JavaScript thread.** Background embedding therefore yields to tool calls under a bounded wait rather than running beside them, and the embedding and reranking models share that thread with every request ([Indexing](#indexing)).
+- **Filters apply inside SQL on every retrieval leg (each ranked query whose results RRF fuses), before that leg's candidate limit,** so a leg's top candidates always come from the notes that pass, and no leg is filled by matches the filters exclude ([Query fusion](#query-fusion)).
+- **No user input reaches SQL syntax.** Values are bound parameters, the one interpolated number is coerced first, FTS5 input is sanitized, and LIKE values are escaped ([SQL + search safety](#sql--search-safety)).
+- **A prompt never embeds a procedure that can go stale.** Prompts assemble live vault content over the same data layer the tools use, plus thin durable instruction ([MCP Prompts](#mcp-prompts)).
+- **Error responses never carry the server's own paths or stack traces.** Every tool handler is wrapped, a Node error's paths are rewritten vault-relative, and a library error that would quote install paths is replaced by the server's own message with the original kept as the cause ([Error boundary + info-leak prevention](#error-boundary--info-leak-prevention)).
+- **The server never trusts an upstream authorizer.** Express verifies every token itself, so the reference deployment's Lambda authorizer is a second layer rather than the only one, and a direct hit on the instance port is still rejected ([Auth](#auth-oauth-21--defense-in-depth)).
+- **`vault` is the only OAuth scope the server advertises.** Every sign-in is granted it whatever the client requests, and a refresh may narrow a grant but never widen it, so no token carries more authority than the static token ([Auth](#auth-oauth-21--defense-in-depth)).
+- **The server never sends a server-initiated MCP message.** It therefore offers no standalone SSE stream and answers `GET /mcp` with 405, so no server-held stream sits open for a proxy to time out ([Key Decisions](#key-decisions)).
 
 ## Component Diagram
 
@@ -106,7 +138,7 @@ graph TB
     WATCHER -->|index requests after listen| PDF_READER
     PDF_READER -->|bounded file read| VAULT_FS
     PDF_READER -->|text via IPC| MCP_SERVER
-    CC -->|OAuth 2.1 / Bearer token| APIGW
+    CC -->|OAuth 2.1| APIGW
     CD -->|OAuth 2.1| APIGW
     CU -->|OAuth 2.1 / Bearer token| APIGW
     APIGW -->|proxy| MCP_SERVER
@@ -121,10 +153,6 @@ graph TB
 **Sync (from apps):** Obsidian app → Obsidian Sync → the sync service → `/vault/` → watcher → SQLite. Now searchable via MCP.
 
 **Hybrid query:** MCP client → `vault_search` → FTS5 BM25 ranks (notes + file content) + sqlite-vec KNN ranks (notes + file content) → RRF fusion → cross-encoder reranking → response.
-
-**Invariant — vault is source of truth:** Vault files are canonical. MCP content edits must write to those files, never directly to the index. The watcher and startup rebuild derive the SQLite search index from the files.
-
-Embeddings persist across rebuilds to reuse unchanged content and can be regenerated from the vault.
 
 ### MCP sessions
 
@@ -162,11 +190,10 @@ Common metadata on all discovery tools (`vault_search`, `vault_search_by_tag`, `
 2. **Read-only mode** — `READONLY_MODE=true` keeps exactly the tools whose own `readOnlyHint` annotation says they don't write; write tools are never advertised to clients rather than rejected at call time. The `memory-review` prompt follows its write tool, and the memory bootstrap is skipped.
 3. **Per-tool disabling** — `DISABLED_TOOLS` subtracts individually named tools. Purely subtractive: it cannot re-enable a tool an earlier predicate removed. Unknown names fail the boot (a typo that silently disabled nothing would mislead the operator).
 
-How the served set is built and kept consistent:
+Two more rules hold around the predicate chain:
 
-- **Registration** — group modules register through a gated wrapper that skips disabled names and injects each tool's annotations from the registry, so annotations are declared once and a new gating axis is one new predicate. The wrapper also builds each tool's input with `createStrictInputObject`, so a parameter the tool doesn't declare is rejected with an error naming the accepted ones; tools with no parameters accept any key.
-- **Cross-references** — references to other tools in tool descriptions and prompts are availability-keyed, so each disappears whenever its target does. A test disables each tool in turn and checks that no served tool's description or input schema still names it.
-- **What gating leaves alone** — search, indexing and the file watcher ignore `READONLY_MODE` and `DISABLED_TOOLS`, because they write to the index database outside the vault, not to the vault itself.
+- **Registration and cross-references** follow AGENTS.md → Module layering. Annotations are injected from the registry, and every reference to another tool is availability-keyed, so it disappears whenever its target does. A test disables each tool in turn and checks that no served tool's description or input schema still names it.
+- **Unknown parameters are refused.** The gated wrapper builds each tool's input with `createStrictInputObject`, so a parameter the tool does not declare is rejected with an error naming the accepted ones. A tool with no parameters accepts any key.
 
 ### Vault read/write
 
@@ -184,26 +211,28 @@ How the served set is built and kept consistent:
 | `vault_move_note`         | `old_path, new_path, prune_empty_folders?`                                        | destructiveHint  |
 | `vault_update_properties` | `path, properties, replace?`                                                      | destructiveHint  |
 
-`vault_read_note` supports four read shapes:
+`vault_read_note` has four read shapes:
 
 - The default returns the full note.
-- `properties_only` returns parsed frontmatter. `heading` returns one section (`heading_level` disambiguates duplicate names).
-- `outline` returns `{ bytes, modified, leading_callout?, leading_content?, headings }`. Top-level `bytes` is the whole file's on-disk size; `modified` is its filesystem modification time. Each heading's `bytes` is the exact UTF-8 byte length of the text that `heading` mode returns for that section.
-- `start_line` and `limit` page a full note or heading section by line range. JSON modes do not support paging.
+- `properties_only` returns the parsed properties.
+- `heading` returns one section; `heading_level` picks among duplicate names.
+- `outline` returns `{ bytes, modified, leading_callout?, leading_content?, headings }`. Each heading's `bytes` is the UTF-8 length of exactly the text `heading` mode returns for that section, so the outline doubles as a budget for section reads.
 
-The edit tools differ in how they locate the lines they change — by heading, by exact text, or by a short anchor substring:
+`start_line` and `limit` page the full note or a heading section by line range; the JSON shapes do not page.
 
-- **`vault_patch_note`** — heading-targeted, with an optional file-level mode. Four operations: `append`, `prepend`, `replace`, `insert_before`. A no-heading `prepend` whose content starts with a heading reports back when it nested pre-existing leading content inside that heading.
-- **`vault_replace_in_note`** — exact-text find-and-replace in the note body.
-- **`vault_delete_span`** — anchor-targeted; removes the matched span of whole lines.
-- **`vault_replace_span`** — anchor-targeted; swaps the matched span for new content. Empty lines at the content's start or end join the note's empty lines on that side, and each joined run keeps the wider side's count (`collapseEmptyLineRunsAtEdits` in `lines.ts`). Content made only of line breaks touches both sides, so it joins them into one run of empty lines.
-- **`vault_insert_at_anchor`** — anchor-targeted; inserts content before or after the anchor line without removing it.
+The edit tools differ in how they locate the lines they change:
 
-The three anchor tools share one resolution rule: a short, case-sensitive substring locates a full line, ambiguity is an error, and `first_match` takes the first match instead.
+- **`vault_patch_note`** — by heading, with a file-level mode when no heading is given; four operations: `append`, `prepend`, `replace`, `insert_before`.
+- **`vault_replace_in_note`** — by exact text in the note body.
+- **The anchor tools** — by a short, case-sensitive substring that locates a full line; ambiguity is an error, and `first_match` takes the first match instead. `vault_delete_span` removes the matched span of whole lines, `vault_replace_span` swaps it for new content, and `vault_insert_at_anchor` adds content before or after the anchor line without removing it.
 
-`vault_list_notes` and `vault_list_files` match their glob in a worker thread with a time limit, through one helper (`filterVaultPathsByGlob`) that matches each path relative to the folder: `utils/glob-filter.ts` starts one worker per call, with at most one per CPU core (and never more than four) running at a time. A call still waiting or matching after `GLOB_MATCH_TIMEOUT_MS` (2 seconds, in `vault-operations/vault-filesystem.ts`) returns a timeout error, and a worker still matching is stopped. Up to four calls per worker wait for a running worker to finish, and a call beyond them returns a timeout error at once, saying too many glob calls are waiting.
+Empty lines at a replaced span's edges join the note's own run on that side, and each joined run keeps the wider side's count (`collapseEmptyLineRunsAtEdits` in `lines.ts`), so a replacement never doubles a blank line; content made only of line breaks touches both sides and joins them into one run.
 
-`vault_update_properties` merges properties — sets new keys, overwrites matching keys, deletes keys set to `null` — and keeps the body, adding only a missing final newline. With `replace: true` it replaces the whole properties block instead, without parsing the old one, so it can repair any block a merge refuses.
+`vault_list_notes` and `vault_list_files` match their glob in a worker thread (`utils/glob-filter.ts`) under a time limit, because picomatch can match slowly on a crafted glob and the server has one main thread. Both go through one helper, `filterVaultPathsByGlob`, which matches each path relative to the folder. Three bounds hold on the worker pool, and their constants in `vault-operations/vault-filesystem.ts` carry the reasons:
+
+- **Running workers:** at most one per CPU core, and never more than four (`MAX_GLOB_WORKERS`).
+- **Waiting calls:** up to four per worker (`MAX_WAITING_GLOB_CALLS`); a call beyond them fails at once rather than queueing.
+- **Time limit:** a call still waiting or matching after 2 s (`GLOB_MATCH_TIMEOUT_MS`) returns a timeout error, and a worker still matching is stopped.
 
 Every tool handles a note's properties block by the same rules, so a write never silently drops its properties:
 
@@ -211,31 +240,21 @@ Every tool handles a note's properties block by the same rules, so a write never
 - **Body edits** write the block back as written, with LF line breaks, so they accept any block: the five body-edit tools, both memory writes, and a move that changes links only in note bodies.
 - **Rewrites** of the properties refuse a block they would lose: invalid YAML, a list, a single value, or a value with an explicit YAML tag. They are `vault_update_properties` merges, `vault_write_note` overwrites, the task tools (which write the note back from its parsed properties), and a move that must change a link inside the block. A move reads a block that is not valid YAML as no properties, as Obsidian does, so it rewrites that note's body links and leaves the links inside the block as they were.
 - **Results** are checked unless the write keeps the block as written: a write is refused when the note would open with a block the server could not read or keep. With no properties to write, a body that starts with `---` lines becomes the properties block. This happens with a `vault_write_note` body that starts that way (when no properties are passed or kept from an overwritten note, or every key is set to `null`), an edit to a note without a properties block that removes the text above such lines (deleting a heading that sits above them), or a call that removes every property.
-- **Refusals** carry the server's own message, with the line and column when the parser reports a position. The tool then adds how to fix the note:
-  - For a block already in the vault, repair steps when every tool they name is served: `vault_read_note` and `vault_update_properties` with `replace: true`, plus `vault_patch_note` for a block that may hold prose to put back. Otherwise it points at Obsidian.
-  - For a `vault_write_note` overwrite of such a note, which replaces the body anyway, the steps skip the prose: replace the block, then run the overwrite again. These steps need only `vault_read_note` and `vault_update_properties`; if either is not served, it points at Obsidian.
-  - For a write that would open the note with a block the server could not read or keep, the ways around it: give the note a property, put text above the `---` lines, or remove them.
+- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus a repair path keyed on the served tools:
+  - **A block already in the vault:** `vault_read_note`, then `vault_update_properties` with `replace: true`, plus `vault_patch_note` when the block may hold prose to put back. `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. When any of these tools is not served, the refusal points at Obsidian.
+  - **A `vault_write_note` overwrite of such a note:** the overwrite replaces the body anyway, so the steps skip the prose: replace the block, then run the overwrite again. They need only `vault_read_note` and `vault_update_properties`, and point at Obsidian when either is not served.
+  - **A write that would open the note with a block the server could not read or keep:** give the note a property, put text above the `---` lines, or remove them.
 - **YAML comments** survive body edits. A rewrite of the properties writes the block from its parsed values, so it drops any comments, and a block holding only comments reads as no properties and is written back as none.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under protected folders as a server-side guardrail:
+`vault_delete_note`, `vault_delete_file` and `vault_move_note` refuse paths under the protected folders (**Protected paths** under [Data Integrity](#data-integrity) states the set and its defaults). A `daily-notes.json` that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown. With `DAILY_NOTES_FOLDER` set, the guard does not read the file.
 
-- **Default set:** the memory dir plus the daily notes folder, resolved on every delete and move as [Daily notes](#property-discovery--daily-notes) describes; a vault-root or blank folder setting adds no folder
-- **Unreadable `daily-notes.json`:** a file that exists but cannot be read or parsed refuses the delete or move, because the folder to protect is unknown; setting `DAILY_NOTES_FOLDER` skips the file
-- **Override:** `PROTECTED_PATHS` replaces the default set entirely, and `daily-notes.json` is not read
+`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, with the link-graph tools' own resolution, mirroring Obsidian's built-in rename:
 
-To remove a single entry from a memory file, use `vault_delete_memory`.
-
-`vault_move_note` moves or renames a note and rewrites every link across the vault that resolves to it, mirroring Obsidian's built-in rename:
-
-- **Every link form:** wikilinks (including aliases, heading anchors, and embeds), markdown links, and frontmatter links, resolved with the same logic as the link-graph tools
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved note gets the note's new path. Obsidian opens a file card by its exact path, so a card that names the note any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the note's file name changes
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
-- **Guardrails:** refuses to overwrite an existing destination, and blocks moves out of or into protected folders
-
-`vault_delete_note`, `vault_delete_file` and `vault_move_note` support `prune_empty_folders` to clean up parent directories left empty by the operation.
 
 ### Search
 
@@ -249,22 +268,18 @@ To remove a single entry from a memory file, use `vault_delete_memory`.
 
 `vault_search` is the entry point to the full hybrid ranking pipeline — keyword, vector, and cross-encoder reranking — described in [Hybrid Search](#hybrid-search).
 
-`filters` narrows results:
+`filters` AND-combine with the query: `folder`, `tags`, `related`, `type`, arbitrary `properties`, and `created`/`modified` calendar-day bounds — `created` reads the frontmatter property (a note without a parseable value never matches), `modified` the file's mtime, both on the server-local day.
 
-- `folder`, `tags`, `related`, `type`, and `properties` (arbitrary frontmatter keys)
-- `created` / `modified` — date bounds `{ before, on, after }` in YYYY-MM-DD, both server-local (before/after exclusive, on exact). `created` matches the frontmatter created day and never matches notes without a parseable value for the property; `modified` matches the filesystem-mtime day
+Every tag query reads both tag columns (see **Body tags column** below): `vault_search_by_tag`, `vault_list_tags`, the shared SQL `tags` filter for keyword and vector note search in `vault_search`, and the untagged count in `vaultStats`.
 
-`limit`, `snippet_tokens`, and `include_leading_callout` sit beside `query`, outside `filters`: they set how many results come back and what each result carries.
+Tag inputs share these rules:
 
-`vault_search_by_tag` matches a tag in the `tags` property or written as `#tag` in the body, and every tag nested under it (`project` matches `project/a/b` but not `projects`), or the tag alone with `exact: true`. It returns the most recently modified notes first, up to `limit` (default 20).
-
-Every tag query reads both tag columns (see **Body tags column** below): `vault_search_by_tag`, `vault_list_tags`, the shared SQL `tags` filter for keyword and vector note search in `vault_search`, and the untagged count in `vaultStats`. `vault_list_tasks`' `tag` filter keeps the Tasks plugin's own task-line grammar.
-
-Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tags` filter on `vault_search`) ignores letter case and, unless `exact: true` is set on `vault_search_by_tag`, matches nested tags the same way. Both sides of a comparison are folded with `toLowerCase()`, the rule Obsidian's Tags view groups spellings by. A leading `#` on an input is dropped, and an input that is only `#` is rejected.
+- **What each input matches:** `vault_search_by_tag`'s `tag` and `vault_search`'s `tags` filter match a tag in the `tags` property or written as `#tag` in the body; `vault_list_tasks`' `tag` matches a tag on the task line, by the Tasks plugin's own task-line grammar.
+- **Letter case:** every tag input ignores it. Both sides are folded with `toLowerCase()`, the rule Obsidian's Tags view groups spellings by.
+- **Nesting:** every tag input matches the tags nested under it (`project` matches `project/a/b` but not `projects`), unless `exact: true` is set on `vault_search_by_tag`.
+- **`#`:** a leading `#` on an input is dropped, and an input that is only `#` is rejected.
 
 `vault_list_tags` counts property tags and body tags together, as Obsidian's Tags view does, and merges spellings that differ only in letter case into one entry. The entry shows the spelling with the most occurrences across both, where a repeat within one note counts again, and its count is the number of notes carrying any of the spellings in either place.
-
-`vault_recent_notes` sorts by `sort_by` — `"created"` or `"modified"` (default `"modified"`).
 
 ### Property discovery + daily notes
 
@@ -275,16 +290,20 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 | `vault_list_property_values` | `key, folder?, limit?`        | readOnlyHint |
 | `vault_search_by_property`   | `key, value, folder?, limit?` | readOnlyHint |
 
-**Promoted properties:** Five frontmatter keys — `title`, `tags` (the first key so spelled in any letter case), `type`, `created`, `related` — get dedicated columns in the `notes` table for direct `WHERE`-clause filtering (no `json_extract` needed). In tool responses, these appear as top-level fields; remaining frontmatter keys are returned under `additional_properties` (via `formatNoteMetadata` in `tool-helpers.ts`).
+**Promoted properties:** Five frontmatter keys — `title`, `tags` (the first key so spelled in any letter case), `type`, `created`, `related` — get dedicated columns in the `notes` table for direct `WHERE`-clause filtering. In tool responses, these appear as top-level fields; remaining frontmatter keys are returned under `additional_properties`.
 
 - **Tags column:** holds the tags Obsidian's Tags view shows for the note, read by `obsidian-markdown/tags.ts` from the first key spelled `tags` in any letter case. A text value is one tag, so `tags: a, b` gives no tags, because a tag name cannot contain `,`. A list keeps its text entries. Each entry loses a leading `#` and a trailing `/`, and only names Obsidian accepts as tags are kept (no spaces, none of the punctuation Obsidian rejects such as `,`, `:` or `+`, and not digits only).
 - **Body tags column:** not a property, but stored beside them. `body_tags` holds every `#tag` written in the body, one entry per occurrence, as Obsidian's Tags view shows it (one trailing `/` removed, then the tags column's name test). Results return it as `body_tags` beside `tags`, each spelling once and absent when there are none, so a caller can tell the property, which `vault_update_properties` edits, from tags written in the text.
   - **Parser:** `obsidian-markdown/body-tags.ts` walks the tree that `obsidian-remark-parser.ts` builds: [remark-parse 8.0.3](https://github.com/remarkjs/remark/tree/remark-parse%408.0.3/packages/remark-parse), the parser Obsidian's metadata cache forked, with Obsidian's syntax (tags, wikilinks, highlights, `%%` comments, math, footnotes, callouts, block IDs) added as tokenizers. So a `#` inside code, a wikilink, a link destination, a URL or math is not a tag, while one in a Markdown link's text or right after another inline token is. remark-parse is pinned to that version; CONTRIBUTING.md → "Upgrading remark-parse" re-checks the parser against Obsidian's own.
-  - **Worker:** remark-parse 8, like Obsidian's parser, slows quadratically on long paragraphs full of `_`, `[` or `=`, so `search/body-tag-parser.ts` runs the parser in a worker thread, one note at a time. A note still parsing after `BODY_TAG_PARSE_TIMEOUT_MS` (2 seconds, in `search/body-tag-parser.ts`) is indexed without body tags and logged as an error; the main thread keeps answering requests while a note parses.
-  - **Startup:** the rebuild writes each note with the body tags stored before it ran, and the server starts answering without waiting for the parser. A background pass then parses every note again, one at a time, so a note the watcher parses waits behind at most one note of the pass; it writes only tags that changed, and its `body-tag pass complete` log line counts the outcomes. Until the pass reaches a note, a tag query sees the tags stored for its path before the restart; on a first index, it sees none.
-  - **When the parser stops:** the pass stops when the worker cannot start, and on SIGTERM, when the server closes the parser before draining requests. Every note then keeps its stored tags. A note the watcher re-indexes keeps its stored tags too, unless the parser is still open and a fresh worker starts for that note. While the parser is open, a re-indexed note whose body holds no `#` followed by a tag-name character gets no tags: every tag starts that way, and the check needs no worker.
-  - **Write order:** the background pass writes a note's tags only while the rebuild's version of that note is still current, so a watcher write or removal during its parse wins. The file watcher checks its event before and after the parse: a note read that a newer event replaced is never parsed, a delete or newer edit during a slow parse wins, and a newer event aborts a parse still waiting in the queue.
+  - **Worker:** remark-parse 8, like Obsidian's parser, slows quadratically on long paragraphs full of `_`, `[` or `=`, so `search/body-tag-parser.ts` runs the parser in a worker thread, one note at a time. A note still parsing after 2 s (`BODY_TAG_PARSE_TIMEOUT_MS`, in `search/body-tag-parser.ts`) is indexed without body tags and logged as an error; the main thread keeps answering requests while a note parses.
+  - **Startup and write order:** a restart never loses stored body tags, and a newer write always beats an older parse:
+    - a restart keeps each note's stored tags until a background pass of `rebuildFromVault` (`search/search-index.ts`) parses it again, so tag queries answer without waiting for the parser; on a first index, a note has none until the pass reaches it
+    - the pass and the file watcher (`search/file-watcher.ts`) each write a parse result only while the note version they read is still current
+    - when the worker cannot start, or on SIGTERM, every note keeps its stored tags; `BodyTagParseResult` in `search/body-tag-parser.ts` documents the result kinds and their handling
 - **Other properties:** every unpromoted key lives in a JSON `properties` column — functional for any schema, but without dedicated columns. The property queries match a key as data through `json_each` over that column, never as a JSON path, so a property named `a.b` or `k[0]` is matched like any other. Array values are unpacked via `json_each`, so scalar and list properties both match.
+
+Property queries count and match values by these rules:
+
 - **Listing values:** `vault_list_property_values`, and the `sample_values` in `vault_list_property_keys`, count each value by the text the tool returns. The number `1` and the text `"1"` both return `"1"`, so they share one count; the text `"1.0"` keeps its own. Counting happens before `limit` and sample selection apply, and each item of a list property counts on its own.
 - **Matching a value:** `vault_search_by_property` matches text exactly. A value written as a whole, finite number in [YAML 1.2 core schema](https://yaml.org/spec/1.2.2/#1032-tag-resolution) form (`4`, `-0.5`, `1e3`, `0x1F`, `0o17`) also matches stored numbers equal to it as [JavaScript numbers](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number#number_encoding). So `"04"` matches the number `4` and the text `"04"`, but not the text `"4"`. Checkbox values match only `"1"` and `"0"`.
 
@@ -297,6 +316,9 @@ Every tag input (`tag` on `vault_search_by_tag` and `vault_list_tasks`, the `tag
 - **Blank folder in the file:** Obsidian's new-note location (`newFileLocation: "folder"` plus `newFileFolderPath` in `.obsidian/app.json`), otherwise the vault root
 - **Missing file:** takes the fallbacks
 - **Unparseable file:** takes the fallbacks and logs a `warn`
+
+Three further rules follow from the resolved folder and format:
+
 - **Month and weekday names:** a format with `MMMM` or `dddd` writes and matches them in English, whatever Obsidian's app language is
 - **Forward references:** a broken link to a daily note not yet created is flagged `daily_note_forward_ref` by `vault_get_outgoing_links` and left out of `vault-orientation`'s broken-link count. Two rules find one:
   - **Into the daily folder:** the target starts with the daily folder, in any letter case, as a link resolves once its note exists
@@ -331,26 +353,29 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Query pipeline:**
 
-1. **Retrieve** — union all lexical matches with the vector top-100, fuse by RRF.
-   With `file`, lexical matches are filtered to that file, and the vector top-100
-   is drawn from that file's entries only
-2. **Cut** — adaptive cross-encoder relevance floor: 10% of the best score,
-   clamped between a 0.001 sanity floor and a 0.05 ceiling. Lexical hits always
-   survive the cut
+1. **Retrieve** — union all lexical matches with the vector top 100
+   (`MEMORY_VECTOR_CANDIDATE_LIMIT`), fuse by RRF. With `file`, lexical matches
+   are filtered to that file, and the vector candidates are drawn from that
+   file's entries only
+2. **Cut** — an adaptive cross-encoder relevance floor: 10% of the best score
+   (`MEMORY_RECALL_RELATIVE_RATIO`), clamped between a 0.001 sanity floor
+   (`MEMORY_RECALL_SANITY_FLOOR`) and a 0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`);
+   the constants in `search-queries.ts` carry the measurements behind them.
+   Lexical hits always survive the cut
 3. **Fallbacks** — degrades to a distance-margin cut without the reranker, and
    lexical-only without vectors. An empty result retries with any-term (OR)
    keyword matching (stopwords dropped) before giving up
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
-**Auto-initialization:** A two-layer bootstrap — startup seeds the default structure, write-time handles growth beyond it:
+**Auto-initialization:** a two-layer bootstrap, so growth beyond the seeded structure needs no manual setup:
 
-- **Startup:** if the memory folder (default: `About Me/`) doesn't exist, the server creates it with template files (Me.md, Opinions.md, Principles.md, Routines.md, Agents.md), each opening with a `> [!info] Scope of this file` callout so agents discover a ready, self-documenting structure.
-- **Write-time:** `vault_update_memory` auto-creates files and sections on write — agents can save preferences without manual setup; a newly-created file is seeded with a placeholder scope callout to fill in, and a newly-created section heading gets "(newest first)" appended.
+- **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
+- **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
-**Listing:** `listMemoryFiles` (behind `vault_list_memory_files`) lists the `.md` files directly inside the memory folder, whether or not each has frontmatter or a scope callout. It skips hidden names and names ending in `.md` twice in any letter case (`Opinions.md.md`): `memoryFilePath` refuses both kinds, so no memory tool could reach them by name.
+**Listing:** `vault_list_memory_files` lists only the files a memory tool can name, so it skips hidden files and a file whose name ends in `.md` twice (`Opinions.md.md`), whether or not a file has frontmatter or a scope callout; [Memory file name rejection](#path-traversal--boundary-enforcement) has the name rules.
 
-**Opt-out:** The memory layer is opt-out: set `MEMORY_ENABLED=false` to hide all memory tools and prompts, skip auto-initialization, and strip memory references from server metadata. `READONLY_MODE=true` also skips auto-initialization (no vault writes at startup). The vault CRUD and search layers continue to work normally.
+**Opt-out:** `MEMORY_ENABLED=false` removes the memory tools (**Tool gating** under [MCP Tools](#mcp-tools)) and the `memory-review` prompt, skips auto-initialization, and stops memory-entry indexing. Every reference to a memory tool disappears with it, and vault CRUD and search work as before.
 
 ### Link queries
 
@@ -371,26 +396,21 @@ Link queries use a `links` table populated during indexing:
   1. Exact vault-relative path (path from vault folder)
   2. Path relative to the linking note (path from current file, including upward `../`)
   3. Shortest path: the shortest path that ends with the target, folders included, so `[[sub/Note]]` reaches `A/sub/Note.md`
-- **Lookups:** `obsidian-markdown/links.ts` answers each tier from lookups over a path list (the note paths or the non-markdown paths). It builds each lookup the first time a resolve needs it, and builds it again the first time a resolve needs it after that list gains or loses a path. A build reads the whole list; after it, a resolve's cost grows with the link's length, not with the vault's size. The lookups are:
-  - a map from each spelling a tier compares to the shortest path with that spelling: the path itself, and for a non-markdown file also the path and the file name without the extension, each also in folded letter case;
-  - for each last path segment a suffix tier compares, a tree of the paths ending in it, keyed by folder segments from the end, built when a link first asks for that segment.
+- **Lookups:** `obsidian-markdown/links.ts` answers each tier from lookups built over a path list (the note paths or the non-markdown paths), so a resolve's cost grows with the link's length, not with the vault's size (`createFormLookup`, `createSuffixLookup`, `createLookupsCache`). The index keeps both path lists, and the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
 - **Letter case:** Obsidian resolves a link whatever its letter case, so `[[real]]` and `[[folder/real]]` reach `Folder/Real.md`. Resolution walks the three tiers in the link's own letter case first, and walks them again with letter case folded only when every tier misses. A folded match returns the stored path, and backlinks, orphans and `vault_move_note` all follow it.
   - Note links fold every letter (`toLowerCase`), so `[[éclair]]` reaches `Éclair.md`. Notes are tried before files, so `[[photo]]` reaches `Photo.md` rather than `photo.png`.
   - File links fold ASCII letters only, so `![[éclair.png]]` stays broken beside `Éclair.png`. Their path-suffix tiers fold ASCII letter case in the first walk too: `![[photo.png]]` reaches the shorter `A/Photo.PNG` rather than `B/sub/photo.png`.
   - Two notes whose paths differ only in letter case, possible on a case-sensitive filesystem, each keep the links written in their own spelling; a third spelling goes to the shortest path, then byte order. This is the server's own rule, not a statement of Obsidian's behaviour.
 - **Non-markdown files:** Targets that don't resolve to a note go to `links.resolveAsset`, the file resolver `vault_move_note` uses too, over the paths in a `non_md_files` table (populated during rebuild, maintained by the file watcher). Both wikilinks and markdown-style links to `.canvas`, `.base`, images, PDFs, and other non-markdown files resolve as `kind: "file"` instead of being counted as broken.
-- **Cached path lists:** The index reads the note paths and the non-markdown paths from their tables once and keeps both lists, and with them the lookups built over them, across edits. A write that adds or removes a note or a file clears that list inside its transaction, before anything resolves against it, and a failed write that could have changed either list clears both.
 - **Stored rows:** Each row keeps the link's target as Sources stores it and its kind: a link typed in a note or a Canvas text card, or a Canvas file card. One note can hold two spellings that reach the same file (`[[../B]]` and `[[B]]`); each keeps its own row, and the link queries list the file once.
 - **Re-resolution:** When the file watcher adds or removes a file, the affected links re-resolve from their text, so a renamed file's links end where a rebuild would put them, whichever of the rename's two events arrives first:
   - Adding a file new to the index re-resolves, by the rules above, the links whose last path segment names it: a note by its name without `.md` in any letter case, a non-markdown file by its full name or its name without the extension in ASCII letter case. A link that already reached another file moves to the new one when the new file now ranks first.
   - Removing a file re-resolves the links that pointed at it against the remaining files; a link that matches none becomes broken.
   - Editing an existing file re-resolves nothing, and a Canvas file card always keeps the exact path it names.
-- **Outgoing links:** `vault_get_outgoing_links` returns a `kind` discriminator (`"note"` or `"file"`) plus each target's byte size (`bytes` — from the notes table for notes, from `non_md_files` for files), so clients can route notes to `vault_read_note` and files to `vault_read_file` with size awareness. A broken link keeps the target text the index stored: its original letter case, and for a markdown link, the stored target described under Sources.
-- **Orphans:** `vault_find_orphans` and `vault-orientation` resolve default exclusions on each invocation: the daily notes folder (resolved as [Daily notes](#property-discovery--daily-notes) describes), `Templates`, and the memory dir.
-  - `ORPHAN_EXCLUDE_FOLDERS` replaces that list; a tool call's `exclude_folders` replaces it for that call.
-  - An unreadable or malformed config logs a warning and uses `Daily Notes`; a missing file uses that fallback without a warning.
-  - A vault-root, blank, or whitespace-only folder setting adds no daily-folder exclusion, so those daily notes remain eligible.
-  - Each excluded folder adds one `NOT LIKE` clause, and SQLite's expression-depth limit caps the list at 994 folders. `findOrphans` (`search-queries.ts`) translates SQLite's "Expression tree is too large" error to "too many excluded folders".
+- **Outgoing links:** `vault_get_outgoing_links` returns a `kind` discriminator (`"note"` or `"file"`) plus each target's byte size (`bytes`), so clients can route notes to `vault_read_note` and files to `vault_read_file` with size awareness. A broken link keeps the target text the index stored: its original letter case, and for a markdown link, the stored target described under Sources.
+- **Orphans:** `vault_find_orphans` and `vault-orientation` resolve the default exclusions on each invocation: the daily notes folder (resolved as [Daily notes](#property-discovery--daily-notes) describes), `Templates`, and the memory dir.
+  - `ORPHAN_EXCLUDE_FOLDERS` replaces that list, and a call's `exclude_folders` replaces it for that call.
+  - Each excluded folder is one `NOT LIKE` clause, so SQLite's expression-depth limit caps the list at 994 folders; `findOrphans` reports a longer list as "too many excluded folders".
 
 ### Files
 
@@ -401,11 +421,11 @@ Link queries use a `links` table populated during indexing:
 | `vault_delete_file` | `path, prune_empty_folders?`          | destructiveHint |
 | `vault_list_files`  | `folder?, extensions?, glob?, limit?` | readOnlyHint    |
 
-`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF. Reads, writes, indexing, the note mover and the link tools take every non-markdown file's kind from it:
+`vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the note mover and the link tools all take the kind from it. The representations are these:
 
-1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when the image was recompressed, its original dimensions and bytes. A shared fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, built on sharp) makes oversized images deliverable: EXIF auto-orient → resize long edge to ≤1568px → walk a fixed quality ladder (JPEG via mozjpeg for opaque images, WebP for alpha — PNG has no quality knob) → shrink dimensions by √(budget/actual) if the ladder floor still exceeds the budget. Deterministic and terminating (bounded attempts, 64px floor); sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
-2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Lenient parsing — a leading byte-order mark skipped, unknown properties ignored, malformed entries skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. Canvas content is also FTS-indexed (linearized text in `file_content` + `file_content_fts` tables, gated behind `FILE_TOOLS_ENABLED`) so canvas files appear in `vault_search` results with `kind: "file"`. Canvas file cards and the links typed in text cards are extracted into the `links` table for graph queries regardless of the feature gate.
-3. **Text formats** (`.svg`/`.json`/`.txt`/`.csv`/`.xml`/`.log`/`.yaml`/`.yml`/`.base`) pass through as text, byte-exact when read whole, capped at a fixed 100 KiB output size (explicit error over silent truncation). They skip the NUL-byte check in item 5, so a NUL-padded log still reads. `start_line`/`limit` page any text result — text files, canvas renditions, PDF-extracted text — as a 1-based line window preceded by a window-metadata block stating the range, total line count, and next `start_line`; the cap applies to the window.
+1. **Images** (`.png`/`.jpg`/`.jpeg`/`.gif`/`.webp`) return an MCP `image` content block plus a one-line metadata text block: the path, the delivered format, dimensions and bytes, and, when recompressed, the original dimensions and bytes. Oversized images go through a deterministic, terminating fit-to-byte-budget pipeline (`utils/fit-image-to-byte-budget.ts`, on sharp): auto-orient, cap the long edge at 1568px, walk a fixed quality ladder, then shrink dimensions down to a 64px floor; sharp's default `limitInputPixels` stays active as the decompression-bomb guard. The budget (`MAX_IMAGE_OUTPUT_BYTES`, default 48 KiB binary) is sized for the tightest mainstream client cap.
+2. **Canvas** (`.canvas`) linearizes to markdown via the pure `obsidian-markdown/canvas.ts` parser ([JSON Canvas 1.0](https://jsoncanvas.org)): group membership by spatial rect containment within the [nesting limit](#note-content-parsers) (innermost group wins; equal rects tiebreak deterministically by id), nodes in reading order (y, then x), and an edge list with node ids resolved to display names, each cut at 100 code points. Parsing is lenient — a leading byte-order mark is skipped, unknown properties are ignored and malformed entries are skipped. `raw: true` skips the linearizer and returns the JSON source verbatim for full structural fidelity. The outline is indexed and the cards' links go to the link graph (table below).
+3. **Text formats** (`.svg`/`.json`/`.txt`/`.csv`/`.xml`/`.log`/`.yaml`/`.yml`/`.base`) pass through as text, byte-exact when read whole, capped at a fixed 100 KiB output size (explicit error over silent truncation). A text-format file is not tested for NUL bytes, unlike the unlisted kinds in item 5, so a NUL-padded log still reads. `start_line`/`limit` page any text result — text files, canvas renditions, PDF-extracted text — as a 1-based line window, and the cap applies to the window.
 4. **PDFs** (`.pdf`) return structured markdown reconstructed from layout-aware extraction (`unpdf`, based on Mozilla's PDF.js):
    - A document metadata header (title, page count, link count)
    - Heading hierarchy inferred from font sizes relative to the dominant
@@ -420,33 +440,34 @@ Link queries use a `links` table populated during indexing:
 
    `raw: true` switches to page-image mode, which runs in the server process: each page is rendered at 2× scale via `unpdf`'s `renderPageAsImage` with `@napi-rs/canvas` (prebuilt Skia, no system deps), then fitted through the same byte-budget pipeline as regular images. The total image budget is divided evenly across rendered pages (capped at `MAX_PDF_RENDER_PAGES`, default 5). Scanned or image-only PDFs with no extractable text work in raw mode — the model's own vision handles recognition.
 
-   **Why text works without system fonts:** every PDF read goes through `obsidian-markdown/pdf-engine.ts`, which swaps unpdf's bundled edge build for the `pdfjs-dist` legacy Node build and creates document proxies with `disableFontFace` + bundled standard fonts + cMaps. Glyphs render from font data (embedded or bundled), never from host system fonts, so text survives in the fontless container. unpdf's own defaults reach the bundled fonts only if a lookup of `pdfjs-dist` succeeds, and a failed lookup is silent: rendering falls back to system fonts, which drops all text glyphs where no fonts exist while vector graphics still draw.
+   **Fonts:** every PDF read, the child's text extraction and the server's page
+   rendering alike, goes through `obsidian-markdown/pdf-engine.ts`, which swaps
+   unpdf's bundled build for the `pdfjs-dist` legacy Node build and opens
+   documents with `disableFontFace` plus the bundled standard fonts and cMaps,
+   so glyphs come from font data, never host fonts. unpdf's own defaults fall
+   back to system fonts when its `pdfjs-dist` lookup fails, silently, which in
+   the fontless container drops every text glyph while vector graphics still draw.
 
 5. **Every other file** — HTML pages, scripts, and files with an unlisted extension or none — returns its source as text, with the same cap and paging. `utils/decode-text-buffer.ts` refuses two cases:
    - a NUL byte in the first 8,000 bytes, git's test for binary data, which also catches UTF-16 text; the error names the readable types
    - bytes that are not UTF-8
 
-The extension-to-representation routing above is implemented by the `vault-operations/asset-operations.ts` use-case. Before it routes, the use-case turns a caller's `\` into `/` and runs the stored-entry checks (see [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), refusing a hidden entry or one stored under a note's name. Beneath it, every read goes through `vaultFs.readAsset`, which applies `resolveStoredPath`'s traversal and hidden-path checks, rejects `.md` paths (notes belong to `vault_read_note`), and enforces a stat-before-read size cap (`MAX_FILE_BYTES`, default 50 MiB). The read buffer is one byte longer than the statted size, so a file that grows during the read (an Obsidian Sync download can do this) fills that byte, and the read fails with "file changed while reading".
+The routing above is the `vault-operations/asset-operations.ts` use-case. Before it routes, the use-case turns a caller's `\` into `/` and runs the stored-entry checks (see [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), refusing a hidden entry or one stored under a note's name. Beneath it, every read goes through `vaultFs.readAsset`, which applies `resolveStoredPath`'s traversal and hidden-path checks, enforces a stat-before-read cap (`MAX_FILE_BYTES`, default 50 MiB), and reads one byte more than the statted size, so a file that grows during the read (an Obsidian Sync download can) fills that byte and fails with "file changed while reading".
 
-`vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module:
+`vault_write_file` creates a non-markdown text file, or with `overwrite` replaces one, through `assetOperations.writeAssetContent` in the same use-case, so the read and write type rules sit in one module. Its checks run in this order:
 
-1. **By path,** the tool refuses `.md` in any letter case, because on a macOS or Windows bind mount `Plan.MD` opens the note `Plan.md`. It also refuses the image and PDF kinds, which text input cannot produce.
-2. **By content, before any file access,** it refuses control characters other than tab and line breaks, as `vault_write_note` does, and syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that isn't a JSON Canvas object, a `.json` file that isn't valid JSON, or a `.base` file that isn't valid YAML.
-3. **Inside the fail-fast write lock,** it first judges the names the path's entries are stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)): the hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). It then creates missing parent folders and refuses an existing file without `overwrite` and a folder or a broken symlink at the path. With `overwrite`, it also refuses an existing file that the read side's item 5 treats as binary under the name sent or its stored name.
-4. **The save** is atomic. A path that was missing at the existence check is created exclusively (`atomicWriteFileExclusive`), even with `overwrite`, so outside `WINDOWS_MODE` a file Obsidian Sync delivers between the check and the save is never replaced unchecked. An existing file is overwritten by a rename over the path, so the last writer wins against writers outside the server, as for notes.
+1. **By path:** a note path is refused in any letter case, because a macOS or Windows bind mount opens `Plan.MD` as the note `Plan.md`; the image and PDF kinds are refused because text input cannot produce them.
+2. **By content, before any file access:** control characters other than tab and line breaks are refused, as `vault_write_note` does, and so is syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that is not a JSON Canvas object, a `.json` file that is not valid JSON, or a `.base` file that is not a YAML mapping.
+3. **Inside the fail-fast write lock:** the names the path's entries are stored under are judged first (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). The hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). Missing parent folders are then created, and an existing file without `overwrite` is refused, as is a folder or a broken symlink at the path. With `overwrite`, an existing file the read side's item 5 treats as binary, under the name sent or its stored name, is refused too.
+4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Under `WINDOWS_MODE` the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
-`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary and canonicalizes the path before calling the core. The file side refuses a note twice:
+`vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
-- on the canonical path the delete acts on, in any letter case, because `owned.md\` ends in a backslash as sent but canonicalizes to the note, so a check on the input as sent would let it through;
-- on the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
-
-Past that boundary, a folder or a broken symlink at the path is reported as not found, as the readers report them.
-
-The file tools stay a bounded set: at most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool. The partial-edit note tools, the properties tools and the search variants have no file twin, because their mechanisms are markdown. A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
+A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
-While `FILE_TOOLS_ENABLED` is on, search indexes file content in the `file_content` + `file_content_fts` tables, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row there. Each kind is indexed as follows:
+While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row. Each kind is indexed as follows:
 
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
@@ -457,28 +478,24 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content in the `file_conte
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **HTML extraction** runs htmlparser2's tokenizer, which keeps no element stack, so unclosed tags cost no more than closed ones. Hidden elements (script, style, noscript, template, the fallback content of iframe, noembed and noframes, and an inline SVG's title and desc tooltips) end only at a closing tag with their own name, so a stray closing tag never shows hidden text. Block elements become line breaks, other whitespace collapses, and reading stops at the 100 KiB cap. Extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
-- **HTML pages and scripts are read as bytes**, and their text is indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text from a page or script that a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one whose size is over 16 MiB, which limits the memory one read takes. Search finds such a file by name, even when `vault_read_file` would refuse it.
+- **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Reading stops at the 100 KiB cap, extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
+- **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - The search index's `getSearchRowReader` decides each kind's row, and `readSearchRowText` reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
 
-**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `server.ts` creates the `vault-operations/pdf-extractor.ts` instance at startup, and the instance starts its child on the first PDF request; `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
+**PDF extraction:** pdfjs parses untrusted input, and one crafted PDF can exhaust a process's memory, so every PDF text extraction, for a tool read or for indexing, runs in one child process that the server can limit, replace and outlive. `vault-operations/pdf-extractor.ts` queues the requests and owns the child, `pdf-extraction-child.ts` is the child's entry point, and `pdf-extraction-protocol.ts` validates every message between them.
 
-| Concern              | How it is handled                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Memory and time      | A 512 MiB V8 heap limit; on Linux, a data limit of 512 MiB above the child's startup footprint, applied with `prlimit` before the first request, and a best-effort `oom_score_adj=1000` so the kernel prefers the child to the server; a 20 s deadline per request. Neither limit is an RSS ceiling, and the data limit does not apply on macOS, where development relies on the heap limit and the deadline |
-| Environment          | The child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the server's environment, so no token or vault setting reaches the process that parses PDFs. Its own log output is discarded (`LOG_DIR=none`, stdout and stderr ignored); it reports each failure to the server, which logs it                                                                                                        |
-| File size            | The server checks `MAX_FILE_BYTES` before queueing an index extraction, and the child's bounded read checks again. A file over the cap stays searchable by name; a file exactly at the cap is read                                                                                                                                                                                                           |
-| Scheduling           | One request runs at a time. Index requests wait in the extractor's queue until the server listens; tool reads go ahead of queued indexing and are never held, and a tool read expires after 60 s in the queue. A new indexing request for a path replaces the one still queued for it                                                                                                                        |
-| Failures             | A crashed child is reaped before its replacement starts, and a request it was serving fails. Shutdown kills the child before the server waits for requests to drain. When `prlimit` cannot apply the data limit, every PDF request fails as a reader start failure and the log names the cause                                                                                                               |
-| Errors a caller sees | A resource failure (the heap limit, the data limit, the deadline) tells the caller to split or re-export the PDF or provide a text copy; queue expiry and shutdown tell the caller to retry later                                                                                                                                                                                                            |
+- **Limits:** a 512 MiB V8 heap, a 20 s deadline per request and, on Linux, a data limit of 512 MiB above the child's startup footprint. Neither memory limit is an RSS ceiling. When the data limit cannot be applied, every PDF request fails rather than run unlimited.
+- **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it.
+- **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing, and indexing waits until the server listens.
+- **Failures:** when the child crashes, the request it was serving fails and the next request starts a new child.
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
-**Opt-out:** File tools are opt-out: set `FILE_TOOLS_ENABLED=false` to hide `vault_read_file`, `vault_write_file`, `vault_delete_file` and `vault_list_files`, and strip file tool references from server metadata and other tool descriptions. The `vault_get_outgoing_links` tool continues to report file links (it indexes from the links table, not the file tools). File config vars (`MAX_FILE_BYTES`, `MAX_IMAGE_OUTPUT_BYTES`, `MAX_PDF_RENDER_PAGES`) are still parsed when disabled.
+**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the four file tools (**Tool gating** under [MCP Tools](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
 
 ### Tasks
 
@@ -502,28 +519,26 @@ Each row carries its attribution — note path, full parent folder, 1-based file
 - **Filters** — status; six date fields (due, scheduled, start, created, done, cancelled), each with before/on/after bounds; priority; folder, tag, heading, and path scoping; `top_level_only`, which excludes sub-tasks from board reads.
 - **Sort keys** — `due`, `scheduled`, `start`, `created`, `done`, `priority`, `note_mtime`, `position`.
 
-Four design choices shape the query surface:
+Four design choices shape that query surface:
 
 - **Array params for status and heading** — both accept `string | string[]`, OR-combined. This collapses multi-lane Kanban queries (e.g. Active + Up Next + Waiting On) into a single call instead of N sequential reads.
 - **Checklist progress on parent entries** — `subtask_progress: { done, total }` aggregates each task's direct children in the same query (a grouped self-join on the parent line), so filtered or `top_level_only` reads still show how far along a card's checklist is. The field appears only on tasks that have a checklist; `done` counts status done only, and the counts ignore the query's filters — progress belongs to the card, not the query.
 - **Date cascade sorting** — when the primary sort date is absent on a task, actionable date sorts fall back through the remaining fields in urgency order (due → scheduled → start → created), each using its own natural direction. (`done`, a terminal-state date, stands alone.) Tasks with sparse dates sort usably instead of clustering at the end.
-- **Kanban awareness** — each task carries an `is_kanban_task` flag, derived via `json_extract` on the parent note's `kanban-plugin` frontmatter (no schema changes). When true, `heading` carries the lane name, and `sort_by: "position"` (file path then line number) preserves the board's card arrangement as the sort order. A `done_lanes` field (populated at index time by scanning for the Kanban plugin's `**Complete**` marker between headings and list items) tells agents which lane(s) represent task completion.
+- **Kanban awareness** — each task carries an `is_kanban_task` flag, derived via `json_extract` on the parent note's `kanban-plugin` frontmatter. When true, `heading` carries the lane name, and `sort_by: "position"` (file path then line number) preserves the board's card arrangement as the sort order. A `done_lanes` field (populated at index time by scanning for the Kanban plugin's `**Complete**` marker between headings and list items) tells agents which lane(s) represent task completion.
 
-`vault_create_task` builds a task line (description, priority, recurrence, `on_completion`, dates, `task_id`, `depends_on`, `block_id`) plus optional checklist sub-item lines. The line builder is a pure string transform in `obsidian-markdown/tasks.ts`; the I/O orchestration lives in `vault-operations/task-mutations.ts`:
+`vault_create_task` builds a task line (description, priority, recurrence, `on_completion`, dates, `task_id`, `depends_on`, `block_id`) plus optional checklist sub-item lines; a checklist sub-item carries text only, while a sub-task placed under a parent carries its own dates. The line builder is a pure string transform in `obsidian-markdown/tasks.ts`, and the I/O orchestration lives in `vault-operations/task-mutations.ts`. Four rules shape the line:
 
 - **Field ordering is guaranteed** — description → priority → 🔁 recurrence → 🏁 onCompletion → ➕ created → 🛫 start → ⏳ scheduled → 📅 due → 🆔 task_id → ⛔ depends_on → ^block_id.
 - **Always todo** (`[ ]` by default, or the status registry's configured todo symbol) — creating a task is not starting it.
-- **Placement** — a heading (required on Kanban boards), a parent task (for sub-tasks; mutually exclusive with a heading), or end-of-body. Within a heading, `position` selects the slot: `"top"`, `"bottom"`, or a 1-based integer for exact placement among the lane's top-level cards.
+- **Placement** — under a heading (required on Kanban boards), under a parent task (a sub-task never takes a heading), or at end of body; within a heading, `position` picks the slot among the lane's top-level cards.
 - **Block IDs** — required on every task except a sub-task on a Kanban board, where a `block_id` is refused. On a board, checklist text ending in a block ID is refused too, since checklist items are always indented. When the [Kanban plugin](https://github.com/mgmeyers/obsidian-kanban) saves a board, it copies an indented line's block ID onto its card, replacing the card's own. The result's `line` is the handle for such a sub-task.
 
-`vault_update_task` applies status, priority, recurrence, on_completion, description, dates, task_id, depends_on, block_id assignment, heading moves, position reordering, and sub-task additions in one atomic read-modify-write under one exclusive file lock:
+`vault_update_task` applies every field passed in one atomic read-modify-write under one exclusive file lock:
 
 - **Mutations compose** — every field passed is applied in the same write cycle; clearing a field is always an explicit `null`.
 - **Line splitting follows the parser** — the description is everything before the metadata tail, and a signifier only opens the tail when everything after it parses as fields (a priority emoji used as prose stays in the description). Description edits, priority changes, and the returned `description` all use that boundary.
 - **Status** — toggles the checkbox character and stamps or strips done/cancelled dates. `status: "done"` on a top-level Kanban task without an explicit `heading` auto-detects the done lane. Completing a recurring task (🔁) spawns the next occurrence — dates advanced per the rule, block link, 🆔 id and ⛔ dependencies cleared — adjacent to the completed line (above by default, below with the plugin's `recurrenceOnNextLine` setting); the spawn stays in the source lane. A task with `🏁 delete` / `[onCompletion:: delete]` is removed from the file on completion instead of moving to done; when combined with recurrence, the spawn is written first and the completed line is then deleted.
-- **Dates** — set or clear due, scheduled, start, and created at their position in the field ordering.
 - **Heading moves and position** — `heading` moves the task and its indented sub-items to another section; on a Kanban board that is a lane move, but any note with headings works. `position` (`"top"`, `"bottom"`, or a 1-based integer) selects where within the target heading the card lands; without a `heading`, it triggers a same-lane reorder (rejected when the task sits above the first heading or the lane's heading name is duplicated). A sub-task (depth > 0) never moves or reorders: an explicit `heading` or `position` is rejected, and `status: "done"` changes its checkbox in place.
-- **`add_subtasks`** — appends checklist items under the task's existing ones.
 - **Block IDs** — `assign_block_id` adds or replaces the line's ID, and `null` removes it. `next_block_id` gives a completed recurring task's next occurrence an ID the note does not hold yet, and is refused when the update creates no next occurrence. On a Kanban board, no new ID goes on an indented line, for the reason given above: `assign_block_id` and `next_block_id` are refused there, as is any edit that would leave the line ending in a new `^id`, such as a description ending in one with no fields after it. A checklist item ending in a `^id` is refused under any card on a board.
 
 `vault_update_task` takes an optional `expected_description` and refuses the update, before any change, when the located task's description differs from it. The caller copies that value from `vault_list_tasks`, or from an earlier update result's `description` or `next_occurrence.description`; all three come from the parser the check uses, so a line number left stale by another write is caught whenever it now points at a task with different text.
@@ -532,29 +547,27 @@ Both tools refuse a `block_id` found at the end of more than one task line, as t
 
 Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and return an advisory, not an error, for each field that does not read back as the call intended. Description or checklist text that ends in a signifier is read back according to that field's value grammar: a trailing `🔁` reads any following words as its recurrence rule, while `📅` followed by words that are not a `YYYY-MM-DD` date stays description text.
 
-`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write. The plugin's status registry is read once at boot, so `vault_list_tasks` and the two write tools always agree on which checkboxes are tasks; a status-type change needs a restart.
+`vault_create_task` and `vault_update_task` read the Tasks plugin's format and date toggles on every write, so a change in Obsidian applies to the next write; when the plugin's settings file is absent, the format is emoji signifiers (`task-format-config.ts`). The plugin's status registry is read once at boot, so `vault_list_tasks` and the two write tools always agree on which checkboxes are tasks; a status-type change needs a restart.
 
 ## MCP Prompts
 
 Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts/get`) — user-initiated workflows, distinct from the model-driven tools:
 
 - **Registration:** mirrors the tools pattern — `prompt-definitions.ts` orchestrates group modules under `mcp-core/prompts/`, called per session in `mcp-router.ts`.
-- **Client surfacing:** varies by client — a **+** menu (Claude Desktop), slash commands (Claude Code), or similar (OpenCode, Zed); some clients (Cursor, Windsurf) currently expose tools only.
+- **Handlers degrade, never throw:** a failure returns a fallback message, so a prompt never hard-fails the client ([Error boundary](#error-boundary--info-leak-prevention)).
 - **No drift by construction:** handlers assemble live vault content at invocation time over the same data layer the tools use — live content plus thin, durable instruction, never an embedded procedure that can go stale.
 
-| Prompt              | Arguments             | Purpose                                                                                                                                                                                                                                                                                                                                       |
-| ------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vault-orientation` | —                     | Vault stats, folder note counts, property adoption rates, orphan detection, broken link count, tags, recent notes, memory outline, and contextual tool suggestions. Uses `findOrphans`, `brokenLinkCount`, `vaultStats` alongside the existing tag/property/recent queries.                                                                   |
-| `memory-review`     | `file?`, `max_chars?` | Structural overview (scope callouts from `listMemoryFiles`, section entry counts) + dated content as a timeline. Guided reflection: evolution narrative, scope-fit against declared scopes, backfill gaps, coverage analysis. Append-only by design.                                                                                          |
-| `daily-review`      | `date?`, `max_chars?` | Reconciles a day — daily note content + outgoing links (via `getOutgoingLinks`, with broken-link flags) + backlinks (via `getBacklinks`) + date-specific activity (via `modifiedOnDate`) + vault-wide task status (due/overdue, scheduled, daily-note-scoped via `listTasks`). Surfaces what happened, what's open, and what needs follow-up. |
+| Prompt              | Arguments             | Data it assembles                                                                                                                                        |
+| ------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vault-orientation` | —                     | `vaultStats`, `listPropertyKeys`, `listAllTags`, `recentNotes`, folder counts from `listNotes`, `findOrphans`, `brokenLinkCount`, and the memory outline |
+| `memory-review`     | `file?`, `max_chars?` | `listMemoryFiles` scope callouts and section counts, then `getMemory`'s dated entries as a timeline                                                      |
+| `daily-review`      | `date?`, `max_chars?` | the daily note, `getOutgoingLinks` with broken-link flags, `getBacklinks`, `modifiedOnDate`, and `listTasks`                                             |
 
-- **Handlers degrade, never throw** — a failure returns a valid fallback message; a prompt never hard-fails the client.
-- **`memory-review` reads the layer as a timeline** — each dated entry was true when written, never "newest supersedes older," and no pruning of "stale" entries. The one exception: a memory file declaring `entry-policy: living` (a current-state snapshot, e.g. the Routines template) may have expired entries proposed for pruning; `vault_list_memory_files` surfaces the policy as `entry_policy`.
-- **`daily-review` uses `modifiedOnDate`, not `recentNotes`** — past-date reviews show activity from _that_ date, not today's globally recent notes.
+`max_chars` caps the content a prompt embeds, for clients with payload limits; the [README's prompts table](./README.md#prompts) says what each gives the user. `daily-review` uses `modifiedOnDate`, not `recentNotes`, so a past-date review shows activity from _that_ date, not today's globally recent notes.
 
 ## Hybrid Search
 
-`vault_search` combines FTS5 keyword results with sqlite-vec vector similarity using [Reciprocal Rank Fusion](https://github.com/tobi/qmd#score-normalization--fusion) (RRF), refined by a cross-encoder reranker. All models run in-process — no external API, fully rebuildable from vault files.
+`vault_search` combines FTS5 keyword results with sqlite-vec vector similarity using [Reciprocal Rank Fusion](https://github.com/tobi/qmd#score-normalization--fusion) (RRF), refined by a cross-encoder reranker. All models run in-process — no external API, fully rebuildable from vault files. The `search/` folder separates index writes from read queries and pure logic; [Module decomposition](#module-decomposition) lists what each module owns.
 
 | Component      | Model                                                                                    | Download | Query latency          | Peak memory |
 | -------------- | ---------------------------------------------------------------------------------------- | -------- | ---------------------- | ----------- |
@@ -563,35 +576,28 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 | **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | <1ms                   | negligible  |
 | **RRF fusion** | application-layer                                                                        | —        | <1ms                   | negligible  |
 
-Both models lazy-load on first use (~1–2s cold start each, kept in memory after).
-
-- **Download:** the first load fetches each model from a pinned Hugging Face commit, so every install runs the same weights.
-- **Storage:** the files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
-- **Total footprint:** ~59MB on disk and ~300MB peak memory above baseline.
-- **Opt-out:** `EMBEDDING_ENABLED=false` disables both models; `RERANK_MODE=none` keeps vectors but skips the cross-encoder.
+Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model from a pinned Hugging Face commit, so every install runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
 ### Query fusion
 
 `vault_search` calls `hybridSearch`, which runs up to four ranked retrieval legs and merges results via RRF. The flow:
 
 1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
-   - The title column holds the note's title and each of its [aliases](https://obsidian.md/help/aliases), one per line, so an alias match ranks like a title match. The metadata column keeps only alias entries that are not text, such as numbers.
+   - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-2. **File content FTS5** — linearized canvas, extracted PDF text, text files, HTML visible text, scripts, and the name-only rows of every other file (skipped when note-specific filters are active)
+2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active)
 3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
    - The two file-content legs contribute at half weight (0.5, applied to base term + bonus together) — a large file matching scattered common words across its chunks earns leg rank too easily, so a file result needs a strong match or corroboration from another leg to reach the top ranks
-   - Under a note-specific filter only the two note legs fuse — steps 2 and 4 skipped the file legs
    - Ties break by path so equal scores order deterministically
-6. Build merged results: FTS results keep their metadata and snippet (score replaced with RRF score); vector-only results get metadata from their respective tables and a snippet from their best-matching chunk text
+6. **Merged results** — FTS results keep their metadata and snippet, with the RRF score in place of the FTS score; vector-only results take their metadata from the notes or file-content tables and their snippet from the best-matching chunk's text
 
-A `folder` filter is applied inside SQL on all four legs — a `LIKE 'folder/%'` predicate on the FTS queries and a `chunk_id IN (…)` pre-filter on the KNN queries — so each leg picks its top candidates from inside the folder, and closer matches elsewhere in the vault cannot fill its result limit. Folder matching ignores ASCII letter case on every leg.
+Filters apply inside SQL on every leg, before that leg's candidate limit, so each leg picks its top candidates from the notes that pass and closer matches the filters exclude cannot fill its result:
 
-Note FTS and note KNN build their filter clauses with one function, `buildNoteFilterSql`, covering folder, tags, type, related, properties, created and modified:
-
-- With any filter besides `folder`, the note KNN query keeps only chunks of notes that pass every filter (a `chunk_id IN (…)` subquery) before sqlite-vec picks the k nearest, so closer notes the filters exclude cannot fill the result.
-- The same function reports whether a filter besides `folder` is set, and `hybridSearch` then skips both file-content legs, which can filter only by folder.
+- **Folder:** a `LIKE 'folder/%'` predicate on the FTS queries and a `chunk_id IN (…)` pre-filter on the KNN queries, on all four legs; folder matching ignores ASCII letter case on every leg.
+- **Other filters:** note FTS and note KNN build their clauses with one function, `buildNoteFilterSql` (folder, tags, type, related, properties, created and modified). The note KNN query keeps only chunks of notes that pass every filter (a `chunk_id IN (…)` subquery) before sqlite-vec picks the k nearest.
+- **File-content legs** can filter only by folder, so `hybridSearch` skips both whenever any other filter is set.
 
 ### Cross-encoder reranking
 
@@ -601,7 +607,7 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 4–10:** 50% / 50% — even blend in the middle
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
-Both scores are min-max normalized to [0, 1] before blending. Controlled by `RERANK_MODE` (default: `blended`; set `none` to skip reranking for ~200ms lower latency). Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log.
+Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
 
 **Hybrid query flow:**
 
@@ -642,66 +648,53 @@ When no embedder is configured (`EMBEDDING_ENABLED=false`), no vectors are index
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
 
-**Startup order:** `watchVaultAndBuildIndex` starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
+**Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
 
-1. The watcher starts holding: from then on, it records each path chokidar reports as changed instead of indexing it. Startup waits for chokidar's initial scan to finish.
-2. `rebuildFromVault` runs. The watcher is the index's only other writer, because a tool's vault write reaches the index as a watcher event. The watcher is holding, so nothing else writes while the rebuild reads.
-3. The watcher goes live. In the same step, it removes each held path whose latest event was a deletion, and marks every held path so that the step 4 batch drops its own read of a path that a live change then indexes.
-4. One batch checks each held path against the disk, `INDEXING_FILE_READ_CONCURRENCY` (16) at a time. Paths gone from disk are removed first. Other files are read again within the rebuild's limits, 16 at a time; each PDF gets its file-name row in the background and joins the PDF pass's queue.
+1. **The watcher starts holding.** It records each path chokidar reports as changed instead of indexing it, and startup waits for chokidar's initial scan. A tool's vault write reaches the index as a watcher event, so nothing else indexes a vault change while the rebuild reads.
+2. **`rebuildFromVault` runs.**
+3. **The watcher goes live** (`applyHeldChanges`). In the same step it removes each held path whose latest event was a deletion, and marks every held path so the step 4 batch drops its own read of a path that a live change then indexes.
+4. **One batch re-reads the held paths** from disk, 16 at a time (`INDEXING_FILE_READ_CONCURRENCY` in `search-index.ts`). Each held PDF gets its file-name row and joins the PDF pass's queue.
 
-The server starts accepting requests once the step 4 batch has finished writing its non-PDF files to the index, or after 10 s if a Sync backlog makes the batch longer; the batch then finishes in the background. A live change that indexes a held path can finish just after the server starts.
+The server accepts requests once the batch has written its non-PDF files, or after 10 s (`DEFAULT_HELD_CHANGES_DEADLINE_MS`) when a Sync backlog makes the batch longer; the batch then finishes in the background, so a live change that indexes a held path can finish just after the server starts.
 
-A file that is created after step 1 and deleted within chokidar's 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
+A file that is created after the watcher starts and deleted within chokidar's 2 s write-stability window emits no event, so if the rebuild read it, it stays searchable until the next restart.
 
-**Startup cleanup:** before resetting the source tables, the rebuild removes vectors whose parent chunk or memory-entry row is missing and retains vectors with surviving parents.
-
-Vector tables persist across restarts and rebuilds (only FTS, notes, links, tasks, non-md, and file content tables are cleared). Pass 3 cleans up vectors for deleted notes and files, then embeds only new or modified chunks via content-hash gating. An embedding failure deletes no vectors, so chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
+**Vector persistence:** vector tables survive restarts and rebuilds; only the source tables are reset. Before the reset, the rebuild drops vectors whose chunk or memory-entry row is gone, so they take no nearest-neighbour slots from live vectors. Pass 3 removes the chunks and vectors of deleted notes and files, then embeds only chunks whose content hash (SHA-256 of the chunk text) has no stored vector; a chunk whose text already has a vector elsewhere in the same note or file gets that vector copied, so an edit near the top of a long note re-embeds only the chunks whose text changed. An embedding failure deletes no vectors: chunks embedded before it keep their new vectors and the rest keep their old ones until the next successful indexing.
 
 - **PDFs:** a PDF within `MAX_FILE_BYTES` keeps its chunks and vectors when the rebuild writes its file-name row, so semantic search answers from them until the PDF pass re-embeds the chunks whose text changed. The file watcher sees only PDFs that changed, so it writes a changed PDF's row with `upsertFileNameOnly`, which removes its chunks and vectors.
 - **PDFs left with only their file-name row:** the rebuild indexes a PDF over `MAX_FILE_BYTES` by its name only, which removes its chunks and vectors, and one whose extraction or publication fails loses them in the PDF pass.
 
-**Incremental updates:** the file watcher calls `embedNote` after `upsertNote` and `embedFileContent` after `upsertFileContent`; deletion cleans up both vectors and chunks.
+**Embedding freshness:** a background job that outlived its source writes nothing:
 
-**Embedding freshness:**
-
-- Each successful source upsert returns a unique `sourceVersion`. Queued watcher jobs and background rebuild snapshots retain that version, so deletion or replacement invalidates earlier work even when content or modification time repeats.
-- Note, file-content and memory-entry writers check the captured version before model work and after each model await. Obsolete jobs skip derived writes, note/file tail pruning and later memory batches.
-- The watcher assigns an event token before reading each file and checks it before indexing. Unlink or a newer event invalidates earlier reads.
-- Each note and file reaches the keyword index before its own embedding is queued.
+- Every successful write of a source (a note, a file, a memory file) returns a new `sourceVersion`; queued watcher jobs and background rebuild snapshots keep the version they read.
+- Each job checks that version before model work and after each model await, so a deletion or replacement voids earlier work even when the content or modification time repeats. An obsolete job skips derived writes, chunk pruning and later memory batches.
+- The watcher assigns an event token before reading each file and checks it before indexing, so an unlink or a newer event voids the earlier read.
+- The watcher embeds a note or file right after indexing it, queued behind that path's previous embedding, so each reaches the keyword index before its embedding starts; a deletion removes its chunks and vectors.
 
 **Background embedding and tool calls:** model inference runs synchronously on the server's one JavaScript thread.
 
-- Before each background model call (a chunk, or a 16-entry memory batch), the job waits until no tool call or prompt is running, for at most 5 seconds (`BACKGROUND_EMBED_MAX_WAIT_MS`). A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
+- Before each background model call (a chunk, or a batch of 16 memory entries, `MEMORY_EMBED_BATCH_SIZE`), the job waits until no tool call or prompt is running, for at most 5 s (`BACKGROUND_EMBED_MAX_WAIT_MS`), so a tool call that outlasts that cap waits behind one model call each time the cap elapses. A tool call or prompt that arrives while a model call runs still waits for the model call to finish.
 - The index runs one note or file embedding job at a time, whether the watcher or the rebuild queued it, so when that wait times out, one of these jobs' model calls runs, not one per waiting job. The server also holds one note's or file's chunks at a time.
 
-**Embedding pipeline:** Controlled by `EMBEDDING_ENABLED` (default: `true`). Markdown syntax is stripped before embedding (`plaintext.ts`). Short notes (under 500 body tokens) stay a single title-prefixed chunk unless a metadata line pushes them past the chunk budget. Longer notes split into per-heading sections via `chunker.ts`:
+**Embedding pipeline:** markdown syntax is stripped before embedding (`plaintext.ts`). A short note (under 500 body words, `CHUNK_THRESHOLD_TOKENS`) stays one title-prefixed chunk, and splits like a long note only when the prefix pushes it past the chunk budget. A split that yields no fragment falls back to one whole-body chunk. A long note splits by heading in `chunker.ts`:
 
 - **Two views per note:** each top-level heading spans its full subtree (the aggregate view, so child text embeds twice); deeper headings own only the lines above the next heading of any level (the disjoint leaf view)
-- **Chunk prefixes:** every fragment starts with the note title, followed by the note's aliases when it has any and its title is not empty (`Avery Quinn (also known as Avery, Mom)`), so the embedder and the reranker see a note's other names. Aggregate and leaf fragments add a `Section:` line naming the heading's ancestor path, with these exceptions:
-  - Long ancestor paths drop their leading segments to fit the remaining token budget, keeping the deepest segments. The `Section:` line is omitted when the title and metadata exhaust the budget.
-  - Preamble and TOC fragments omit the `Section:` line. The aggregate also omits it when one top-level heading opens the note with no preceding text or heading, because that heading wraps the whole note.
-- **Prefix part length:** in chunk prefixes, the title, the metadata line and each heading name are cut to 2,000 characters, about 370 of the embedding model's 512 tokens in English; the TOC chunk keeps the full title and heading names, within the chunk length cut under Chunk limits
-- **Empty sections:** a heading whose slice is empty emits no section chunk. Its name still appears in the TOC and in descendant chunks' `Section:` lines. A top-level heading with children still emits its aggregate even without text of its own, because its slice spans the subtree.
-- **Table-of-contents chunk:** each split note with named headings emits one short chunk with its folder path and title on the first line, followed by heading names in document order within the chunk budget. This gives a broad query a compact view of the note's topics without requiring one section to represent the whole note
-- **Sub-splitting:** oversized sections split at paragraph boundaries (MAX_CHUNK_TOKENS = 450, minus each chunk's prefix cost), with a sub-minimum trailing fragment merged backward
-- **Chunk limits:** ordinary notes stay under these limits, and full-text search covers a note past them in full.
-  - A note's or file's chunks stop at 16,384, or once their text reaches 50 times its stripped body or 50 million characters, whichever is smaller, so embedding work stays proportional to note length. The first chunk always stays, and the TOC chunk is kept outside these limits.
-  - Before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points, because tokenizing time grows with a text's length. Both models read only the first 512 tokens, which ordinary text reaches long before that, so the cut changes no vector or score for ordinary text.
+- **Chunk prefixes:** every fragment starts with the note title, followed by the note's aliases when it has any (`Avery Quinn (also known as Avery, Mom)`), so the embedder and the reranker see a note's other names; section fragments add a `Section:` line naming the heading's ancestor path, cut to the remaining token budget from the leading end so the deepest segments stay
+- **Table-of-contents chunk:** each split note with named headings emits one short chunk of its folder path, title and heading names in document order, so a broad query gets a compact view of the note's topics without one section having to represent the whole note
+- **Sub-splitting:** an oversized section splits at paragraph boundaries within the chunk budget (450 words, `MAX_CHUNK_TOKENS`, minus the prefix's cost), and a trailing fragment under 50 words (`MIN_CHUNK_TOKENS`) merges into the one before it
+- **Prefix part length:** the title, the metadata line and each heading name are cut to 2,000 code points (`MAX_CHUNK_PREFIX_PART_CODE_POINTS`) before joining a prefix, about 370 of the model's 512 tokens in English, so a long title cannot push the body out of view; the TOC chunk keeps them whole
+- **Chunk limits:** a note's or file's chunks stop at 16,384 (`MAX_NOTE_CHUNKS`), or once their text reaches 50 times the stripped body's length (`MAX_CHUNK_TEXT_TO_BODY_RATIO`) or 50 million characters (`MAX_NOTE_CHUNK_TEXT_CHARACTERS`), whichever comes first, so embedding work stays proportional to note length; the first chunk and the TOC chunk always stay, and full-text search covers a note past the limit in full. The constants in `chunker.ts` carry the measurements behind them
+- **Model input cut:** before the embedding model or the reranker reads a chunk, a memory entry or a search result, its text is cut to 32,768 code points (`MAX_MODEL_INPUT_CODE_POINTS`), because tokenizing time grows with a text's length; both models read only the first 512 tokens, so the cut changes no vector or score for ordinary text
 
-Content-hash gating (SHA-256 per chunk) skips re-embedding unchanged content on both incremental file-watcher updates and full rebuilds. A chunk whose text already has a stored vector elsewhere in the same note or file gets that vector copied, so an edit near the top of a long note re-embeds only the chunks whose text changed.
+**Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
-**Vector schema:** Four tables in the same SQLite database as FTS5 hold note and file vectors; memory entry vectors are described under [Memory](#memory):
+- `file_content` + `file_content_fts`: each indexed file's text and its FTS5 index, name-only rows included
+- `note_chunks`: chunk text, position index and content hash per note
+- `note_vectors` (vec0): 384-dim Float32 embeddings keyed by chunk ID
+- `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
+- `file_content_vectors` (vec0): 384-dim Float32 embeddings keyed by chunk ID
 
-- `note_chunks`: stores chunk text, position index, and content hash per note
-- `note_vectors` (vec0): stores 384-dim Float32 embeddings keyed by chunk ID
-- `file_content_chunks`: stores chunk text, position index, and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
-- `file_content_vectors` (vec0): stores 384-dim Float32 embeddings keyed by chunk ID
-
-**New-directory rescan:** chokidar handles a newly-appeared directory in two steps: first it scans the directory's contents, then it registers the directory's `fs.watch`. A file created between the scan and the registration is silently lost ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)) — the scan didn't see it, and no watch existed to catch the event. The server's atomic write into a freshly created folder can hit exactly that window, leaving the note invisible to search. As a safety net, the watcher schedules a one-shot rescan of every new directory, delayed to twice chokidar's write-stability threshold (`awaitWriteFinish`, 2 s — a 4 s delay) so in-flight writes settle first. The rescan:
-
-- lists the directory recursively (symlinked directories included) and skips everything chokidar already tracks
-- indexes each settled file chokidar missed, and registers every missed entry with `watcher.add()` so future events fire for it
-- leaves any file still mid-write for the `awaitWriteFinish` gate to index once it settles, retrying itself only where no watch exists yet
+**New-directory rescan:** chokidar can lose a file created in a directory it has just discovered ([chokidar#1471](https://github.com/paulmillr/chokidar/issues/1471)), and the server's atomic write into a freshly created folder hits that window, leaving the note invisible to search until an unrelated event touches it. The watcher therefore rescans every new directory once, 4 s later (twice the 2 s write-stability threshold, so in-flight writes settle first), indexes what chokidar missed and registers it so later events fire (`rescanNewDirectory` in `file-watcher.ts`).
 
 **Indexing pipeline (startup + incremental):**
 
@@ -765,40 +758,37 @@ flowchart TD
 
 ### Module decomposition
 
-The search query and indexing layer is split into nine modules (the embedding pipeline and file watcher are described above):
-
-| Module               | Responsibility                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search-index.ts`    | Factory/closure (`createSearchIndex`), schema, migrations, write operations (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder + reranker wiring                                                                                                                                                  |
-| `search-queries.ts`  | `SearchQueryContext`, shared note-filter SQL (`buildNoteFilterSql`) + 16 query methods — `fullTextSearch`, `memoryRecall`, `searchByTag`, `searchByFolder`, `listTasks`, `recentNotes`, `listAllTags`, `listPropertyKeys`, `listPropertyValues`, `searchByProperty`, `getBacklinks`, `getOutgoingLinks`, `findOrphans`, `brokenLinkCount`, `modifiedOnDate`, `vaultStats` |
-| `hybrid-search.ts`   | `hybridSearch` — runs the note FTS, note vector, file-content FTS, and file-content vector legs, fuses them with RRF, applies cross-encoder reranking; falls back to FTS-only when no embeddings are available                                                                                                                                                            |
-| `search-helpers.ts`  | Pure data transforms — row mappers (`rowToMetadata`, `rowToTaskEntry`, `noteRowToSearchResult`, `fileContentRowToSearchResult`), tag comparison (`foldTag`, `NESTED_TAG_PREDICATE_SQL`), snippet construction                                                                                                                                                             |
-| `fts-query.ts`       | FTS5 query sanitization — compound-term handling, reserved-word stripping, phrase extraction                                                                                                                                                                                                                                                                              |
-| `rrf.ts`             | Reciprocal Rank Fusion scoring (`computeRrfScores`) — rank accumulation, k=60, top-rank bonuses                                                                                                                                                                                                                                                                           |
-| `reranker.ts`        | Cross-encoder factory (`createReranker`, ms-marco-MiniLM-L-6-v2) + position-aware score blending (`blendScores`, `normalizeScores`)                                                                                                                                                                                                                                       |
-| `body-tag-parser.ts` | `createBodyTagParser` — queues notes for the body-tag worker one at a time, enforces `BODY_TAG_PARSE_TIMEOUT_MS`, replaces a worker that crashes or passes the limit, and reports each note's outcome (`BodyTagParseResult`)                                                                                                                                              |
-| `body-tag-worker.ts` | Worker-thread entry — runs `parseBodyTags` (`obsidian-markdown/body-tags.ts`) on each body the parser posts and answers with the tags or the parser's error                                                                                                                                                                                                               |
-
-Write concerns (index mutations) are separated from read concerns (queries) and pure logic (helpers, RRF). `search-index.ts` remains the factory — it binds query functions to the database via a `SearchQueryContext` closure.
+| Module                                          | Responsibility                                                                                                                                                                                                                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
+| `search-queries.ts`                             | Every read query (search, tags, properties, tasks, links, orphans, memory recall, vault stats) and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                                                   |
+| `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
+| `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
+| `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
+| `rrf.ts`, `reranker.ts`                         | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |
+| `chunker.ts`, `embedder.ts`, `search-models.ts` | Chunking; the lazy-loading embedding model; building the models the config turns on                                                                                                                                                                                    |
+| `file-watcher.ts`                               | The chokidar watcher, startup holding and the new-directory rescan                                                                                                                                                                                                     |
+| `body-tag-parser.ts`, `body-tag-worker.ts`      | The body-tag worker thread, one note at a time under its time limit                                                                                                                                                                                                    |
 
 ## Infrastructure
 
 The reference deployment: API Gateway terminates TLS and authenticates at the
 edge, fronting a Lightsail instance that runs the `:remote` container — all
 provisioned via SST (`sst.config.ts` is the full IaC). The subsections cover
-the deployment-specific pieces — auth, container startup, hardening,
-durability — and close with the app-level [data integrity](#data-integrity)
-guarantees that hold in any deployment. The
+the reference deployment's edge (the Lambda authorizer, Optional hardening,
+Durability), the server's own auth, which runs in every deployment, the
+`:remote` image's container startup, and the app-level
+[data integrity](#data-integrity) guarantees. The
 [Component Diagram](#component-diagram) shows how the pieces connect.
 
 ### Auth: OAuth 2.1 + defense in depth
 
-Two authentication methods, both validated at two layers:
+The server accepts two authentication methods, each validated by Express in every deployment and again by the Lambda authorizer in the reference deployment:
 
 | Method                                | Used by                                                  | Token format                | Lifetime                                   |
 | ------------------------------------- | -------------------------------------------------------- | --------------------------- | ------------------------------------------ |
 | OAuth 2.1 (Authorization Code + PKCE) | Claude Desktop, Claude Code, claude.ai, any OAuth client | JWT (HS256)                 | 6h access, 60-day sliding refresh (SQLite) |
-| Static bearer token                   | Claude Code, MCP Inspector, curl                         | Raw string (MCP_AUTH_TOKEN) | No expiry                                  |
+| Static bearer token                   | MCP Inspector, curl                                      | Raw string (MCP_AUTH_TOKEN) | No expiry                                  |
 
 **Layer 1 — API Gateway Lambda authorizer** (`src/functions/authorizer.ts`):
 Attached to protected routes only. OAuth discovery paths (`/.well-known/*`,
@@ -831,10 +821,10 @@ same routes refuse two kinds of request:
 - one whose `Origin` header is not `PUBLIC_URL`'s origin, with **403**, as
   the Streamable HTTP spec requires; MCP clients send no `Origin`, so only
   browser pages are refused
-- with an `MCP_AUTH_TOKEN` under 32 characters, any request from a client IP
-  whose **401** answers and unfinished requests this minute reach 30, with
-  **429** until the minute ends, valid tokens included; a generated token
-  leaves this limiter off
+- any request from a client IP whose **401** answers and unfinished
+  requests this minute reach 30, answered **429** until the minute ends,
+  valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN` is
+  under 32 characters, so a generated token leaves it off
 
 Both layers share the same HMAC key (`MCP_AUTH_TOKEN`) for JWT verification
 and `safeEqual`/`parseBearer` from `src/auth.ts`.
@@ -844,29 +834,13 @@ If the API Gateway authorizer is misconfigured, or someone hits the public IP
 directly, Express still rejects. `/healthz` bypasses auth for docker-compose
 healthchecks.
 
-**OAuth flow at a glance:**
+**OAuth flow:**
 
-Dynamic registration issues a per-client secret and declares `client_secret_post`
-as the client's token-endpoint authentication method.
-Clients persist that secret and include it in the request body for token exchange,
-refresh, and revocation. S256 PKCE also protects the authorization-code exchange.
-
-```text
-1. Client → POST /mcp (no token)                          → 401 → client starts OAuth
-2. Client → GET /.well-known/oauth-protected-resource     → discover auth server
-   (also served at the RFC 9728 path-suffixed URL
-   /.well-known/oauth-protected-resource/mcp — same document,
-   with resource: <origin>/mcp)
-3. Client → GET /.well-known/oauth-authorization-server   → discover endpoints
-4. Client → POST /register                                → dynamic client registration
-5. Client → GET /authorize?...&code_challenge=...         → consent page in browser
-6. User enters MCP_AUTH_TOKEN in consent page → POST /oauth/decide → redirect with auth code
-7. Client → POST /token (code + code_verifier + client_id + client_secret) → JWT access token + refresh token
-8. Client → POST /mcp (Authorization: Bearer <JWT>)       → MCP requests (dual-validated)
-9. Token expires → POST /token (refresh_token + client_id + client_secret) → new JWT (silent, no browser)
-```
-
-**In detail:**
+Dynamic registration issues a per-client secret and declares
+`client_secret_post` as the client's token-endpoint authentication method.
+Clients persist that secret and include it in the request body for token
+exchange, refresh, and revocation. S256 PKCE also protects the
+authorization-code exchange.
 
 ```mermaid
 sequenceDiagram
@@ -941,12 +915,7 @@ cryptographic or binding checks. The binding claims
 
 `vault` is the only scope the server advertises. Every new sign-in is granted
 it at authorization time, whatever scope the client requests, so the access
-token and every refresh carry the same value as the static token. A refresh
-grant that an earlier version stored with another scope keeps that scope.
-
-The consent page shows where Approve sends access (the redirect address's
-scheme and host, or the whole address when it has no host) and a fixed
-description of the grant.
+token and every refresh carry the same authority as the static token.
 
 **Token storage:** what each credential is and where it lives.
 
@@ -960,29 +929,28 @@ description of the grant.
 - **Refresh grants** — bound to the issuing client; may narrow scope but
   never widen it. Reuse detection: each rotation records the consumed token,
   and replaying one revokes the entire grant: every refresh token the client
-  holds and every access token issued strictly before the revocation. The
-  revocation is logged as `oauth_refresh_token_reuse`. Consumed records
-  expire with their parent token's window.
+  holds and every access token issued strictly before the revocation.
+  Consumed records expire with their parent token's window.
 - **Consent requests** — held in memory for 10 minutes while the consent page
-  waits for the owner. `/authorize` needs no sign-in, so the server bounds
-  what anyone can make it hold:
+  waits for the owner; a restart drops them all. `/authorize` needs no
+  sign-in, so the server bounds what anyone can make it hold:
   - the per-client-IP rate limit bounds how many requests arrive in those
-    10 minutes, so the bound is only as strong as the client IP (see Rate
-    limiting below);
-  - each new request first removes the held requests that have expired,
-    logged as `oauth_pending_requests_purged`;
+    10 minutes, so the bound is only as strong as the client IP (**Rate
+    limiting** below);
+  - each new request first removes the held requests that have expired;
   - a request whose parameters exceed 8 KB of JSON is refused with
-    `invalid_request`, logged as `oauth_authorize_rejected`;
+    `invalid_request`;
   - a held request keeps its client's ID rather than a copy of the
-    registration, which can run to 9 KB, and lookups load the registration
-    from the database.
+    registration, which can run to 9 KB.
 
-  A restart drops them all.
+  [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
+  lists the same bounds for a reporter.
 
 - **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
   drops any code not yet redeemed. A code is redeemable only by the client
   it was issued to. Only a consent approved with the server's auth token
-  creates a code, so expired codes stay until a restart.
+  creates a code, so codes cannot pile up from unauthenticated requests; no
+  sweep runs, and expired codes stay until a restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
   checks per-token revocation and the client's grant-revocation cutoff
   (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
@@ -992,17 +960,14 @@ description of the grant.
   detection) insert a per-client cutoff that rejects tokens minted strictly
   before the revocation time. A revoked JWT outlives its revocation by at
   most the access-token lifetime, so rows older than that are purged at boot
-  and before each new revocation, logged as `oauth_revoked_tokens_purged`
-  and `oauth_revoked_clients_purged`.
+  and before each new revocation.
 
-**Refresh token expiry:** 60-day sliding (inactivity) window. Each successful
-use rotates the token AND extends the window by another 60 days, so a daily
-client never sees expiry. A client dormant for >60 days is forced through the
-full OAuth flow on its next attempt. This bounds the blast radius of a leaked
-refresh token without inconveniencing active sessions. Expired rows are
-removed two ways:
+**Refresh token expiry:** 60-day sliding (inactivity) window — each successful
+use rotates the token and restarts the window, so an active client never
+re-authenticates and a dormant one does ([Key Decisions](#key-decisions)).
+Expired rows are removed two ways:
 
-- a row past `expires_at` is deleted when its token is presented;
+- a row past its expiry is deleted when its token is presented;
 - every remaining expired row is purged each time a new refresh token is
   issued, so rows left by dormant clients or by an `MCP_AUTH_TOKEN`
   rotation never accumulate.
@@ -1012,52 +977,33 @@ removed two ways:
 bucketed by a client-IP key derived from the deployment's explicit
 proxy-trust config:
 
-- `TRUST_FORWARDED_HOPS` (default `0`) reads the client from the
-  [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header.
-  The proxy that writes the header appends its own peer as the **last**
-  `for=` element; a client can prepend elements, but its entries land
-  before the proxy's append. The value is how many trailing elements
-  trusted proxies wrote:
-  - `0` — the header is ignored.
-  - `1` — the last element is the client (the proxy talks to clients
-    directly).
-  - `2` — the element before it is the client, for a gateway whose custom
-    domain sits behind a CDN: the gateway's peer is the CDN, and the CDN
-    recorded the client ahead of it. Only once the CDN is the sole way in:
-    `DISABLE_EXECUTE_API_ENDPOINT=true` closes the default hostname, and the
-    custom domain must refuse connections that skip the CDN (mutual TLS
-    with the CDN), because a request on either path carries one fewer
-    trusted element.
-- Behind API Gateway, `Forwarded` is the only carrier of the client IP:
-  the gateway writes that header, folds a client-supplied
-  `X-Forwarded-For` into it as leading elements, and sends no
-  `X-Forwarded-For` of its own. The reference deployment therefore keeps
-  `TRUST_FORWARDED_HOPS=0` while port 8000 is open, when anyone reaching
-  the port directly could write the header, and sets it to `1` once the
-  hardening makes the gateway the only way in.
+- `TRUST_FORWARDED_HOPS` (default `0`) is how many trailing `for=` elements
+  of the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded`
+  header trusted proxies wrote. The proxy that writes the header appends its
+  own peer as the **last** element, so a client can prepend elements but
+  never displace the proxy's; `0` ignores the header. Behind API Gateway,
+  `Forwarded` is the only carrier of the client IP: the gateway writes that
+  header, folds a client-supplied `X-Forwarded-For` into it as leading
+  elements, and sends no `X-Forwarded-For` of its own.
 - `TRUST_PROXY_HOPS` (default `0`) sets Express `trust proxy` — how many
   `X-Forwarded-For` hops feed `req.ip`, the bucket key whenever `Forwarded`
-  isn't trusted. Behind a tunnel it is `1`: the tunnel appends the
-  connecting address. These counts prevent forged client IPs only when
-  requests arrive through the counted proxies; direct access to the server
-  must be blocked.
-- Whichever setting supplies the client IP, an IPv6 client is keyed by its /56
-  (express-rate-limit's `ipKeyGenerator`), because one host often holds a
-  /64 and could otherwise get a fresh bucket for every address in it. The
-  `/setup` limiter keys the same way.
-- With the optional `ORIGIN_URL` hardening (a tunnel or reverse proxy
-  between API Gateway and the instance —
-  [`DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional)), the tunnel
-  host is a second front door that passes a client-written `Forwarded`
-  through unverified. `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` closes it: API Gateway
-  presents a Cloudflare Access service token on every request and an
-  Access policy on the tunnel host admits nothing else, so the only
-  `Forwarded` header reaching the container is the gateway's.
+  isn't trusted.
+- Either count prevents forged client IPs only while every request arrives
+  through the counted proxies, so direct access to the server must be
+  blocked first. Which values each topology takes — an open port, a tunnel
+  that admits any client, a tunnel locked to the gateway with
+  `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED`, a CDN in front of the custom
+  domain — is given by the **Client-IP trust with ORIGIN_URL** callout under
+  [Port 8000 Hardening in `DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional).
+- Whichever setting supplies the client IP, an IPv6 client is keyed by its
+  /56, because one host often holds a /64 and could otherwise get a fresh
+  bucket for every address in it. The setup page's own 5-per-minute limiter
+  keys the same way.
 
-express-rate-limit's built-in validators still run. Its proxy-header checks
-live in the library's default key generator, and the custom
-`extractClientIp` key generator replaces that default, so those checks
-don't fire behind the reverse proxy. A tripped limiter
+The custom `extractClientIp` key generator replaces express-rate-limit's
+default one, so the library's proxy-header checks, which live in that
+default, do not fire behind the reverse proxy; its other validators still
+run. A tripped limiter
 emits an `oauth_rate_limited` warn log with the client IP and endpoint path
 before returning the 429.
 
@@ -1070,51 +1016,35 @@ needs no token, so a page anyone serves could submit it.
 
 **Registrations that never signed in:** every MCP client registers itself
 through `/register` on first connect, and some register more than once per
-connect, so the `clients` table would grow with rows no client ever uses.
-A registration older than an hour that never signed in is deleted at boot
-and before each new registration is stored, logged as `oauth_clients_swept`:
+connect, so the client store would grow with rows no client ever uses. A
+registration that never signed in (never had a refresh token saved for it)
+is deleted once it is older than an hour
+(`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot and before each new registration
+is stored:
 
-- A registration has signed in once the server has saved a refresh token
-  for it, which sets its `signed_in_at` column
-- Consent follows registration within minutes, and a consent request and
-  an authorization code each live ten minutes, so a row not signed in after
-  an hour never finished consent, or started it unusually late; a late
-  sign-in the sweep cuts off reconnects through the `/authorize` page below
+- The age cuts off only a late sign-in, because consent follows registration
+  within minutes, and a consent request and an authorization code each live
+  ten minutes
 - A client that has signed in is never swept, even after its grant is
-  revoked or its last refresh token expires
-- Such a client cannot recover from a sweep on its own: it keeps presenting
-  its `client_id`, and `/authorize` answers an unknown one in the browser,
-  where the client never sees the error, with a page that tells the user
-  how to clear the sign-in saved in the client app
+  revoked or its last refresh token expires, because it cannot recover from
+  a sweep on its own — it keeps presenting its `client_id`, and `/authorize`
+  answers an unknown one in the browser, where the client never sees the
+  error, with a page that tells the user how to clear the sign-in saved in
+  the client app
 - Signing a client in requires entering `MCP_AUTH_TOKEN` on the consent
   page, so only the owner adds rows that stay
 - The per-IP `/register` rate limit bounds how fast rows that never sign in
-  can appear, and the sweep bounds how long they stay
-- A registration's JSON body is capped at 8 KB, which bounds what
-  `/register` parses
-- A registration whose stored JSON would exceed 9 KB is refused with
-  `invalid_client_metadata`, which bounds how much disk each of those rows
-  takes; the 1 KB over the body cap covers the credentials the server adds
-- A partial index orders the registrations that never signed in by issue
-  time, so each sweep reads only the rows past their hour, which it deletes;
-  rows still inside their hour add nothing to the cost of a later
-  registration
-- The index cannot hold a registration whose JSON SQLite cannot read back
-  (nested past its 1,000-level limit), so `/register` refuses one with
-  `invalid_client_metadata`
-- Boot deletes every registration that never signed in and that SQLite
-  cannot read, logged as `oauth_unreadable_clients_deleted`, because one
-  would stop the index build; a signed-in one stays, outside the index
-- Adding `signed_in_at` to an existing `oauth.db` sets it on every row
-  already there, in the same transaction, and logs
-  `oauth_clients_marked_signed_in` with the count when there was at least
-  one row
-- The old schema cannot tell which rows signed in, so every registration
-  present at the upgrade is kept, including any that never signed in
+  can appear, the sweep bounds how long they stay, and a request body cap of
+  8 KB (`REGISTRATION_BODY_LIMIT_BYTES`) plus a stored-size cap of 9 KB
+  (`MAX_STORED_CLIENT_BYTES`, answered with `invalid_client_metadata`; the
+  extra 1 KB covers the credentials the server adds) bound what each costs
+  to parse and store
+- The sweep reads only the rows past their age (a partial index over the
+  never-signed-in rows), so rows still inside it add nothing to the cost of
+  a later registration
 
-**Rotating `MCP_AUTH_TOKEN`:** update the SST secret AND the Lightsail `.env`,
-then redeploy both
-([`DEPLOY.md`](./DEPLOY.md#rotating-mcp_auth_token)). Rotation ends every
+**Rotating `MCP_AUTH_TOKEN`**
+([procedure in `DEPLOY.md`](./DEPLOY.md#rotating-mcp_auth_token)) ends every
 OAuth session:
 
 - existing access JWTs, signed with the old key, fail verification
@@ -1127,29 +1057,11 @@ OAuth session:
 
 ### Optional hardening + customization
 
-**Optional: close port 8000.** Set `ORIGIN_URL` to route API Gateway through
-a tunnel or reverse proxy that terminates on the instance and forwards to
-`localhost:8000` (e.g., Cloudflare Tunnel), then set `MCP_PORT_CIDRS=none` to
-block direct access. With that topology, bearer tokens never travel in
-plaintext on any network segment — every network hop is HTTPS or
-tunnel-encrypted, and the final proxy-to-server hop stays on loopback. A proxy
-on a separate host forwarding plain HTTP would not qualify.
-`BIND_ADDRESS=127.0.0.1` also publishes the container's port on loopback only,
-which closes it on VPN interfaces such as Tailscale that the Lightsail
-firewall does not filter. See
-[`DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional).
+`sst.config.ts` takes three optional groups of settings, each walked through in `DEPLOY.md`:
 
-**Optional: restrict SSH.** Set `SSH_CIDRS=none` to block public SSH and
-reach the instance exclusively via a Tailscale WireGuard mesh (Tailscale
-traffic bypasses the public-IP firewall). See
-[`DEPLOY.md`](./DEPLOY.md#ssh-hardening-with-tailscale-optional).
-
-**Optional: custom domain.** Set `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN`
-to serve the API Gateway on your own hostname instead of the auto-generated
-execute-api URL (which stays active alongside it until
-`DISABLE_EXECUTE_API_ENDPOINT=true` closes it). The ACM cert and DNS
-records are managed outside SST — any DNS provider works. See
-[`DEPLOY.md`](./DEPLOY.md#custom-domain-optional).
+- **Close port 8000** ([Port 8000 hardening](./DEPLOY.md#port-8000-hardening-optional)): `ORIGIN_URL` routes API Gateway through a tunnel or reverse proxy that terminates on the instance, and `MCP_PORT_CIDRS=none` closes the port on the Lightsail firewall, so no bearer token crosses a network in plaintext. `BIND_ADDRESS=127.0.0.1` also closes the port on interfaces that firewall does not filter, and `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` locks the tunnel host to the gateway.
+- **Restrict SSH** ([SSH hardening](./DEPLOY.md#ssh-hardening-with-tailscale-optional)): `SSH_CIDRS=none` blocks public SSH, and the instance is reached over a Tailscale mesh, whose traffic bypasses the public-IP firewall.
+- **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside SST.
 
 ### Container startup
 
@@ -1164,7 +1076,7 @@ dependency-ordered service database.
 
 ```mermaid
 graph LR
-    A["init chain<br/>derive-env → setup-user (PUID/PGID) →<br/>check-auth → login →<br/>sync-setup → first sync"] --> B["svc-obsidian-sync<br/>(UID 1000)<br/>Obsidian Sync → /vault"]
+    A["init chain<br/>derive-env → setup-user (PUID/PGID) →<br/>check-auth → login →<br/>setup-vault → first sync"] --> B["svc-obsidian-sync<br/>(UID 1000)<br/>Obsidian Sync → /vault"]
     B --> C["svc-vault-mcp<br/>(UID 1000)<br/>MCP server :8000"]
     B -.->|shared volume| D[("/vault<br/>source of truth")]
     C -.->|shared volume| D
@@ -1172,202 +1084,159 @@ graph LR
     B -.->|sync state| F[("config volume<br/>/home/obsidian/.config")]
 ```
 
-1. **Init chain** — `init-derive-env` (publishes boot-time defaults to every
-   later stage via `/run/s6/container_environment/`: `VAULT_PATH` and
-   `INDEX_DB_PATH`, relocated under `STORAGE_ROOT` when set, and `PUBLIC_URL`
-   filled from the hosting platform's variable when unset — see "Single-volume
-   layout" below) → `init-setup-user` (adjusts the `obsidian` user to
-   PUID/PGID and fixes ownership of the vault and config directories, the
-   index directory with the search models in it, and `/home/obsidian`) →
-   `init-check-auth` (looks for the Sync token in the env var, then in the
-   Sync client's own credential file on the config volume; with neither,
-   the boot switches to [setup mode](#setup-mode) instead of stopping) →
-   `init-obsidian-login` (`ob login`, with retries) → `init-setup-vault` (sets up the
-   vault's Sync in the steps listed after this chain) → `init-first-sync`
-   (one-shot `ob sync` run to _completion_, with retries; its five steps,
-   failure branches included, are listed below). Any
-   fatal init failure stops the container
+1. **Init chain** — `init-derive-env` (publishes the boot-time defaults of
+   [Single-volume layout](#single-volume-layout) and
+   [`PUBLIC_URL` derivation](#public_url-derivation) to every later stage via
+   `/run/s6/container_environment/`) → `init-setup-user` (adjusts the
+   `obsidian` user to PUID/PGID and takes ownership of the vault, config and
+   index directories) → `init-check-auth` (finds the Sync token, or switches
+   the boot to [setup mode](#setup-mode)) → `init-obsidian-login`
+   (`ob login`, with retries) → `init-setup-vault` → `init-first-sync`
+   (one-shot `ob sync` run to _completion_, with retries; its guards are
+   listed below). Any fatal init failure stops the container
    (`S6_BEHAVIOUR_IF_STAGE2_FAILS=2`) — the restart policy owns retry.
 
-   `init-setup-vault` fails fast when `VAULT_NAME` is missing or `SYNC_MODE`
-   fails to apply. Its steps, in order:
+   `init-setup-vault` runs three steps, so the client syncs only
+   `VAULT_NAME`'s vault, in the requested mode:
 
-   1. `check-sync-vault` stops the boot, before anything is written, when the
-      volume's Sync setup is for a different vault than `VAULT_NAME`.
-   2. `ob sync-setup` with `--device-name`, then a check that the Sync client
-      now uses `VAULT_NAME`'s vault.
-   3. Optional sync-config settings.
+   1. Before anything is written, it stops the boot when `VAULT_NAME` is missing,
+      when the volume holds a Sync setup file the Sync client would silently
+      ignore, or when the volume's Sync setup is for a different vault than
+      `VAULT_NAME` (`check-sync-vault`), so two vaults are never merged
+      through Obsidian Sync.
+   2. `ob sync-setup` with `--device-name`, then a check that the setup the
+      client would use is `VAULT_NAME`'s; a failure of either stops the boot.
+   3. The sync-config settings: `SYNC_MODE`, which stops the boot when it
+      fails to apply, and the optional settings, whose failures only warn.
 
-2. **`svc-obsidian-sync`** — bidirectional Obsidian Sync
-   (`ob sync --continuous`). Stores sync state in the config volume at
-   `/home/obsidian/.config` (persists across restarts for incremental sync —
-   critical for embedding ingestion).
+2. **`svc-obsidian-sync`** — continuous Obsidian Sync
+   (`ob sync --continuous`) in the configured `SYNC_MODE`. Stores sync state in the config volume at
+   `/home/obsidian/.config`, which persists across restarts so sync stays
+   incremental.
 3. **`svc-vault-mcp`** — MCP server. Drops to the same `obsidian` user, so
-   both processes read/write the shared `/vault` volume. On startup: bootstraps
-   memory templates if the memory folder
-   doesn't exist, `MEMORY_ENABLED` is not `false`, and the server is not in
-   `READONLY_MODE`, starts the file watcher, builds the FTS5 search index
-   including those templates, then applies the changes the watcher saw while
-   the index was built (see **Startup order** under [Indexing](#indexing)).
+   both processes read/write the shared `/vault` volume. On startup it
+   bootstraps the memory templates ([Memory](#memory)), then starts the file
+   watcher and builds the index in the order **Startup order** under
+   [Indexing](#indexing) gives.
 
 `svc-vault-mcp` declares `svc-obsidian-sync` in its `dependencies.d`, so the
 MCP server starts only after the full init chain has finished and the sync
-process has spawned. Two mechanisms with distinct jobs:
+process has spawned. The dependency and the first-sync oneshot have distinct jobs:
 
 - **The longrun dependency gates startup order only.** It does not wait for
   sync health, and a later sync crash restarts just that service, not the
   MCP server.
 - **`init-first-sync` keeps the first sync from deleting or overwriting
-  files.** Five steps, in order:
+  files.** The script's header comment explains each step and failure
+  branch. Its steps, in order:
   1. **Deletion-storm guard** (before sync runs): the container refuses to
-     start when the Sync client's file record lists files but the vault has
-     no content.
-     - The record is `obsidian-headless/sync/<vaultId>/state.db` on the
-       config volume. At startup, the Sync client pushes every recorded file
-       that is missing from disk as a deletion.
-     - Content is a regular file: any file at any depth with no dot-named
-       path component, or any file inside `.obsidian/` except under the
-       Sync client's own `.sync.lock/`.
-     - Empty folders do not count, so a wipe that deletes files but keeps
-       the folder tree still reads as empty. Dotfiles outside `.obsidian/`
-       are not synced and do not count either.
-     - A record that exists but cannot be read also stops the container.
-     - No record means a fresh device, which downloads without deleting.
+     start when the Sync client's own record of the files this device holds
+     lists files but the vault has no content, because at startup the Sync
+     client pushes every recorded file missing from disk as a deletion. A
+     record that cannot be read also stops the container; no record means a
+     fresh device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
-     only): the step drops each queued download that would only bring back
-     the version an edit made through Vault Cortex replaced. Applying the
-     file-type setting on every boot queues downloaded files again, and a
+     only): the script drops each queued download that would only bring back
+     the version an edit through Vault Cortex replaced. Every boot re-applies
+     the file-type filter, which queues downloaded files again, and a
      `pull-only` edit has no copy in Sync.
-  3. **Filtered-out file queue** (before each attempt and once after the
-     last): the step queues for download every file the Sync client knows
+  3. **Filtered-out file queue** (before each attempt, and once after the
+     last): the script queues for download every file the Sync client knows
      is in the vault but has no local record of, so widening a filter
-     can't delete them.
-     - Most of these are files a filter (`SYNC_FILE_TYPES`,
-       `SYNC_EXCLUDED_FOLDERS`, `SYNC_CONFIGS`) kept out, which the Sync
-       client still remembers as part of the vault. Without the queue, it
-       would treat each newly allowed file as deleted here and push the
-       deletion to every device.
-     - A queued file downloads before the Sync client looks for deletions,
-       or is skipped if the filter still excludes it.
-     - A file deleted through Vault Cortex that hasn't uploaded when the
-       container restarts looks the same to the step, so it downloads again.
-  4. **Sync succeeds**: the first sync runs to completion before any service
-     starts. A one-shot sync stops at the first failed download, before its
-     deletion scan.
-  5. **Sync fails**:
-     - FATAL when files are still queued for download and the Sync client's
-       stored mode is two-way. Continuous sync retries a failed download
-       with a backoff and runs its deletion scan meanwhile, which would
-       delete those files everywhere.
-     - FATAL when the memory bootstrap could still overwrite real files:
-       the Sync client's stored mode is two-way, the memory layer is
-       enabled, and the memory folder is absent. `pull-only` and
-       `mirror-remote` never upload the templates, so they continue.
-     - Otherwise warn and continue: the server starts while continuous sync
-       keeps retrying.
-
-On a fresh volume in two-way sync, the gate closes the memory-bootstrap race:
-either the vault already holds the user's real `About Me/` files when the
-server's bootstrap check runs, or the container refuses to start — so default
-templates are never created over a syncing vault and never pushed upstream.
-In `pull-only` and `mirror-remote`, templates written before the real files
-arrive are never uploaded. Files arriving
-through later continuous sync self-heal — the file watcher indexes them as
-they land — and the memory-write
-[shrink guard](#memory-layer-safety) remains defense-in-depth for
-update/delete writes.
+     (`SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, `SYNC_CONFIGS`) cannot
+     delete the files it kept out. A file deleted through Vault Cortex that
+     has not uploaded when the container restarts looks the same to this
+     step, so it downloads again.
+  4. **Failure policy:** the first sync runs to completion before any
+     service starts. When it fails, the container stops if files are still
+     queued for download under two-way sync, because continuous sync would
+     delete them everywhere, or if the memory bootstrap could still write
+     templates over real files (two-way sync, memory enabled, memory folder
+     absent); otherwise it warns and continues while continuous sync
+     retries. Under two-way sync, either the real `About Me/` files are on
+     disk when the bootstrap check runs, or the container refuses to start.
 
 #### Setup mode
 
-`init-check-auth` looks for the Obsidian Sync token in the order the Sync
-client itself uses: `OBSIDIAN_AUTH_TOKEN`, then the client's credential file
-(`<config home>/obsidian-headless/auth_token`). With neither, the boot enters
-setup mode — the owner signs in to Obsidian from the browser instead of
-running `get-sync-token` on their own computer.
+With no Sync token in `OBSIDIAN_AUTH_TOKEN` or in the Sync client's token
+file on the config volume, the two places `init-check-auth` looks, the boot
+enters setup mode — the owner signs in to Obsidian from the browser instead of
+running `get-sync-token` on their own computer. The boot also enters setup
+mode when `init-obsidian-login` keeps failing to log in with the token from
+that file, as the **When login keeps failing** paragraph below describes.
 
 ```mermaid
 flowchart TD
-    A["init-check-auth"] -->|token found| B["normal boot:<br/>login → sync-setup →<br/>first sync → MCP server"]
+    A["init-check-auth"] -->|token found| B["normal boot:<br/>login → setup-vault →<br/>first sync → MCP server"]
     A -->|no token| C["setup mode"]
-    B -->|token file keeps failing at login| C
+    B -->|login with the file's token<br/>keeps failing| C
     C --> D["/setup sign-in page<br/>on :8000"]
     D -->|owner signs in| E["token written<br/>to volume"]
     E --> F["container exits 1"]
     F -->|restart policy| A
 ```
 
-1. `init-check-auth` publishes `SETUP_MODE=1` to
-   `/run/s6/container_environment/`. The login, vault-setup, and first-sync
-   steps skip.
-2. `svc-obsidian-sync` holds its slot with `sleep` so `svc-vault-mcp` can
-   start.
-3. `svc-vault-mcp` runs `setup-server.ts` instead of `server.ts`.
-   `/healthz` answers `{ ok: true, mode: "setup" }` within seconds (so a
-   platform deploy goes live), `/setup` serves the sign-in page, browser
-   GETs to any other path redirect to `/setup`, and API requests answer
-   503 with the setup URL. When `RENDER_EXTERNAL_URL` or
-   `RAILWAY_PUBLIC_DOMAIN` identifies the host, the page names that
-   platform's settings tab wherever it tells the owner to find or fix a
-   variable.
-4. `POST /setup` checks `MCP_AUTH_TOKEN` first, then signs in through
-   Obsidian's account API (the same request `ob login` makes, two-factor
-   included).
-5. Before writing the token, a pre-flight checks for settings that would
-   crash the next boot:
-   - `VAULT_NAME` is matched against the account's vault list.
-   - For an end-to-end encrypted vault, `VAULT_PASSWORD` must be set, and
-     Obsidian must accept the key derived from it (the same `/vault/access`
-     check `ob sync-setup` makes).
-   - A definite answer blocks: missing name, no match, Obsidian rejecting
-     the key, or an encryption version the pinned Sync client does not
-     support. When the list or the key check cannot be reached, sign-in
-     proceeds and the boot chain reports any problem.
-6. The token is written where the Sync client reads it (directory 0700,
-   file 0600).
-7. The setup server exits. `svc-vault-mcp/finish` finds the token, writes
-   exit code 1 to `/run/s6-linux-init-container-results/exitcode`, and
-   halts. The restart policy boots the container again — a normal boot,
-   with the token on the volume. The exit code is 1 rather than 0 because
-   Railway's default policy ("On Failure") treats 0 as finished.
+Setup mode is the smallest server that can take a sign-in, because the page
+must be up seconds after a platform deploy, not after a vault download. Each
+piece of the boot has one job in it:
 
-`init-obsidian-login` tries `ob login` five times, with waits doubling
-from 5 s, so a short Obsidian outage does not end the login. The Sync
-client exits the same way for an outage and for a rejected token, so a
-rejected token gets the same five tries. When the last one fails:
+- **`init-check-auth`** publishes `SETUP_MODE=1`, so the later init steps
+  skip, `svc-obsidian-sync` holds its slot without running the Sync client,
+  and `svc-vault-mcp` runs `setup-server.ts` instead of `server.ts`.
+- **`setup-server.ts`** serves `/setup` and `/healthz` only, with no index,
+  watcher or OAuth, and points every other request at `/setup`.
+- **The sign-in** (`setup-routes.ts`) checks `MCP_AUTH_TOKEN` before
+  anything else, so only the owner can sign the server in to an Obsidian
+  account, then makes the same account API request `ob login` makes.
+- **`runVaultPreflight`** checks `VAULT_NAME` and `VAULT_PASSWORD` against
+  the account before the token is written, so the owner fixes a wrong value
+  from the page rather than from a crash-looping container's log. A check
+  that cannot reach Obsidian does not block the sign-in.
+- **`sync-token-store.ts`** writes the token where the Sync client reads
+  it, and the setup server exits.
+- **`svc-vault-mcp/finish`** halts the container, so the restart policy
+  runs a normal boot with the token on the volume. The exit code is 1,
+  because Railway's default policy treats 0 as finished and leaves the
+  container down.
 
-- A token from `OBSIDIAN_AUTH_TOKEN` stops the container: a sign-in on
-  `/setup` writes only the file, which the env var overrides.
-- A file-sourced token is kept: the script publishes `SETUP_MODE=1` and
-  `SETUP_REASON=login-failed`, and the sign-in page tells the owner their
-  saved login stopped working. A fresh sign-in overwrites the file, and
-  the next restart retries it.
+**When login keeps failing.** `init-obsidian-login` tries `ob login` five
+times over about 75 seconds, so a short Obsidian outage does not fail the
+boot. The Sync client exits the same way for an outage and for a rejected
+token, so the script retries both. After the fifth failure:
 
-Once a token exists, `/setup` on the full server answers a static "already
-set up" page. Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`,
-which always wins over the file.
+- **Token from `OBSIDIAN_AUTH_TOKEN`** — the script stops the container,
+  because a sign-in on `/setup` writes only the token file, which the env
+  var overrides.
+- **Token from the file** — the script keeps the file and publishes
+  `SETUP_MODE=1` and `SETUP_REASON=login-failed`, and the sign-in page
+  tells the owner their saved login stopped working. The owner signs in
+  again, which overwrites the file, or restarts the container to retry
+  the kept token.
+
+The full server answers `/setup` with a static "already set up" page.
+Switching accounts requires setting `OBSIDIAN_AUTH_TOKEN`, which always
+wins over the file.
 
 #### Single-volume layout
 
 Hosted container platforms (Railway, Render)
 allow one persistent volume per service, while the image's default
 layout spans three mounts. Setting `STORAGE_ROOT=<dir>` makes
-`init-derive-env` place everything under that one directory
-(`STORAGE_ROOT` and `VAULT_PATH` must not contain `*`, `?`, or `[` —
-rejected at startup because `find -path` treats them as wildcards):
+`init-derive-env` place everything under that one directory:
 
 - `$STORAGE_ROOT/vault` → `VAULT_PATH`
 - `$STORAGE_ROOT/data/index.db` → `INDEX_DB_PATH` (OAuth state and the search models live beside it)
-- `$STORAGE_ROOT/data/logs` → `LOG_DIR`
-- `$STORAGE_ROOT/config` → `XDG_CONFIG_HOME` — the
+- `$STORAGE_ROOT/data/logs` → `LOG_DIR`, where the server writes its daily log files
+- `$STORAGE_ROOT/config` → `XDG_CONFIG_HOME` (the
   [XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/)
-  variable for per-user config, `~/.config` when unset; obsidian-headless
-  keeps its Sync login and device registration under
-  `$XDG_CONFIG_HOME/obsidian-headless/`, and `init-setup-user` /
-  `init-first-sync` read the `.applied-ids` record and the Sync client's
-  own state there
+  variable for per-user config, `~/.config` when unset), where obsidian-headless
+  keeps its Sync login, device registration and sync state — the state the
+  init chain's guards read
 
-Derivation never overrides a variable that is already set to a non-empty
-value. `LOG_DIR=none` turns log files off; the sentinel exists because every
+`init-derive-env` refuses a `STORAGE_ROOT` or `VAULT_PATH` holding `*`, `?`
+or `[`, because the deletion-storm guard's `find -path` patterns would read
+them as wildcards. Derivation never overrides a variable that is already set
+to a non-empty value. `LOG_DIR=none` turns log files off; the sentinel exists because every
 deployment surface that defaults `LOG_DIR` on substitutes its default for an
 empty value, so "empty" cannot mean "off". Without `STORAGE_ROOT`, the layout
 is the three-mount one, and Compose and plain `docker run` deployments are
@@ -1385,9 +1254,7 @@ is set:
 - `RAILWAY_PUBLIC_DOMAIN` → `https://$RAILWAY_PUBLIC_DOMAIN`
 
 When none is present, `PUBLIC_URL` stays unset and the server's
-required-variable error fires as usual. The derivations live in one pure
-script, `print-derived-env`, which `init-derive-env` runs at boot and the unit
-tests run directly under `sh`.
+required-variable error fires as usual.
 
 #### Hosted platform templates
 
@@ -1403,58 +1270,44 @@ random, so the Sync device name cannot fall back to it.
 - the Railway template lives in Railway's Template Composer; its definition
   is recorded in `CONTRIBUTING.md` → Railway template
 
-A platform qualifies only if it starts the image's entrypoint as PID 1 —
-s6-overlay v3 refuses to run as a child of a platform-injected init
-(`s6-overlay-suexec: fatal: can only run as pid 1`). Both platforms above
-do; the probe is a deploy with no variables set, which must reach the
-container's init scripts rather than fail in s6. With no Sync token,
-`init-check-auth` selects setup mode.
-
-`cli/src/rules/__tests__/templates.test.ts` pins `render.yaml` to the published
-image, to the fixed values above (`PORT`, `STORAGE_ROOT`, `DEVICE_NAME`), to
-the image's own defaults for the optional settings it pre-fills
-(`MEMORY_ENABLED`, `EMBEDDING_ENABLED`, `READONLY_MODE`, `FILE_TOOLS_ENABLED`,
-`SYNC_MODE`, `CONFLICT_STRATEGY`, `SYNC_EXCLUDED_FOLDERS`, `SYNC_FILE_TYPES`), and to
-leaving the boot-derived variables unset.
+A platform qualifies only if it starts the image's entrypoint as PID 1, which
+s6-overlay v3 requires, and both platforms above do.
+[CONTRIBUTING.md → Adding a hosting platform](./CONTRIBUTING.md#adding-a-hosting-platform)
+gives the check.
 
 The local target (`:latest`) skips all of this — no s6, no sync; tini runs
 the MCP server as PID 1's only child.
 
 ### Docker runtime hardening
 
-The runtime image (`Dockerfile`) minimizes the attack surface:
+[SECURITY.md → Container hardening](./SECURITY.md#container-hardening) owns
+the list of the runtime image's measures and what each prevents. This
+document adds what belongs to the build and the host:
 
-| Measure                        | What it does                                                                                                                                                                                                                                         |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Multi-stage build              | Build deps (`python3`, `make`, `g++`) stay in the build stage — never enter the runtime image                                                                                                                                                        |
-| Digest-pinned base             | `node:24-trixie-slim@sha256:...` — reproducible builds, no tag-mutation supply-chain risk; trixie because better-sqlite3's linux-arm64 prebuild needs glibc >= 2.38                                                                                  |
-| Non-root processes             | Local target: `USER node` (UID 1000). Remote target: s6 `/init` is PID 1 as root, both services drop to `obsidian` (UID 1000, PUID/PGID-adjustable) via `s6-setuidgid`                                                                               |
-| PID 1 init                     | Local: `tini` forwards SIGTERM so SQLite WAL closes cleanly and reaps zombies. Remote: s6-overlay's `/init` does the same plus process supervision                                                                                                   |
-| Package-manager removal        | `npm`, `npx`, `corepack`, `yarn` stripped from both targets — reduces CVE surface. `obsidian-headless` is installed under `/opt/obsidian-headless` from a sha512-pinned lockfile (`npm ci`)                                                          |
-| Debian security fixes          | `apt-get upgrade` at build time covers the node-image rebuild window                                                                                                                                                                                 |
-| Log rotation (Compose)         | `max-size: 10m`, `max-file: 3` — prevents disk exhaustion                                                                                                                                                                                            |
-| Explicit proxy trust (Express) | `trust proxy` = `TRUST_PROXY_HOPS` (default 0 — direct exposure); the `Forwarded` header is honored only under a non-zero `TRUST_FORWARDED_HOPS` — injected forwarding headers can't spoof the client IP (OAuth rate-limit bucket key, request logs) |
-| `Object.freeze` on config      | Prevents accidental mutation of the loaded `VaultConfig` — defense against programming errors                                                                                                                                                        |
+- The `Dockerfile`'s header comment carries the build-time reasons (why
+  trixie, why Debian over Alpine, why the bindings run during the build).
+- The remote setups' Compose files and `docker run` commands rotate the
+  container log (`max-size: 10m`, `max-file: 3`) to prevent disk exhaustion.
+- The proxy-trust settings that give the rate limiters a client IP behind a
+  proxy are covered under **Rate limiting** in
+  [Auth](#auth-oauth-21--defense-in-depth).
 
 ### Durability
 
-Four layers cover different failure classes:
+Four layers protect the Lightsail VM, each against a different failure class:
 
-| Layer                                 | What it does                                                                                                                | Where                         |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| App-level `protect: true`             | Refuses `sst remove` and `sst dev` on the stage before any resource is touched                                              | `sst.config.ts` `app()`       |
-| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy or replace the Instance                                                            | `sst.config.ts` instance opts |
-| Resource-level `retainOnDelete: true` | If SST does decide to delete (`sst remove` once `protect` is cleared), orphan the AWS resource instead of destroying        | `sst.config.ts` instance opts |
-| Lightsail auto-snapshot (`addOn`)     | Daily disk image at 03:00 UTC, 7-day rolling retention. Captures the full boot disk including ad-hoc SSH-installed packages | `addOn` on the Instance       |
+- app-level Pulumi `protect: true`
+- resource-level Pulumi `protect: true`
+- resource-level `retainOnDelete: true`
+- Lightsail's daily auto-snapshot (`addOn`, 7-day rolling retention)
 
-The auto-snapshot is the only one that protects against AWS-side events
-(hardware failure, AZ outage) and against in-VM mistakes (fat-finger
-`rm -rf`, container compromise). The IaC seatbelts only protect against
-Pulumi-driven replacement and `sst remove`.
-
-Restore procedures, the intentional-replace flow (unprotect → deploy →
-re-protect, e.g. for a bundle upgrade), SST state reconciliation,
-and auth implications post-restore live in [`RECOVERY.md`](./RECOVERY.md).
+Only the snapshot covers AWS-side events (hardware
+failure, AZ outage) and in-VM mistakes (fat-finger `rm -rf`, container
+compromise); the IaC seatbelts cover only Pulumi-driven replacement and
+`sst remove`. The layer table, restore procedures, the intentional-replace
+flow (unprotect → deploy → re-protect, e.g. for a bundle upgrade), SST state
+reconciliation, and auth implications post-restore live in
+[`RECOVERY.md`](./RECOVERY.md).
 
 ### Data integrity
 
@@ -1467,28 +1320,30 @@ Docker hardening, and durability seatbelts above.
 - **Atomic writes** (`atomicWriteFile` in `vault-filesystem.ts`):
   write-to-temp-then-rename. The target is never truncated — the
   Obsidian Sync process sees either old content or new content, never a
-  0-byte or partial write. The temp file is `.<UUID>.tmp` in the note's
-  folder:
-  - hidden: Obsidian Sync and the file watcher skip dot-prefixed names,
-    so neither opens it;
-  - 41 bytes whatever the note's name, so a note named near the
+  0-byte or partial write. The temp file is `.<UUID>.tmp` beside the target:
+  - dot-prefixed, so Obsidian Sync and the file watcher skip it;
+  - 41 bytes whatever the target's name, so a note named near the
     filesystem's per-name limit still saves;
-  - on the note's filesystem, so the rename (or the hard link of an
+  - in the target's folder, so the rename (or the hard link of an
     exclusive create, below) stays atomic;
   - created with the target's permission bits, so an edit keeps a private
     file private and a script executable (the process umask still applies).
 
-  A `catch` in `atomicWriteFile` removes the temp file after a failure. A
-  `finally` in `atomicWriteFileExclusive` removes it after every call,
-  because after a link it is a second name for the note.
+  A failed save removes its temp file, and an exclusive create removes it
+  after every call, because after a link it is a second name for the note.
 
 - **Exclusive atomic creates** (`atomicWriteFileExclusive`): uses
   `link()` for POSIX no-clobber semantics — fails atomically with
   `EEXIST` if the target already exists, closing the TOCTOU race on
-  `vault_move_note`'s destination. On Windows-drive bind mounts, where
-  hard links aren't supported, it reserves the target with a `'wx'` create,
-  then renames the staged temp file over that empty placeholder.
-- **Per-file mutex** (`file-write-lock.ts`): three modes sharing one
+  `vault_move_note`'s destination and on a new file from `vault_write_file`.
+  Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
+  links, it reserves the target with a `'wx'` create, then renames the
+  staged temp file over that empty placeholder, so only a newly created
+  file can be seen empty, for an instant.
+- **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
+  requests with a 10-second force-exit fallback, so a write is never
+  interrupted mid-rename.
+- **Per-file mutex** (`utils/file-write-lock.ts`): three modes sharing one
   lock map. `withFileLock` (serializing) queues writes behind the
   previous write on the same path — used by memory-store where
   append/delete must read inside the lock. `withExclusiveFileLock`
@@ -1507,47 +1362,50 @@ Docker hardening, and durability seatbelts above.
   [Vault read/write](#vault-readwrite) gives the full rules and the
   repair path.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
-  `trash-sweeper.ts`): a delete under Obsidian's `system` (default) or
-  `local` trash setting moves the note or file into `.trash/` and never overwrites
-  an existing trash copy. The server records `system` moves with the
-  trashed file's identity, and its daily retention sweep deletes only
-  those recorded files once they pass `TRASH_RETENTION_DAYS`. Before
-  deleting, it checks that the file still sits inside `.trash/` and is
-  still the unchanged file it trashed, so a corrupted record, a symlink,
-  or an entry Obsidian later trashed under the same name is left alone.
-  - A name already taken in `.trash/` gets Obsidian's suffixes (`Plan 1.md`,
-    `Plan 2.md`, …); after `TRASH_NAME_SUFFIX_LIMIT` (100) numbered names the
-    delete fails.
-  - The setting is read from `.obsidian/app.json` on every delete
-    (`trash-config.ts`), except on a server running Obsidian Sync, where a
-    delete is always permanent and Sync's version history is the recovery
-    path. A missing file, or a missing or unknown `trashOption`, means
-    `system`; a file that exists but cannot be read or parsed refuses the
-    delete, because a `system` fallback could let the sweep remove a note
-    the user set to keep.
-- **Verify-then-preflight-then-commit move** (`note-mover.ts`): under the
-  lock, `moveNote` first scans notes and Canvas files for backlinks the
-  search index missed (closing a lag race). The scan skips a file it
-  cannot read, or a Canvas file whose JSON it cannot parse, with a
-  warning, so such a file aborts the move only when the index lists it as
-  a backlink. A note whose
-  properties block is not valid YAML is scanned for its body links. When
-  the scan finds new linking notes, the move releases the lock, adds them
-  to the lock set and scans again, up to `MAX_BACKLINK_VERIFY_RETRIES` (3)
-  retries; if new ones still appear, it aborts with nothing written. The
-  move then reads every affected file and computes every rewrite _before_
-  touching anything. If any read fails, no file is mutated. Destination is written first via exclusive create;
-  source is deleted last — a failure at any step leaves both copies rather
-  than losing content.
-- **Content-hash gating** (`search-index.ts`): SHA-256 per chunk. Only
-  changed content re-embeds on both incremental updates and full rebuilds.
-  Each chunk's hash is saved in the same transaction as its vector, so a
-  crash can never mark a chunk as embedded while its vector is missing; the
-  gating is a correctness guarantee, not just a performance one.
+  `trash-sweeper.ts`): what a delete does depends on whether the server
+  runs Obsidian Sync:
+  - **Without Obsidian Sync:** the delete follows Obsidian's trash setting,
+    read from `.obsidian/app.json` on every delete. Under `system` (the
+    default) or `local`, the note or file moves into `.trash/` and never
+    overwrites an existing trash copy. A settings file that exists but
+    cannot be read or parsed refuses the delete, because the user may have
+    chosen to keep trashed files.
+  - **With Obsidian Sync** (the `:remote` image): the delete skips
+    `.trash/`, which never syncs back, and is permanent once it has
+    uploaded; Sync's version history is the recovery path. A delete that
+    has not uploaded can return at the next start (the **Filtered-out file
+    queue** under [Container startup](#container-startup)) or, in
+    `mirror-remote`, on the next sync pass.
+  - **Retention sweep:** once a day the server deletes the files it trashed
+    under `system` more than `TRASH_RETENTION_DAYS` ago. It deletes a file
+    only while it is still the unchanged one the server trashed, so a file
+    Obsidian later trashed under the same name is left alone.
+- **Verify-then-preflight-then-commit move** (`note-mover.ts`): three rules
+  keep a move from losing content or links:
+  - **The backlink set is settled first.** Under the lock, `moveNote` scans
+    notes and Canvas files for backlinks the search index missed, because
+    the index can lag a recent write. New linking notes join the lock set
+    and the scan repeats; a set still growing after 3 retries
+    (`MAX_BACKLINK_VERIFY_RETRIES`) aborts the move with nothing written.
+    The scan reads what it can: a file it cannot read, or a Canvas whose
+    JSON does not parse, is skipped with a warning and aborts the move only
+    when the index lists it as a backlink, and a note whose properties block
+    is not valid YAML is scanned for its body links.
+  - **Nothing is written until everything is computed.** The move reads
+    every affected file and computes every rewrite first, so a failed read
+    mutates no file.
+  - **The source goes last.** The destination is written first by exclusive
+    create and the source deleted last, so a failure at any step leaves both
+    copies rather than losing content.
+- **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
+  saved in the same transaction as its vector, so a crash can never mark a
+  chunk as embedded while its vector is missing — the gating
+  [Indexing](#indexing) describes is a correctness guarantee, not just a
+  performance one.
 - **Symlink safety** (`filterValidSymlinks` in
   `utils/filter-valid-symlinks.ts`): broken symlinks and symlinks to
   non-file targets are filtered from directory listings before indexing
-  or tool output. Bounded concurrency (16).
+  or tool output.
 
 #### Path traversal + boundary enforcement
 
@@ -1567,11 +1425,12 @@ Docker hardening, and durability seatbelts above.
     path so `a/../.obsidian/x` is caught while `notes/./plan.md` passes.
   - The hidden-path predicate (`hasHiddenPathSegment` in
     `obsidian-markdown/vault-paths.ts`) is shared with the listing filter,
-    file watcher, and index rebuild — one definition of "hidden", every
-    layer ("one rule, every layer", like `assertPathHasExtension`).
+    file watcher, and index rebuild, so one definition of "hidden" holds in
+    every layer, as `assertPathHasExtension` does for extensions.
   - The internal `.obsidian/` config readers (`daily-notes.ts`,
-    `task-format-config.ts`, `trash-config.ts`) deliberately bypass this
-    guard via direct `readFile`.
+    `task-format-config.ts`, `trash-config.ts`) read fixed paths the server
+    composes itself, never a caller's path, so they call `readFile` directly
+    without this guard.
 - **`resolveStoredPath()`** (`vault-filesystem.ts`): the same checks with
   `\` kept as a character, for names read from the vault: listing stats,
   backlink scans and sources, a move's source in its listed spelling, folder
@@ -1628,19 +1487,23 @@ Docker hardening, and durability seatbelts above.
     compares: `./`, `//` and `/./` collapse, and no-break spaces become
     plain spaces, as Obsidian names folders. These spelling rules live in
     `obsidian-markdown/vault-paths.ts`.
-- **Memory file name rejection** (`memory-store.ts`):
-  `memoryFilePath()` rejects `/` and `\` in memory file names — a name
-  like `../../outside` cannot escape the memory directory — and hidden
-  names (memory paths are built via `join`, bypassing `resolveSafePath`'s
-  hidden-path guard). A name whose stored name is hidden gets the same
-  refusal (see Stored-entry checks).
+- **Memory file name rejection** (`memory-store.ts`): `memoryFilePath()`
+  builds paths via `join`, bypassing `resolveSafePath`'s hidden-path guard,
+  and rejects three kinds of name:
+  - one holding `/` or `\`, so `../../outside` cannot escape the memory
+    directory
+  - a hidden one; a name whose stored name is hidden gets the same refusal
+    (see Stored-entry checks)
+  - one ending in `.md` in any letter case, which the tools add themselves
 - **Protected paths** (`isProtectedPath()`, shared by delete and move)
   block deleting notes and files in, moving notes out of, and moving notes
   into the configured folders:
   - The folders are `PROTECTED_PATHS`, or by default `MEMORY_DIR` plus the
     daily notes folder (`DAILY_NOTES_FOLDER`, then
     `.obsidian/daily-notes.json`, then `Daily Notes`). A vault-root or blank
-    daily folder setting adds none.
+    daily folder setting adds none. Setting `PROTECTED_PATHS` replaces the
+    default set entirely, so `daily-notes.json` is not read and its refusal
+    cannot fire.
   - The canonical vault-relative path is compared against folder settings
     that are canonical as well (`vaultFolderName` for the environment
     settings, `normalizeFolderSetting` in `vault-paths.ts` for
@@ -1701,32 +1564,15 @@ Docker hardening, and durability seatbelts above.
   message (a filesystem failure or an invalid path argument) relative to
   the vault root, for `safeHandler()` and the prompts' fallback messages.
   Errors the server throws itself keep their text, since they can quote the
-  caller's input. The `tool_error`, `prompt_error` and
-  `pdf_page_render_failed` logs, and the logs of PDFs the search index or
-  file watcher cannot read, keep the message
-  and the cause of a wrapped error (`describeErrorForLog`).
-- **Memory file read failures** (`memory-store.ts`): a failed read of a
-  memory file is rethrown as "cannot read memory file …" with the
-  vault-relative path and no Node error code, so the tool boundary adds no
-  coded remedy. A read of a file name longer than the filesystem allows
-  surfaces under this message, not as `ENAMETOOLONG`.
+  caller's input.
 - **In-lock existence checks**: `deleteCanonicalPath` (behind `deleteNote` and
   `deleteAsset`) and `moveNote` check existence inside the lock, so a missing
   note or file returns the "not found" error the tools document instead of
   Node's ENOENT text.
-- **Graceful shutdown** (`server.ts`): SIGTERM handler drains in-flight
-  requests with a 10-second force-exit fallback, so a write is never
-  interrupted mid-rename.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
   JSON up to 5 MB only after the token check, so a request without a valid token is
   refused before its body is read. A malformed or oversized body gets its
   4xx and a one-line warning; other failures answer 500 and log their stack.
-- **Log size** (`src/logger.ts`): the logger caps every string it logs, so
-  no request value can bloat a line, and stops writing a day's file at
-  `LOG_MAX_DAILY_MB` until midnight.
-- **Log write failures** (`src/logger.ts`): if the log file or folder
-  cannot be written, read or pruned, file logging stops with one console
-  warning and the server keeps running.
 
 #### Memory layer safety
 
@@ -1753,8 +1599,6 @@ Docker hardening, and durability seatbelts above.
 - **Line-break rejection**: entry text, date, and section name all reject
   `\r` and `\n` — a multiline entry would corrupt the dated-bullet format
   and evade the duplicate guard.
-- **Serializing locks**: `withFileLock` (serializing mode) ensures
-  concurrent appends to the same memory file execute one at a time.
 - **Ambiguity guard on delete**: `deleteMemory` refuses to delete when
   more than one line matches — forces the caller to disambiguate rather
   than silently deleting the wrong entry.
@@ -1763,7 +1607,7 @@ Docker hardening, and durability seatbelts above.
 
 **Local-only** is free — Docker on your machine, vault bind-mounted. No VPS, no Sync subscription.
 
-**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo). The server runs on modest hardware — a 2 GiB instance handles full semantic search for a typical vault (~1,000 notes); 4 GiB adds headroom for concurrent ONNX inference and larger vaults. Skip semantic search entirely (`EMBEDDING_ENABLED=false`) and even smaller instances work — the keyword-only footprint is under 200 MiB without a running PDF text child. PDF extraction adds a child process with [separate allocation limits](#files). Embeddings are generated locally by in-process ONNX models (~59 MB total) — no external API, no per-query cost.
+**Remote** adds a VPS (the reference deployment uses Lightsail) and [Obsidian Sync](https://obsidian.md/sync) ($4 USD/mo); the [remote guide's Prerequisites](./deploy/remote/README.md#prerequisites) size the instance. The keyword-only footprint (`EMBEDDING_ENABLED=false`) is under 200 MiB without a running PDF text child, and PDF extraction adds a child process with [separate allocation limits](#files).
 
 | Component          | Cost                                               |
 | ------------------ | -------------------------------------------------- |
@@ -1771,35 +1615,33 @@ Docker hardening, and durability seatbelts above.
 | Auto-snapshots     | ~$0.50–1.50/mo (used disk × $0.05/GB-month)        |
 | API Gateway        | <$1/mo                                             |
 | Obsidian Sync      | $4 USD/mo                                          |
-| **Total**          | **~$17–29/mo**                                     |
+| **Total**          | **~$17–30/mo**                                     |
 
 Any VPS with comparable specs works — the table above prices the Lightsail reference deployment.
 
 ## Key Decisions
 
-| Decision                                    | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lightsail over ECS                          | $12–24 vs ~$50+. Single-user server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| API Gateway over Caddy                      | Free HTTPS URL without a custom domain, SST native, and per-route auth (OAuth endpoints and `/healthz` pass through, a Lambda authorizer validates every other route). Tradeoff: 10-minute idle timeout on HTTP connections can cause `Connection closed` on first call after idle.                                                                                                                                                                                                                                                                                                               |
-| Obsidian Sync over git-based sync           | Bidirectional real-time sync to all devices, automatic conflict resolution, no manual push/pull. Tradeoff: dependency on Obsidian's proprietary cloud service.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Single image over a separate sync container | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work). The `local` target runs the MCP server under tini and starts the managed PDF text child when needed.                                                                                                           |
-| OAuth 2.1 + static token                    | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                  |
-| Custom JWT over JWT libraries               | Small HS256 implementation vs 200KB+ library bundle. Lambda authorizer stays tiny. Constant-time comparison prevents timing attacks. Acceptable for a single-algorithm use case.                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| JWT over opaque tokens                      | Verifiable at Lambda edge without shared state. HS256 with MCP_AUTH_TOKEN.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 60-day sliding refresh                      | Active clients never re-auth; leaked tokens bounded. Standard OAuth practice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Auto-snapshot (`addOn`)                     | Native Lightsail primitive over hand-rolled cron + S3. Daily, 7-day retention, captures full boot disk including SSH-installed state.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Pulumi `protect` + `retainOnDelete`         | IaC seatbelt over `replaceOnChanges` gymnastics. Intentional replaces require explicit unprotect — the friction is the feature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Debian slim over Alpine                     | `onnxruntime-node` (bundled by `@huggingface/transformers` for local embeddings) requires glibc. Alpine uses musl — no musl build exists. Hard architectural constraint, not a preference.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| SQLite FTS5                                 | The [personal-scale, zero-services](#design-constraints) constraint applied to search — embedded in-process, no search service to run.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| sqlite-vec over pgvector/Pinecone           | Vectors live alongside FTS5 in the same SQLite database — loaded as an extension into the same connection (`sqliteVec.load(db)`), not a separate datastore or service. No network hop, no second process, no API key. Keeps vector search inside the [personal-scale, zero-services](#design-constraints) constraint.                                                                                                                                                                                                                                                                             |
-| chokidar                                    | Node-native, same process as SQLite. Embedding hook for vector index updates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Streamable HTTP                             | Current MCP spec (2025-11-25). SSE is deprecated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 405 on `GET /mcp` (no standalone stream)    | The server never sends server-initiated messages, so the optional GET-opened SSE stream would only ever sit idle until an upstream proxy timeout kills it — surfacing as gateway 5xx noise in monitoring. The Streamable HTTP spec explicitly allows servers that don't offer the stream to reject the GET with 405 (`Allow: POST, DELETE`). Clients fall back cleanly; POST responses still stream per request.                                                                                                                                                                                  |
-| GHCR over ECR                               | GITHUB_TOKEN auth, no AWS IAM for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes; `link()` no-clobber (`atomicWriteFileExclusive`) closes the TOCTOU race on moves. Per-file mutex prevents conflicting operations: fail-fast for intent-based writes (patch/replace), serializing for read-inside-lock writes (memory append). Multi-file locking (`withExclusiveMultiFileLock`) covers moves, which must read and write the moved note plus every backlink source as one unit. (→ [Data Integrity](#data-integrity))                                         |
-| Factory over class                          | Functional style. Closure holds db ref, no `this`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `type` over `interface`                     | Uniform syntax — `type` handles unions, intersections, tuples, mapped types, and object shapes; `interface` only handles objects, so you'd need both anyway. No accidental declaration merging (interfaces with the same name silently merge — a library augmentation feature that's a footgun in application code). Negligible performance difference in practice.                                                                                                                                                                                                                               |
-| Hybrid search over LightRAG                 | 30% of natural-language queries fail on FTS-only (vocabulary mismatch), while vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |
-| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, ~8ms added latency. Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                     |
-| Position-aware blending over full reranker  | RRF alone bridged vocabulary gaps but missed intent-heavy queries; a pure reranker sort fixed those but over-prioritized topical relevance, demoting structurally correct results — both scored 8/9. Blending the two scores with position-dependent weights (top retrieval hits protected, lower ranks reranker-led — weights in [Hybrid Search](#hybrid-search)) was the only approach that scored 9/9 with 0 regressions, at ~200ms added latency. Opt-out via `RERANK_MODE=none`.                                                                                                             |
+| Decision                                    | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lightsail over ECS                          | $12–24 vs ~$50+. Single-user server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| API Gateway over Caddy                      | Free HTTPS URL without a custom domain, SST native, and per-route auth (OAuth endpoints and `/healthz` pass through, a Lambda authorizer validates every other route). Tradeoff: the gateway closes a client's keep-alive connection after 10 idle minutes, so a client's first call after a long idle can fail with `Connection closed` before it reconnects.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Obsidian Sync over git-based sync           | Bidirectional real-time sync to all devices, automatic conflict resolution, no manual push/pull. Tradeoff: dependency on Obsidian's proprietary cloud service.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Single image over a separate sync container | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work).                                                                                                                                                                                                                                                                                                                                                                                                           |
+| OAuth 2.1 + static token                    | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Custom JWT over JWT libraries               | Small HS256 implementation vs 200KB+ library bundle. Lambda authorizer stays tiny. Constant-time comparison prevents timing attacks. Acceptable for a single-algorithm use case.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| JWT over opaque tokens                      | Verifiable at Lambda edge without shared state. HS256 with MCP_AUTH_TOKEN.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 60-day sliding refresh                      | Active clients never re-auth; leaked tokens bounded. Standard OAuth practice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Auto-snapshot (`addOn`)                     | Native Lightsail primitive over hand-rolled cron + S3. Daily, 7-day retention, captures full boot disk including SSH-installed state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Pulumi `protect` + `retainOnDelete`         | IaC seatbelt over `replaceOnChanges` gymnastics. Intentional replaces require explicit unprotect — the friction is the feature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Debian slim over Alpine                     | `onnxruntime-node` (bundled by `@huggingface/transformers` for local embeddings) requires glibc. Alpine uses musl — no musl build exists. Hard architectural constraint, not a preference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| SQLite FTS5                                 | The [personal-scale, zero-services](#design-constraints) constraint applied to search — embedded in-process, no search service to run.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| sqlite-vec over pgvector/Pinecone           | Vectors live alongside FTS5 in the same SQLite database — loaded as an extension into the same connection (`sqliteVec.load(db)`), not a separate datastore or service. No network hop, no second process, no API key. Keeps vector search inside the [personal-scale, zero-services](#design-constraints) constraint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| chokidar                                    | Node-native, same process as SQLite. Embedding hook for vector index updates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Streamable HTTP                             | Current MCP spec (2025-11-25). SSE is deprecated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 405 on `GET /mcp` (no standalone stream)    | The server never sends server-initiated messages, so the optional GET-opened SSE stream would only ever sit idle until an upstream proxy timeout kills it — surfacing as gateway 5xx noise in monitoring. The Streamable HTTP spec explicitly allows servers that don't offer the stream to reject the GET with 405 (`Allow: POST, DELETE`). Clients fall back cleanly; POST responses still stream per request.                                                                                                                                                                                                                                                                                                                                                                             |
+| GHCR over ECR                               | GITHUB_TOKEN auth, no AWS IAM for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes, `link()` no-clobber closes the TOCTOU race on moves, and a per-file mutex prevents conflicting operations — fail-fast for intent-based writes, serializing for read-inside-lock writes, all-or-nothing multi-file locking for moves. (→ [Data Integrity](#data-integrity))                                                                                                                                                                                                                                                                                                                                                                                              |
+| Hybrid search over LightRAG                 | FTS-only misses natural-language queries whose words differ from the vault's: on a real vault, 6 of 20 such queries returned nothing with keywords alone and 3 more only tangential results, and those nine are the vocabulary-mismatch evaluation the rows below score. Vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |
+| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, with ~8ms added latency for the query embedding. Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                                                                                                                                                                                   |
+| Position-aware blending over full reranker  | RRF alone bridged vocabulary gaps but missed intent-heavy queries; a pure reranker sort fixed those but over-prioritized topical relevance, demoting structurally correct results — both scored 8/9. Blending the two scores with position-dependent weights (top retrieval hits protected, lower ranks reranker-led — weights in [Hybrid Search](#hybrid-search)) was the only approach that scored 9/9 with 0 regressions, at ~200ms added latency. Opt-out via `RERANK_MODE=none`.                                                                                                                                                                                                                                                                                                        |
