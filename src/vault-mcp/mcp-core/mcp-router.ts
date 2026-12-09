@@ -416,7 +416,7 @@ export const createMcpRouter = ({
     if (!transport.sessionId) {
       // The transport rejected the initialize request before generating a
       // session id (e.g. missing Accept header → 406) — no session exists,
-      // so don't log "session created" with a hardcoded 200.
+      // so don't log "session created".
       logger.warn("mcp_response", {
         clientIp,
         status: res.statusCode,
@@ -427,7 +427,7 @@ export const createMcpRouter = ({
     logger.info("mcp_response", {
       sessionId: transport.sessionId,
       clientIp,
-      status: 200,
+      status: res.statusCode,
       outcome: "session created",
     })
   })

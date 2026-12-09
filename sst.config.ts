@@ -412,7 +412,7 @@ export default $config({
         }
       : {}
 
-    const integrationParameters: sst.aws.ApiGatewayV2RouteArgs["transform"] = {
+    const routeTransform: sst.aws.ApiGatewayV2RouteArgs["transform"] = {
       integration: {
         requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },
       },
@@ -426,14 +426,14 @@ export default $config({
     // catch-alls below regardless of declaration order.
     for (const path of ["/authorize", "/token", "/register", "/revoke", "/healthz"]) {
       api.routeUrl(`ANY ${path}`, target(path), {
-        transform: integrationParameters,
+        transform: routeTransform,
       })
     }
     api.routeUrl("ANY /.well-known/{proxy+}", target("/.well-known/{proxy}"), {
-      transform: integrationParameters,
+      transform: routeTransform,
     })
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
-      transform: integrationParameters,
+      transform: routeTransform,
     })
 
     // ── Protected routes — Lambda authorizer ─────────────────────
@@ -441,11 +441,11 @@ export default $config({
     // the bare root "/". You need both routes.
     api.routeUrl("ANY /{proxy+}", target("/{proxy}"), {
       auth: { lambda: authorizer.id },
-      transform: integrationParameters,
+      transform: routeTransform,
     })
     api.routeUrl("ANY /", target(""), {
       auth: { lambda: authorizer.id },
-      transform: integrationParameters,
+      transform: routeTransform,
     })
 
     // Deliberately NOT outputs: the Lightsail IP and the custom domain's

@@ -775,10 +775,19 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       ])
     })
 
-    it("logs the 'session created' response", async () => {
-      const { sessionId } = await setupInitializedSession({
-        config: TRUSTED_PROXY_CONFIG,
+    it("logs the 'session created' response with the status the transport sent", async () => {
+      const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+      // The SDK answers a successful initialize with 200; the default mock's
+      // 202 stands for the other requests it routes.
+      useCustomTransportOnce(harness, (transport) => {
+        transport.handleRequest.mockImplementation(
+          async (_req: express.Request, res: express.Response) => {
+            await initializeLikeSdk(transport)
+            res.status(200).json({ ok: true, handled: "transport-mock" })
+          },
+        )
       })
+      const { sessionId } = await createSession(harness)
       expect(mockedLogger.info).toHaveBeenCalledWith("mcp_response", {
         sessionId,
         clientIp: FORWARDED_IP,

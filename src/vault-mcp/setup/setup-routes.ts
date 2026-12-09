@@ -48,6 +48,8 @@ type SetupRoutesOptions = {
 /** How long a sign-in that is waiting for its 2FA code stays valid. */
 const PENDING_SIGN_IN_TTL_MINUTES = 5
 
+type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
+
 type PendingSignIn = {
   email: string
   password: string
@@ -190,11 +192,8 @@ export const createSetupRoutes = ({
     }
   }
 
-  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
-   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
-   *  boot cannot derive it either. Only a check that cannot reach Obsidian
-   *  is advisory, like the listing. */
-  const checkVaultKey = async (
+  /** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. */
+  const checkDerivableVaultKey = async (
     {
       token,
       password,
@@ -203,25 +202,11 @@ export const createSetupRoutes = ({
     }: {
       token: string
       password: string
-      key: VaultKeyStatus
+      key: DerivableVaultKey
       encryptedVaultName: string
     },
     requestLogger: Logger,
   ): Promise<PreflightProblem | undefined> => {
-    if (key.kind === "unsupported-version") {
-      return {
-        kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
-        encryptionVersion: key.encryptionVersion,
-      }
-    }
-    if (key.kind === "incomplete-listing") {
-      return {
-        kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
-        encryptionVersion: undefined,
-      }
-    }
     const keyMaterial = key.material
     const keyHash = await deriveVaultKeyHash({
       password,
@@ -248,6 +233,42 @@ export const createSetupRoutes = ({
         reason: describeApiFailure(error),
       })
       return undefined
+    }
+  }
+
+  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
+   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
+   *  boot cannot derive it either. Only a check that cannot reach Obsidian
+   *  is advisory, like the listing. */
+  const checkVaultKey = async (
+    {
+      token,
+      password,
+      key,
+      encryptedVaultName,
+    }: {
+      token: string
+      password: string
+      key: VaultKeyStatus
+      encryptedVaultName: string
+    },
+    requestLogger: Logger,
+  ): Promise<PreflightProblem | undefined> => {
+    switch (key.kind) {
+      case "unsupported-version":
+        return {
+          kind: "vault-key-underivable",
+          vaultName: encryptedVaultName,
+          encryptionVersion: key.encryptionVersion,
+        }
+      case "incomplete-listing":
+        return {
+          kind: "vault-key-underivable",
+          vaultName: encryptedVaultName,
+          encryptionVersion: undefined,
+        }
+      case "derivable":
+        return checkDerivableVaultKey({ token, password, key, encryptedVaultName }, requestLogger)
     }
   }
 
