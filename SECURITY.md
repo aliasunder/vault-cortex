@@ -232,13 +232,11 @@ The server, and the `:remote` image's setup mode, set these headers:
   keep is refused, so no write silently drops a block's properties.
   `vault_update_properties` with `replace: true` discards the old block by
   design, its comments included
-- Letter-case guard: a Mac or Windows device holds two names that differ
-  only in letter case as one file, so Obsidian Sync could replace or delete a
-  note on every device. A note, file, memory file or folder whose name
-  differs from an existing one only in letter case is refused. A rename that
-  changes only letter case moves the entry through `.trash/` and gives it the
-  new name after the Sync client has recorded that the old name left (a
-  5-second pause on the local image)
+- Letter-case guard: creating a second letter-case spelling of a note, file,
+  memory file or folder name is refused, since Obsidian Sync can replace or
+  delete one of the two on every device. A case-only rename passes through
+  `.trash/` and takes the new name once the Sync client has dropped the old
+  one from its record
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so in two-way sync memory bootstrap
   can never race an incoming sync (`pull-only` and `mirror-remote` never

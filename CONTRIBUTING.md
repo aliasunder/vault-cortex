@@ -528,14 +528,13 @@ regression and re-verify each contract against the new source before merging:
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
 - A rename that changes only letter case (`letter-case-renamer.ts`) waits for
   that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
-  runs the rename against the engine, which covers the first of four behaviours
-  the rename relies on; re-check the other three by hand:
-  1. A sync pass pushes its deletions before its new files.
-  2. The engine removes a file's row and its own in-memory entry for the file
+  runs the rename against the engine. It does not cover these three, so
+  re-check them by hand:
+  1. The engine removes a file's row and its own in-memory entry for the file
      in one step.
-  3. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
+  2. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
      replaced by plain spaces.
-  4. The database is in WAL mode, so the server can read it during a write.
+  3. The database is in WAL mode, so the server can read it during a write.
 - `init-first-sync` queues every file the engine knows about but this
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
