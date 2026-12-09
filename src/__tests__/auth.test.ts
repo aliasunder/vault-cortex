@@ -9,6 +9,11 @@ import {
   tokenBindingForServer,
   type ClientIpResolver,
 } from "../auth.js"
+import {
+  TIMING_FLOOR_MS,
+  assertLinearGrowth,
+  measureCpuMedians,
+} from "../vault-mcp/obsidian-markdown/__tests__/helpers/linear-timing.js"
 
 /** A quadratic scan of a run this long takes minutes; a linear one takes
  *  milliseconds. */
@@ -362,6 +367,30 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
     it("falls back to req.ip when the for= node's port is not a port", () => {
       const request = requestWith({ forwarded: 'for="192.0.2.60:abc"' }, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    // A trim anchored at the value's end rescans every inner run of spaces,
+    // which takes quadratic time.
+    it("reads a trusted element with a long run of spaces in linear time", () => {
+      const resolve = createClientIpResolver({
+        trustForwardedHops: 1,
+        trustCdnClientIpHeader: false,
+      })
+      const sizes = [10_000, 20_000, 40_000]
+      const medians = measureCpuMedians({
+        sizes,
+        prepareRun: (size) => {
+          const request = requestWith(
+            { forwarded: `ext="a${" ".repeat(size)}b";for=192.0.2.60` },
+            "10.0.0.1",
+          )
+          return () => {
+            expect(resolve(request)).toBe("192.0.2.60")
+          }
+        },
+      })
+
+      assertLinearGrowth({ label: "Forwarded space run", sizes, medians, floorMs: TIMING_FLOOR_MS })
     })
 
     // RFC 7239 §4 allows each parameter once per element.

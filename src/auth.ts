@@ -64,15 +64,26 @@ export const parseBearer = (header: string | undefined): string | null => {
 }
 
 /**
- * Spaces and tabs at either end of a parameter name or value: the optional
- * whitespace of RFC 9110 §5.6.3. Other whitespace, such as a no-break space,
- * stays part of the text, so a no-break space before `for` makes another
- * parameter's name.
+ * Whether a character is the optional whitespace of RFC 9110 §5.6.3: a space
+ * or a tab. Other whitespace, such as a no-break space, is text, so a
+ * no-break space before `for` makes another parameter's name.
  */
-const SURROUNDING_OPTIONAL_WHITESPACE = /^[ \t]+|[ \t]+$/g
+const isOptionalWhitespace = (character: string): boolean => character === " " || character === "\t"
 
-const trimOptionalWhitespace = (text: string): string =>
-  text.replace(SURROUNDING_OPTIONAL_WHITESPACE, "")
+/**
+ * The text without the optional whitespace at either end, found in one pass
+ * from each end. A regex anchored at the end would rescan every run of
+ * spaces inside the text, which takes quadratic time on a long run.
+ */
+const trimOptionalWhitespace = (text: string): string => {
+  // Bounds moved inward past the whitespace at each end.
+  let start = 0
+  let end = text.length
+
+  while (start < end && isOptionalWhitespace(text.charAt(start))) start++
+  while (end > start && isOptionalWhitespace(text.charAt(end - 1))) end--
+  return text.slice(start, end)
+}
 
 const elementHasText = (parameters: ReadonlyArray<string>): boolean => {
   return parameters.some((parameter) => trimOptionalWhitespace(parameter) !== "")
@@ -102,16 +113,17 @@ const isEscapedQuote = (text: string, quoteIndex: number): boolean => {
  *   quoted-string, because no element boundary can then be trusted.
  */
 const trailingForwardedElements = (forwarded: string, count: number): string[][] | undefined => {
-  const elements: string[][] = []
+  // Collected right to left, then reversed once at the end.
+  const elementsFromRight: string[][] = []
   // Scanner state carried leftward from one character to the next: the
-  // parameters read so far of the current element, where the parameter being
-  // read ends, and whether the scan is inside a quoted-string.
-  let parameters: string[] = []
+  // parameters read so far of the current element, right to left; where the
+  // parameter being read ends; and whether the scan is inside a quoted-string.
+  let parametersFromRight: string[] = []
   let parameterEnd = forwarded.length
   let insideQuotes = false
   let index = forwarded.length - 1
 
-  while (index >= 0 && elements.length < count) {
+  while (index >= 0 && elementsFromRight.length < count) {
     const character = forwarded.charAt(index)
     const isBoundary = !insideQuotes && (character === "," || character === ";")
 
@@ -119,22 +131,23 @@ const trailingForwardedElements = (forwarded: string, count: number): string[][]
       insideQuotes = !insideQuotes
     }
     if (isBoundary) {
-      parameters.unshift(forwarded.slice(index + 1, parameterEnd))
+      parametersFromRight.push(forwarded.slice(index + 1, parameterEnd))
       parameterEnd = index
     }
     if (isBoundary && character === ",") {
-      if (elementHasText(parameters)) elements.unshift(parameters)
-      parameters = []
+      if (elementHasText(parametersFromRight))
+        elementsFromRight.push(parametersFromRight.toReversed())
+      parametersFromRight = []
     }
     index--
   }
 
-  if (elements.length === count) return elements
+  if (elementsFromRight.length === count) return elementsFromRight.toReversed()
   if (insideQuotes) return undefined
 
-  parameters.unshift(forwarded.slice(0, parameterEnd))
-  if (elementHasText(parameters)) elements.unshift(parameters)
-  return elements
+  parametersFromRight.push(forwarded.slice(0, parameterEnd))
+  if (elementHasText(parametersFromRight)) elementsFromRight.push(parametersFromRight.toReversed())
+  return elementsFromRight.toReversed()
 }
 
 /** A backslash and the character it escapes inside a quoted-string (RFC 9110 §5.6.4). */
