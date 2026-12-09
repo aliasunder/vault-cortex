@@ -25,7 +25,7 @@ const readLegacyHeadings = (
     throw new Error("heading boundary oracle anchor missing")
   const legacyPass = `return collectedHeadings.map((heading, index) => {
     const nextSameOrHigher = collectedHeadings.slice(index + 1).find(next => next.level <= heading.level);
-    return { ...heading, bodyEndLine: nextSameOrHigher?.startLine ?? Math.max(heading.bodyStartLine, trailingCommentBlockStart) };
+    return { ...heading, bodyEndLine: nextSameOrHigher?.startLine ?? Math.max(heading.bodyStartLine, lastSectionEnd) };
   });`
   const legacySource = source.slice(0, boundaryStart) + legacyPass + source.slice(boundaryEnd)
   const closingSource = legacySource.replace(

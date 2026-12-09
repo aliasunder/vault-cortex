@@ -129,6 +129,11 @@ describe("parseLeadingCallout", () => {
     expect(parseLeadingCallout(lines)).toBeNull()
   })
 
+  it("does not swallow a comment line followed by === as setext H1", () => {
+    const lines = ["%% private %%", "===", "> [!info] Scope", "> body"]
+    expect(parseLeadingCallout(lines)).toBeNull()
+  })
+
   it("does not swallow a thematic break followed by === as setext H1", () => {
     // The break comes first, so the callout is not the note's first content
     const lines = ["***", "===", "> [!info] Scope", "> body"]

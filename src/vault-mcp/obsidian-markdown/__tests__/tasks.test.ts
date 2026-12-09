@@ -7,6 +7,7 @@ import {
   type StatusClassification,
   type TaskFormatConfig,
 } from "../tasks.js"
+import commentVectors from "./fixtures/obsidian-comment-vectors.json" with { type: "json" }
 
 /** Written as a code point so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)
@@ -1043,6 +1044,21 @@ describe("tasks.extractTasks", () => {
       expect(extracted).toEqual([
         task({ line: 1, description: "Card with 100%% off" }),
         task({ line: 2, description: "Another card" }),
+      ])
+    })
+
+    it.each(commentVectors)("finds the tasks Obsidian finds: $label", ({ input, taskLines }) => {
+      const extracted = tasks.extractTasks(input)
+
+      expect(extracted.map((extractedTask) => extractedTask.line)).toEqual(taskLines)
+    })
+
+    it("keeps an inline comment in the task's description", () => {
+      const extracted = tasks.extractTasks("- [ ] Fix the export %%ask Sam%%\n- [ ] Next\n")
+
+      expect(extracted).toEqual([
+        task({ line: 1, description: "Fix the export %%ask Sam%%" }),
+        task({ line: 2, description: "Next" }),
       ])
     })
 

@@ -283,6 +283,35 @@ describe("parseMemoryEntries", () => {
     ])
   })
 
+  it("reads an entry that ends in an inline comment, and the section below it", () => {
+    const lines = [
+      "## First",
+      "- **2026-07-07**: Entry %%private%%",
+      "## Second",
+      "- **2026-06-06**: Entry in the next section.",
+    ]
+    expect(parseMemoryEntries(lines)).toEqual([
+      {
+        section: "First",
+        date: "2026-07-07",
+        text: "- **2026-07-07**: Entry %%private%%",
+        entryIndex: 0,
+        sectionStartLine: 0,
+        startLine: 1,
+        endLine: 2,
+      },
+      {
+        section: "Second",
+        date: "2026-06-06",
+        text: "- **2026-06-06**: Entry in the next section.",
+        entryIndex: 1,
+        sectionStartLine: 2,
+        startLine: 3,
+        endLine: 4,
+      },
+    ])
+  })
+
   it("opens no comment from a %% marker inside a fenced code block", () => {
     // A comment opened by the fenced %% would hide the second entry
     const lines = [

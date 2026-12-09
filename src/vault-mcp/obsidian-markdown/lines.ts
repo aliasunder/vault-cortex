@@ -2,9 +2,12 @@
  *  grammar (links.ts), the heading/section parser (headings.ts), and — via
  *  splitIntoLines — the note-editing layer that turns raw note content into lines.
  *
- *  Two per-line state machines live here — advanceFence (CommonMark §4.5 fenced-code)
- *  and advanceComment (Obsidian `%% %%` comments) — so every consumer threads the
- *  same logic and they can never disagree about where code or comments begin.
+ *  Two per-line state machines live here, so the consumers of one can never
+ *  disagree about which lines it hides:
+ *  - advanceLineState (fences plus Obsidian `%% %%` comments) for headings, tasks
+ *    and memory entries. findLineKinds runs it over a whole body.
+ *  - advanceFence (CommonMark §4.5 fenced code) alone for links, because Obsidian
+ *    stores the links inside comments.
  *
  *  pageTextByLines is the shared line-paging primitive used by both vault_read_note
  *  and vault_read_file to deliver text in 1-based line windows, and
@@ -30,8 +33,9 @@ export const splitIntoLines = (content: string): string[] => {
 
 // ── Line paging ────────────────────────────────────────────────
 
-/** The 1-based line window a paged text read covered, plus the rendition's
- *  total line count so the caller can tell a final page from a mid-file one. */
+/** The 1-based line window a paged text read covered, plus the total line count
+ *  of the rendition (the text being paged, such as a note or a canvas converted
+ *  to markdown) so the caller can tell a final page from a mid-file one. */
 export type LineWindow = Readonly<{
   startLine: number
   endLine: number
@@ -65,8 +69,7 @@ export const pageTextByLines = (params: {
   // wc -l semantics: a rendition ending in a line break (an LF, or a CR that
   // closes it) splits into a trailing "" that isn't a line of content — drop
   // exactly that one element.
-  const hasTrailingNewlineArtifact =
-    splitLines.length > 0 && splitLines[splitLines.length - 1] === ""
+  const hasTrailingNewlineArtifact = splitLines.at(-1) === ""
   const contentLines = hasTrailingNewlineArtifact ? splitLines.slice(0, -1) : splitLines
   const totalLines = contentLines.length
 
@@ -198,6 +201,18 @@ export const collapseEmptyLineRunsAtEdits = (params: {
   return lines.filter((_, index) => !droppedIndexes.has(index))
 }
 
+// ── Thematic breaks ─────────────────────────────────────────────
+
+/** Matches a thematic break's marks once the spaces and tabs between them are
+ *  removed: three or more of one character from `-`, `*` and `_`. */
+const THEMATIC_BREAK_MARKS = /^(?:-{3,}|\*{3,}|_{3,})$/
+
+/** Whether a line is a thematic break per CommonMark §4.1: `***`, `---` or
+ *  `_ _ _`, indented by at most three spaces. */
+export const isThematicBreak = (line: string): boolean => {
+  return /^ {0,3}[-*_]/.test(line) && THEMATIC_BREAK_MARKS.test(line.replace(/[ \t]/g, ""))
+}
+
 // ── Blockquote prefix stripping ─────────────────────────────────
 
 /** Matches one blockquote marker: up to 3 spaces indent + `>` + optional
@@ -206,13 +221,17 @@ const BLOCKQUOTE_MARKER = /^ {0,3}>[ \t]?/
 
 /** Counts the blockquote nesting depth of a line and returns the content
  *  after all markers are stripped, so fence matching runs on the inner
- *  content — a `> \`\`\`` line has depth 1 and inner content `\`\`\``. */
-const stripBlockquotePrefix = (line: string): { depth: number; innerContent: string } => {
+ *  content — a `> \`\`\`` line has depth 1 and inner content `\`\`\``.
+ *  With `maxDepth`, markers past that many stay in the content. */
+const stripBlockquotePrefix = (
+  line: string,
+  maxDepth = Infinity,
+): { depth: number; innerContent: string } => {
   // Iterative prefix stripping — depth and remaining track the cursor across
   // successive `> ` markers.
   let depth = 0
   let remaining = line
-  for (;;) {
+  while (depth < maxDepth) {
     const match = BLOCKQUOTE_MARKER.exec(remaining)
 
     if (match === null) break
@@ -225,9 +244,10 @@ const stripBlockquotePrefix = (line: string): { depth: number; innerContent: str
 // ── Fenced-code state machine ───────────────────────────────────
 
 /** Matches fenced code block openers: 0-3 spaces indent + 3+ backticks or tildes
- *  (CommonMark §4.5). Applied to the inner content after blockquote markers are
- *  stripped. */
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
+ *  (CommonMark §4.5). No backtick may follow on a backtick fence's line, because
+ *  ```` ```npm install``` ```` on one line is inline code. Applied to the inner
+ *  content after blockquote markers are stripped. */
+const FENCE_OPEN = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/
 
 /** The currently-open fence: its delimiter run (e.g. "```") plus the blockquote
  *  depth it opened at, or null when not inside a fenced code block. A fence
@@ -235,7 +255,7 @@ const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
  *  closes it implicitly (the container ended per CommonMark §5.1). */
 export type OpenFence = { delimiter: string; quoteDepth: number } | null
 
-export type FenceResult = {
+type FenceResult = {
   openFence: OpenFence
   isFenceDelimiter: boolean
   /** Whether this line is inside a fenced code block, its opening and closing
@@ -279,10 +299,10 @@ const tryOpenFence = (innerContent: string, quoteDepth: number): FenceResult | n
 export const advanceFence = (line: string, openFence: OpenFence): FenceResult => {
   const { depth: lineQuoteDepth, innerContent } = stripBlockquotePrefix(line)
 
-  // Fence implicitly closed — this line's blockquote depth is below the fence's,
-  // so the container that held the fence has ended. The line itself is NOT code;
-  // check whether it opens a new fence at its own depth.
-  if (openFence !== null && lineQuoteDepth < openFence.quoteDepth) {
+  // No fence is open, or this line's blockquote depth is below the fence's, so
+  // the container that held the fence has ended and closed it. The line is code
+  // only when it opens a new fence at its own depth.
+  if (openFence === null || lineQuoteDepth < openFence.quoteDepth) {
     return (
       tryOpenFence(innerContent, lineQuoteDepth) ?? {
         openFence: null,
@@ -293,29 +313,14 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 
   // Deeper depth — content inside the fence, not a delimiter at this depth.
-  if (openFence !== null && lineQuoteDepth > openFence.quoteDepth) {
+  if (lineQuoteDepth > openFence.quoteDepth) {
     return { openFence, isFenceDelimiter: false, lineIsCode: true }
   }
 
-  // Same depth (or no fence open) — normal fence matching on inner content.
   const fenceMatch = FENCE_OPEN.exec(innerContent)
   const fenceChars = fenceMatch?.[1]
 
-  if (fenceChars === undefined) {
-    return {
-      openFence,
-      isFenceDelimiter: false,
-      lineIsCode: openFence !== null,
-    }
-  }
-
-  if (openFence === null) {
-    return {
-      openFence: { delimiter: fenceChars, quoteDepth: lineQuoteDepth },
-      isFenceDelimiter: true,
-      lineIsCode: true,
-    }
-  }
+  if (fenceChars === undefined) return { openFence, isFenceDelimiter: false, lineIsCode: true }
 
   // Inside a fence at the same depth: only a matching closer ends it.
   const closesFence =
@@ -329,57 +334,302 @@ export const advanceFence = (line: string, openFence: OpenFence): FenceResult =>
   }
 }
 
-// ── Obsidian comment state machine ─────────────────────────────
+// ── Fence and comment state ─────────────────────────────────────
 
-/** Obsidian comment delimiter — toggles comment state when it occurs at a
- *  line boundary (start or end of trimmed line). Mid-line `%%` (e.g. `100%%`
- *  embedded in card text) is not a delimiter. */
-export const COMMENT_DELIMITER = "%%"
+/** Marks the start and end of an Obsidian comment. */
+const COMMENT_DELIMITER = "%%"
 
-/**
- * Counts how many comment-state toggles a single line produces. Obsidian
- * treats `%%` as a comment delimiter only at line boundaries — mid-line
- * occurrences like `100%%` or `text %% mid` do not toggle state.
- *
- * Returns 0, 1, or 2:
- * - 0 — trimmed line has no `%%` at start or end
- * - 1 — trimmed line is exactly `%%`, OR starts XOR ends with `%%`
- * - 2 — trimmed line both starts and ends with `%%` (inline `%% comment %%`)
- */
-const countCommentToggles = (line: string): number => {
-  const trimmed = line.trim()
+/** Matches text that opens a comment running past its own line: `%%` first, and
+ *  no other `%`, single or doubled. Obsidian reads `%% 50% done`, an inline
+ *  `%%note%%` and `100%%` as part of their line, so they hide nothing. Only
+ *  spaces and tabs may come before it, because any other space, such as the
+ *  full-width U+3000, is text to Obsidian. */
+const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
 
-  if (trimmed === COMMENT_DELIMITER) return 1
-  const startsWithDelimiter = trimmed.startsWith(COMMENT_DELIMITER)
-  const endsWithDelimiter = trimmed.endsWith(COMMENT_DELIMITER)
-  return (startsWithDelimiter ? 1 : 0) + (endsWithDelimiter ? 1 : 0)
+/** Matches everything before a list item's own text: indentation, the list
+ *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
+const LIST_ITEM_START = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
+
+/** Matches a list marker and the spaces between it and the item's text. With
+ *  five or more spaces, the text starts one space past the marker (CommonMark
+ *  §5.2, https://spec.commonmark.org/0.31.2/#list-items). */
+const LIST_MARKER_AND_PADDING = /^[ \t]*(?:[-*+]|\d+[.)])(?: {1,4}(?! )| |\t|$)/
+
+/** Where a list item's text starts in a line without quote markers, which is the
+ *  least indent that keeps a line below it inside the item. Null when the line
+ *  is not a list item. */
+export const findListItemTextStart = (text: string): number | null => {
+  return LIST_MARKER_AND_PADDING.exec(text)?.[0].length ?? null
 }
 
-export type CommentResult = {
-  commentOpen: boolean
-  lineIsComment: boolean
+/** Matches a list marker, a heading or `%%` at the start of a line. Like a code
+ *  fence or a rule, each ends the list item right above it, with no blank line
+ *  between them. */
+const LIST_ITEM_END = /^[ \t]*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|%%)/
+
+/** Matches a line indented by four or more columns. Outside a list, Obsidian
+ *  opens no comment on one. */
+export const DEEP_INDENT = /^(?: {4}| {0,3}\t)/
+
+/** An open comment, as the limits of the quote or list item it is in. A line
+ *  belongs to it while its blockquote depth is at least `quoteDepth` and the
+ *  line is blank, indented by at least `minIndent` characters, or a lazy
+ *  continuation of the list item. */
+type OpenComment = Readonly<{ quoteDepth: number; minIndent: number }>
+
+/** Where a list item's text starts, inside how many blockquotes. */
+type ItemText = Readonly<{ quoteDepth: number; indent: number }>
+
+/** How far past an item's text a line starts its own block, as CommonMark's
+ *  indented code does (§4.4, https://spec.commonmark.org/0.31.2/#indented-code-blocks). */
+export const OWN_BLOCK_INDENT = 4
+
+/** What a line-by-line walk carries from one line to the next. A fence and a
+ *  comment are never both open, because each treats the other's marker as
+ *  plain text. */
+export type LineState = Readonly<{
+  openFence: OpenFence
+  openComment: OpenComment | null
+  isListOpen: boolean
+  /** Where the last list item line's text starts, while that item stays open. */
+  lastItemText: ItemText | null
+  isLastLineBlank: boolean
+}>
+
+/** The state before a note body's first line. */
+export const INITIAL_LINE_STATE: LineState = {
+  openFence: null,
+  openComment: null,
+  isListOpen: false,
+  lastItemText: null,
+  isLastLineBlank: false,
 }
 
-/** Advances the Obsidian `%% %%` comment state machine by one line — the
- *  single comment transition shared by every comment-aware walk.
- *
- *  `lineIsComment` is true when the line is inside a comment block (the entry
- *  state was open) OR the line contains a `%%` delimiter (opener, closer, or
- *  inline `%% text %%`). Delimiter lines themselves are comment content because
- *  Obsidian does not render them.
- *
- *  Callers orchestrate fence/comment precedence: advance fences only outside
- *  comments, and call advanceComment only outside fences. This matches
- *  Obsidian's parser — inside a comment, fence delimiters are just text;
- *  inside a fence, `%%` is just text. */
-export const advanceComment = (line: string, commentOpen: boolean): CommentResult => {
-  const toggleCount = countCommentToggles(line)
-  // Each toggle flips the state; an even count nets no change.
-  const currentlyOpen = toggleCount % 2 === 0 ? commentOpen : !commentOpen
-  return {
-    commentOpen: currentlyOpen,
-    lineIsComment: commentOpen || toggleCount > 0,
+/** What a line is to a reader of headings, tasks or memory entries: part of a
+ *  fenced code block (its fence lines included), part of a comment that runs
+ *  past its own line, or text to read. */
+export type LineKind = "code" | "comment" | "text"
+
+export type LineStep = Readonly<{
+  state: LineState
+  lineKind: LineKind
+  /** Whether the line belongs to a comment opened on a line above it. */
+  continuesComment: boolean
+}>
+
+/** Matches the spaces and tabs that indent a line. Obsidian reads any other
+ *  space, such as U+3000 or U+00A0, as text. */
+const LINE_INDENT = /^[ \t]*/
+
+const countIndent = (text: string): number => LINE_INDENT.exec(text)?.[0].length ?? 0
+
+/** Whether a line continues the list item above it without being indented into it.
+ *  - CommonMark allows such a lazy continuation line for paragraph continuation
+ *    text (§5.1 and §5.2, https://spec.commonmark.org/0.31.2/#lazy-continuation-line).
+ *  - Obsidian allows one inside an item's comment too, so a wrapped line there does
+ *    not end the comment.
+ *  - Obsidian, unlike CommonMark, also reads an unindented quote right below an
+ *    item as part of the item. */
+const isLazyContinuation = (text: string, state: LineState): boolean => {
+  // The rule check keeps the indentation: below a nested item, Obsidian reads a
+  // rule indented by a tab as part of the item.
+  const endsItem =
+    LIST_ITEM_END.test(text) ||
+    FENCE_OPEN.test(text.slice(countIndent(text))) ||
+    isThematicBreak(text)
+  return state.isListOpen && !state.isLastLineBlank && !endsItem
+}
+
+/** The comment open after a line inside `openComment`. The first `%%` closes the
+ *  comment wherever it stands, and the text after it can open the next one in
+ *  the same quote or list item. */
+const advanceOpenComment = (line: string, openComment: OpenComment): OpenComment | null => {
+  const closeIndex = line.indexOf(COMMENT_DELIMITER)
+
+  if (closeIndex === -1) return openComment
+  const textAfterClose = line.slice(closeIndex + COMMENT_DELIMITER.length)
+  return COMMENT_OPENER.test(textAfterClose) ? openComment : null
+}
+
+/** The comment that a line outside code and comments opens, or null. */
+const findOpenedComment = ({
+  innerContent,
+  listItemStart,
+  quoteDepth,
+  indent,
+  listStaysOpen,
+  lastItemText,
+}: {
+  innerContent: string
+  listItemStart: string | undefined
+  quoteDepth: number
+  indent: number
+  listStaysOpen: boolean
+  lastItemText: ItemText | null
+}): OpenComment | null => {
+  if (listItemStart) {
+    // One character deeper than the marker, not the marker's width, because a
+    // tab counts as one character.
+    const itemText = innerContent.slice(listItemStart.length)
+    return COMMENT_OPENER.test(itemText) ? { quoteDepth, minIndent: indent + 1 } : null
   }
+
+  if (!COMMENT_OPENER.test(innerContent)) return null
+  // A comment in the last item's text lasts until a line indented less than
+  // that text, so a sub-item at that indent stays inside it. Any other comment
+  // keeps its own indent as the limit:
+  // - one OWN_BLOCK_INDENT or more columns past that text, or in a different
+  //   number of quotes, which Obsidian also measures by its own indent;
+  // - one indented less than that text. Obsidian uses the text of the nearest
+  //   item around it, which this walk does not track.
+  if (listStaysOpen) {
+    const textIndent = lastItemText?.quoteDepth === quoteDepth ? lastItemText.indent : null
+    const isInItemText =
+      textIndent !== null && indent >= textIndent && indent < textIndent + OWN_BLOCK_INDENT
+    return { quoteDepth, minIndent: isInItemText ? textIndent : indent }
+  }
+  return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+}
+
+/** Where the text of a line's own list item starts, or of the last item above it
+ *  while that item stays open. */
+const findLastItemText = ({
+  innerContent,
+  listItemStart,
+  quoteDepth,
+  indent,
+  listStaysOpen,
+  state,
+}: {
+  innerContent: string
+  listItemStart: string | undefined
+  quoteDepth: number
+  indent: number
+  listStaysOpen: boolean
+  state: LineState
+}): ItemText | null => {
+  const textIndent = listItemStart ? findListItemTextStart(innerContent) : null
+
+  if (textIndent !== null) return { quoteDepth, indent: textIndent }
+  const { lastItemText } = state
+
+  if (!listStaysOpen || !lastItemText) return null
+  // After a blank line, a line indented less than the item's text is outside
+  // the item, though it can still be inside an item above it.
+  const closesLastItem =
+    state.isLastLineBlank &&
+    innerContent.trim() !== "" &&
+    lastItemText.quoteDepth === quoteDepth &&
+    indent < lastItemText.indent
+  return closesLastItem ? null : lastItemText
+}
+
+/** Advances the fence and comment state by one line, as Obsidian's metadata
+ *  cache reads comments. The answers Obsidian gave are recorded in
+ *  obsidian-comment-vectors.json (CONTRIBUTING.md → "Upgrading remark-parse").
+ *  - A comment ends with the blockquote or list item it opened in, and the line
+ *    that ends it can open a fence or another comment.
+ *  - A comment can open right after a list marker. The bullet or task on that
+ *    line is still text, and the comment holds the lines indented deeper.
+ *  - A list stays open through indented lines, blank lines and lazy continuation
+ *    lines (isLazyContinuation). While it is open, an indented `%%` line is taken
+ *    to be inside an item. */
+export const advanceLineState = (line: string, state: LineState): LineStep => {
+  const { openComment } = state
+
+  if (openComment) {
+    // Only the quote markers the comment itself is in are stripped. A quote inside
+    // a list item's comment (`  > text`) keeps the indent before its own marker,
+    // which is what puts it in the item.
+    const { depth, innerContent: commentText } = stripBlockquotePrefix(line, openComment.quoteDepth)
+    const isCommentTextBlank = commentText.trim() === ""
+    const isInItem =
+      isCommentTextBlank ||
+      countIndent(commentText) >= openComment.minIndent ||
+      isLazyContinuation(commentText, state)
+
+    if (depth === openComment.quoteDepth && isInItem) {
+      return {
+        state: {
+          ...state,
+          openComment: advanceOpenComment(line, openComment),
+          isLastLineBlank: isCommentTextBlank,
+        },
+        lineKind: "comment",
+        continuesComment: true,
+      }
+    }
+  }
+
+  const { openFence, lineIsCode } = advanceFence(line, state.openFence)
+  const { depth: quoteDepth, innerContent } = stripBlockquotePrefix(line)
+  const indent = countIndent(innerContent)
+
+  // A quote inside a list item (`  > text`) is indented before its marker.
+  const isIndented = indent > 0 || countIndent(line) > 0
+  const isBlank = innerContent.trim() === ""
+  const listStaysOpen =
+    state.isListOpen && (isBlank || isIndented || isLazyContinuation(line, state))
+
+  if (lineIsCode) {
+    return {
+      state: {
+        openFence,
+        openComment: null,
+        isListOpen: listStaysOpen,
+        lastItemText: listStaysOpen ? state.lastItemText : null,
+        isLastLineBlank: isBlank,
+      },
+      lineKind: "code",
+      continuesComment: false,
+    }
+  }
+
+  // A spaced rule (`- - -`) starts like a bullet but opens no list.
+  const listItemStart = isThematicBreak(innerContent)
+    ? undefined
+    : LIST_ITEM_START.exec(innerContent)?.[0]
+  const openedComment = findOpenedComment({
+    innerContent,
+    listItemStart,
+    quoteDepth,
+    indent,
+    listStaysOpen,
+    lastItemText: state.lastItemText,
+  })
+  return {
+    state: {
+      openFence,
+      openComment: openedComment,
+      isListOpen: Boolean(listItemStart) || listStaysOpen,
+      lastItemText: findLastItemText({
+        innerContent,
+        listItemStart,
+        quoteDepth,
+        indent,
+        listStaysOpen,
+        state,
+      }),
+      isLastLineBlank: isBlank,
+    },
+    lineKind: openedComment && !listItemStart ? "comment" : "text",
+    continuesComment: false,
+  }
+}
+
+/** The kind of each line of a note's body, from one pass. */
+export const findLineKinds = (lines: readonly string[]): LineKind[] => {
+  const lineKinds: LineKind[] = []
+
+  // The walk threads the fence and comment state from line to line.
+  let state = INITIAL_LINE_STATE
+
+  for (const line of lines) {
+    const step = advanceLineState(line, state)
+    state = step.state
+    lineKinds.push(step.lineKind)
+  }
+  return lineKinds
 }
 
 // ── Line classification ─────────────────────────────────────────

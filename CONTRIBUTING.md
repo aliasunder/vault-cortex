@@ -430,7 +430,7 @@ docstring), and calendar-invalid dates are nulled at parse time
 (`calendarValidOrNull` in `tasks.ts`). A behavior change in either is a
 decision, not a drift fix.
 
-### Upgrading remark-parse (body-tag and link parity)
+### Upgrading remark-parse (body-tag, link and comment parity)
 
 `obsidian-markdown/body-tags.ts` finds a note's `#tags` with
 `remark-parse@8.0.3`, the version Obsidian's metadata cache forked, plus
@@ -442,17 +442,17 @@ anywhere in its dependency tree is answered with an `overrides` entry, as
 parse-entities pin only together with remark-parse.
 
 Never open, read or copy Obsidian's app code (`worker.js`, `app.js`) when
-editing `obsidian-remark-parser.ts`, `body-tags.ts`, `remark-ports/`, or the
-markdown link grammar and destination encoder in `links.ts`: Obsidian is
-proprietary and this repo is MIT, so that code is written from Obsidian's
-observed behaviour only. The only permitted contact is
-running `worker.js` as a black box and reading its answers, as the scripts
-below do.
+editing `obsidian-remark-parser.ts`, `body-tags.ts`, `remark-ports/`, the
+markdown link grammar and destination encoder in `links.ts`, or the `%%`
+comment rule in `lines.ts` (`advanceLineState`): Obsidian is proprietary and
+this repo is MIT, so that code is written from Obsidian's observed behaviour
+only. The only permitted contact is running `worker.js` as a black box and
+reading its answers, as the scripts below do.
 [AGENTS.md](./AGENTS.md#upgrading-pinned-dependencies) states the same rule
 for agents.
 
-Re-check the parser and the link scanner against Obsidian when remark-parse changes and when
-Obsidian ships a new release:
+Re-check the parser, the link scanner and the `%%` comment rule against
+Obsidian when remark-parse changes and when Obsidian ships a new release:
 
 1. Extract `worker.js` from the installed app:
    `npx -y @electron/asar extract "<app-dir>/obsidian-<version>.asar" <dir>`
@@ -483,9 +483,16 @@ Obsidian ships a new release:
       - a `mover.test.ts` row where Obsidian no longer stores the moved
         path for each written link: fix `encodeMarkdownDestination` in
         `links.ts`, then re-record the row's `written` text.
+6. Re-record the `%%` comment vectors:
+   1. Run `npm run oracle:body-tags -- <dir>/worker.js src/vault-mcp/obsidian-markdown/__tests__/fixtures/obsidian-comment-vectors.json`
+      and copy each `headings` and `taskLines` answer into its row.
+   2. Run
+      `npx vitest run src/vault-mcp/obsidian-markdown/__tests__/headings.test.ts src/vault-mcp/obsidian-markdown/__tests__/tasks.test.ts`
+      and fix `advanceLineState` in `lines.ts` until every row passes.
 
 For a one-off question, `npm run oracle:body-tags -- <dir>/worker.js <inputs.json>`
-prints Obsidian's raw tags, listed names and stored links for each input.
+prints Obsidian's raw tags, listed names, stored links, headings and task
+lines for each input.
 
 ### Upgrading obsidian-headless
 

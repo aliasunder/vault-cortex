@@ -1,35 +1,43 @@
 /**
- * Asks Obsidian's own metadata worker which body tags and links a note holds,
- * so the body-tag parser and the link scanner can be checked against Obsidian
- * rather than against themselves.
+ * Asks Obsidian's own metadata worker which body tags, links, headings and tasks
+ * a note holds, so the body-tag parser, the link scanner and the `%%` comment
+ * rule can be checked against Obsidian rather than against themselves.
  *
  * Obsidian computes each note's tags, links and headings in `worker.js`, a
  * bundle inside the app. This script loads a copy of that bundle as a black
  * box: it feeds a note's text in through the worker's message handler and reads
  * back the tags it reports, in the order and spelling Obsidian reports them
- * (`#tag`, a trailing `/` kept), and the links it stores. Nothing from the
- * bundle is copied into this repo; the caller supplies the path to a
- * `worker.js` extracted from an installed Obsidian app (CONTRIBUTING.md →
- * "Upgrading remark-parse").
+ * (`#tag`, a trailing `/` kept), the links it stores, and the headings and tasks
+ * it finds. Nothing from the bundle is copied into this repo; the caller supplies
+ * the path to a `worker.js` extracted from an installed Obsidian app
+ * (CONTRIBUTING.md → "Upgrading remark-parse").
  *
  * Run directly as `tsx scripts/obsidian-tag-oracle.ts <worker.js> <inputs.json>`,
  * it prints, for each input in the file (an array of strings or of
  * `{ label, input }` records), Obsidian's raw tags, the names its Tags view
- * lists for them, and the links it stores.
+ * lists for them, the links it stores, and the headings and task lines it finds.
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { isRecord } from "../src/utils/is-record.js"
 
 type WorkerTagEntry = { tag: string }
 
 type WorkerLinkEntry = { link: string }
+
+type WorkerHeadingEntry = { heading: string; level: number }
+
+/** A list item. `task` is its checkbox character, absent on a plain bullet. */
+type WorkerListItemEntry = { task?: string; position: { start: { line: number } } }
 
 /** The parts of the worker's reply for one note that this script reads. */
 type WorkerReply = {
   tags?: ReadonlyArray<WorkerTagEntry> | null
   links?: ReadonlyArray<WorkerLinkEntry> | null
   embeds?: ReadonlyArray<WorkerLinkEntry> | null
+  headings?: ReadonlyArray<WorkerHeadingEntry> | null
+  listItems?: ReadonlyArray<WorkerListItemEntry> | null
 } | null
 
 /** The global the bundle installs its message handler on, as a web worker would. */
@@ -39,15 +47,22 @@ type WorkerScope = {
 }
 
 const isWorkerTagEntry = (value: unknown): value is WorkerTagEntry => {
-  return (
-    typeof value === "object" && value !== null && "tag" in value && typeof value.tag === "string"
-  )
+  return isRecord(value) && typeof value.tag === "string"
 }
 
 const isWorkerLinkEntry = (value: unknown): value is WorkerLinkEntry => {
-  return (
-    typeof value === "object" && value !== null && "link" in value && typeof value.link === "string"
-  )
+  return isRecord(value) && typeof value.link === "string"
+}
+
+const isWorkerHeadingEntry = (value: unknown): value is WorkerHeadingEntry => {
+  if (!isRecord(value)) return false
+  return typeof value.heading === "string" && typeof value.level === "number"
+}
+
+const isWorkerListItemEntry = (value: unknown): value is WorkerListItemEntry => {
+  if (!isRecord(value) || !isRecord(value.position) || !isRecord(value.position.start)) return false
+  const hasValidTask = value.task === undefined || typeof value.task === "string"
+  return hasValidTask && typeof value.position.start.line === "number"
 }
 
 /**
@@ -61,15 +76,14 @@ const isEntryListOrNone = (entries: unknown, isEntry: (entry: unknown) => boolea
 
 const isWorkerReply = (value: unknown): value is WorkerReply => {
   if (value === null) return true
-  if (typeof value !== "object") return false
+  if (!isRecord(value)) return false
 
-  const tags = "tags" in value ? value.tags : undefined
-  const links = "links" in value ? value.links : undefined
-  const embeds = "embeds" in value ? value.embeds : undefined
   return (
-    isEntryListOrNone(tags, isWorkerTagEntry) &&
-    isEntryListOrNone(links, isWorkerLinkEntry) &&
-    isEntryListOrNone(embeds, isWorkerLinkEntry)
+    isEntryListOrNone(value.tags, isWorkerTagEntry) &&
+    isEntryListOrNone(value.links, isWorkerLinkEntry) &&
+    isEntryListOrNone(value.embeds, isWorkerLinkEntry) &&
+    isEntryListOrNone(value.headings, isWorkerHeadingEntry) &&
+    isEntryListOrNone(value.listItems, isWorkerListItemEntry)
   )
 }
 
@@ -91,8 +105,8 @@ const loadObsidianMetadataWorker = (workerPath: string): ((noteText: string) => 
 
   // The bundle is a classic worker script that reads `self`. The source is a
   // file the caller extracted from their own Obsidian install, never user input.
-  const compileBundle = new Function("self", workerSource)
-  compileBundle(workerScope)
+  const runBundle = new Function("self", workerSource)
+  runBundle(workerScope)
 
   const handleMessage = workerScope.onmessage
 
@@ -129,6 +143,23 @@ export const storedLinksIn = (reply: WorkerReply): string[] => {
 }
 
 /**
+ * The headings a reply holds, each written as `## Plan`, to copy by hand into the
+ * `headings` field of a row in obsidian-comment-vectors.json.
+ */
+export const headingsIn = (reply: WorkerReply): string[] => {
+  return (reply?.headings ?? []).map(({ heading, level }) => `${"#".repeat(level)} ${heading}`)
+}
+
+/**
+ * The 1-based lines of the tasks a reply holds, to copy by hand into the
+ * `taskLines` field of a row in obsidian-comment-vectors.json.
+ */
+export const taskLinesIn = (reply: WorkerReply): number[] => {
+  const taskItems = (reply?.listItems ?? []).filter((item) => item.task !== undefined)
+  return taskItems.map((item) => item.position.start.line + 1)
+}
+
+/**
  * Loads a `worker.js` and returns a function giving Obsidian's raw body tags
  * for a note's full text.
  */
@@ -146,7 +177,7 @@ const DIGITS_ONLY_RE = /^\d+$/
  * read through `app.metadataCache.getTags()`:
  * - the `#` and one trailing `/` are removed (`#a/` → `a`, `#b//` → `b/`);
  * - a name left empty or made of digits only is dropped (`#/`, `#123/`).
- * It does not import the production name test, so the scripts never take
+ * It does not import `isDigitsOnlyName` from tags.ts, so the scripts never take
  * their expected values from the code under test.
  */
 const listedTagName = (rawTag: string): string | null => {
@@ -166,9 +197,7 @@ export const listedTagNames = (rawTags: ReadonlyArray<string>): string[] => {
 export type LabelledInput = { label: string; input: string }
 
 export const isLabelledInput = (value: unknown): value is LabelledInput => {
-  if (typeof value !== "object" || value === null) return false
-  if (!("label" in value) || typeof value.label !== "string") return false
-  return "input" in value && typeof value.input === "string"
+  return isRecord(value) && typeof value.label === "string" && typeof value.input === "string"
 }
 
 /** Reads an inputs file holding an array of strings or of `{ label, input }` records. */
@@ -207,6 +236,8 @@ if (isMainModule) {
       rawTags,
       listedNames: listedTagNames(rawTags),
       storedLinks: storedLinksIn(reply),
+      headings: headingsIn(reply),
+      taskLines: taskLinesIn(reply),
     }
   })
   console.log(JSON.stringify(results, null, 2))

@@ -10,7 +10,7 @@
  * stripped by the caller (parseNote), matching headings.ts.
  */
 
-import { isThematicBreak } from "./headings.js"
+import { canBeSetextHeadingText } from "./headings.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -50,11 +50,6 @@ const H1_REGEX = /^ {0,3}#(?:[ \t].*)?$/
  *  function skips exactly one H1 title, and only H1 is relevant here. */
 const SETEXT_H1_UNDERLINE_REGEX = /^ {0,3}=+[ \t]*$/
 
-/** Matches block-level line openers (list items, blockquotes) that can't be
- *  setext heading content per CommonMark §4.3. Used to prevent a callout
- *  opener or list item followed by `===` from being swallowed as a heading. */
-const BLOCK_LEVEL_LINE_REGEX = /^[-*+] |^\d+[.)] |^>/
-
 /**
  * Returns the index of the first body line — the first line that is neither
  * blank nor the note's single leading H1 title. Returns lines.length when no
@@ -70,11 +65,9 @@ const firstBodyLineIndex = (lines: readonly string[], index = 0, skippedH1 = fal
   if (line.trim() === "") return firstBodyLineIndex(lines, index + 1, skippedH1)
   if (!skippedH1 && H1_REGEX.test(line)) return firstBodyLineIndex(lines, index + 1, true)
   // Setext H1: current non-blank line is content, next line is a `===` underline.
-  // Block-level lines and thematic breaks are excluded — they can't be heading
-  // content, and parseHeadings reads them the same way.
-  const canBeSetextText = !BLOCK_LEVEL_LINE_REGEX.test(line.trimStart()) && !isThematicBreak(line)
-
-  if (!skippedH1 && canBeSetextText) {
+  // parseHeadings applies the same test, so a callout opener or list item above
+  // a `===` line is body content to both.
+  if (!skippedH1 && canBeSetextHeadingText(line)) {
     const nextLine = index + 1 < lines.length ? lines[index + 1] : undefined
 
     if (nextLine !== undefined && SETEXT_H1_UNDERLINE_REGEX.test(nextLine))

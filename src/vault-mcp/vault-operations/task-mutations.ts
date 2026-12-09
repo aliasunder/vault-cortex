@@ -15,15 +15,19 @@ import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import {
+  findEndBeforeTrailingComment,
   formatHeadingList,
   parseHeadings,
   type HeadingInfo,
 } from "../obsidian-markdown/headings.js"
 import {
+  advanceLineState,
+  findLineKinds,
+  findListItemTextStart,
+  INITIAL_LINE_STATE,
+  OWN_BLOCK_INDENT,
   splitIntoLines,
-  advanceFence,
-  advanceComment,
-  type OpenFence,
+  type LineState,
 } from "../obsidian-markdown/lines.js"
 import { tasks } from "../obsidian-markdown/tasks.js"
 import type {
@@ -336,9 +340,9 @@ const resolveNotePath = ({ vaultPath, path }: { vaultPath: string; path: string 
   return resolveSafePath(vaultPath, path)
 }
 
-/** Collects contiguous sub-items below a task line — lines with deeper
- *  indentation than the task itself. Returns the exclusive end index
- *  (the first line that is NOT a sub-item). */
+/** Finds the exclusive end of a task's block: the task line and every
+ *  deeper-indented line below it, across blank lines. Blank lines at the
+ *  block's end are left out. */
 const findTaskBlockEnd = (lines: readonly string[], taskLineIndex: number): number => {
   const taskLine = lines[taskLineIndex]
 
@@ -378,7 +382,7 @@ const findTaskBlockEnd = (lines: readonly string[], taskLineIndex: number): numb
 
 /** Matches everything before a line's list marker — blockquote markers and
  *  indentation — the same prefix class the task-line grammar accepts. */
-const LIST_ITEM_PREFIX_RE = /^[\s>]*/u
+const LIST_ITEM_PREFIX_RE = /^[ \t>]*/u
 
 const readListItemPrefix = (line: string): string => {
   const prefixMatch = LIST_ITEM_PREFIX_RE.exec(line)
@@ -388,9 +392,23 @@ const readListItemPrefix = (line: string): string => {
   return prefixMatch[0]
 }
 
+const countQuoteMarkers = (line: string): number => readListItemPrefix(line).split(">").length - 1
+
+/** Columns a tab counts as when measuring a prefix. A tab reaches at most the
+ *  next multiple of four, so this never measures a prefix narrower than
+ *  Obsidian reads it. */
+const TAB_COLUMNS = 4
+
+const countPrefixColumns = (prefix: string): number => {
+  return prefix.replaceAll("\t", " ".repeat(TAB_COLUMNS)).length
+}
+
 /** Prefix for a new checklist item under a task: the first existing child's
- *  prefix, or the parent's prefix + 2 spaces. Carrying the prefix rather than
- *  a space count keeps a quoted card's children inside the blockquote. */
+ *  prefix, or the parent's prefix indented to where the parent's text starts,
+ *  which is three spaces under `1. `. Carrying the prefix rather than
+ *  a space count keeps a quoted card's children inside the blockquote. A child
+ *  in a quote of its own (`  > text`) is passed over, because its prefix would
+ *  put the new item in that quote, where it is not the task's child. */
 const subtaskIndentUnder = ({
   lines,
   parentLineIndex,
@@ -398,21 +416,99 @@ const subtaskIndentUnder = ({
   lines: readonly string[]
   parentLineIndex: number
 }): string => {
-  const blockEnd = findTaskBlockEnd(lines, parentLineIndex)
-  // A blank line can sit between the parent and its first child, so the child
-  // is the block's first non-blank line.
-  const firstChild = lines
-    .slice(parentLineIndex + 1, blockEnd)
-    .find((blockLine) => blockLine.trim() !== "")
-
-  if (firstChild) return readListItemPrefix(firstChild)
-
   const parentLine = lines[parentLineIndex]
 
   if (!parentLine) {
     throw new Error(`parent line index ${parentLineIndex} out of bounds`)
   }
-  return `${readListItemPrefix(parentLine)}  `
+
+  const blockEnd = findTaskBlockEnd(lines, parentLineIndex)
+  const parentQuoteDepth = countQuoteMarkers(parentLine)
+  // A blank line can sit between the parent and its first child.
+  const firstChild = lines.slice(parentLineIndex + 1, blockEnd).find((blockLine) => {
+    return blockLine.trim() !== "" && countQuoteMarkers(blockLine) === parentQuoteDepth
+  })
+
+  const parentPrefix = readListItemPrefix(parentLine)
+  const parentTextStart = findListItemTextStart(parentLine.slice(parentPrefix.length)) ?? 2
+  const childPrefix = firstChild ? readListItemPrefix(firstChild) : null
+
+  // Obsidian reads a line OWN_BLOCK_INDENT or more columns past the task's text
+  // as code or wrapped text, so a new item at that line's indent is not a task.
+  const isChildIndentInItem =
+    childPrefix !== null &&
+    countPrefixColumns(childPrefix) <
+      countPrefixColumns(parentPrefix) + parentTextStart + OWN_BLOCK_INDENT
+
+  if (isChildIndentInItem) return childPrefix
+
+  // A quote marker takes the one space after it, so under `>- [ ] task` the new
+  // item needs one more space to start where the task's text does.
+  const quoteMarkerSpace = parentPrefix.endsWith(">") ? " " : ""
+  return `${parentPrefix}${quoteMarkerSpace}${" ".repeat(parentTextStart)}`
+}
+
+/** Where a line written under a task is read as the task's child. An unclosed
+ *  `%%` note under the task runs to the end of its block, and a line written
+ *  inside it is comment text that neither the task index nor Obsidian lists,
+ *  so a retry would write it again. The line goes:
+ *  - at the end of the task's block, normally;
+ *  - above the comment open there, and above each comment still open above
+ *    that one, until the line reads as text;
+ *  - at the end of the block, when the task's own text opens the comment and
+ *    no line under it is read. */
+const insertIndexOutsideOpenComment = ({
+  lines,
+  taskLineIndex,
+  blockEnd,
+  indent,
+}: {
+  lines: readonly string[]
+  taskLineIndex: number
+  blockEnd: number
+  indent: string
+}): number => {
+  // One pass records, after each line, the line state and the first line of the
+  // comment open there.
+  const statesAfter: LineState[] = []
+  const commentStartsAfter: Array<number | undefined> = []
+  // The walk threads the line state and the open comment's first line.
+  let state = INITIAL_LINE_STATE
+  let commentStart: number | undefined
+
+  for (const [lineIndex, line] of lines.slice(0, blockEnd).entries()) {
+    const step = advanceLineState(line, state)
+    state = step.state
+
+    // A comment that closes and reopens on one line keeps its first line, so a
+    // line written above it splits neither comment.
+    if (!state.openComment) commentStart = undefined
+    if (state.openComment && !step.continuesComment) commentStart = lineIndex
+    statesAfter.push(state)
+    commentStartsAfter.push(commentStart)
+  }
+
+  // Whether a comment runs on at a line depends on the new line's indent, so
+  // each candidate is checked with a task line at that indent.
+  const newLine = `${indent}- [ ] task`
+  // Each step moves above one comment, so the candidate only goes up.
+  let candidate = blockEnd
+
+  while (candidate > taskLineIndex) {
+    const stateBefore = statesAfter[candidate - 1] ?? INITIAL_LINE_STATE
+
+    if (!advanceLineState(newLine, stateBefore).continuesComment) return candidate
+
+    const openCommentStart = commentStartsAfter[candidate - 1]
+
+    // A line continues a comment only while one is open, and the pass recorded
+    // the first line of every open comment.
+    if (openCommentStart === undefined) {
+      throw new Error(`no comment start recorded before body line index ${candidate}`)
+    }
+    candidate = openCommentStart
+  }
+  return blockEnd
 }
 
 /** Skips past a `**Complete**` marker when present — inserting above it
@@ -496,53 +592,12 @@ const findFirstChildHeadingStart = ({
   return firstChildHeading?.startLine
 }
 
-/** The body lines a fenced code block or a `%%` comment takes out of each
- *  view, from one pass over the note. A line in a fenced code block, its
- *  fence lines included, is in both sets. */
-type FenceOrCommentLineIndices = {
-  /** The lines the task index skips: every line a `%%` comment touches,
-   *  including one that opens or closes a comment. */
-  excludedFromTasks: ReadonlySet<number>
-  /** The lines whose block id is not taken: a comment must already be open
-   *  at the line's start, so a line that opens a comment keeps its id. */
-  excludedFromBlockIds: ReadonlySet<number>
-}
-
-const findFenceOrCommentLineIndices = (bodyLines: readonly string[]): FenceOrCommentLineIndices => {
-  const excludedFromTasks = new Set<number>()
-  const excludedFromBlockIds = new Set<number>()
-  // Fence and comment state must flow through every line, including skipped card sub-items.
-  let openFence: OpenFence = null
-  let commentOpen = false
-
-  for (const [lineIndex, lineText] of bodyLines.entries()) {
-    // Fence state advances only outside a `%%` comment, and comment state only
-    // outside a fence, because each treats the other's markers as plain text.
-    if (!commentOpen) {
-      const fenceResult = advanceFence(lineText, openFence)
-      openFence = fenceResult.openFence
-
-      if (fenceResult.lineIsCode) {
-        excludedFromTasks.add(lineIndex)
-        excludedFromBlockIds.add(lineIndex)
-        continue
-      }
-    }
-    const wasCommentOpen = commentOpen
-    const commentResult = advanceComment(lineText, commentOpen)
-    commentOpen = commentResult.commentOpen
-
-    if (commentResult.lineIsComment) excludedFromTasks.add(lineIndex)
-    if (wasCommentOpen) excludedFromBlockIds.add(lineIndex)
-  }
-  return { excludedFromTasks, excludedFromBlockIds }
-}
-
 /** Whether the task index skips one body line as code or comment. Each call
  *  passes over the whole note, so a caller checking many lines calls
- *  findFenceOrCommentLineIndices once instead. */
+ *  findLineKinds once instead. */
 const isInsideFenceOrComment = (bodyLines: readonly string[], lineIndex: number): boolean => {
-  return findFenceOrCommentLineIndices(bodyLines).excludedFromTasks.has(lineIndex)
+  const lineKind = findLineKinds(bodyLines)[lineIndex]
+  return lineKind === "code" || lineKind === "comment"
 }
 
 /** A lane's top-level cards, as the line index each starts on, in order, and
@@ -559,20 +614,18 @@ const findLaneCards = ({
 }: {
   lines: readonly string[]
   heading: HeadingInfo
-  /** The line of the task this update edits. It counts as a card even when
-   *  its new text opens a `%%` comment, because the update already found it
-   *  as a card and the caller wrote that text. */
+  /** The line of the task this update edits. It counts as a card even inside a
+   *  code block that never closes, where a move to the bottom of the lane can
+   *  put it, because the update already found it as a card. */
   updatedTaskLineIndex?: number
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): { cardStartIndices: readonly number[]; firstChildStart: number | undefined } => {
   const firstChildStart = findFirstChildHeadingStart({ lines, heading })
   const walkEnd = firstChildStart ?? heading.bodyEndLine
-  const { excludedFromTasks } = findFenceOrCommentLineIndices(lines)
+  const lineKinds = findLineKinds(lines)
   const cardStartIndices: number[] = []
-  // The walk starts at the heading's body. Starting at the insert slot would
-  // find the same cards, because that slot skips only blank lines and a
-  // **Complete** marker that leads the section. The walk jumps over each
-  // card's sub-item block, so its step varies.
+
+  // The walk jumps over each card's sub-item block, so its step varies.
   let walkIndex = heading.bodyStartLine
 
   while (walkIndex < walkEnd) {
@@ -585,7 +638,7 @@ const findLaneCards = ({
       continue
     }
     const isUpdatedTaskLine = walkIndex === updatedTaskLineIndex
-    const insideFenceOrComment = !isUpdatedTaskLine && excludedFromTasks.has(walkIndex)
+    const insideFenceOrComment = !isUpdatedTaskLine && lineKinds[walkIndex] !== "text"
     const excludedFromLane =
       insideFenceOrComment || isNonTaskCheckbox({ taskLine: line, statusRegistry })
 
@@ -679,7 +732,7 @@ const headingInsertIndex = ({
 }
 
 /** Resolves the effective insertion position for a new task under a heading.
- *  The explicit param wins, then the Kanban setting, then the context default. */
+ *  The explicit param wins, then the Kanban setting, then "bottom". */
 const resolveCreatePosition = ({
   explicitPosition,
   isKanbanBoard,
@@ -723,8 +776,11 @@ const headingNotFoundError = ({
   return new Error(`heading "${heading}" not found; ${headingList}`)
 }
 
-/** Where a created task goes: under its parent's block, under a named
- *  heading, or at the end of the body. Kanban boards require a heading.
+/** Where a created task goes:
+ *  - under its parent's block, above an unclosed `%%` note that ends it;
+ *  - under a named heading;
+ *  - at the end of the body, above a trailing `%%` comment block.
+ *  Kanban boards require a heading.
  *  Position is silently ignored for parent and no-heading cases. */
 const resolveNewTaskPlacement = ({
   bodyLines,
@@ -755,9 +811,15 @@ const resolveNewTaskPlacement = ({
     const nearestHeading = headings.findLast(
       (headingInfo) => headingInfo.startLine < parentLineIndex,
     )
+    const indent = subtaskIndentUnder({ lines: bodyLines, parentLineIndex })
     return {
-      insertAt: findTaskBlockEnd(bodyLines, parentLineIndex),
-      indent: subtaskIndentUnder({ lines: bodyLines, parentLineIndex }),
+      insertAt: insertIndexOutsideOpenComment({
+        lines: bodyLines,
+        taskLineIndex: parentLineIndex,
+        blockEnd: findTaskBlockEnd(bodyLines, parentLineIndex),
+        indent,
+      }),
+      indent,
       heading: nearestHeading?.text,
     }
   }
@@ -800,9 +862,11 @@ const resolveNewTaskPlacement = ({
   if (isKanbanBoard) {
     throw new Error("heading required for Kanban boards (note has kanban-plugin frontmatter)")
   }
-  // End of body — under the note's last heading, if any
+  // End of body — under the note's last heading, if any. Below a comment that
+  // never closes, the task would be inside the comment, where nothing lists it
+  // and a retry with the same block id adds a second copy.
   return {
-    insertAt: bodyLines.length,
+    insertAt: findEndBeforeTrailingComment(bodyLines),
     indent: "",
     heading: headings.at(-1)?.text,
   }
@@ -847,7 +911,7 @@ const findTaskLineByBlockId = ({
   statusRegistry: ReadonlyMap<string, StatusClassification>
 }): BlockIdLookup => {
   const suffix = ` ^${blockId}`
-  const { excludedFromTasks } = findFenceOrCommentLineIndices(bodyLines)
+  const lineKinds = findLineKinds(bodyLines)
   const fenceOrCommentIndices: number[] = []
   const actionableIndices: number[] = []
   const nonTaskIndices: number[] = []
@@ -855,7 +919,7 @@ const findTaskLineByBlockId = ({
   for (const [index, lineText] of bodyLines.entries()) {
     if (!lineText.trimEnd().endsWith(suffix) || !tasks.isTaskLine(lineText)) continue
 
-    if (excludedFromTasks.has(index)) {
+    if (lineKinds[index] !== "text") {
       fenceOrCommentIndices.push(index)
       continue
     }
@@ -1146,7 +1210,8 @@ const moveTaskBlock = ({
   }
 }
 
-/** Appends checklist items under a task, after its existing sub-items. */
+/** Appends checklist items under a task, after its existing sub-items and
+ *  above an unclosed `%%` note that ends its block. */
 const appendSubtasks = ({
   lines,
   taskLineIndex,
@@ -1167,10 +1232,15 @@ const appendSubtasks = ({
    *  this append can be shifted (spawnIndexAfterSplices). */
   checklistSplice: { insertIndex: number; lineCount: number }
 } => {
-  const blockEnd = findTaskBlockEnd(lines, taskLineIndex)
   const subtaskIndent = subtaskIndentUnder({
     lines,
     parentLineIndex: taskLineIndex,
+  })
+  const insertIndex = insertIndexOutsideOpenComment({
+    lines,
+    taskLineIndex,
+    blockEnd: findTaskBlockEnd(lines, taskLineIndex),
+    indent: subtaskIndent,
   })
   const todoChar = tasks.charForStatus("todo", statusRegistry)
   const subtaskLines = descriptions.map(
@@ -1184,10 +1254,10 @@ const appendSubtasks = ({
     .extractTasksFromBody(bodyContent, statusRegistry)
     .filter((extractedTask) => extractedTask.parentLine === taskBodyLine).length
   return {
-    lines: lines.toSpliced(blockEnd, 0, ...subtaskLines),
+    lines: lines.toSpliced(insertIndex, 0, ...subtaskLines),
     subtaskPositions: subtaskPositionsFrom({
       bodyStartLine,
-      firstBodyIndex: blockEnd,
+      firstBodyIndex: insertIndex,
       descriptions,
     }),
     change: formatChange({
@@ -1195,7 +1265,7 @@ const appendSubtasks = ({
       before: existingSubtaskCount,
       after: existingSubtaskCount + descriptions.length,
     }),
-    checklistSplice: { insertIndex: blockEnd, lineCount: descriptions.length },
+    checklistSplice: { insertIndex, lineCount: descriptions.length },
   }
 }
 
@@ -1435,14 +1505,15 @@ const validateBlockId = ({
       `blockId "${blockId}" contains invalid characters (allowed: letters, digits, hyphens)`,
     )
   }
-  // - Every line counts, not only tasks: Obsidian resolves a block id on any line.
+  // - Every text line counts, not only tasks: Obsidian resolves a block id on
+  //   any line outside code and comments, and registers none inside them.
   // - trimEnd, so a hard break's trailing spaces cannot hide an existing id; a
   //   missed duplicate on a task line would make later lookups by it ambiguous.
-  const { excludedFromBlockIds } = findFenceOrCommentLineIndices(bodyLines)
+  const lineKinds = findLineKinds(bodyLines)
   const existingIndex = bodyLines.findIndex((bodyLine, index) => {
     if (index === excludeLineIndex) return false
     if (!bodyLine.trimEnd().endsWith(` ^${blockId}`)) return false
-    return !excludedFromBlockIds.has(index)
+    return lineKinds[index] === "text"
   })
 
   if (existingIndex !== -1) {

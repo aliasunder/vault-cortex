@@ -4,8 +4,9 @@ import {
   trimBlankEdgeLines,
   collapseEmptyLineRunsAtEdits,
   advanceFence,
-  advanceComment,
   classifyLines,
+  findLineKinds,
+  isThematicBreak,
   pageTextByLines,
   type OpenFence,
 } from "../lines.js"
@@ -218,91 +219,231 @@ describe("splitIntoLines", () => {
   })
 })
 
-// ── advanceComment ──────────────────────────────────────────────
+// ── findLineKinds ────────────────────────────────────────────────
 
-describe("advanceComment", () => {
-  it("reports a plain line outside a comment as not comment", () => {
-    expect(advanceComment("some text", false)).toEqual({
-      commentOpen: false,
-      lineIsComment: false,
-    })
+describe("findLineKinds", () => {
+  it("reads a line that holds an inline comment or a stray %% as text", () => {
+    expect(
+      findLineKinds([
+        "- [ ] Task %%note%%",
+        "%% note %%",
+        "%%a%% text",
+        "100%%",
+        "50%% off",
+        "next",
+      ]),
+    ).toEqual(["text", "text", "text", "text", "text", "text"])
   })
 
-  it("reports a plain line inside an open comment as comment", () => {
-    expect(advanceComment("some text", true)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("reads the lines from an opening %% through the next %% as comment", () => {
+    expect(findLineKinds(["before", "%% open", "", "hidden", "close %%", "after"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("opens a comment on a standalone %% delimiter", () => {
-    expect(advanceComment("%%", false)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("opens no comment on a line that starts with %% and holds another percent sign", () => {
+    expect(findLineKinds(["%% 50% done", "%%%", "next"])).toEqual(["text", "text", "text"])
   })
 
-  it("closes a comment on a standalone %% delimiter", () => {
-    expect(advanceComment("%%", true)).toEqual({
-      commentOpen: false,
-      lineIsComment: true,
-    })
+  it("closes a comment at the first %%, wherever it stands on its line", () => {
+    expect(findLineKinds(["%%", "is 100%% sure", "after"])).toEqual(["comment", "comment", "text"])
   })
 
-  it("opens a comment when line starts with %%", () => {
-    expect(advanceComment("%% hidden text", false)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("reopens a comment from the text after a closing %%", () => {
+    expect(findLineKinds(["%%", "close %% %% again", "hidden", "%%", "after"])).toEqual([
+      "comment",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("closes a comment when line ends with %%", () => {
-    expect(advanceComment("end of comment %%", true)).toEqual({
-      commentOpen: false,
-      lineIsComment: true,
-    })
+  it("treats a fence marker inside a comment, and %% inside a fence, as plain text", () => {
+    expect(findLineKinds(["%%", "```", "%%", "```", "%%", "```", "after"])).toEqual([
+      "comment",
+      "comment",
+      "comment",
+      "code",
+      "code",
+      "code",
+      "text",
+    ])
   })
 
-  it("handles inline comment (2 toggles) from closed state — net unchanged", () => {
-    expect(advanceComment("%% inline comment %%", false)).toEqual({
-      commentOpen: false,
-      lineIsComment: true,
-    })
+  it("ends a comment with the blockquote it opened in", () => {
+    expect(findLineKinds(["> %% open", "> hidden", "after"])).toEqual([
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("handles inline comment (2 toggles) from open state — net unchanged", () => {
-    expect(advanceComment("%% inline comment %%", true)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("opens a fence on the line that ends a quoted comment", () => {
+    expect(findLineKinds(["> %% open", "```", "code", "```", "after"])).toEqual([
+      "comment",
+      "code",
+      "code",
+      "code",
+      "text",
+    ])
   })
 
-  it("does not toggle on mid-line %% surrounded by other text", () => {
-    expect(advanceComment("Card with 100%% off", false)).toEqual({
-      commentOpen: false,
-      lineIsComment: false,
-    })
+  it("keeps a comment open through a deeper blockquote", () => {
+    expect(findLineKinds(["> %% open", "> > hidden", "> close %%", "> after"])).toEqual([
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("does not toggle on mid-line %% inside an open comment", () => {
-    expect(advanceComment("100%% done items", true)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("ends an indented comment with the list item it is in", () => {
+    expect(findLineKinds(["- item", "  %% open", "  hidden", "", "- next"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("treats a whitespace-padded %% as a delimiter", () => {
-    expect(advanceComment("  %%  ", false)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("keeps an item's comment open through a quote indented into the item", () => {
+    expect(findLineKinds(["- item", "  %%", "  > hidden", "  %%", "- next"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
   })
 
-  it("counts only the boundary %% when a non-boundary %% sits mid-line", () => {
-    expect(advanceComment("%% note %% more text", false)).toEqual({
-      commentOpen: true,
-      lineIsComment: true,
-    })
+  it("ends an item's comment at an unindented quote", () => {
+    expect(findLineKinds(["- item", "  %% open", "", "> after"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("keeps a list open through a quote indented into its item", () => {
+    expect(findLineKinds(["- item", "  > quote", "  %% open", "- next"])).toEqual([
+      "text",
+      "text",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("keeps an item's comment open through a wrapped line inside it", () => {
+    expect(findLineKinds(["- item", "  %%", "wrapped", "  %%", "- next"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("ends an item's comment at an unindented line below a blank one", () => {
+    expect(findLineKinds(["- item", "  %% open", "wrapped", "", "after"])).toEqual([
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  // The unindented %% ends the item, so it opens a comment of its own.
+  it("keeps a list open through a line that wraps its item's text", () => {
+    expect(findLineKinds(["- item", "prose", "  %% open", "hidden", "%%", "hidden"])).toEqual([
+      "text",
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "comment",
+    ])
+  })
+
+  it("reads a line of four million rule characters and text below an item", () => {
+    expect(findLineKinds(["- item", `${"*".repeat(4_000_000)}x`])).toEqual(["text", "text"])
+  })
+
+  it("reads an indented comment after the list as one that indentation does not end", () => {
+    expect(findLineKinds(["- item", "", "prose", "  %% open", "hidden", "%%", "after"])).toEqual([
+      "text",
+      "text",
+      "text",
+      "comment",
+      "comment",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("reads the bullet that opens a comment as text and its deeper lines as comment", () => {
+    expect(findLineKinds(["- [ ] %% open", "  - [ ] hidden", "- [ ] next"])).toEqual([
+      "text",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("ends a comment opened on a nested bullet at the next bullet beside it", () => {
+    expect(findLineKinds(["- a", "\t- %% open", "\t\t- hidden", "\t- b"])).toEqual([
+      "text",
+      "text",
+      "comment",
+      "text",
+    ])
+  })
+
+  it("opens no list from a bullet inside a code block", () => {
+    expect(findLineKinds(["```", "- item", "```", "  %% open", "hidden"])).toEqual([
+      "code",
+      "code",
+      "code",
+      "comment",
+      "comment",
+    ])
+  })
+})
+
+// ── isThematicBreak ──────────────────────────────────────────────
+
+describe("isThematicBreak", () => {
+  it.each([
+    { label: "three stars", line: "***" },
+    { label: "more than three stars", line: "*****" },
+    { label: "more than three dashes", line: "-----" },
+    { label: "more than three underscores", line: "_____" },
+    { label: "marks with spaces between them", line: "_ _ _" },
+    { label: "marks with tabs between them", line: "-\t-\t-" },
+    { label: "marks with spaces after them", line: "***  " },
+    { label: "marks indented by three spaces", line: "   ***" },
+  ])("reads $label as a thematic break", ({ line }) => {
+    expect(isThematicBreak(line)).toBe(true)
+  })
+
+  it.each([
+    { label: "two dashes", line: "--" },
+    { label: "two stars", line: "**" },
+    { label: "two underscores", line: "__" },
+    { label: "a mix of marks", line: "*-*" },
+    { label: "marks followed by text", line: "***x" },
+    { label: "marks with non-breaking spaces between them", line: "_\u00a0_\u00a0_" },
+    { label: "marks indented by four spaces", line: "    ***" },
+    { label: "marks indented by a tab", line: "\t***" },
+  ])("does not read $label as a thematic break", ({ line }) => {
+    expect(isThematicBreak(line)).toBe(false)
   })
 })
 
@@ -377,6 +518,38 @@ describe("advanceFence", () => {
     expect(advanceFence("``` js", fence("```"))).toEqual({
       openFence: fence("```"),
       isFenceDelimiter: true,
+      lineIsCode: true,
+    })
+  })
+
+  it("opens no fence on a line that closes its backticks as inline code", () => {
+    expect(advanceFence("```npm install```", null)).toEqual({
+      openFence: null,
+      isFenceDelimiter: false,
+      lineIsCode: false,
+    })
+  })
+
+  it("opens no fence when a backtick fence's info string holds a backtick", () => {
+    expect(advanceFence("```a`b", null)).toEqual({
+      openFence: null,
+      isFenceDelimiter: false,
+      lineIsCode: false,
+    })
+  })
+
+  it("opens a tilde fence whose info string holds a backtick", () => {
+    expect(advanceFence("~~~ a`b", null)).toEqual({
+      openFence: fence("~~~"),
+      isFenceDelimiter: true,
+      lineIsCode: true,
+    })
+  })
+
+  it("keeps the fence open for an interior line of inline code", () => {
+    expect(advanceFence("```npm install```", fence("```"))).toEqual({
+      openFence: fence("```"),
+      isFenceDelimiter: false,
       lineIsCode: true,
     })
   })
