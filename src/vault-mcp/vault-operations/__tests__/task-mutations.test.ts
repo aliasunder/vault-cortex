@@ -3572,6 +3572,11 @@ kanban-plugin: board
         written: "- [ ] Card ^card\n\t- [ ] child\n\t- [ ] Stage 1\n- [ ] Next ^next\n",
       },
       {
+        label: "at a quoted card's text indent when no space follows its quote marker",
+        note: ">- [ ] Card ^card\n",
+        written: ">- [ ] Card ^card\n>   - [ ] Stage 1\n",
+      },
+      {
         label: "above a note that closes and reopens on one line",
         note: "- [ ] Card ^card\n  %% first\n  x %% %% second\n  y\n",
         written: "- [ ] Card ^card\n  - [ ] Stage 1\n  %% first\n  x %% %% second\n  y\n",

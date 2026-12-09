@@ -441,7 +441,11 @@ const subtaskIndentUnder = ({
       countPrefixColumns(parentPrefix) + parentTextStart + OWN_BLOCK_INDENT
 
   if (isChildIndentInItem) return childPrefix
-  return `${parentPrefix}${" ".repeat(parentTextStart)}`
+
+  // A quote marker takes the one space after it, so under `>- [ ] task` the new
+  // item needs one more space to start where the task's text does.
+  const quoteMarkerSpace = parentPrefix.endsWith(">") ? " " : ""
+  return `${parentPrefix}${quoteMarkerSpace}${" ".repeat(parentTextStart)}`
 }
 
 /** Where a line written under a task is read as the task's child. An unclosed
