@@ -293,6 +293,16 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.1")
     })
 
+    it("falls back to req.ip when the only for-like parameter has no = sign", () => {
+      const request = requestWith({ forwarded: "proto=https;fory" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the for= value is an empty quoted string", () => {
+      const request = requestWith({ forwarded: 'for=""' }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
     it("ignores empty elements left by stray commas", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7, , for=70.41.3.18," }, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
