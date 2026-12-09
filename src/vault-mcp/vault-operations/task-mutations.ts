@@ -20,7 +20,13 @@ import {
   parseHeadings,
   type HeadingInfo,
 } from "../obsidian-markdown/headings.js"
-import { findLineKinds, splitIntoLines } from "../obsidian-markdown/lines.js"
+import {
+  advanceLineState,
+  findLineKinds,
+  INITIAL_LINE_STATE,
+  splitIntoLines,
+  type LineState,
+} from "../obsidian-markdown/lines.js"
 import { tasks } from "../obsidian-markdown/tasks.js"
 import type {
   TaskStatus,
@@ -414,31 +420,67 @@ const subtaskIndentUnder = ({
   return firstChild ? readListItemPrefix(firstChild) : `${readListItemPrefix(parentLine)}  `
 }
 
-/** Where a line written under a task is read as the task's child:
- *  - the end of the task's block, normally;
- *  - the first line of an unclosed `%%` note that runs to that end. A line
- *    written below it would be comment text that neither the task index nor
- *    Obsidian lists, and a retry would write it again. */
+/** Where a line written under a task is read as the task's child. An unclosed
+ *  `%%` note under the task runs to the end of its block, and a line written
+ *  inside it is comment text that neither the task index nor Obsidian lists,
+ *  so a retry would write it again. The line goes:
+ *  - at the end of the task's block, normally;
+ *  - above the comment open there, and above each comment still open above
+ *    that one, until the line reads as text;
+ *  - at the end of the block, when the task's own text opens the comment and
+ *    no line under it is read. */
 const insertIndexOutsideOpenComment = ({
   lines,
+  taskLineIndex,
   blockEnd,
   indent,
 }: {
   lines: readonly string[]
+  taskLineIndex: number
   blockEnd: number
   indent: string
 }): number => {
-  // Whether the comment still runs at the block end depends on the new line's
-  // indent, so the check reads the note with a task line written there.
-  const kindsWithNewLine = findLineKinds(lines.toSpliced(blockEnd, 0, `${indent}- [ ] task`))
+  // One pass records, after each line, the line state and the first line of the
+  // comment open there.
+  const statesAfter: LineState[] = []
+  const commentStartsAfter: Array<number | undefined> = []
+  // The walk threads the line state and the open comment's first line.
+  let state = INITIAL_LINE_STATE
+  let commentStart: number | undefined
 
-  if (kindsWithNewLine[blockEnd] !== "comment") return blockEnd
+  for (const [lineIndex, line] of lines.slice(0, blockEnd).entries()) {
+    const step = advanceLineState(line, state)
+    state = step.state
 
-  // The task's own line is text, so the walk stops at it at the latest.
-  const lastLineAboveComment = findLineKinds(lines)
-    .slice(0, blockEnd)
-    .findLastIndex((lineKind) => lineKind !== "comment")
-  return lastLineAboveComment + 1
+    // A comment that closes and reopens on one line keeps its first line, so a
+    // line written above it splits neither comment.
+    if (!state.openComment) commentStart = undefined
+    if (state.openComment && !step.continuesComment) commentStart = lineIndex
+    statesAfter.push(state)
+    commentStartsAfter.push(commentStart)
+  }
+
+  // Whether a comment runs on at a line depends on the new line's indent, so
+  // each candidate is checked with a task line at that indent.
+  const newLine = `${indent}- [ ] task`
+  // Each step moves above one comment, so the candidate only goes up.
+  let candidate = blockEnd
+
+  while (candidate > taskLineIndex) {
+    const stateBefore = statesAfter[candidate - 1] ?? INITIAL_LINE_STATE
+
+    if (!advanceLineState(newLine, stateBefore).continuesComment) return candidate
+
+    const openCommentStart = commentStartsAfter[candidate - 1]
+
+    // A line continues a comment only while one is open, and the pass recorded
+    // the first line of every open comment.
+    if (openCommentStart === undefined) {
+      throw new Error(`no comment start recorded before body line index ${candidate}`)
+    }
+    candidate = openCommentStart
+  }
+  return blockEnd
 }
 
 /** Skips past a `**Complete**` marker when present — inserting above it
@@ -745,6 +787,7 @@ const resolveNewTaskPlacement = ({
     return {
       insertAt: insertIndexOutsideOpenComment({
         lines: bodyLines,
+        taskLineIndex: parentLineIndex,
         blockEnd: findTaskBlockEnd(bodyLines, parentLineIndex),
         indent,
       }),
@@ -1167,6 +1210,7 @@ const appendSubtasks = ({
   })
   const insertIndex = insertIndexOutsideOpenComment({
     lines,
+    taskLineIndex,
     blockEnd: findTaskBlockEnd(lines, taskLineIndex),
     indent: subtaskIndent,
   })

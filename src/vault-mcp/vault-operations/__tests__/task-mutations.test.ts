@@ -3507,6 +3507,54 @@ kanban-plugin: board
         "- [ ] Card ^card\n  %% ask Sam\n  more %%\n  - [ ] Stage 1\n- [ ] Next ^next\n",
       )
     })
+
+    // Each placement is the one Obsidian 1.15.1 lists the new item at while
+    // every commented-out line stays hidden.
+    it.each([
+      {
+        label: "above a later open note, not inside an earlier closed one",
+        note: "- [ ] Card ^card\n  - %% Old note\n    - [ ] Retired task\n    close %%\n  %% Current note\n",
+        written:
+          "- [ ] Card ^card\n  - %% Old note\n    - [ ] Retired task\n    close %%\n  - [ ] Stage 1\n  %% Current note\n",
+      },
+      {
+        label: "above an item whose own text opens the note",
+        note: "- [ ] Card ^card\n    - [ ] first\n  - %% note\n    hidden\n",
+        written: "- [ ] Card ^card\n    - [ ] first\n    - [ ] Stage 1\n  - %% note\n    hidden\n",
+      },
+      {
+        label: "above both notes when the later one ends the earlier",
+        note: "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    hidden\n",
+        written:
+          "- [ ] Card ^card\n    - [ ] Stage 1\n    %% deep\n    more\n  - %% item\n    hidden\n",
+      },
+      {
+        label: "above a note that closes and reopens on one line",
+        note: "- [ ] Card ^card\n  %% first\n  x %% %% second\n  y\n",
+        written: "- [ ] Card ^card\n  - [ ] Stage 1\n  %% first\n  x %% %% second\n  y\n",
+      },
+      {
+        label: "at the end of the block when the card's own text opens the note",
+        note: "Plan\n\n- [ ] %% draft ^card\n  child\n",
+        written: "Plan\n\n- [ ] %% draft ^card\n  child\n  - [ ] Stage 1\n",
+      },
+    ])("writes an added checklist item $label", async ({ note, written }) => {
+      const vault = await createVault()
+      await writeTestNote(vault, "notes.md", note)
+
+      await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          blockId: "card",
+          addSubtasks: ["Stage 1"],
+        },
+        logger,
+      )
+
+      expect(await readTestNote(vault, "notes.md")).toBe(written)
+    })
   })
 
   // ── position param ──────────────────────────────────────────────
@@ -9447,6 +9495,37 @@ title: Tasks
         new Error('blockId "child" already exists in this note'),
       )
       expect(await readTestNote(vault, "notes.md")).toBe(written)
+    })
+
+    // Inside the earlier note, the sub-task would end it early and show the
+    // task it hides.
+    it("createTask adds a sub-task above its parent's open note, not inside an earlier closed one", async () => {
+      const vault = await createVault()
+      const notes = "  - %% Old note\n    - [ ] Retired task\n    close %%\n"
+      await writeTestNote(vault, "notes.md", `- [ ] Card ^card\n${notes}  %% Current note\n`)
+
+      const created = await taskMutations.createTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          description: "Child",
+          blockId: "child",
+          parentBlockId: "card",
+        },
+        logger,
+      )
+
+      expect(created).toEqual({
+        path: "notes.md",
+        line: 5,
+        description: "Child",
+        block_id: "child",
+        changes: [`created: (none) → ${today()}`],
+      })
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        `- [ ] Card ^card\n${notes}  - [ ] Child ➕ ${today()} ^child\n  %% Current note\n`,
+      )
     })
 
     // Obsidian registers no block id on a line that opens a comment, so a new
