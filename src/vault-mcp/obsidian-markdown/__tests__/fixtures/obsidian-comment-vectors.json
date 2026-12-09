@@ -634,5 +634,17 @@
     "input": "1. [ ] P\n\n  %% n\n    %% n\n      %% n\npara\n   - [ ] Later task\n",
     "headings": [],
     "taskLines": [1, 7]
+  },
+  {
+    "label": "a bullet behind a full-width space, with a comment after its marker",
+    "input": "　- %% memo\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [2]
+  },
+  {
+    "label": "a bullet behind a no-break space, with a comment after its marker",
+    "input": " - %% memo\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [2]
   }
 ]

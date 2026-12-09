@@ -348,12 +348,12 @@ const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
 
 /** Matches everything before a list item's own text: indentation, the list
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
-const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
+const LIST_ITEM_START = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
 
 /** Matches a list marker and the spaces between it and the item's text. With
  *  five or more spaces, the text starts one space past the marker (CommonMark
  *  §5.2, https://spec.commonmark.org/0.31.2/#list-items). */
-const LIST_MARKER_AND_PADDING = /^\s*(?:[-*+]|\d+[.)])(?: {1,4}(?! )| |\t|$)/
+const LIST_MARKER_AND_PADDING = /^[ \t]*(?:[-*+]|\d+[.)])(?: {1,4}(?! )| |\t|$)/
 
 /** Where a list item's text starts in a line without quote markers, which is the
  *  least indent that keeps a line below it inside the item. Null when the line
@@ -365,7 +365,7 @@ export const findListItemTextStart = (text: string): number | null => {
 /** Matches a list marker, a heading or `%%` at the start of a line. Like a code
  *  fence or a rule, each ends the list item right above it, with no blank line
  *  between them. */
-const LIST_ITEM_END = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|%%)/
+const LIST_ITEM_END = /^[ \t]*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|%%)/
 
 /** Matches a line indented by four or more columns. Outside a list, Obsidian
  *  opens no comment on one. */
@@ -417,7 +417,11 @@ export type LineStep = Readonly<{
   continuesComment: boolean
 }>
 
-const countIndent = (text: string): number => text.length - text.trimStart().length
+/** Matches the spaces and tabs that indent a line. Obsidian reads any other
+ *  space, such as U+3000 or U+00A0, as text. */
+const LINE_INDENT = /^[ \t]*/
+
+const countIndent = (text: string): number => LINE_INDENT.exec(text)?.[0].length ?? 0
 
 /** Whether a line continues the list item above it without being indented into it.
  *  - CommonMark allows such a lazy continuation line for paragraph continuation
@@ -430,7 +434,9 @@ const isLazyContinuation = (text: string, state: LineState): boolean => {
   // The rule check keeps the indentation: below a nested item, Obsidian reads a
   // rule indented by a tab as part of the item.
   const endsItem =
-    LIST_ITEM_END.test(text) || FENCE_OPEN.test(text.trimStart()) || isThematicBreak(text)
+    LIST_ITEM_END.test(text) ||
+    FENCE_OPEN.test(text.slice(countIndent(text))) ||
+    isThematicBreak(text)
   return state.isListOpen && !state.isLastLineBlank && !endsItem
 }
 
