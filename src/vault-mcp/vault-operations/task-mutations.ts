@@ -5,9 +5,10 @@
 import { DateTime } from "luxon"
 import {
   findBodyStartLine,
-  findWrittenBodyStartLine,
-  parseNoteForRewrite,
-  stringifyNote,
+  findJoinedBodyStartLine,
+  joinNoteKeepingBlock,
+  parseNoteSkippingUnreadableBlock,
+  splitNoteKeepingBlock,
 } from "../obsidian-markdown/frontmatter.js"
 import { resolveSafePath, atomicWriteFile, readExistingNote } from "./vault-filesystem.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
@@ -1600,6 +1601,76 @@ const findParentLineIndex = ({
   return parentLineIndex
 }
 
+// ── Reading and writing the note ────────────────────────────────
+
+/** A note open for a task edit. */
+type TaskNote = {
+  path: string
+  fullPath: string
+  /** The note as read, properties block included. */
+  fileContent: string
+  /** The properties block with its `---` lines, which the edit writes back
+   *  without changing it; `""` when the note has none. */
+  textBeforeBody: string
+  bodyLines: string[]
+  isKanbanBoard: boolean
+  /** The count of lines above the body, which is also the body's 0-based
+   *  start, so body index i sits on file line `readBodyStartLine + i + 1`. */
+  readBodyStartLine: number
+  /** The same count on the note as written, one more when the closer has text
+   *  past its `---`: the write puts that text on its own line. */
+  writtenBodyStartLine: number
+}
+
+/** Matches a line that starts with `kanban-plugin:`, the property that makes a
+ *  note a Kanban board. Used only on a block that is not valid YAML. */
+const KANBAN_PLUGIN_LINE = /^kanban-plugin:/m
+
+/** Whether the Kanban rules apply to a note: a required heading, the done lane
+ *  and no block ids on indented lines. A board whose block is not valid YAML
+ *  keeps them, because the plugin reads the note as a board again once the
+ *  block is repaired. */
+const isKanbanBoardNote = (textBeforeBody: string): boolean => {
+  const { data, unreadableBlockError } = parseNoteSkippingUnreadableBlock(textBeforeBody)
+
+  if (unreadableBlockError) return KANBAN_PLUGIN_LINE.test(textBeforeBody)
+  return Boolean(data["kanban-plugin"])
+}
+
+/** Reads the note a task edit changes. Callers hold the note's write lock. */
+const readNoteForTaskEdit = async (params: {
+  vaultPath: string
+  path: string
+  fullPath: string
+}): Promise<TaskNote> => {
+  const { vaultPath, path, fullPath } = params
+  const fileContent = await readExistingNote({ vaultPath, fullPath, path })
+  const { textBeforeBody, body } = splitNoteKeepingBlock(fileContent)
+  return {
+    path,
+    fullPath,
+    fileContent,
+    textBeforeBody,
+    bodyLines: splitIntoLines(body),
+    isKanbanBoard: isKanbanBoardNote(textBeforeBody),
+    readBodyStartLine: findBodyStartLine(fileContent),
+    writtenBodyStartLine: findJoinedBodyStartLine(textBeforeBody),
+  }
+}
+
+/** Writes the edited body back under the note's original properties block, atomically. */
+const writeEditedTaskNote = async (
+  params: { note: TaskNote; editedBodyLines: readonly string[] },
+  logger: Logger,
+): Promise<void> => {
+  const { note, editedBodyLines } = params
+  const serialized = joinNoteKeepingBlock({
+    textBeforeBody: note.textBeforeBody,
+    body: editedBodyLines.join("\n"),
+  })
+  await atomicWriteFile({ filePath: note.fullPath, content: serialized }, logger)
+}
+
 // ── createTask ──────────────────────────────────────────────────
 
 const createTask = async (params: CreateTaskParams, logger: Logger): Promise<CreateTaskResult> => {
@@ -1668,22 +1739,15 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readExistingNote({ vaultPath, fullPath, path })
-    const parsed = parseNoteForRewrite(fileContent)
-    const bodyLines = splitIntoLines(parsed.content)
+    // A parent named by line is found on the note as read, and reported lines
+    // are counted on the note as written.
+    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath })
+    const { bodyLines, isKanbanBoard, writtenBodyStartLine } = note
     const headings = parseHeadings(bodyLines)
 
-    // A parent named by line is found on the note as read. Reported lines are
-    // counted on the note as written, whose rewritten properties block can
-    // have a different number of lines: comments are dropped, and an inline
-    // list such as `tags: [a, b]` is written one item per line.
-    const readBodyStartLine = findBodyStartLine(fileContent)
-    const writtenBodyStartLine = findWrittenBodyStartLine(parsed.data)
-
     // The block id rules run here, after the read, because the note's
-    // properties say whether it is a Kanban board.
-    const isKanbanBoard = Boolean(parsed.data["kanban-plugin"])
-    // A sub-task is always written indented under its parent.
+    // properties say whether it is a Kanban board. A sub-task is always
+    // written indented under its parent.
     const isKanbanSubtask = isKanbanBoard && parentLocator !== undefined
 
     if (blockId && isKanbanSubtask) {
@@ -1738,7 +1802,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
       heading: resolvedHeading,
     } = resolveNewTaskPlacement({
       bodyLines,
-      bodyStartLine: readBodyStartLine,
+      bodyStartLine: note.readBodyStartLine,
       headings,
       parentLocator,
       heading,
@@ -1815,9 +1879,7 @@ const createTask = async (params: CreateTaskParams, logger: Logger): Promise<Cre
         })
       : undefined
 
-    // Write atomically
-    const serialized = stringifyNote(resultLines.join("\n"), parsed.data)
-    await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
     const finalLine = writtenBodyStartLine + insertAt + 1
 
@@ -2210,20 +2272,6 @@ const editTaskLine = ({
   }
 }
 
-/** Where the note lives, and where its body starts on the note as read
- *  and as it will be written: the rewritten properties block can have a
- *  different number of lines. */
-type NoteWriteTarget = {
-  path: string
-  fullPath: string
-  properties: Record<string, unknown>
-  /** The count of lines above the body, which is also the body's 0-based
-   *  start, so body index i sits on file line `readBodyStartLine + i + 1`. */
-  readBodyStartLine: number
-  /** The same count on the note as written. */
-  writtenBodyStartLine: number
-}
-
 /** A spawned next occurrence and where the body holds it. */
 type PlacedSpawn = {
   spawn: Extract<RecurrenceSpawn, { kind: "spawn" }>
@@ -2252,7 +2300,7 @@ const deleteTaskOnCompletion = async (
     mutatedLine,
     priorBlockId,
   }: {
-    note: NoteWriteTarget
+    note: TaskNote
     /** The body with the edited task line and any spawn in place. */
     lines: readonly string[]
     /** The completed task's index in `lines`. */
@@ -2298,8 +2346,7 @@ const deleteTaskOnCompletion = async (
 
   const resultLines = lines.toSpliced(taskLineIndex, deleteCount)
 
-  const serialized = stringifyNote(resultLines.join("\n"), note.properties)
-  await atomicWriteFile({ filePath: note.fullPath, content: serialized }, logger)
+  await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
   const headingBefore = headings.findLast((heading) => heading.startLine < taskLineIndex)
 
@@ -2401,8 +2448,8 @@ const resolveTargetLane = ({
  *     its checklist items, then write the note.
  *
  *  Line numbers shift in two ways. Each splice (the spawn, the lane move,
- *  the checklist append) shifts the lines after it, and the rewritten
- *  properties block can have a different number of lines. So the task is
+ *  the checklist append) shifts the lines after it, and the write can add a
+ *  line above the body (TaskNote's writtenBodyStartLine). So the task is
  *  found and its prior values read on the note as read, and lines reported
  *  for tasks that survive the write are counted on the note as written. */
 const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<UpdateTaskResult> => {
@@ -2429,18 +2476,9 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
 
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
   return withExclusiveFileLock(fullPath, async () => {
-    const fileContent = await readExistingNote({ vaultPath, fullPath, path })
-    const parsed = parseNoteForRewrite(fileContent)
-    const bodyLines = splitIntoLines(parsed.content)
+    const note = await readNoteForTaskEdit({ vaultPath, path, fullPath })
+    const { bodyLines, isKanbanBoard } = note
     const headings = parseHeadings(bodyLines)
-
-    const note: NoteWriteTarget = {
-      path,
-      fullPath,
-      properties: parsed.data,
-      readBodyStartLine: findBodyStartLine(fileContent),
-      writtenBodyStartLine: findWrittenBodyStartLine(parsed.data),
-    }
 
     const taskLineIndex = locateTaskLine({
       bodyLines,
@@ -2459,8 +2497,6 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
     }
     rejectNonTaskCheckbox({ taskLine: originalTaskLine, statusRegistry })
 
-    const isKanbanBoard = Boolean(parsed.data["kanban-plugin"])
-
     const pluginConfig = await readTaskFormatConfig(vaultPath, logger)
     const formatConfig = {
       ...pluginConfig,
@@ -2476,7 +2512,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
     // findBodyStartLine, so its `line` matches taskFileLine.
     const taskFileLine = note.readBodyStartLine + taskLineIndex + 1
     const taskBefore = tasks
-      .extractTasks(fileContent, statusRegistry)
+      .extractTasks(note.fileContent, statusRegistry)
       .find((task) => task.line === taskFileLine)
 
     // locateTaskLine and rejectNonTaskCheckbox apply extractTasks' exclusions
@@ -2770,8 +2806,7 @@ const updateTask = async (params: UpdateTaskParams, logger: Logger): Promise<Upd
       throw new Error(`task line index ${finalTaskIndex} out of bounds`)
     }
 
-    const serialized = stringifyNote(resultLines.join("\n"), note.properties)
-    await atomicWriteFile({ filePath: note.fullPath, content: serialized }, logger)
+    await writeEditedTaskNote({ note, editedBodyLines: resultLines }, logger)
 
     const finalLine = note.writtenBodyStartLine + finalTaskIndex + 1
     const finalBlockId = trailingBlockIdOf(finalTaskLine)
