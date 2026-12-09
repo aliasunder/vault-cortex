@@ -137,6 +137,11 @@
           "default": "0"
         },
         {
+          "name": "TRUST_CDN_CLIENT_IP_HEADER",
+          "description": "When true, the client IP for OAuth rate limiting and request logs is the CDN-Client-IP header whenever it holds one IP address. Only safe when a CDN that replaces any client-sent copy of that header is the only way to reach the server.",
+          "default": "false"
+        },
+        {
           "name": "TZ",
           "description": "IANA timezone for timestamps and daily note resolution.",
           "default": "UTC"
