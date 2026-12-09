@@ -233,6 +233,20 @@ const forwardedNodeKey = (forValue: string): string | undefined => {
 }
 
 /**
+ * An address without the port some proxies append in X-Forwarded-For
+ * (`203.0.113.7:4711`, `[2001:db8::17]:4711`), so each source port of one
+ * visitor does not get its own rate-limit bucket. Anything else, a bare IPv6
+ * address included, is returned unchanged.
+ */
+const addressWithoutPort = (ip: string): string => {
+  const node = FORWARDED_NODE.exec(ip)?.groups
+  const address = node?.ipv6 ?? node?.name
+
+  if (address && isIP(address) !== 0) return address
+  return ip
+}
+
+/**
  * The client's `for=` value in an RFC 7239 Forwarded header, counting
  * `hops` elements back from the end. The proxy that writes the header
  * appends its own peer last, so with one trusted proxy the client is the
@@ -318,7 +332,7 @@ const extractClientIp = (
 
   // req.ip is undefined only when the socket has no remote address, as after
   // the client disconnects.
-  return req.ip ?? "unknown"
+  return req.ip ? addressWithoutPort(req.ip) : "unknown"
 }
 
 /**

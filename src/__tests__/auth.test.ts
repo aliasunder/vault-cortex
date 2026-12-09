@@ -421,6 +421,26 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
     })
 
+    // A proxy that reports `ip:port` in X-Forwarded-For would otherwise give
+    // each source port of one visitor its own rate-limit bucket.
+    it.each([
+      { label: "an IPv4 address with a port", ip: "203.0.113.7:4711", expected: "203.0.113.7" },
+      {
+        label: "a bracketed IPv6 address with a port",
+        ip: "[2001:db8::17]:4711",
+        expected: "2001:db8::17",
+      },
+      { label: "a bare IPv6 address", ip: "2001:db8::17", expected: "2001:db8::17" },
+      {
+        label: "an IPv4-mapped IPv6 address",
+        ip: "::ffff:203.0.113.7",
+        expected: "::ffff:203.0.113.7",
+      },
+    ])("keys the req.ip fallback on $label without its port", ({ ip, expected }) => {
+      const request = requestWith({}, ip)
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe(expected)
+    })
+
     it("falls back to req.ip when no Forwarded header is present", () => {
       const request = requestWith({}, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
