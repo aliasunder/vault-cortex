@@ -270,6 +270,29 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
     })
 
+    it("falls back to req.ip when for= text appears only inside another parameter's value", () => {
+      const request = requestWith(
+        { forwarded: "by=10.9.8.7;host=mcp.example.com:for=6.6.6.6;proto=https" },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the only for-like parameter is named xfor", () => {
+      const request = requestWith({ forwarded: "xfor=192.0.2.1;proto=https" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("reads a for parameter whose name is upper-case", () => {
+      const request = requestWith({ forwarded: "FOR=192.0.2.1" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.1")
+    })
+
+    it("reads a for parameter that is not the first parameter of its element", () => {
+      const request = requestWith({ forwarded: "proto=https;for=192.0.2.1" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.1")
+    })
+
     it("ignores empty elements left by stray commas", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7, , for=70.41.3.18," }, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
@@ -334,6 +357,14 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
     it("falls back to req.ip when an element within the trusted hops carries no for=", () => {
       const request = requestWith(
         { forwarded: "for=70.41.3.18, proto=https, for=172.69.214.195" },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the last element's for= text sits inside another parameter's value", () => {
+      const request = requestWith(
+        { forwarded: "for=198.51.100.9, by=10.9.8.7;host=x:for=6.6.6.6;proto=https" },
         "10.0.0.1",
       )
       expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("10.0.0.1")

@@ -62,8 +62,24 @@ export const parseBearer = (header: string | undefined): string | null => {
   return match?.[1]?.trim() || null
 }
 
-/** Bare or quoted `for=` value; capture stops at `"`, `;`, or `,`. */
-const FORWARDED_FOR_CLIENT = /for="?([^";,]+)"?/i
+/** The value of an RFC 7239 element's `for` parameter, read by parameter name. */
+const forwardedForParameter = (element: string): string | undefined => {
+  for (const pair of element.split(";")) {
+    const separatorIndex = pair.indexOf("=")
+
+    if (separatorIndex === -1) continue
+    const name = pair.slice(0, separatorIndex).trim()
+
+    if (name.toLowerCase() !== "for") continue
+    const rawValue = pair.slice(separatorIndex + 1).trim()
+    // RFC 7239 §4 allows a quoted-string value: drop one pair of quotes.
+    const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
+    const value = isQuoted ? rawValue.slice(1, -1) : rawValue
+
+    return value || undefined
+  }
+  return undefined
+}
 
 /**
  * RFC 7239 §6 node value: a bracketed IPv6 address (`[2001:db8::17]`) or
@@ -127,7 +143,7 @@ const forwardedClientIpBehindHops = ({
   // hops=1 keeps the last element, hops=2 the last two, and so on; a chain
   // shorter than hops keeps every element.
   const trustedElements = elements.slice(-hops)
-  const trustedForValues = trustedElements.map((element) => FORWARDED_FOR_CLIENT.exec(element)?.[1])
+  const trustedForValues = trustedElements.map(forwardedForParameter)
   const clientForValue = trustedForValues[0]
   const chainIsUnbroken = trustedForValues.every(Boolean)
 
