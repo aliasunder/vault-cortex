@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
-import { extractClientIp, safeEqual } from "../../auth.js"
+import { safeEqual, type ClientIpResolver } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import {
   ObsidianApiError,
@@ -38,7 +38,7 @@ type SetupRoutesOptions = {
   /** Lets the page name the platform's settings tab; undefined keeps the
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
   /** Runs once the completion page has been delivered — the wiring exits
    *  the process so the container can restart into a normal boot. */
   onSetupComplete: () => void
@@ -69,7 +69,7 @@ export const createSetupRoutes = ({
   obsidianApiBaseUrl,
   savedLoginFailed,
   hostingPlatform,
-  trustForwardedHops,
+  resolveClientIp,
   onSetupComplete,
   logger,
 }: SetupRoutesOptions): Router => {
@@ -129,7 +129,7 @@ export const createSetupRoutes = ({
     // The same rate-limit headers as the OAuth endpoints' limiters.
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req: Request) => ipKeyGenerator(extractClientIp(req, trustForwardedHops)),
+    keyGenerator: (req: Request) => ipKeyGenerator(resolveClientIp(req)),
     handler: (
       req: Request,
       res: Response,
@@ -137,7 +137,7 @@ export const createSetupRoutes = ({
       options: { statusCode: number; message: unknown },
     ) => {
       routeLogger.warn("setup_rate_limited", {
-        clientIp: extractClientIp(req, trustForwardedHops),
+        clientIp: resolveClientIp(req),
       })
       res.status(options.statusCode).send(options.message)
     },
@@ -461,7 +461,7 @@ export const createSetupRoutes = ({
       const body: Record<string, unknown> = req.body
       const requestLogger = routeLogger.child({
         requestId: randomUUID(),
-        clientIp: extractClientIp(req, trustForwardedHops),
+        clientIp: resolveClientIp(req),
       })
 
       const isMfaCodeForm = Boolean(formField(body, "request_id"))

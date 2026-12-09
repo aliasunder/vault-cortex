@@ -1,19 +1,19 @@
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import { logger } from "./logger.js"
-import { extractClientIp, headerAsString } from "./auth.js"
+import { headerAsString, type ClientIpResolver } from "./auth.js"
 import { describeError } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 
 /** Request-body errors get a short 4xx warning; server failures retain their stack. */
 export const createErrorMiddleware = ({
-  trustForwardedHops,
+  resolveClientIp,
 }: {
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
 }): ErrorRequestHandler => {
   return (err: Error, req: Request, res: Response, _next: NextFunction): void => {
     const requestContext = {
       sessionId: headerAsString(req.headers["mcp-session-id"]),
-      clientIp: extractClientIp(req, trustForwardedHops),
+      clientIp: resolveClientIp(req),
       method: req.method,
       path: req.path,
     }

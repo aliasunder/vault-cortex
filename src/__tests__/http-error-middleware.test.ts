@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import type { Request, Response, NextFunction } from "express"
+import { createClientIpResolver } from "../auth.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { logger } from "../logger.js"
 
@@ -47,7 +48,9 @@ describe("createErrorMiddleware", () => {
     onTestFinished(() => {
       vi.restoreAllMocks()
     })
-    const middleware = createErrorMiddleware({ trustForwardedHops: 0 })
+    const middleware = createErrorMiddleware({
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: 0 }),
+    })
     const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
     const error = Object.assign(new Error("private body"), { status: 400, expose: true })
 
@@ -96,7 +99,9 @@ describe("createErrorMiddleware", () => {
     onTestFinished(() => {
       vi.restoreAllMocks()
     })
-    const middleware = createErrorMiddleware({ trustForwardedHops: 0 })
+    const middleware = createErrorMiddleware({
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: 0 }),
+    })
     const { req, res, resStatus, resJson, next } = createMockReqRes({
       path: "p".repeat(300),
       ip: "i".repeat(300),
@@ -136,7 +141,9 @@ describe("createErrorMiddleware", () => {
       return true
     })
     onTestFinished(() => stderrSpy.mockRestore())
-    const middleware = createErrorMiddleware({ trustForwardedHops: 0 })
+    const middleware = createErrorMiddleware({
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: 0 }),
+    })
     const { req, res, next } = createMockReqRes({
       path: "p".repeat(300),
       ip: "i".repeat(300),
@@ -168,7 +175,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, resStatus, resJson, next } = createMockReqRes()
     const err = new Error("boom")
@@ -183,7 +190,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
     const err = new Error("boom")
@@ -199,7 +206,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, next } = createMockReqRes({
       headers: { "mcp-session-id": "session-123" },
@@ -232,7 +239,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, next } = createMockReqRes({
       headers: {},
@@ -264,7 +271,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, next } = createMockReqRes({
       headers: { "mcp-session-id": "session-456" },
@@ -291,7 +298,7 @@ describe("createErrorMiddleware", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
     const middleware = createErrorMiddleware({
-      trustForwardedHops: IGNORE_FORWARDED_HEADER,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: IGNORE_FORWARDED_HEADER }),
     })
     const { req, res, resStatus, next } = createMockReqRes()
 

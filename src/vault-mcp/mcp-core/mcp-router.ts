@@ -21,7 +21,7 @@ import type { ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./tool-availability.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { extractClientIp, headerAsString, mcpResourceUrl } from "../../auth.js"
+import { headerAsString, mcpResourceUrl, type ClientIpResolver } from "../../auth.js"
 
 type McpRouterOptions = {
   vaultPath: string
@@ -29,6 +29,7 @@ type McpRouterOptions = {
   pdfExtractor: PdfExtractor
   provider: OAuthServerProvider
   config: VaultConfig
+  resolveClientIp: ClientIpResolver
   serverUrl: URL
   /** Whether /mcp rate-limits failed sign-in attempts. server.ts turns it
    *  on only for an MCP_AUTH_TOKEN short enough to guess. */
@@ -156,6 +157,7 @@ export const createMcpRouter = ({
   pdfExtractor,
   provider,
   config,
+  resolveClientIp,
   serverUrl,
   failedAuthLimiterEnabled,
 }: McpRouterOptions): Router => {
@@ -254,7 +256,7 @@ export const createMcpRouter = ({
       return
     }
     logger.warn("mcp_origin_rejected", {
-      clientIp: extractClientIp(req, config.trustForwardedHops),
+      clientIp: resolveClientIp(req),
       origin,
     })
     res.status(403).json({ error: "origin not allowed" })
@@ -276,13 +278,13 @@ export const createMcpRouter = ({
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
     keyGenerator: (req: Request) => {
-      return ipKeyGenerator(extractClientIp(req, config.trustForwardedHops))
+      return ipKeyGenerator(resolveClientIp(req))
     },
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req: Request, res: Response) => {
       logger.warn("mcp_auth_rate_limited", {
-        clientIp: extractClientIp(req, config.trustForwardedHops),
+        clientIp: resolveClientIp(req),
       })
       res
         .status(429)
@@ -296,7 +298,7 @@ export const createMcpRouter = ({
 
   router.post("/mcp", ...guards, bearerAuth, parseMcpJson, async (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
-    const clientIp = extractClientIp(req, config.trustForwardedHops)
+    const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
     const existingSession = sessionId ? sessions.get(sessionId) : undefined
@@ -436,7 +438,7 @@ export const createMcpRouter = ({
   // until an upstream proxy timeout kills it (surfacing as gateway 5xx).
   router.get("/mcp", ...guards, bearerAuth, (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
-    const clientIp = extractClientIp(req, config.trustForwardedHops)
+    const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "GET" })
     logger.info("mcp_response", {
       sessionId,
@@ -451,7 +453,7 @@ export const createMcpRouter = ({
 
   router.delete("/mcp", ...guards, bearerAuth, (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
-    const clientIp = extractClientIp(req, config.trustForwardedHops)
+    const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "DELETE" })
     const session = sessionId ? sessions.get(sessionId) : undefined
 

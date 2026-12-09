@@ -164,3 +164,16 @@ export const extractClientIp = (
   }
   return req.ip ?? "unknown"
 }
+
+/** The client IP of one request, for logging and rate limiting. */
+export type ClientIpResolver = (req: Pick<Request, "headers" | "ip">) => string
+
+/** Builds the deployment's one client-IP rule from its settings, so every
+ *  route, limiter and log line resolves a request the same way. */
+export const createClientIpResolver = ({
+  trustForwardedHops,
+}: {
+  trustForwardedHops: number
+}): ClientIpResolver => {
+  return (req) => extractClientIp(req, trustForwardedHops)
+}

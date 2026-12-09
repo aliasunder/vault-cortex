@@ -10,6 +10,7 @@ import { join } from "node:path"
 import env from "env-var"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
+import { createClientIpResolver } from "../../auth.js"
 import { createErrorMiddleware } from "../../http-error-middleware.js"
 import { describeError } from "../../utils/describe-error.js"
 import { securityHeaders } from "../../utils/security-headers.js"
@@ -69,6 +70,10 @@ const startSetupServer = (): void => {
   })
   app.set("trust proxy", config.trustProxyHops)
 
+  const resolveClientIp = createClientIpResolver({
+    trustForwardedHops: config.trustForwardedHops,
+  })
+
   // Healthy on purpose: the platform's health check must pass for the
   // setup page to be reachable at all. `mode` tells the completion page's
   // poll — and any curious client — that this is not the full server yet.
@@ -86,7 +91,7 @@ const startSetupServer = (): void => {
       obsidianApiBaseUrl,
       savedLoginFailed,
       hostingPlatform,
-      trustForwardedHops: config.trustForwardedHops,
+      resolveClientIp,
       onSetupComplete: () => {
         logger.info("setup server exiting for restart")
         process.exit(0)
@@ -109,7 +114,7 @@ const startSetupServer = (): void => {
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
   })
 
-  app.use(createErrorMiddleware({ trustForwardedHops: config.trustForwardedHops }))
+  app.use(createErrorMiddleware({ resolveClientIp }))
 
   // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
   // callback's error argument — it registers the callback as the server's

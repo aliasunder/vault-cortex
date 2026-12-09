@@ -4,6 +4,7 @@ import express from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Server } from "node:http"
+import { createClientIpResolver } from "../../../auth.js"
 import { createMcpRouter } from "../mcp-router.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
@@ -203,6 +204,7 @@ const setupHarness = async (
       search,
       provider,
       config,
+      resolveClientIp: createClientIpResolver({ trustForwardedHops: config.trustForwardedHops }),
       serverUrl: new URL("http://localhost:8000"),
       failedAuthLimiterEnabled: opts.failedAuthLimiterEnabled ?? false,
     }),
