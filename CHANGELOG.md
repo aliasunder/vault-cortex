@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0] — 2026-12-09
+
+### Features
+
+- **search:** Configurable embedding model (#886)
+- Client address from a CDN-written header (TRUST_CDN_CLIENT_IP_HEADER) (#896)
+
+### Bug Fixes
+
+- Case-only renames that keep the note or file on every synced device (#891)
+- **parser:** Obsidian's own rule for %% comments, so an inline comment no longer hides the rest of a note (#892)
+
 ## [1.3.1] — 2026-12-09
 
 ### Bug Fixes

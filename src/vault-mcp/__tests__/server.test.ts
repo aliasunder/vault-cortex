@@ -11,12 +11,14 @@ import {
 import { createBodyTagParser } from "../search/body-tag-parser.js"
 import { createPdfExtractor } from "../vault-operations/pdf-extractor.js"
 import { watchVaultAndBuildIndex } from "../search/file-watcher.js"
+import { createSearchModels } from "../search/search-models.js"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
 
 vi.mock("../search/body-tag-parser.js", { spy: true })
 vi.mock("../vault-operations/pdf-extractor.js", { spy: true })
 vi.mock("../search/file-watcher.js", { spy: true })
+vi.mock("../search/search-models.js", { spy: true })
 
 describe("startServer", () => {
   const stubStartupEnvironment = async (): Promise<string> => {
@@ -108,6 +110,79 @@ describe("startServer", () => {
     expect(errorSpy).toHaveBeenNthCalledWith(2, "startup cleanup failed", {
       error: "[Error]: parser close failed",
       cause: "[Error]: worker termination failed",
+    })
+  })
+
+  describe("embedding model settings", () => {
+    /** Starts the server with the given settings and stops it where it builds the search models. */
+    const startUntilSearchModels = async (embeddingEnv: {
+      EMBEDDING_MODEL: string
+      EMBEDDING_DIMENSIONS: string
+      EMBEDDING_QUERY_PREFIX: string
+      EMBEDDING_PASSAGE_PREFIX: string
+    }) => {
+      const vaultPath = await stubStartupEnvironment()
+      for (const [name, value] of Object.entries(embeddingEnv)) vi.stubEnv(name, value)
+      const stopStartup = new Error("controlled stop")
+      vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
+
+      await expect(startServer()).rejects.toBe(stopStartup)
+
+      return { infoSpy, modelCacheDir: join(vaultPath, "models") }
+    }
+
+    it("builds the search models from the configured embedding model", async () => {
+      const { modelCacheDir } = await startUntilSearchModels({
+        EMBEDDING_MODEL: "example/other-model",
+        EMBEDDING_DIMENSIONS: "256",
+        EMBEDDING_QUERY_PREFIX: "query:",
+        EMBEDDING_PASSAGE_PREFIX: "passage:",
+      })
+
+      expect(createSearchModels).toHaveBeenCalledExactlyOnceWith(
+        {
+          embeddingEnabled: false,
+          embedderSettings: {
+            model: "example/other-model",
+            dimensions: 256,
+            queryPrefix: "query:",
+            passagePrefix: "passage:",
+          },
+          rerankMode: "blended",
+          modelCacheDir,
+        },
+        logger,
+      )
+    })
+
+    it.each([
+      {
+        label: "its prefixes",
+        prefixEnv: { EMBEDDING_QUERY_PREFIX: "query:", EMBEDDING_PASSAGE_PREFIX: "passage:" },
+        loggedPrefixes: { embeddingQueryPrefix: "query:", embeddingPassagePrefix: "passage:" },
+      },
+      {
+        label: "empty prefixes as none",
+        prefixEnv: { EMBEDDING_QUERY_PREFIX: "", EMBEDDING_PASSAGE_PREFIX: "" },
+        loggedPrefixes: { embeddingQueryPrefix: "none", embeddingPassagePrefix: "none" },
+      },
+    ])("logs the configured model with $label", async ({ prefixEnv, loggedPrefixes }) => {
+      const { infoSpy } = await startUntilSearchModels({
+        EMBEDDING_MODEL: "example/other-model",
+        EMBEDDING_DIMENSIONS: "256",
+        ...prefixEnv,
+      })
+
+      expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
+        "config loaded",
+        // The line also logs every other feature's settings, which are not this test's concern.
+        expect.objectContaining({
+          embeddingModel: "example/other-model",
+          embeddingDimensions: 256,
+          ...loggedPrefixes,
+        }),
+      )
     })
   })
 })

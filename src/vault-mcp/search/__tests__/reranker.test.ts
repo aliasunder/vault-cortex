@@ -278,7 +278,7 @@ describe("createReranker", () => {
       expect(warnSpy).toHaveBeenCalledTimes(1)
       expect(warnSpy).toHaveBeenCalledWith("reranker model failed to load", {
         model: "Xenova/ms-marco-MiniLM-L-6-v2",
-        commit: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+        revision: "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
         error: "[Error]: download failed",
       })
     })
@@ -291,10 +291,26 @@ describe("createReranker", () => {
 
       await expect(reranker.rerankPairs("q", ["d"])).rejects.toThrow(new Error("download failed"))
 
-      // modelLoading was reset in the catch block, allowing retry.
+      // modelLoad was reset in the catch block, allowing retry.
       // The mock reverts to its default (success), proving retry works.
       const scores = await reranker.rerankPairs("retry", ["doc"])
       expect(scores).toEqual([0.95])
+    })
+
+    it("loads the model once for concurrent first calls", async () => {
+      const transformers = await import("@huggingface/transformers")
+      const reranker = await loadReranker()
+
+      const scores = await Promise.all([
+        reranker.rerankPairs("first", ["doc"]),
+        reranker.rerankPairs("second", ["doc"]),
+      ])
+
+      expect(scores).toEqual([[0.95], [0.95]])
+      expect(transformers.AutoTokenizer.from_pretrained).toHaveBeenCalledTimes(1)
+      expect(transformers.AutoModelForSequenceClassification.from_pretrained).toHaveBeenCalledTimes(
+        1,
+      )
     })
 
     it("scores each document independently", async () => {

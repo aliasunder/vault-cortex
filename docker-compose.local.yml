@@ -31,6 +31,12 @@ services:
       TRUST_CDN_CLIENT_IP_HEADER: ${TRUST_CDN_CLIENT_IP_HEADER:-false}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
+      # Left empty, these four take the server's defaults (see .env.example), so
+      # an image update can change the default model without an edit here.
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
+      EMBEDDING_QUERY_PREFIX: ${EMBEDDING_QUERY_PREFIX:-}
+      EMBEDDING_PASSAGE_PREFIX: ${EMBEDDING_PASSAGE_PREFIX:-}
       RERANK_MODE: ${RERANK_MODE:-blended}
       MEMORY_ENABLED: ${MEMORY_ENABLED:-true}
       FILE_TOOLS_ENABLED: ${FILE_TOOLS_ENABLED:-true}

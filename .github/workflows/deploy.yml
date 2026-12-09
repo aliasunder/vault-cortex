@@ -60,6 +60,7 @@ jobs:
       # commit, while github.sha is the pre-bump dispatch commit — checking out
       # the latter stamps the image one version behind the release it ships as.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           ref: v${{ inputs.version }}
           persist-credentials: false
@@ -231,7 +232,7 @@ jobs:
           # `docker inspect` on the instance proves what the moving :remote tag
           # currently runs, same verification test_deploy.yml enables for :test.
           labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # Mirror the remote-stage Dockerfile LABEL description.
           annotations: |
             index:org.opencontainers.image.title=vault-cortex
@@ -260,7 +261,7 @@ jobs:
           build-args: APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.time }}
           # Same commit-provenance label as the remote target above.
           labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # GHCR shows a multi-arch package's description from the image *index*
           # annotation (a Dockerfile LABEL alone doesn't surface on the package
           # page). Mirror the server.json / Dockerfile description here.
@@ -354,6 +355,10 @@ jobs:
           MAX_FILE_BYTES: ${{ vars.MAX_FILE_BYTES }}
           MAX_IMAGE_OUTPUT_BYTES: ${{ vars.MAX_IMAGE_OUTPUT_BYTES }}
           MAX_PDF_RENDER_PAGES: ${{ vars.MAX_PDF_RENDER_PAGES }}
+          EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+          EMBEDDING_DIMENSIONS: ${{ vars.EMBEDDING_DIMENSIONS }}
+          EMBEDDING_QUERY_PREFIX: ${{ vars.EMBEDDING_QUERY_PREFIX }}
+          EMBEDDING_PASSAGE_PREFIX: ${{ vars.EMBEDDING_PASSAGE_PREFIX }}
         run: |
           umask 077
           cat > "$RUNNER_TEMP/lightsail.env" <<EOF
@@ -399,6 +404,10 @@ jobs:
           if [ -n "$MAX_FILE_BYTES" ]; then echo "MAX_FILE_BYTES=$MAX_FILE_BYTES" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MAX_IMAGE_OUTPUT_BYTES" ]; then echo "MAX_IMAGE_OUTPUT_BYTES=$MAX_IMAGE_OUTPUT_BYTES" >> "$RUNNER_TEMP/lightsail.env"; fi
           if [ -n "$MAX_PDF_RENDER_PAGES" ]; then echo "MAX_PDF_RENDER_PAGES=$MAX_PDF_RENDER_PAGES" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_MODEL" ]; then echo "EMBEDDING_MODEL=$EMBEDDING_MODEL" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_DIMENSIONS" ]; then echo "EMBEDDING_DIMENSIONS=$EMBEDDING_DIMENSIONS" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_QUERY_PREFIX" ]; then echo "EMBEDDING_QUERY_PREFIX=$EMBEDDING_QUERY_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
+          if [ -n "$EMBEDDING_PASSAGE_PREFIX" ]; then echo "EMBEDDING_PASSAGE_PREFIX=$EMBEDDING_PASSAGE_PREFIX" >> "$RUNNER_TEMP/lightsail.env"; fi
 
       - name: Ship compose + .env to instance
         if: ${{ !inputs.skip_instance }}
