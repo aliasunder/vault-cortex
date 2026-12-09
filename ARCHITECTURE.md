@@ -1417,10 +1417,10 @@ Docker hardening, and durability seatbelts above.
   - **The server refuses to create a second spelling** of a note, file or
     folder.
   - **A case-only rename takes the old name away first.** The note or file waits
-    in a folder of its own inside the hidden `.vault-cortex-tmp/` at the vault's
-    root until Sync has noticed, and gets its old name back when Sync does not.
-    Sync skips that folder, and emptying `.trash/` never reaches it. Other moves
-    are refused meanwhile, because they would miss the links in a waiting note.
+    in its own folder in `.vault-cortex-tmp/`, which Sync skips and emptying
+    `.trash/` never reaches, until Sync has noticed; it gets its old name back
+    when Sync does not. Other moves are refused meanwhile, because they would
+    miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;
