@@ -3524,9 +3524,32 @@ kanban-plugin: board
       },
       {
         label: "above both notes when the later one ends the earlier",
-        note: "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    hidden\n",
+        note: "- [ ] Card ^card\n    %% first %%\n  - %% item\n    hidden\n  %% outer\n  more\n",
         written:
-          "- [ ] Card ^card\n    - [ ] Stage 1\n    %% deep\n    more\n  - %% item\n    hidden\n",
+          "- [ ] Card ^card\n    %% first %%\n    - [ ] Stage 1\n  - %% item\n    hidden\n  %% outer\n  more\n",
+      },
+      {
+        label: "at the end of the block when a sub-item's marker closes the card's note",
+        note: "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    after\n",
+        written:
+          "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    after\n    - [ ] Stage 1\n",
+      },
+      {
+        label: "above a note that a lazy line continues",
+        note: "- [ ] Card ^card\n    %% Notes\n    hidden\nlazy continuation\n    - [ ] Hidden task\n",
+        written:
+          "- [ ] Card ^card\n    - [ ] Stage 1\n    %% Notes\n    hidden\nlazy continuation\n    - [ ] Hidden task\n",
+      },
+      {
+        label: "beside the first child, past an indented code sample",
+        note: "- [ ] Card ^card\n  Notes:\n\n      - sample\n  - [ ] Existing child\n",
+        written:
+          "- [ ] Card ^card\n  Notes:\n\n      - sample\n  - [ ] Existing child\n  - [ ] Stage 1\n",
+      },
+      {
+        label: "at a numbered card's text indent, taken from its wrapped line",
+        note: "1. [ ] Card ^card\n   Wrapped description\n",
+        written: "1. [ ] Card ^card\n   Wrapped description\n   - [ ] Stage 1\n",
       },
       {
         label: "above a note that closes and reopens on one line",

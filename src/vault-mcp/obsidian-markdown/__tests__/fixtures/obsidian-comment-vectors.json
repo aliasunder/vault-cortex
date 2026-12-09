@@ -445,7 +445,7 @@
   },
   {
     "label": "a delimiter after a full-width space",
-    "input": "\u3000%% text\n- [ ] Later task\n\n## Later\n",
+    "input": "　%% text\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [2]
   },
@@ -538,5 +538,71 @@
     "input": "- item\n  %% open\n\n\n  - [ ] hidden\n- [ ] Later task\n\n## Later\n",
     "headings": ["## Later"],
     "taskLines": [6]
+  },
+  {
+    "label": "a sub-item less indented than its parent's open comment",
+    "input": "- [ ] P\n    %% n\n    more\n  - [ ] hidden\n\n## Later\n",
+    "headings": ["## Later"],
+    "taskLines": [1]
+  },
+  {
+    "label": "a sub-item indented by three spaces below its parent's deeper comment",
+    "input": "- [ ] P\n    %% n\n   - [ ] hidden\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 4]
+  },
+  {
+    "label": "a sub-item below a numbered item's deeper comment",
+    "input": "1. [ ] P\n     %% n\n   - [ ] hidden\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 4]
+  },
+  {
+    "label": "an item outside a numbered item's text below its comment",
+    "input": "1. [ ] P\n     %% n\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 3]
+  },
+  {
+    "label": "a sub-item below a wide numbered marker's comment",
+    "input": "10. [ ] P\n     %% n\n    - [ ] hidden\n",
+    "headings": [],
+    "taskLines": [1]
+  },
+  {
+    "label": "a sub-item below a quoted item's deeper comment",
+    "input": "> - [ ] P\n>     %% n\n>   - [ ] hidden\n",
+    "headings": [],
+    "taskLines": [1]
+  },
+  {
+    "label": "a sibling item after a nested item's deeper comment",
+    "input": "- [ ] P\n  - [ ] c\n      %% n\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 2, 4]
+  },
+  {
+    "label": "a sub-item of a nested item after its deeper comment",
+    "input": "- [ ] P\n  - [ ] c\n      %% n\n    - [ ] hidden\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 2, 5]
+  },
+  {
+    "label": "an item indented by three spaces after a nested item's comment",
+    "input": "- [ ] P\n  - [ ] c\n    %% n\n   - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 2, 4]
+  },
+  {
+    "label": "a comment less indented than the nested item above it",
+    "input": "- [ ] P\n  - [ ] c\n  %% n\n  - [ ] hidden\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 2, 5]
+  },
+  {
+    "label": "a sub-item whose marker closes its parent's comment",
+    "input": "- [ ] P\n    %% n\n    more\n  - %% item\n    after\n    - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 6]
   }
 ]

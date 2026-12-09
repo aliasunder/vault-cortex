@@ -350,6 +350,18 @@ const COMMENT_OPENER = /^[ \t]*%%[^%]*$/
  *  marker and a checkbox, if any. A marker alone on its line is an empty item. */
 const LIST_ITEM_START = /^\s*(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[.\][ \t]+)?|$)/
 
+/** Matches a list marker and the spaces between it and the item's text. With
+ *  five or more spaces, the text starts one space past the marker (CommonMark
+ *  §5.2, https://spec.commonmark.org/0.31.2/#list-items). */
+const LIST_MARKER_AND_PADDING = /^\s*(?:[-*+]|\d+[.)])(?: {1,4}(?! )| |\t|$)/
+
+/** Where a list item's text starts in a line without quote markers, which is the
+ *  least indent that keeps a line below it inside the item. Null when the line
+ *  is not a list item. */
+const findListItemTextStart = (text: string): number | null => {
+  return LIST_MARKER_AND_PADDING.exec(text)?.[0].length ?? null
+}
+
 /** Matches a list marker, a heading or `%%` at the start of a line. Like a code
  *  fence or a rule, each ends the list item right above it, with no blank line
  *  between them. */
@@ -372,6 +384,8 @@ export type LineState = Readonly<{
   openFence: OpenFence
   openComment: OpenComment | null
   isListOpen: boolean
+  /** Where the last list item line's text starts, while its list is open. */
+  itemTextIndent: number | null
   isLastLineBlank: boolean
 }>
 
@@ -380,6 +394,7 @@ export const INITIAL_LINE_STATE: LineState = {
   openFence: null,
   openComment: null,
   isListOpen: false,
+  itemTextIndent: null,
   isLastLineBlank: false,
 }
 
@@ -430,12 +445,14 @@ const findOpenedComment = ({
   quoteDepth,
   indent,
   listStaysOpen,
+  itemTextIndent,
 }: {
   innerContent: string
   listItemStart: string | undefined
   quoteDepth: number
   indent: number
   listStaysOpen: boolean
+  itemTextIndent: number | null
 }): OpenComment | null => {
   if (listItemStart) {
     // One character deeper than the marker, not the marker's width, because a
@@ -445,8 +462,31 @@ const findOpenedComment = ({
   }
 
   if (!COMMENT_OPENER.test(innerContent)) return null
-  if (listStaysOpen) return { quoteDepth, minIndent: indent }
+  // The comment lasts until a line indented less than its item's text, so a
+  // sub-item at that indent stays inside it. A comment indented less than the
+  // last item's text is in an item above that one, and its own indent stands in
+  // for where that item's text starts.
+  if (listStaysOpen) {
+    return { quoteDepth, minIndent: Math.min(indent, itemTextIndent ?? indent) }
+  }
   return DEEP_INDENT.test(innerContent) ? null : { quoteDepth, minIndent: 0 }
+}
+
+/** Where the text of a line's own list item starts, or of the last item above it
+ *  while their list stays open. */
+const findItemTextIndent = ({
+  innerContent,
+  listItemStart,
+  listStaysOpen,
+  state,
+}: {
+  innerContent: string
+  listItemStart: string | undefined
+  listStaysOpen: boolean
+  state: LineState
+}): number | null => {
+  if (listItemStart) return findListItemTextStart(innerContent)
+  return listStaysOpen ? state.itemTextIndent : null
 }
 
 /** Advances the fence and comment state by one line, as Obsidian's metadata
@@ -502,6 +542,7 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
         openFence,
         openComment: null,
         isListOpen: listStaysOpen,
+        itemTextIndent: listStaysOpen ? state.itemTextIndent : null,
         isLastLineBlank: isBlank,
       },
       lineKind: "code",
@@ -519,12 +560,14 @@ export const advanceLineState = (line: string, state: LineState): LineStep => {
     quoteDepth,
     indent,
     listStaysOpen,
+    itemTextIndent: state.itemTextIndent,
   })
   return {
     state: {
       openFence,
       openComment: openedComment,
       isListOpen: Boolean(listItemStart) || listStaysOpen,
+      itemTextIndent: findItemTextIndent({ innerContent, listItemStart, listStaysOpen, state }),
       isLastLineBlank: isBlank,
     },
     lineKind: openedComment && !listItemStart ? "comment" : "text",
