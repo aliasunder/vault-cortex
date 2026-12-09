@@ -1,4 +1,7 @@
-/** Shared bearer-token auth utilities — used by both the Lambda authorizer and Express middleware. */
+/**
+ * Auth utilities shared by the Lambda authorizer and the Express server: the
+ * bearer-token checks, and the client-IP rule that keys rate limits and logs.
+ */
 
 import { timingSafeEqual } from "node:crypto"
 import { isIP } from "node:net"
@@ -203,9 +206,11 @@ const FORWARDED_NODE = /^(?:\[(?<ipv6>[^\]]+)\]|(?<name>[^:]+))(?::(?:\d{1,5}|_[
 const OBFUSCATED_NODE_NAME = /^_[A-Za-z0-9._-]+$/
 
 /**
- * The key shared by every client a proxy reports without an address. RFC
- * 7239 §8.3 has a proxy generate obfuscated identifiers per request, so
- * keying on one would give each request its own rate-limit allowance.
+ * The key shared by every client with no usable address: one a proxy reports
+ * as `unknown` or by an obfuscated identifier, or one whose socket has no
+ * remote address. RFC 7239 §8.3 has a proxy generate obfuscated identifiers
+ * per request, so keying on one would give each request its own rate-limit
+ * allowance.
  */
 const UNREPORTED_CLIENT_KEY = "unknown"
 
@@ -332,7 +337,7 @@ const extractClientIp = (
 
   // req.ip is undefined only when the socket has no remote address, as after
   // the client disconnects.
-  return req.ip ? addressWithoutPort(req.ip) : "unknown"
+  return req.ip ? addressWithoutPort(req.ip) : UNREPORTED_CLIENT_KEY
 }
 
 /**
