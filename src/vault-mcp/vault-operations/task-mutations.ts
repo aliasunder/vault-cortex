@@ -1505,10 +1505,10 @@ const validateBlockId = ({
       `blockId "${blockId}" contains invalid characters (allowed: letters, digits, hyphens)`,
     )
   }
-  // - Every line counts, not only tasks: Obsidian resolves a block id on any line.
+  // - Every text line counts, not only tasks: Obsidian resolves a block id on
+  //   any line outside code and comments, and registers none inside them.
   // - trimEnd, so a hard break's trailing spaces cannot hide an existing id; a
   //   missed duplicate on a task line would make later lookups by it ambiguous.
-  // - Code and comment lines don't count: Obsidian registers no block id there.
   const lineKinds = findLineKinds(bodyLines)
   const existingIndex = bodyLines.findIndex((bodyLine, index) => {
     if (index === excludeLineIndex) return false
