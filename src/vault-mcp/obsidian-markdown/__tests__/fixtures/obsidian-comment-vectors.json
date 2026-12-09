@@ -604,5 +604,35 @@
     "input": "- [ ] P\n    %% n\n    more\n  - %% item\n    after\n    - [ ] Later task\n",
     "headings": [],
     "taskLines": [1, 6]
+  },
+  {
+    "label": "a sub-item after an item's comment indented four past its text",
+    "input": "- [ ] P\n      %% n\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 3]
+  },
+  {
+    "label": "a deeper sub-item inside an item's comment indented four past its text",
+    "input": "- [ ] P\n      %% n\n      - [ ] hidden\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 4]
+  },
+  {
+    "label": "a nested item's sub-item after a comment four past the nested item's text",
+    "input": "- [ ] P\n  - [ ] c\n        %% n\n    - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 2, 4]
+  },
+  {
+    "label": "a sub-item below an unquoted comment after a quoted item",
+    "input": "> - [ ] q\n     %% n\n  - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 3]
+  },
+  {
+    "label": "a comment after a blank line, less indented than a numbered item's text",
+    "input": "1. [ ] P\n\n  %% n\n    %% n\n      %% n\npara\n   - [ ] Later task\n",
+    "headings": [],
+    "taskLines": [1, 7]
   }
 ]
