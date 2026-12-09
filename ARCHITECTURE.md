@@ -979,43 +979,21 @@ Expired rows are removed two ways:
   rotation never accumulate.
 
 **Rate limiting:** OAuth endpoints (`/token`, `/register`, `/authorize`,
-`/revoke`, `/oauth/decide`) are rate-limited at 5 req/min per client IP,
-bucketed by a client-IP key derived from the deployment's explicit
-proxy-trust config:
+`/revoke`, `/oauth/decide`) allow 5 requests a minute per client IP, an IPv6
+client keyed by its /56. Three settings, read in this order, supply that IP:
 
-- `TRUST_FORWARDED_HOPS` (default `0`) is how many trailing `for=` elements
-  of the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded`
-  header trusted proxies wrote. The proxy that writes the header appends its
-  own peer as the **last** element, so a client can prepend elements but
-  never displace the proxy's; `0` ignores the header. Behind API Gateway
-  without a client-certificate requirement, `Forwarded` is the only carrier
-  of the client IP: the gateway writes that
-  header, folds a client-supplied `X-Forwarded-For` into it as leading
-  elements, and sends no `X-Forwarded-For` of its own.
-- `TRUST_PROXY_HOPS` (default `0`) sets Express `trust proxy` — how many
-  `X-Forwarded-For` hops feed `req.ip`, the bucket key whenever `Forwarded`
-  isn't trusted.
-- `TRUST_CDN_CLIENT_IP_HEADER` (default `false`) makes the `CDN-Client-IP`
-  request header the client IP whenever it holds exactly one IP address; any
-  other value falls through to the two settings above. A gateway that
-  requires the CDN's client certificate (`CUSTOM_DOMAIN_TRUSTSTORE_URI`)
-  writes a `Forwarded` header with no `for=` element, and the tunnel's
-  Cloudflare hop rewrites `X-Forwarded-For` and `CF-Connecting-IP` with the
-  gateway's address, so the CDN writes the visitor into its own header,
-  replacing any copy a client sent. While that certificate is not required,
-  a `remove:header` parameter mapping on every gateway integration
-  (`scripts/gateway-domain.ts`) removes the header.
-- None of these settings prevents forged client IPs unless every request
-  arrives through the proxies or CDN they trust, so direct access to the
-  server must be blocked first. Which values each topology takes — an open port, a tunnel
-  that admits any client, a tunnel locked to the gateway with
-  `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED`, a CDN in front of the custom
-  domain — is given by the **Client-IP trust with ORIGIN_URL** callout under
-  [Port 8000 Hardening in `DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional).
-- Whichever setting supplies the client IP, an IPv6 client is keyed by its
-  /56, because one host often holds a /64 and could otherwise get a fresh
-  bucket for every address in it. The setup page's own 5-per-minute limiter
-  keys the same way.
+- `TRUST_CDN_CLIENT_IP_HEADER`: the `CDN-Client-IP` header, which a rule on
+  the CDN writes, replacing any copy a client sent;
+- `TRUST_FORWARDED_HOPS`: the trailing `for=` elements of the
+  [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header that
+  trusted proxies wrote;
+- `TRUST_PROXY_HOPS`: the `X-Forwarded-For` hops Express `trust proxy`
+  counts for `req.ip`, the socket peer at `0`.
+
+None of them stops a forged client IP unless direct access to the server is
+blocked. The **Client-IP trust with ORIGIN_URL** callout under
+[Port 8000 Hardening in `DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional)
+gives each topology's values.
 
 The limiters' key generator, `ipKeyGenerator` over the client IP that
 `createClientIpResolver` (`src/auth.ts`) resolves, replaces
