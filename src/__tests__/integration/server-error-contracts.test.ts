@@ -6,7 +6,6 @@ import {
   chmod,
   lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   rename,
@@ -14,7 +13,6 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { execFile } from "node:child_process"
@@ -38,6 +36,7 @@ import {
   buildZeroPagePdf,
 } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
+import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -3177,16 +3176,7 @@ describe("letter-case error contracts", () => {
   }, 30_000)
 
   it("both move tools put the old name back when the Sync client never notices it left", async () => {
-    const clientFolder = await mkdtemp(join(tmpdir(), "sync-client-"))
-    onTestFinished(() => rm(clientFolder, { recursive: true, force: true }))
-    const stateDbPath = join(clientFolder, "state.db")
-    const clientDb = new Database(stateDbPath)
-    onTestFinished(() => {
-      clientDb.close()
-    })
-    clientDb.exec("CREATE TABLE local_files (path TEXT PRIMARY KEY, data TEXT NOT NULL)")
-    const listFile = clientDb.prepare("INSERT INTO local_files (path, data) VALUES (?, '{}')")
-    for (const { oldPath } of CASE_ONLY_RENAMES) listFile.run(oldPath)
+    const { stateDbPath } = createSyncClientDb(CASE_ONLY_RENAMES.map(({ oldPath }) => oldPath))
 
     const server = await startServer(await freePort(), {
       OBSIDIAN_SYNC: "true",

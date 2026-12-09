@@ -1,28 +1,9 @@
 import { describe, it, expect, onTestFinished } from "vitest"
 import Database from "better-sqlite3"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { openSyncClientRecord } from "../sync-client-record.js"
-
-/** A database laid out as obsidian-headless lays out its state.db, with the
- *  given paths listed. The client's connection stays open until the test ends,
- *  as the running client's does. */
-const createClientDb = (listedPaths: readonly string[]) => {
-  const folder = mkdtempSync(join(tmpdir(), "sync-record-"))
-  const stateDbPath = join(folder, "state.db")
-  const clientDb = new Database(stateDbPath)
-  clientDb.pragma("journal_mode = WAL")
-  clientDb.exec("CREATE TABLE local_files (path TEXT PRIMARY KEY, data TEXT NOT NULL)")
-  const insertListedFile = clientDb.prepare("INSERT INTO local_files (path, data) VALUES (?, '{}')")
-
-  for (const path of listedPaths) insertListedFile.run(path)
-  onTestFinished(() => {
-    clientDb.close()
-    rmSync(folder, { recursive: true, force: true })
-  })
-  return { folder, stateDbPath, clientDb }
-}
+import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
 
 const openForTest = (stateDbPath: string) => {
   const record = openSyncClientRecord(stateDbPath)
@@ -32,18 +13,18 @@ const openForTest = (stateDbPath: string) => {
 
 describe("openSyncClientRecord", () => {
   it("lists a path until the client removes its row", () => {
-    const { stateDbPath, clientDb } = createClientDb(["Notes/Spec.md", "Notes/Other.md"])
+    const { stateDbPath, dropPath } = createSyncClientDb(["Notes/Spec.md", "Notes/Other.md"])
     const record = openForTest(stateDbPath)
 
     expect(record.listsPath("Notes/Spec.md")).toBe(true)
-    clientDb.prepare("DELETE FROM local_files WHERE path = ?").run("Notes/Spec.md")
+    dropPath("Notes/Spec.md")
 
     expect(record.listsPath("Notes/Spec.md")).toBe(false)
     expect(record.listsPath("Notes/Other.md")).toBe(true)
   })
 
   it("tells two letter cases of one name apart", () => {
-    const { stateDbPath } = createClientDb(["Spec.md"])
+    const { stateDbPath } = createSyncClientDb(["Spec.md"])
 
     expect(openForTest(stateDbPath).listsPath("spec.md")).toBe(false)
   })
@@ -59,13 +40,13 @@ describe("openSyncClientRecord", () => {
       recordedPath: "At 9 AM.png",
     },
   ])("finds a name stored with $label", ({ diskPath, recordedPath }) => {
-    const { stateDbPath } = createClientDb([recordedPath])
+    const { stateDbPath } = createSyncClientDb([recordedPath])
 
     expect(openForTest(stateDbPath).listsPath(diskPath)).toBe(true)
   })
 
   it("throws when the file does not exist and creates none", () => {
-    const { folder } = createClientDb([])
+    const { folder } = createSyncClientDb([])
     const missingDbPath = join(folder, "missing.db")
 
     expect(() => openSyncClientRecord(missingDbPath)).toThrow(
@@ -75,7 +56,7 @@ describe("openSyncClientRecord", () => {
   })
 
   it("throws when the database has no list of files", () => {
-    const { stateDbPath, clientDb } = createClientDb([])
+    const { stateDbPath, clientDb } = createSyncClientDb([])
     clientDb.exec("DROP TABLE local_files")
 
     expect(() => openSyncClientRecord(stateDbPath)).toThrow(

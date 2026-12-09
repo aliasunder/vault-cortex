@@ -1,5 +1,4 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import Database from "better-sqlite3"
 import { mkdtempSync } from "node:fs"
 import {
   link,
@@ -23,6 +22,7 @@ import { trashDomainLockKey } from "../vault-filesystem.js"
 import { withFileLock } from "../../../utils/file-write-lock.js"
 import { logger } from "../../../logger.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
+import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
 
 // Pass-through spies, so a test can make one call fail as a disk would
 vi.mock("node:fs/promises", { spy: true })
@@ -76,30 +76,11 @@ const setupVault = async () => {
   return { vault, renameSpec, readVaultFiles, clearStaleTrashEntry }
 }
 
-/** A Sync client's list holding the given paths, laid out as obsidian-headless
- *  lays it out. */
+/** A Sync client's list holding the given paths, and the renamer's handle on it. */
 const createSyncList = (listedPaths: readonly string[]) => {
-  const folder = mkdtempSync(join(tmpdir(), "letter-case-sync-"))
-  const stateDbPath = join(folder, "state.db")
-  const clientDb = new Database(stateDbPath)
-  clientDb.pragma("journal_mode = WAL")
-  clientDb.exec("CREATE TABLE local_files (path TEXT PRIMARY KEY, data TEXT NOT NULL)")
-  const insertListedFile = clientDb.prepare("INSERT INTO local_files (path, data) VALUES (?, '{}')")
-  const deleteListedFile = clientDb.prepare("DELETE FROM local_files WHERE path = ?")
-
-  for (const path of listedPaths) insertListedFile.run(path)
-  onTestFinished(async () => {
-    clientDb.close()
-    await rm(folder, { recursive: true, force: true })
-  })
-
-  const syncClient: SyncClient = { kind: "in-container", stateDbPath }
-  return {
-    syncClient,
-    clientDb,
-    addPath: (path: string) => insertListedFile.run(path),
-    dropPath: (path: string) => deleteListedFile.run(path),
-  }
+  const syncClientDb = createSyncClientDb(listedPaths)
+  const syncClient: SyncClient = { kind: "in-container", stateDbPath: syncClientDb.stateDbPath }
+  return { ...syncClientDb, syncClient }
 }
 
 /** Makes every hard link fail as a disk without them does. */
@@ -341,9 +322,13 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readVaultFiles()).toEqual({ ".trash/Notes/Spec.md": "spec text\n" })
   })
 
-  it.each(["Notes/Spec.md", "Notes/spec.md", "Notes/SPEC.md"])(
-    "leaves both alone when another program creates %s during the wait",
-    async (createdPath) => {
+  it.each([
+    { label: "the old spelling", createdPath: "Notes/Spec.md" },
+    { label: "the new spelling", createdPath: "Notes/spec.md" },
+    { label: "a third spelling", createdPath: "Notes/SPEC.md" },
+  ])(
+    "leaves both alone when another program creates $label during the wait",
+    async ({ createdPath }) => {
       const { vault, renameSpec, readVaultFiles } = await setupVault()
       stubRenameWait(() => writeFile(join(vault, createdPath), "from another device\n", "utf8"))
 

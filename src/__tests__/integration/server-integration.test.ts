@@ -12,8 +12,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "vitest"
 import { DateTime } from "luxon"
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
@@ -36,6 +35,7 @@ import {
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
 import type { ToolResult } from "./test-harness.js"
+import { createSyncClientDb } from "../helpers/sync-client-db.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -2667,15 +2667,7 @@ describe("case-only renames", () => {
   }, 30_000)
 
   it("vault_move_file creates the new spelling once the Sync client has dropped the old one", async () => {
-    const clientFolder = await mkdtemp(join(tmpdir(), "sync-client-"))
-    onTestFinished(() => rm(clientFolder, { recursive: true, force: true }))
-    const stateDbPath = join(clientFolder, "state.db")
-    const clientDb = new Database(stateDbPath)
-    onTestFinished(() => {
-      clientDb.close()
-    })
-    clientDb.exec("CREATE TABLE local_files (path TEXT PRIMARY KEY, data TEXT NOT NULL)")
-    clientDb.prepare("INSERT INTO local_files (path, data) VALUES (?, '{}')").run("Cased/Data.CSV")
+    const { stateDbPath, dropPath } = createSyncClientDb(["Cased/Data.CSV"])
     const server = await startServer(await freePort(), {
       OBSIDIAN_SYNC: "true",
       SYNC_STATE_DB_PATH: stateDbPath,
@@ -2699,7 +2691,7 @@ describe("case-only renames", () => {
     await vi.waitFor(async () => {
       expect(await readdir(folderPath)).toEqual([])
     }, SPAWNED_SERVER_WAIT)
-    clientDb.prepare("DELETE FROM local_files WHERE path = ?").run("Cased/Data.CSV")
+    dropPath("Cased/Data.CSV")
     const renamed = await renaming
 
     expect(JSON.parse(textContent(renamed))).toEqual({
