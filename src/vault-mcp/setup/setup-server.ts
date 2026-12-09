@@ -38,7 +38,7 @@ const startSetupServer = (): void => {
   const host = env.get("HOST").default("127.0.0.1").asString()
   // Optional here — a template deploy derives it, a plain `docker run` may
   // not have set it yet — where server.ts requires it.
-  const publicUrl = URL.parse(env.get("PUBLIC_URL").default("").asString())
+  const publicUrl = URL.parse(env.get("PUBLIC_URL").default("").asString()) ?? undefined
   // The Sync client's credential file. obsidian-headless resolves its config
   // home the same way: XDG_CONFIG_HOME, else $HOME/.config.
   const configHome =
@@ -85,7 +85,7 @@ const startSetupServer = (): void => {
   app.use(
     createSetupRoutes({
       authToken,
-      publicUrl: publicUrl ?? undefined,
+      publicUrl,
       vaultName: vaultName || undefined,
       vaultPassword,
       tokenFilePath,

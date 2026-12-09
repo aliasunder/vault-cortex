@@ -4,6 +4,9 @@ import { headerAsString, type ClientIpResolver } from "./auth.js"
 import { describeError } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 
+/** The `type` body-parser gives the error for a body over its size limit. */
+const BODY_TOO_LARGE_ERROR_TYPE = "entity.too.large"
+
 /** Request-body errors get a short 4xx warning; server failures retain their stack. */
 export const createErrorMiddleware = ({
   resolveClientIp,
@@ -27,7 +30,7 @@ export const createErrorMiddleware = ({
         status: err.status,
       })
       const error =
-        "type" in err && err.type === "entity.too.large"
+        "type" in err && err.type === BODY_TOO_LARGE_ERROR_TYPE
           ? "request body too large"
           : "invalid request body"
 

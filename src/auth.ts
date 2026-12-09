@@ -85,11 +85,8 @@ const forwardedNodeAddress = (forValue: string): string => {
   const node = FORWARDED_NODE.exec(forValue)?.groups
 
   if (!node) return forValue
-  // "[2001:db8::17]:4711" → "2001:db8::17"
-  if (node.ipv6) return node.ipv6
-  // "203.0.113.7:4711" → "203.0.113.7"
-  if (node.ipv4) return node.ipv4
-  return forValue
+  // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
+  return node.ipv6 ?? node.ipv4 ?? forValue
 }
 
 /**

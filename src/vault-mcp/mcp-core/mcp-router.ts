@@ -220,7 +220,8 @@ export const createMcpRouter = ({
 
     // The first entries are the least recently used, so they make room for
     // the new session.
-    const overCapacityCount = Math.max(sessions.size - MAX_MCP_SESSIONS + 1, 0)
+    const sizeAfterAdmission = sessions.size + 1
+    const overCapacityCount = Math.max(sizeAfterAdmission - MAX_MCP_SESSIONS, 0)
     const capacityRemovals = [...sessions]
       .slice(0, overCapacityCount)
       .map(([leastRecentSessionId, leastRecentSession]): SessionRemoval => {
