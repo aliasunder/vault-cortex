@@ -250,8 +250,8 @@ flows back through it instead of arriving directly. Requires a
 domain using Cloudflare's nameservers.
 
 Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/)
-on your server, create a tunnel in the Cloudflare dashboard
-([Zero Trust](https://one.dash.cloudflare.com/) → Networks → Tunnels), and
+on your server, create a tunnel in the
+[Cloudflare dashboard](https://dash.cloudflare.com/) (Networking → Tunnels), and
 point it at `http://localhost:8000`. Set `PUBLIC_URL` to the tunnel URL
 (e.g. `https://vault.yourdomain.com`) in `.env`.
 

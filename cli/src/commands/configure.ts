@@ -1,11 +1,7 @@
 import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import {
-  applyOptionalSettings,
-  describeStrandedPublicUrl,
-  withPublicUrlOverride,
-} from "../rules/env-edits.js"
+import { applyPickedSettings } from "../rules/env-edits.js"
 import { buildSettingsSavedWithoutRuntimeMessage, vaultCortexCommand } from "../rules/messages.js"
 import { portsOfOtherContainers } from "../rules/ports.js"
 import { containerStart } from "../steps/container-start.js"
@@ -25,9 +21,9 @@ export type ConfigureDeps = {
 /**
  * Interactively changes optional settings in an existing deployment's .env,
  * then offers to re-create the container so the new values take effect (the
- * env-file is only read at container creation). The edit succeeds on its own:
- * a stopped daemon or a declined restart still exits 0 with the settings
- * saved and a restart hint printed.
+ * env-file is only read at container creation). A stopped daemon or a declined
+ * restart still exits 0 with the settings saved and a restart hint printed. An
+ * accepted restart that fails exits 1, with the settings still saved.
  */
 export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): Promise<number> => {
   const { prompts, docker, fetchFn } = deps
@@ -40,14 +36,12 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
-  const daemonStatus = docker.daemonStatus()
-  const portsInUse = portsOfOtherContainers(
-    daemonStatus === "running" ? docker.publishedHostPorts() : [],
-    instanceName,
-  )
-  const pickedOverrides = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
+  const daemonRunning = docker.daemonStatus() === "running"
+  const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+  const portsInUse = portsOfOtherContainers(publishedPorts, instanceName)
+  const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 
-  if (Object.keys(pickedOverrides).length === 0) {
+  if (Object.keys(pickedSettings).length === 0) {
     // Nothing picked in the chooser and every pick kept both end here. A kept
     // pick has already logged its own "Kept the current value" or "Left unset"
     // line, so this message must not contradict it.
@@ -59,21 +53,11 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   // The .env may have been edited while the prompts were open, so it is read
   // again and the new settings apply on top of what it holds now.
   const currentEnvContent = envFile.read(envFilePath) ?? envContent
-  const overrides = withPublicUrlOverride({
-    overrides: pickedOverrides,
-    envContent: currentEnvContent,
-  })
-  const changedNames = Object.keys(overrides)
-  envFile.replace(envFilePath, applyOptionalSettings(currentEnvContent, overrides))
-  prompts.log(`Updated ${changedNames.join(", ")} in ${targetDir}/.env.`)
+  const editedEnv = applyPickedSettings({ envContent: currentEnvContent }, pickedSettings)
+  envFile.replace(envFilePath, editedEnv.envContent)
+  prompts.log(`Updated ${editedEnv.changedNames.join(", ")} in ${targetDir}/.env.`)
 
-  const publicUrlWarning = describeStrandedPublicUrl({
-    envContent: currentEnvContent,
-    pickedOverrides,
-    appliedOverrides: overrides,
-  })
-
-  if (publicUrlWarning) prompts.warn(publicUrlWarning)
+  if (editedEnv.publicUrlWarning) prompts.warn(editedEnv.publicUrlWarning)
 
   const restartCommand = vaultCortexCommand("restart", targetDir)
   const restartHint = `Apply the new settings with: ${restartCommand}`
@@ -102,7 +86,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
 
   // Resolve from disk after the write so the restart honors the new values
   // (a changed PORT must drive the port mapping and health URL).
-  const deployment = resolveDeployment(flags.dir, prompts)
+  const deployment = resolveDeployment(targetDir, prompts)
 
   if (!deployment) {
     // The edit already succeeded — don't let the failed restart read as a

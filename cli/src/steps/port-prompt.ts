@@ -21,8 +21,7 @@ export const askFreePort = async (
   params: { suggestedPort?: string; portsInUse: PortsInUse },
   prompts: Prompts,
 ): Promise<string> => {
-  const { portsInUse } = params
-  const suggestedPort = params.suggestedPort ?? suggestFreePort(portsInUse)
+  const { suggestedPort, portsInUse } = params
   // A value that isn't a port is never offered, since it would be rejected.
   const offeredPort =
     suggestedPort && isValidPort(suggestedPort) ? suggestedPort : suggestFreePort(portsInUse)

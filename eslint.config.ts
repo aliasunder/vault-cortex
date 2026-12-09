@@ -69,6 +69,18 @@ const CLI_IO_OUTSIDE_ADAPTERS_RESTRICTION = {
     "Only CLI adapters do file, process or prompt I/O — call an adapter instead (AGENTS.md → CLI layering)",
 }
 
+/**
+ * A loose file under cli/src is the wiring (program, main, bin), which imports
+ * every layer. Every other CLI module lives in a layer folder, so a "../x.js"
+ * import from a step or a command can only name the wiring.
+ */
+const CLI_WIRING_RESTRICTION = {
+  regex: "^\\.\\./[^/]+$",
+  allowTypeImports: true,
+  message:
+    "CLI steps and commands never import the wiring (program, main, bin) or any loose file under cli/src — the wiring imports the layers, never the reverse (AGENTS.md → CLI layering)",
+}
+
 export default defineConfig(
   js.configs.recommended,
   tseslint.configs.strict,
@@ -350,19 +362,12 @@ export default defineConfig(
           patterns: [
             {
               // Any path into the commands folder, such as "../commands/x".
-              group: ["**/commands/**"],
+              regex: "/commands/",
               allowTypeImports: true,
               message:
                 "CLI steps never import a command — move what both need into a step (AGENTS.md → CLI layering)",
             },
-            {
-              // A loose file under cli/src is the wiring (program, main, bin), which imports every
-              // layer; the only other modules live in a layer folder.
-              regex: "^\\.\\./[^/]+$",
-              allowTypeImports: true,
-              message:
-                "CLI steps never import the wiring (program, main, bin) or any loose file under cli/src — the wiring imports the layers, never the reverse (AGENTS.md → CLI layering)",
-            },
+            CLI_WIRING_RESTRICTION,
             CLI_IO_OUTSIDE_ADAPTERS_RESTRICTION,
           ],
         },
@@ -381,27 +386,14 @@ export default defineConfig(
         {
           patterns: [
             {
-              // "./x" names another command in this folder.
-              regex: "^\\./",
+              // "./x" names another command in this folder, and any other path
+              // into the folder, such as "../commands/x", holds "/commands/".
+              regex: "^\\./|/commands/",
               allowTypeImports: true,
               message:
                 "CLI commands never import another command — move what both need into a step (AGENTS.md → CLI layering)",
             },
-            {
-              // This pattern catches any other path into the folder, such as "../commands/x".
-              group: ["**/commands/**"],
-              allowTypeImports: true,
-              message:
-                "CLI commands never import another command — move what both need into a step (AGENTS.md → CLI layering)",
-            },
-            {
-              // A loose file under cli/src is the wiring (program, main, bin), which imports every
-              // layer; the only other modules live in a layer folder.
-              regex: "^\\.\\./[^/]+$",
-              allowTypeImports: true,
-              message:
-                "CLI commands never import the wiring (program, main, bin) or any loose file under cli/src — the wiring imports the layers, never the reverse (AGENTS.md → CLI layering)",
-            },
+            CLI_WIRING_RESTRICTION,
             CLI_IO_OUTSIDE_ADAPTERS_RESTRICTION,
           ],
         },
@@ -453,8 +445,8 @@ export default defineConfig(
   },
   {
     // Tool and prompt group modules are sibling surfaces, not a layer stack:
-    // neither builds on the other. A helper both need is generic enough for
-    // utils/, or belongs in tool-helpers/prompt-helpers respectively.
+    // neither builds on the other. A helper both need goes in utils/ when it is
+    // generic, and otherwise at the mcp-core/ root.
     files: ["src/vault-mcp/mcp-core/prompts/**/*.ts"],
     ignores: ["**/__tests__/**", "**/*.test.ts"],
     rules: {
@@ -469,7 +461,7 @@ export default defineConfig(
               group: ["**/tools/**"],
               allowTypeImports: true,
               message:
-                "prompts/ and tools/ are sibling surfaces — share via utils/ or the group's own helpers module (AGENTS.md → Module layering)",
+                "prompts/ and tools/ are sibling surfaces — share via utils/ when generic, otherwise a module at the mcp-core/ root (AGENTS.md → Module layering)",
             },
           ],
         },
@@ -489,7 +481,7 @@ export default defineConfig(
               group: ["**/prompts/**"],
               allowTypeImports: true,
               message:
-                "prompts/ and tools/ are sibling surfaces — share via utils/ or the group's own helpers module (AGENTS.md → Module layering)",
+                "prompts/ and tools/ are sibling surfaces — share via utils/ when generic, otherwise a module at the mcp-core/ root (AGENTS.md → Module layering)",
             },
           ],
         },

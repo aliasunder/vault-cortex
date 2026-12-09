@@ -6,6 +6,7 @@
 # Left out of the notes:
 # - release bump commits
 # - dev-dependency bumps and Claude Code hook changes (scopes `deps-dev`, `hooks`)
+# - test changes (type `test`)
 # - commits that change only AGENTS.md, CHANGELOG.md, dotfiles at the repository
 #   root (.gitignore, .trivyignore; not .dockerignore or .env.example), or files
 #   under .claude/, .devin/ or .husky/
@@ -33,7 +34,9 @@ PREV_TAG="${2:-$(git describe --tags --abbrev=0 --match "v[0-9]*" "$NEW_TAG"^ 2>
 if [ -n "$PREV_TAG" ]; then
   RANGE="${PREV_TAG}..${NEW_TAG}"
 else
-  # First server release: list every commit reachable from NEW_TAG.
+  # No server tag comes before NEW_TAG, as at the first server release and for
+  # the parentless commit check-pr-title.sh passes. List every commit reachable
+  # from NEW_TAG.
   RANGE="$NEW_TAG"
 fi
 
@@ -52,13 +55,17 @@ with open(sys.argv[1], "rb") as log_file:
     log_text = log_file.read().decode("utf-8", "replace")
 records = [record for record in log_text.split("\x00") if record.strip()]
 
-# Category config: (commit type, heading)
+# Category config: (commit type, heading). check-pr-title.sh and the type table
+# in CONTRIBUTING.md tell an author which types a pull request title can have,
+# so list a new one in both.
 categories = [
     ("feat", "Features"),
     ("fix", "Bug Fixes"),
+    ("perf", "Performance"),
     ("refactor", "Refactoring"),
     ("docs", "Documentation"),
     ("ci", "CI / Infrastructure"),
+    ("build", "Build"),
     ("eval", "Evals"),
     ("chore", "Maintenance"),
 ]
@@ -66,7 +73,7 @@ heading_by_type = dict(categories)
 type_order = [commit_type for commit_type, _ in categories]
 
 buckets = {commit_type: [] for commit_type in type_order}
-other = []
+other_changes = []
 breaking = []
 
 # Pattern: type(scope)!: description — scope and the breaking `!` are optional.
@@ -154,8 +161,10 @@ def pr_info(pr_number):
              f"falling back to commit-only signals")
     return info
 
-# Commits with these scopes change nothing a user installs. Hook commits also
-# change their tests in src/__tests__/, so a path rule alone would miss them.
+# Commits with this type or these scopes change nothing a user installs. Hook
+# commits also change their tests in src/__tests__/, so a path rule alone would
+# miss them.
+CONTRIBUTOR_ONLY_TYPE = "test"
 CONTRIBUTOR_ONLY_SCOPES = {"deps-dev", "hooks"}
 
 # Root dotfiles users depend on: .dockerignore decides what the image build
@@ -269,13 +278,18 @@ for record in records:
         continue
 
     subject_match = subject_pat.match(subject)
-    has_contributor_only_scope = bool(subject_match) and subject_match["scope"] in CONTRIBUTOR_ONLY_SCOPES
-    # The scope check comes first: a failed path lookup warns that the commit
+    has_contributor_only_subject = bool(subject_match) and (
+        subject_match["type"] == CONTRIBUTOR_ONLY_TYPE
+        or subject_match["scope"] in CONTRIBUTOR_ONLY_SCOPES
+    )
+    # The subject check comes first: a failed path lookup warns that the commit
     # is listed.
-    if has_contributor_only_scope:
+    if has_contributor_only_subject:
         continue
     paths = changed_paths(commit_hash)
     # An empty commit has no paths, and all() of nothing is True; keep it listed.
+    # check-pr-title.sh sends an empty commit, and would pass every title if it
+    # were left out.
     changes_only_contributor_files = bool(paths) and all(
         is_contributor_only_path(path) for path in paths
     )
@@ -292,10 +306,10 @@ for record in records:
         commit_type, scope, description = subject_match.group("type", "scope", "description")
         description = description[0].upper() + description[1:]
         entry = f"- **{scope}:** {description}" if scope else f"- {description}"
-        buckets.get(commit_type, other).append(entry)
+        buckets.get(commit_type, other_changes).append(entry)
     else:
         description = subject[0].upper() + subject[1:]
-        other.append(f"- {description}")
+        other_changes.append(f"- {description}")
 
     # Breaking signals, in preference order for the descriptive line:
     #   PR body footer > commit body footer > description (when only `!`/label flags).
@@ -329,10 +343,10 @@ for commit_type in type_order:
             output_lines.append("")
         output_lines += [f"### {heading_by_type[commit_type]}", ""] + buckets[commit_type]
 
-if other:
+if other_changes:
     if output_lines:
         output_lines.append("")
-    output_lines += ["### Other Changes", ""] + other
+    output_lines += ["### Other Changes", ""] + other_changes
 
 print("\n".join(output_lines) if output_lines else "No notable changes.")
 PYTHON

@@ -19,7 +19,6 @@ type Spinner = {
 export type Prompts = {
   intro: (message: string) => void
   outro: (message: string) => void
-  note: (message: string, title?: string) => void
   /**
    * Print plain text with no clack framing. Used for the Connect
    * instructions: a clack note box hard-wraps long lines behind a "│ "
@@ -72,7 +71,6 @@ const exitOnCancel = <T>(value: T | typeof clack.CANCEL_SYMBOL): T => {
 export const createPrompts = (): Prompts => ({
   intro: (message) => clack.intro(message),
   outro: (message) => clack.outro(message),
-  note: (message, title) => clack.note(message, title),
   // Leading + trailing newline sets the block off from the surrounding clack
   // output without a box around it.
   print: (message) => process.stdout.write(`\n${message}\n`),

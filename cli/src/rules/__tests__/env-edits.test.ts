@@ -2,37 +2,36 @@ import { describe, expect, it } from "vitest"
 
 import {
   applyInstanceIdentity,
-  applyOptionalSettings,
-  describeStrandedCarriedPublicUrl,
-  describeStrandedPublicUrl,
+  applyEnvValues,
+  applyPickedSettings,
   withPublicUrlOverride,
 } from "../env-edits.js"
 
-describe("applyOptionalSettings", () => {
+describe("applyEnvValues", () => {
   it("refuses a value with a line break, so each setting stays on one line", () => {
     expect(() =>
-      applyOptionalSettings("MEMORY_DIR=About Me\n", {
+      applyEnvValues("MEMORY_DIR=About Me\n", {
         MEMORY_DIR: `Notes${String.fromCodePoint(0x0d)}MCP_AUTH_TOKEN=x`,
       }),
     ).toThrow(new Error("MEMORY_DIR must not contain a line break."))
   })
 
   it("replaces the value of an active line", () => {
-    const patched = applyOptionalSettings("A=1\nMEMORY_ENABLED=true\nB=2\n", {
+    const patched = applyEnvValues("A=1\nMEMORY_ENABLED=true\nB=2\n", {
       MEMORY_ENABLED: "false",
     })
     expect(patched).toBe("A=1\nMEMORY_ENABLED=false\nB=2\n")
   })
 
   it("uncomments and sets a commented-out line", () => {
-    const patched = applyOptionalSettings("A=1\n# TZ=America/New_York\nB=2\n", {
+    const patched = applyEnvValues("A=1\n# TZ=America/New_York\nB=2\n", {
       TZ: "Europe/London",
     })
     expect(patched).toBe("A=1\nTZ=Europe/London\nB=2\n")
   })
 
   it("appends a var that has no line at all", () => {
-    const patched = applyOptionalSettings("MCP_AUTH_TOKEN=abc\n", {
+    const patched = applyEnvValues("MCP_AUTH_TOKEN=abc\n", {
       SYNC_MODE: "pull-only",
     })
     expect(patched).toBe("MCP_AUTH_TOKEN=abc\n\nSYNC_MODE=pull-only\n")
@@ -40,25 +39,22 @@ describe("applyOptionalSettings", () => {
 
   it("returns the content unchanged for empty overrides", () => {
     const content = "A=1\nB=2\n"
-    expect(applyOptionalSettings(content, {})).toBe(content)
+    expect(applyEnvValues(content, {})).toBe(content)
   })
 
   it("applies multiple overrides in one pass", () => {
-    const patched = applyOptionalSettings(
-      "MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n",
-      {
-        MEMORY_ENABLED: "false",
-        PORT: "9000",
-        TZ: "America/Toronto",
-      },
-    )
+    const patched = applyEnvValues("MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n", {
+      MEMORY_ENABLED: "false",
+      PORT: "9000",
+      TZ: "America/Toronto",
+    })
     expect(patched).toBe("MEMORY_ENABLED=false\nPORT=9000\nTZ=America/Toronto\n")
   })
 
   it("replaces every duplicate active line, not just the first", () => {
     // docker --env-file gives the LAST duplicate precedence — a first-line
     // replace would leave a stale duplicate silently winning.
-    const patched = applyOptionalSettings("MEMORY_ENABLED=true\nPORT=8000\nMEMORY_ENABLED=true\n", {
+    const patched = applyEnvValues("MEMORY_ENABLED=true\nPORT=8000\nMEMORY_ENABLED=true\n", {
       MEMORY_ENABLED: "false",
     })
     expect(patched).toBe("MEMORY_ENABLED=false\nPORT=8000\nMEMORY_ENABLED=false\n")
@@ -67,7 +63,7 @@ describe("applyOptionalSettings", () => {
   it("writes values containing replacement patterns literally", () => {
     // String.prototype.replace interprets $-patterns in string replacements;
     // the function replacement must keep the value byte-for-byte.
-    const patched = applyOptionalSettings("TZ=UTC\n", { TZ: "A$&B" })
+    const patched = applyEnvValues("TZ=UTC\n", { TZ: "A$&B" })
     expect(patched).toBe("TZ=A$&B\n")
   })
 })
@@ -150,128 +146,219 @@ describe("withPublicUrlOverride", () => {
   })
 })
 
-describe("describeStrandedPublicUrl", () => {
-  const CUSTOM_URL_ENV = "PUBLIC_URL=https://vault.example.com\nPORT=8000\n"
-
-  it("warns when a new PORT leaves a custom PUBLIC_URL as it was", () => {
-    const warning = describeStrandedPublicUrl({
-      envContent: CUSTOM_URL_ENV,
-      pickedOverrides: { PORT: "9000" },
-      appliedOverrides: { PORT: "9000" },
+describe("applyPickedSettings", () => {
+  it("writes the picked settings and names each one", () => {
+    expect(
+      applyPickedSettings(
+        { envContent: "MEMORY_ENABLED=true\nPORT=8000\n# TZ=America/New_York\n" },
+        {
+          MEMORY_ENABLED: "false",
+          TZ: "America/Toronto",
+        },
+      ),
+    ).toEqual({
+      envContent: "MEMORY_ENABLED=false\nPORT=8000\nTZ=America/Toronto\n",
+      publicUrlWarning: undefined,
+      changedNames: ["MEMORY_ENABLED", "TZ"],
     })
+  })
 
-    expect(warning).toBe(
-      "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
-    )
+  it("moves a localhost PUBLIC_URL to the picked PORT and names it as changed", () => {
+    expect(
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=http://localhost:8000\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=http://localhost:9000\nPORT=9000\n",
+      publicUrlWarning: undefined,
+      changedNames: ["PORT", "PUBLIC_URL"],
+    })
+  })
+
+  it("keeps a custom PUBLIC_URL beside a new PORT and warns about it", () => {
+    expect(
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=https://vault.example.com\nPORT=9000\n",
+      publicUrlWarning:
+        "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+      changedNames: ["PORT"],
+    })
   })
 
   it.each([
-    { label: "the current port", envContent: CUSTOM_URL_ENV },
-    {
-      label: "the default port behind an empty PORT line",
-      envContent: "PUBLIC_URL=https://vault.example.com\nPORT=\n",
-    },
-  ])("stays quiet when the picked PORT is $label", ({ envContent }) => {
-    const warning = describeStrandedPublicUrl({
-      envContent,
-      pickedOverrides: { PORT: "8000" },
-      appliedOverrides: { PORT: "8000" },
+    { label: "the current port", portLine: "PORT=8000" },
+    { label: "the default port behind an empty PORT line", portLine: "PORT=" },
+  ])("stays quiet when the picked PORT is $label", ({ portLine }) => {
+    expect(
+      applyPickedSettings(
+        { envContent: `PUBLIC_URL=https://vault.example.com\n${portLine}\n` },
+        { PORT: "8000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n",
+      publicUrlWarning: undefined,
+      changedNames: ["PORT"],
     })
-
-    expect(warning).toBeUndefined()
   })
 
   it("stays quiet when the localhost PUBLIC_URL already names the new port", () => {
-    const warning = describeStrandedPublicUrl({
-      envContent: "PUBLIC_URL=http://localhost:9000\nPORT=8000\n",
-      pickedOverrides: { PORT: "9000" },
-      appliedOverrides: { PORT: "9000" },
+    expect(
+      applyPickedSettings(
+        { envContent: "PUBLIC_URL=http://localhost:9000\nPORT=8000\n" },
+        { PORT: "9000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=http://localhost:9000\nPORT=9000\n",
+      publicUrlWarning: undefined,
+      changedNames: ["PORT"],
     })
+  })
 
-    expect(warning).toBeUndefined()
+  it("stays quiet about a new PORT when the file has no PUBLIC_URL", () => {
+    expect(
+      applyPickedSettings({ envContent: "MEMORY_ENABLED=true\nPORT=8000\n" }, { PORT: "9000" }),
+    ).toEqual({
+      envContent: "MEMORY_ENABLED=true\nPORT=9000\n",
+      publicUrlWarning: undefined,
+      changedNames: ["PORT"],
+    })
+  })
+
+  it("keeps an earlier warning when no PORT is picked", () => {
+    expect(
+      applyPickedSettings(
+        {
+          envContent: "PUBLIC_URL=http://localhost:9001\nPORT=8000\nMEMORY_ENABLED=true\n",
+          publicUrlWarning: "the earlier warning",
+        },
+        { MEMORY_ENABLED: "false" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=http://localhost:9001\nPORT=8000\nMEMORY_ENABLED=false\n",
+      publicUrlWarning: "the earlier warning",
+      changedNames: ["MEMORY_ENABLED"],
+    })
+  })
+
+  it("replaces an earlier warning when a PORT is picked", () => {
+    expect(
+      applyPickedSettings(
+        {
+          envContent: "PUBLIC_URL=https://vault.example.com\nPORT=8000\n",
+          publicUrlWarning: "the earlier warning",
+        },
+        { PORT: "9000" },
+      ),
+    ).toEqual({
+      envContent: "PUBLIC_URL=https://vault.example.com\nPORT=9000\n",
+      publicUrlWarning:
+        "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+      changedNames: ["PORT"],
+    })
   })
 })
 
 const GENERATED_LOCAL_ENV =
   "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:8000\nPORT=8000\nINSTANCE_NAME=vault-cortex\n"
 
-describe("describeStrandedCarriedPublicUrl", () => {
-  it("warns when a carried localhost URL names a port the install no longer uses", () => {
-    const warning = describeStrandedCarriedPublicUrl(GENERATED_LOCAL_ENV, {
-      carried: { INSTANCE_NAME: "vault-cortex", PUBLIC_URL: "http://localhost:9001" },
-      chosen: {},
-    })
-
-    expect(warning).toBe(
-      "PUBLIC_URL (http://localhost:9001) names port 9001, but this install uses port 8000 — make sure it still reaches the server.",
-    )
-  })
-
-  it("stays quiet when the carried localhost URL names the carried port", () => {
-    const warning = describeStrandedCarriedPublicUrl(GENERATED_LOCAL_ENV, {
-      carried: { PORT: "9001", PUBLIC_URL: "http://localhost:9001" },
-      chosen: {},
-    })
-
-    expect(warning).toBeUndefined()
-  })
-
-  it("stays quiet for a carried custom URL when the port is unchanged", () => {
-    const warning = describeStrandedCarriedPublicUrl(GENERATED_LOCAL_ENV, {
-      carried: { PUBLIC_URL: "https://vault.example.com" },
-      chosen: {},
-    })
-
-    expect(warning).toBeUndefined()
-  })
-
-  it("keeps the --port warning for a carried custom URL", () => {
-    const warning = describeStrandedCarriedPublicUrl(GENERATED_LOCAL_ENV, {
-      carried: { PUBLIC_URL: "https://vault.example.com" },
-      chosen: { PORT: "9000" },
-    })
-
-    expect(warning).toBe(
-      "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
-    )
-  })
-})
-
 describe("applyInstanceIdentity", () => {
   it("writes carried values verbatim, keeping a custom PUBLIC_URL beside a carried port", () => {
-    const envContent = applyInstanceIdentity(GENERATED_LOCAL_ENV, {
-      carried: {
-        INSTANCE_NAME: "work",
-        PORT: "8001",
-        PUBLIC_URL: "https://work.example.com",
-      },
-      chosen: {},
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: {
+          INSTANCE_NAME: "work",
+          PORT: "8001",
+          PUBLIC_URL: "https://work.example.com",
+        },
+        chosen: {},
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=https://work.example.com\nPORT=8001\nINSTANCE_NAME=work\n",
+      publicUrlWarning: undefined,
     })
-
-    expect(envContent).toBe(
-      "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=https://work.example.com\nPORT=8001\nINSTANCE_NAME=work\n",
-    )
   })
 
   it("moves the generated localhost PUBLIC_URL to a chosen port", () => {
-    const envContent = applyInstanceIdentity(GENERATED_LOCAL_ENV, {
-      carried: {},
-      chosen: { INSTANCE_NAME: "work", PORT: "8001" },
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: {},
+        chosen: { INSTANCE_NAME: "work", PORT: "8001" },
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:8001\nPORT=8001\nINSTANCE_NAME=work\n",
+      publicUrlWarning: undefined,
     })
-
-    expect(envContent).toBe(
-      "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:8001\nPORT=8001\nINSTANCE_NAME=work\n",
-    )
   })
 
   it("lets a chosen value win over a carried one", () => {
-    const envContent = applyInstanceIdentity(GENERATED_LOCAL_ENV, {
-      carried: { INSTANCE_NAME: "old-name", PORT: "8001", PUBLIC_URL: "http://localhost:8001" },
-      chosen: { PORT: "8002" },
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: { INSTANCE_NAME: "old-name", PORT: "8001", PUBLIC_URL: "http://localhost:8001" },
+        chosen: { PORT: "8002" },
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:8002\nPORT=8002\nINSTANCE_NAME=old-name\n",
+      publicUrlWarning: undefined,
     })
+  })
 
-    expect(envContent).toBe(
-      "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:8002\nPORT=8002\nINSTANCE_NAME=old-name\n",
-    )
+  it("warns when a carried localhost URL names a port the install no longer uses", () => {
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: { INSTANCE_NAME: "vault-cortex", PUBLIC_URL: "http://localhost:9001" },
+        chosen: {},
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:9001\nPORT=8000\nINSTANCE_NAME=vault-cortex\n",
+      publicUrlWarning:
+        "PUBLIC_URL (http://localhost:9001) names port 9001, but this install uses port 8000 — make sure it still reaches the server.",
+    })
+  })
+
+  it("stays quiet when the carried localhost URL names the carried port", () => {
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: { PORT: "9001", PUBLIC_URL: "http://localhost:9001" },
+        chosen: {},
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=http://localhost:9001\nPORT=9001\nINSTANCE_NAME=vault-cortex\n",
+      publicUrlWarning: undefined,
+    })
+  })
+
+  it("keeps a carried custom URL and warns when --port changes the port", () => {
+    expect(
+      applyInstanceIdentity(GENERATED_LOCAL_ENV, {
+        carried: { PUBLIC_URL: "https://vault.example.com" },
+        chosen: { PORT: "9000" },
+      }),
+    ).toEqual({
+      envContent:
+        "MCP_AUTH_TOKEN=new\nVAULT_PATH=/vault\nPUBLIC_URL=https://vault.example.com\nPORT=9000\nINSTANCE_NAME=vault-cortex\n",
+      publicUrlWarning:
+        "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",
+    })
+  })
+
+  it("stays quiet about a PUBLIC_URL typed in this run beside a chosen port", () => {
+    const remoteEnvContent = "MCP_AUTH_TOKEN=new\nPUBLIC_URL=https://vault.example.com\nPORT=8000\n"
+
+    expect(
+      applyInstanceIdentity(remoteEnvContent, { carried: {}, chosen: { PORT: "9000" } }),
+    ).toEqual({
+      envContent: "MCP_AUTH_TOKEN=new\nPUBLIC_URL=https://vault.example.com\nPORT=9000\n",
+      publicUrlWarning: undefined,
+    })
   })
 })
