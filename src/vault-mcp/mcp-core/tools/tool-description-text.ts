@@ -126,15 +126,6 @@ export const INDEX_ERROR_ENTRY =
 export const INDEX_ENGINE_ERROR_ENTRY =
   '- "[SqliteError]: …" — the index failed, not the call; the message says what to do'
 
-/** The Errors entry of a tool that rewrites a note's properties block. A
- *  tool that rewrites it only in one mode passes that mode as rewriteCondition
- *  (`"with overwrite: true"`), and the entry opens with it. The error itself
- *  carries the repair steps, so the entry points at them and names no tool. */
-export const describePropertiesBlockErrorEntry = (rewriteCondition?: string): string => {
-  const conditionClause = rewriteCondition ? `${rewriteCondition}, ` : ""
-  return `- "properties block …" — ${conditionClause}the note's properties block can't be read, or a rewrite would lose it; the error says how to repair it`
-}
-
 /** The result shape the five tools that return note metadata share. The
  *  tags clause names the tools that edit each tag field, so it is passed in. */
 export const describeNoteMetadataResult = (tagsFieldsText: string): string => {

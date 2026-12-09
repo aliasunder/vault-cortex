@@ -36,7 +36,6 @@ import {
   WHITESPACE_ONLY_LINE_CLAUSE,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
-  describePropertiesBlockErrorEntry,
   describeProtectedPaths,
   formatServedSentencesLine,
   NOTE_EXTENSION_ERROR_ENTRY,
@@ -454,7 +453,7 @@ Example: vault_write_note({ path: "Projects/notes.md", body: "Updated content.",
 When to use: Creating a new note, or replacing a whole note's body.${writeNoteAlternativeLines}
 
 Behavior:
-- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the existing property values.
+- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties leaves the properties block as it is.
 - A new note leaves out keys set to null.
 
 Errors:
@@ -465,7 +464,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - "body contains a control character" — remove the character the message names
 ${FILESYSTEM_ERROR_ENTRY}
-${describePropertiesBlockErrorEntry("with overwrite: true")}
+- "properties block …" — with overwrite: true and properties, the note's properties block can't be read or merged into; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Body is Obsidian Flavored Markdown (no escaping applied). Watch for: #word = tag (escape with \\#), [[ = wikilink, %% = comment block. In properties: quote wikilink values ("[[Note]]"), use YAML lists for tags, keep property types consistent (string/number/list mismatches cause silent query failures).
@@ -1367,8 +1366,8 @@ Example: vault_update_properties({ path: "Projects/todo.md", properties: { title
 When to use: Changing tags, status, type, or any property without reading/rewriting the full note body.${updatePropertiesAlternativesLine}
 
 Behavior:
-- By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved. Arrays are replaced entirely, not appended to.
-- With replace: true, null writes a property with no value, and {} removes the whole block.
+- By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved as written, YAML comments included. Arrays are replaced entirely, not appended to.
+- With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.
 
 Errors:
 - "note not found" — path does not exist; ${updatePropertiesNoteNotFoundRemedy}
@@ -1376,7 +1375,7 @@ ${NOTE_EXTENSION_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
-- "properties block …" — without replace: true, the merge refuses a block it cannot keep: invalid YAML, a list, a single value, or a YAML type tag such as !!timestamp; the error says how to repair it
+- "properties block …" — without replace: true, the merge refuses a block that is invalid YAML, a list or a single value, and a new value for a property with a YAML type tag such as !!timestamp; the error says how to repair it
 ${OPENING_BLOCK_ERROR_ENTRY}
 
 Obsidian syntax: Use arrays for multi-value fields (tags: [a, b]), quote wikilinks ("[[Note]]"), keep types consistent (mismatches cause silent query failures).

@@ -53,10 +53,11 @@ import { caseFoldPath } from "../../../utils/case-fold-path.js"
 import {
   OverwriteBlockedError,
   parseNote,
-  parseNoteForRewrite,
+  splitNoteKeepingBlock,
   UnkeepableOpeningBlockError,
   UnsupportedPropertiesBlockError,
 } from "../../obsidian-markdown/frontmatter.js"
+import { mergePropertiesIntoBlock } from "../../obsidian-markdown/properties-block-edits.js"
 import { logger } from "../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 
@@ -88,24 +89,33 @@ const DONE_TAG_MESSAGE =
 const UNCLOSED_FLOW_MESSAGE =
   "properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]"
 
-/** A list, a single-value and a tagged block: reads accept each, a rewrite would lose each. */
-const UNKEEPABLE_BLOCK_CASES = [
+/** Blocks a merge of a new status refuses. */
+const UNMERGEABLE_BLOCK_CASES = [
+  {
+    label: "a block that is not valid YAML",
+    block: "---\ntitle: [unclosed\n---\n",
+    refusal: { kind: "invalid-yaml", message: UNCLOSED_FLOW_MESSAGE },
+  },
   {
     label: "a list block",
-    content: "---\n- a\n- b\n---\nbody\n",
+    block: "---\n- a\n- b\n---\n",
     refusal: { kind: "not-key-value", message: LIST_BLOCK_MESSAGE },
   },
   {
     label: "a single-value block",
-    content: "---\nJust a paragraph.\n---\nbody\n",
+    block: "---\nJust a paragraph.\n---\n",
     refusal: { kind: "not-key-value", message: SINGLE_VALUE_MESSAGE },
   },
   {
-    label: "an explicitly tagged block",
-    content: "---\nstatus: !done\n---\nbody\n",
+    label: "a block whose status has an explicit tag",
+    block: "---\nstatus: !done\n---\n",
     refusal: { kind: "explicit-tag", message: DONE_TAG_MESSAGE },
   },
 ]
+
+/** A block that dumping its parsed values would change on every line. */
+const HAND_WRITTEN_BLOCK =
+  "---\n# review states\nstatus: draft  # draft | done\nid: 12345678901234567890\nlead: 007\nver: 1.0\ntags: [a, b]\nwhen: !!timestamp 2024-01-01\n---\n"
 
 /** Awaits a call that must reject and returns what it rejected with. */
 const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
@@ -123,10 +133,11 @@ const describeRefusal = (thrown: unknown): { kind: string; message: string } | n
   return { kind: thrown.kind, message: thrown.message }
 }
 
-/** The refusal parseNoteForRewrite gives a note's content, or null when a rewrite keeps it. */
-const describeRewriteRefusal = (content: string): { kind: string; message: string } | null => {
+/** The refusal a merge of a new status into a note's block gives, or null when it merges. */
+const describeMergeRefusal = (content: string): { kind: string; message: string } | null => {
+  const { textBeforeBody } = splitNoteKeepingBlock(content)
   try {
-    parseNoteForRewrite(content)
+    mergePropertiesIntoBlock({ textBeforeBody, updates: { status: "new" } })
     return null
   } catch (error) {
     return describeRefusal(error)
@@ -1305,7 +1316,7 @@ describe("writeNote", () => {
       logger,
     )
     const content = await readFile(join(vault, "merge.md"), "utf8")
-    expect(content).toBe("---\ntitle: Keep\ntags:\n  - a\nstatus: active\n---\nbody\n")
+    expect(content).toBe("---\ntitle: Keep\ntags: [a]\nstatus: active\n---\nbody\n")
   })
 
   it("removes keys set to null when merging into an existing note", async () => {
@@ -3575,8 +3586,8 @@ describe("readNoteProperties", () => {
   it("returns an empty object for a note whose properties block holds a list", async () => {
     const content = "---\n- a\n- b\n---\nbody\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
-    expect(describeRewriteRefusal(content)).toEqual({
+    // A merge refuses this block, so the read below shows that reads still accept it
+    expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,
     })
@@ -3810,25 +3821,6 @@ describe("updateProperties", () => {
     ).rejects.toThrow(new Error('path traversal blocked: "../escape.md" escapes vault root'))
   })
 
-  it("refuses a block that is not valid YAML and leaves the note unchanged", async () => {
-    const content = "---\ntitle: [unclosed\n---\nbody\n"
-    await writeFile(join(vault, "broken.md"), content, "utf8")
-    expect(await readFile(join(vault, "broken.md"), "utf8")).toBe(content)
-
-    const refusal = await captureRejection(
-      updateProperties(
-        { vaultPath: vault, path: "broken.md", properties: { status: "x" } },
-        logger,
-      ),
-    )
-
-    expect(describeRefusal(refusal)).toEqual({
-      kind: "invalid-yaml",
-      message: UNCLOSED_FLOW_MESSAGE,
-    })
-    expect(await readFile(join(vault, "broken.md"), "utf8")).toBe(content)
-  })
-
   it("refuses to remove the last property when the body would then open with a block it cannot keep", async () => {
     const original = "---\nold: 1\n---\n---\n\nSome text\n\n---\n"
     await writeFile(join(vault, "merge.md"), original, "utf8")
@@ -3846,15 +3838,67 @@ describe("updateProperties", () => {
   })
 })
 
-describe("writes refuse a properties block a rewrite would lose", () => {
-  it.each(UNKEEPABLE_BLOCK_CASES)(
+describe("writes that keep the properties block", () => {
+  it("updateProperties changes only the line of the property it is given", async () => {
+    await writeFile(join(vault, "kept.md"), `${HAND_WRITTEN_BLOCK}body\n`, "utf8")
+
+    await updateProperties(
+      { vaultPath: vault, path: "kept.md", properties: { status: "done" } },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(
+      `${HAND_WRITTEN_BLOCK.replace("status: draft ", "status: done ")}body\n`,
+    )
+  })
+
+  it("writeNote overwrite with properties changes only the line of the property it is given", async () => {
+    await writeFile(join(vault, "kept.md"), `${HAND_WRITTEN_BLOCK}body\n`, "utf8")
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "kept.md",
+        body: "new body\n",
+        properties: { status: "done" },
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(
+      `${HAND_WRITTEN_BLOCK.replace("status: draft ", "status: done ")}new body\n`,
+    )
+  })
+
+  it.each([
+    { label: "a hand-written block", block: HAND_WRITTEN_BLOCK },
+    { label: "a comment-only block", block: "---\n# kept for later\n---\n" },
+    ...UNMERGEABLE_BLOCK_CASES,
+  ])("writeNote overwrite without properties keeps $label as written", async ({ block }) => {
+    await writeFile(join(vault, "kept.md"), `${block}body\n`, "utf8")
+
+    await writeNote(
+      { vaultPath: vault, path: "kept.md", body: "new body\n", overwrite: true },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(`${block}new body\n`)
+  })
+})
+
+describe("writes refuse a properties block they cannot merge into", () => {
+  it.each(UNMERGEABLE_BLOCK_CASES)(
     "updateProperties refuses $label and leaves the note unchanged",
-    async ({ content, refusal: expectedRefusal }) => {
+    async ({ block, refusal: expectedRefusal }) => {
+      const content = `${block}body\n`
       await writeFile(join(vault, "kept.md"), content, "utf8")
-      expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(content)
 
       const refusal = await captureRejection(
-        updateProperties({ vaultPath: vault, path: "kept.md", properties: { title: "T" } }, logger),
+        updateProperties(
+          { vaultPath: vault, path: "kept.md", properties: { status: "new" } },
+          logger,
+        ),
       )
 
       expect(describeRefusal(refusal)).toEqual(expectedRefusal)
@@ -3862,11 +3906,11 @@ describe("writes refuse a properties block a rewrite would lose", () => {
     },
   )
 
-  it.each(UNKEEPABLE_BLOCK_CASES)(
+  it.each(UNMERGEABLE_BLOCK_CASES)(
     "writeNote overwrite with properties refuses $label and leaves the note unchanged",
-    async ({ content, refusal: expectedRefusal }) => {
+    async ({ block, refusal: expectedRefusal }) => {
+      const content = `${block}body\n`
       await writeFile(join(vault, "kept.md"), content, "utf8")
-      expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(content)
 
       const refusal = await captureRejection(
         writeNote(
@@ -3874,7 +3918,7 @@ describe("writes refuse a properties block a rewrite would lose", () => {
             vaultPath: vault,
             path: "kept.md",
             body: "new body\n",
-            properties: { title: "T" },
+            properties: { status: "new" },
             overwrite: true,
           },
           logger,
@@ -3882,25 +3926,6 @@ describe("writes refuse a properties block a rewrite would lose", () => {
       )
 
       // The overwrite subclass is what gives the client overwrite-specific repair steps
-      expect(refusal).toBeInstanceOf(OverwriteBlockedError)
-      expect(describeRefusal(refusal)).toEqual(expectedRefusal)
-      expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(content)
-    },
-  )
-
-  it.each(UNKEEPABLE_BLOCK_CASES)(
-    "writeNote overwrite without properties refuses $label and leaves the note unchanged",
-    async ({ content, refusal: expectedRefusal }) => {
-      await writeFile(join(vault, "kept.md"), content, "utf8")
-      expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(content)
-
-      const refusal = await captureRejection(
-        writeNote(
-          { vaultPath: vault, path: "kept.md", body: "new body\n", overwrite: true },
-          logger,
-        ),
-      )
-
       expect(refusal).toBeInstanceOf(OverwriteBlockedError)
       expect(describeRefusal(refusal)).toEqual(expectedRefusal)
       expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(content)
@@ -3947,27 +3972,27 @@ describe("writes refuse a properties block a rewrite would lose", () => {
 })
 
 describe("replaceProperties", () => {
-  /** Blocks a merge cannot repair, plus a valid one; `rewriteRefusal` is the planted precondition. */
+  /** Blocks a merge cannot repair, plus a valid one; `mergeRefusal` is the planted precondition. */
   const REPLACEABLE_BLOCKS = [
     {
       label: "an unreadable",
       block: "---\ntitle: [unclosed\n---\n",
-      rewriteRefusal: { kind: "invalid-yaml", message: UNCLOSED_FLOW_MESSAGE },
+      mergeRefusal: { kind: "invalid-yaml", message: UNCLOSED_FLOW_MESSAGE },
     },
     {
       label: "a list",
       block: "---\n- a\n- b\n---\n",
-      rewriteRefusal: { kind: "not-key-value", message: LIST_BLOCK_MESSAGE },
+      mergeRefusal: { kind: "not-key-value", message: LIST_BLOCK_MESSAGE },
     },
     {
       label: "a tagged",
       block: "---\nstatus: !done\n---\n",
-      rewriteRefusal: { kind: "explicit-tag", message: DONE_TAG_MESSAGE },
+      mergeRefusal: { kind: "explicit-tag", message: DONE_TAG_MESSAGE },
     },
     {
       label: "a valid",
       block: "---\nold: 1\nkeep: 2\n---\n",
-      rewriteRefusal: null,
+      mergeRefusal: null,
     },
   ]
 
@@ -3982,7 +4007,7 @@ describe("replaceProperties", () => {
       label: `${blockCase.label} block over ${bodyCase.label}`,
       original: `${blockCase.block}${bodyCase.body}`,
       body: bodyCase.body,
-      rewriteRefusal: blockCase.rewriteRefusal,
+      mergeRefusal: blockCase.mergeRefusal,
     }))
   }
 
@@ -3990,10 +4015,10 @@ describe("replaceProperties", () => {
 
   it.each(REPLACE_CASES)(
     "replaces $label with exactly the new block and the body's bytes",
-    async ({ original, body, rewriteRefusal }) => {
+    async ({ original, body, mergeRefusal }) => {
       await writeFile(join(vault, "repair.md"), original, "utf8")
       expect(await readFile(join(vault, "repair.md"), "utf8")).toBe(original)
-      expect(describeRewriteRefusal(original)).toEqual(rewriteRefusal)
+      expect(describeMergeRefusal(original)).toEqual(mergeRefusal)
 
       await replaceProperties(
         { vaultPath: vault, path: "repair.md", properties: { title: "Fixed" } },
@@ -4096,7 +4121,7 @@ describe("replaceProperties", () => {
     const original = "---\ntitle: [unclosed\n---\n# Broken\n"
     await mkdir(join(vault, "About Me"))
     await writeFile(join(vault, "About Me/Broken.md"), original, "utf8")
-    expect(describeRewriteRefusal(original)).toEqual({
+    expect(describeMergeRefusal(original)).toEqual({
       kind: "invalid-yaml",
       message: UNCLOSED_FLOW_MESSAGE,
     })
@@ -4260,8 +4285,8 @@ describe("readNoteOutline", () => {
   it("outlines a note whose properties block holds a list the way it outlines its body alone", async () => {
     const content = "---\n- a\n- b\n---\nIntro\n\n## Plan\nStep one\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
-    expect(describeRewriteRefusal(content)).toEqual({
+    // A merge refuses this block, so the read below shows that reads still accept it
+    expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,
     })
@@ -4620,8 +4645,8 @@ describe("readNoteSection", () => {
   it("reads a section of a note whose properties block holds a list", async () => {
     const content = "---\n- a\n- b\n---\n## Plan\nStep one\n\n## Later\nStep two\n"
     await writeFile(join(vault, "list-block.md"), content, "utf8")
-    // A rewrite refuses this block, so the read below shows that reads still accept it
-    expect(describeRewriteRefusal(content)).toEqual({
+    // A merge refuses this block, so the read below shows that reads still accept it
+    expect(describeMergeRefusal(content)).toEqual({
       kind: "not-key-value",
       message: LIST_BLOCK_MESSAGE,
     })

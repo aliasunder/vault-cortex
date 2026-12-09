@@ -40,7 +40,7 @@ const CARRY_TEXT_REPAIR_STEPS =
   "To repair it: 1. read the note in full with vault_read_note; 2. copy any text between the --- lines that is not a property; 3. call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value); 4. add the copied text back to the body with vault_patch_note, without the --- lines."
 
 const TAG_REPAIR_STEPS =
-  "To repair it, read the note in full with vault_read_note, then call vault_update_properties with replace: true and the complete corrected properties (leave out a key to remove it; null keeps it with an empty value). The tag cannot be kept; write the value without it."
+  "To change it, remove the property that has the tag by setting it to null with vault_update_properties, then make this call again with the value that property should have."
 
 const OBSIDIAN_ONLY_STEP = "Fix the properties block in Obsidian."
 
@@ -359,7 +359,7 @@ describe("safeHandler", () => {
 
   it.each([
     { label: "invalid YAML", kind: "invalid-yaml" as const },
-    { label: "an explicit tag", kind: "explicit-tag" as const },
+    { label: "a list", kind: "not-key-value" as const },
   ])(
     "gives a refused overwrite ($label) the replace-then-rerun steps, not the prose steps",
     async ({ kind }) => {
@@ -421,29 +421,37 @@ describe("safeHandler", () => {
     })
   })
 
-  it("gives a tagged block its repair steps when only vault_patch_note is not served", async () => {
-    const result = await runFailingCall({
-      isToolEnabled: (name) => name !== "vault_patch_note",
-      fail: failWithUnreadableBlock("explicit-tag", "properties block uses the YAML tag !done"),
-    })
-
-    expect(result).toEqual({
-      content: [
-        {
-          type: "text",
-          text: `[Error]: properties block uses the YAML tag !done. ${TAG_REPAIR_STEPS}`,
+  it.each([
+    { label: "a refused merge", ErrorClass: UnsupportedPropertiesBlockError },
+    { label: "a refused overwrite", ErrorClass: OverwriteBlockedError },
+  ])(
+    "gives $label the steps for a tag when vault_update_properties is the only other tool served",
+    async ({ ErrorClass }) => {
+      const result = await runFailingCall({
+        isToolEnabled: (name) => name === "vault_update_properties",
+        fail: async () => {
+          throw new ErrorClass({
+            kind: "explicit-tag",
+            message: "properties block uses the YAML tag !done",
+          })
         },
-      ],
-      isError: true,
-    })
-  })
+      })
 
-  it.each<{ label: string; disabledTool: ToolName }>([
-    { label: "vault_read_note", disabledTool: "vault_read_note" },
-    { label: "vault_update_properties", disabledTool: "vault_update_properties" },
-  ])("points a tagged block at Obsidian when $label is not served", async ({ disabledTool }) => {
+      expect(result).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `[Error]: properties block uses the YAML tag !done. ${TAG_REPAIR_STEPS}`,
+          },
+        ],
+        isError: true,
+      })
+    },
+  )
+
+  it("points a tagged block at Obsidian when vault_update_properties is not served", async () => {
     const result = await runFailingCall({
-      isToolEnabled: (name) => name !== disabledTool,
+      isToolEnabled: (name) => name !== "vault_update_properties",
       fail: failWithUnreadableBlock("explicit-tag", "properties block uses the YAML tag !done"),
     })
 

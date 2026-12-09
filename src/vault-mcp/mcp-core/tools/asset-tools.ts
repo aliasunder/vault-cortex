@@ -479,7 +479,7 @@ Errors:
 ${FOLDER_LETTER_CASE_ERROR_ENTRY}
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write is in flight; retry the move.
-- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure carries the repair steps for that note's properties block.
+- "move aborted: could not read …" / "move aborted: could not rewrite …" — names the linking note or canvas; nothing was written. A read failure (the file vanished, or a canvas's JSON does not parse): retry, then ask the vault's owner to fix that file. A rewrite failure says how to fix that note.
 - "move aborted: could not write to …" / "move aborted: could not rename to …" — the file could not be read or new_path could not be created; retry once, then ask the vault's owner to check the file, the folder and the disk.${describeLetterCaseSyncErrorEntry(config)}
 - "move incomplete: …" — the move failed partway; no data is lost, and the message names what failed and the next step.
 ${FILESYSTEM_ERROR_ENTRY}; nothing was written.

@@ -460,8 +460,8 @@ describe("registerTools", () => {
     expect(behaviorSection).toBe(
       [
         "Behavior:",
-        "- By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved. Arrays are replaced entirely, not appended to.",
-        "- With replace: true, null writes a property with no value, and {} removes the whole block.",
+        "- By default properties merge shallowly — new keys added, matching keys overwritten, null deletes a key, unmentioned keys preserved as written, YAML comments included. Arrays are replaced entirely, not appended to.",
+        "- With replace: true, null writes a property with no value, {} removes the whole block, and YAML comments are dropped.",
       ].join("\n"),
     )
   })

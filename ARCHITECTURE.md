@@ -237,14 +237,12 @@ Empty lines at a replaced span's edges join the note's own run on that side, and
 Every tool handles a note's properties block by the same rules, so a write never silently drops its properties:
 
 - **Reads** accept any block the YAML parser can read. A list or single-value block reads as no properties. Reads that return no properties (`vault_read_note`'s `outline` and `heading` modes and `vault_get_memory`) split the block off without parsing it, and `vault_list_memory_files` lists a file whose block is not valid YAML under its file name, with a warning in the server log.
-- **Body edits** write the block back as written, with LF line breaks, so they accept any block: the five body-edit tools, both memory writes, and a move that changes links only in note bodies.
-- **Rewrites** of the properties refuse a block they would lose: invalid YAML, a list, a single value, or a value with an explicit YAML tag. They are `vault_update_properties` merges, `vault_write_note` overwrites, the task tools (which write the note back from its parsed properties), and a move that must change a link inside the block. A move reads a block that is not valid YAML as no properties, as Obsidian does, so it rewrites that note's body links and leaves the links inside the block as they were.
-- **Results** are checked unless the write keeps the block as written: a write is refused when the note would open with a block the server could not read or keep. With no properties to write, a body that starts with `---` lines becomes the properties block. This happens with a `vault_write_note` body that starts that way (when no properties are passed or kept from an overwritten note, or every key is set to `null`), an edit to a note without a properties block that removes the text above such lines (deleting a heading that sits above them), or a call that removes every property.
-- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus a repair path keyed on the served tools:
-  - **A block already in the vault:** `vault_read_note`, then `vault_update_properties` with `replace: true`, plus `vault_patch_note` when the block may hold prose to put back. `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. When any of these tools is not served, the refusal points at Obsidian.
-  - **A `vault_write_note` overwrite of such a note:** the overwrite replaces the body anyway, so the steps skip the prose: replace the block, then run the overwrite again. They need only `vault_read_note` and `vault_update_properties`, and point at Obsidian when either is not served.
-  - **A write that would open the note with a block the server could not read or keep:** give the note a property, put text above the `---` lines, or remove them.
-- **YAML comments** survive body edits. A rewrite of the properties writes the block from its parsed values, so it drops any comments, and a block holding only comments reads as no properties and is written back as none.
+- **Body edits** write the block back as written, with LF line breaks, so they accept any block: the five body-edit tools, both memory writes, both task tools, and a `vault_write_note` overwrite that passes no properties.
+- **Property edits** change the block's own text (`obsidian-markdown/properties-block-edits.ts`), so every property they do not change keeps its comments, its formatting and the form of its numbers (`007`, a 20-digit ID):
+  - **A merge** (`vault_update_properties`, or an overwrite that passes properties) refuses invalid YAML, a list, a single value, and a new value for a property with a YAML tag. It keeps an edit only when the edited block reads back as the merged values. Any other block is written again from those values, without its comments, its formatting or a number form such as `007`.
+  - **A move** replaces only the text values that hold a link it rewrites. It leaves a block that is not valid YAML as it is, because Obsidian reads no properties there.
+- **Results** are checked when body text could become the properties block. With no properties to write, a body that starts with `---` lines becomes that block, and the write is refused when the server could not read or keep it. That happens with a new body that starts with those lines, an edit that removes the text above them (deleting a heading), or a call that removes every property.
+- **Refusals** carry the server's own message, with the YAML parser's line and column when it reports a position, plus the repair steps for that kind of refusal (`describeToolErrorRemedy` in `mcp-core/tools/tool-helpers.ts`). When those steps need a tool the server does not serve, the refusal points at Obsidian instead. `vault_update_properties` with `replace: true` writes the whole block without parsing the old one, so it repairs any block a merge refuses. The old block's comments are lost.
 
 Unlike a read that parses the block, such as `vault_read_note` with `properties_only`, the search index accepts a block that is not valid YAML: it reads the note as its body with no properties, as Obsidian's metadata cache does. The note stays in search, tasks and the link graph, titled by its file name; the tags and links in its properties are not indexed, and a warning in the server log names the note as needing repair.
 
@@ -1368,10 +1366,11 @@ Docker hardening, and durability seatbelts above.
   read-plan-write span. The trash move and the cleanup in
   `trash-sweeper.ts` share one serializing key for the whole `.trash/`
   domain.
-- **Properties-block guard** (`frontmatter.ts`): every rewrite refuses a
-  note whose properties block it cannot keep, and every other write either
-  keeps the block as written or checks its result before it reaches disk,
-  so no write silently drops a block's properties.
+- **Properties-block guard** (`frontmatter.ts`,
+  `properties-block-edits.ts`): a write leaves the text of every property it
+  does not change, refuses a block it cannot merge into, and refuses body
+  text that would become a block the server cannot keep, so no write silently
+  drops a block's properties.
   [Vault read/write](#vault-readwrite) gives the full rules and the
   repair path.
 - **Trash handling** (`moveToTrash` in `vault-filesystem.ts`,
