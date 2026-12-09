@@ -53,7 +53,7 @@ services:
       # no X-Forwarded-For, so TRUST_FORWARDED_HOPS is the setting that finds
       # the visitor; TRUST_PROXY_HOPS only sets how many X-Forwarded-For hops
       # feed the fallback client IP, used when the Forwarded header is ignored
-      # or absent.
+      # or gives no client address.
       #
       #   What sits in front of this container   TRUST_PROXY_HOPS  TRUST_FORWARDED_HOPS  Client IP is
       #   API Gateway directly (default):        0                 0                     the socket peer: the
