@@ -21,6 +21,7 @@ import { createMcpRouter } from "./mcp-core/mcp-router.js"
 import { renderSetupPage } from "./setup/setup-page.js"
 import { loadConfig, type VaultConfig } from "./config.js"
 import { logger } from "../logger.js"
+import { createClientIpResolver } from "../auth.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
@@ -177,6 +178,7 @@ export const startServer = async (): Promise<void> => {
     windowsBindMount: config.windowsBindMount,
     trustProxyHops: config.trustProxyHops,
     trustForwardedHops: config.trustForwardedHops,
+    trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
   })
 
@@ -269,6 +271,11 @@ export const startServer = async (): Promise<void> => {
     // lets any client claim any IP via appended headers.
     app.set("trust proxy", config.trustProxyHops)
 
+    const resolveClientIp = createClientIpResolver({
+      trustForwardedHops: config.trustForwardedHops,
+      trustCdnClientIpHeader: config.trustCdnClientIpHeader,
+    })
+
     app.get("/healthz", (_req: Request, res: Response) => {
       res.json({ ok: true })
     })
@@ -291,7 +298,7 @@ export const startServer = async (): Promise<void> => {
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
-        trustForwardedHops: config.trustForwardedHops,
+        resolveClientIp,
         logger,
       }),
     )
@@ -316,11 +323,12 @@ export const startServer = async (): Promise<void> => {
         serverUrl,
         provider: oauthProvider.provider,
         config,
+        resolveClientIp,
         failedAuthLimiterEnabled,
       }),
     )
 
-    app.use(createErrorMiddleware({ trustForwardedHops: config.trustForwardedHops }))
+    app.use(createErrorMiddleware({ resolveClientIp }))
 
     // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
     // callback's error argument instead of throwing, so an unchecked callback

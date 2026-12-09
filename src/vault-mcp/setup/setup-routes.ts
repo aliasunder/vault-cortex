@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
-import { extractClientIp, safeEqual } from "../../auth.js"
+import { safeEqual, type ClientIpResolver } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import {
   ObsidianApiError,
@@ -38,7 +38,7 @@ type SetupRoutesOptions = {
   /** Lets the page name the platform's settings tab; undefined keeps the
    *  generic wording. */
   hostingPlatform: HostingPlatform | undefined
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
   /** Runs once the completion page has been delivered — the wiring exits
    *  the process so the container can restart into a normal boot. */
   onSetupComplete: () => void
@@ -47,6 +47,8 @@ type SetupRoutesOptions = {
 
 /** How long a sign-in that is waiting for its 2FA code stays valid. */
 const PENDING_SIGN_IN_TTL_MINUTES = 5
+
+type DerivableVaultKey = Extract<VaultKeyStatus, { kind: "derivable" }>
 
 type PendingSignIn = {
   email: string
@@ -69,7 +71,7 @@ export const createSetupRoutes = ({
   obsidianApiBaseUrl,
   savedLoginFailed,
   hostingPlatform,
-  trustForwardedHops,
+  resolveClientIp,
   onSetupComplete,
   logger,
 }: SetupRoutesOptions): Router => {
@@ -129,7 +131,7 @@ export const createSetupRoutes = ({
     // The same rate-limit headers as the OAuth endpoints' limiters.
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req: Request) => ipKeyGenerator(extractClientIp(req, trustForwardedHops)),
+    keyGenerator: (req: Request) => ipKeyGenerator(resolveClientIp(req)),
     handler: (
       req: Request,
       res: Response,
@@ -137,7 +139,7 @@ export const createSetupRoutes = ({
       options: { statusCode: number; message: unknown },
     ) => {
       routeLogger.warn("setup_rate_limited", {
-        clientIp: extractClientIp(req, trustForwardedHops),
+        clientIp: resolveClientIp(req),
       })
       res.status(options.statusCode).send(options.message)
     },
@@ -190,11 +192,8 @@ export const createSetupRoutes = ({
     }
   }
 
-  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
-   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
-   *  boot cannot derive it either. Only a check that cannot reach Obsidian
-   *  is advisory, like the listing. */
-  const checkVaultKey = async (
+  /** Derives the key hash from VAULT_PASSWORD and has Obsidian validate it. */
+  const checkDerivableVaultKey = async (
     {
       token,
       password,
@@ -203,25 +202,11 @@ export const createSetupRoutes = ({
     }: {
       token: string
       password: string
-      key: VaultKeyStatus
+      key: DerivableVaultKey
       encryptedVaultName: string
     },
     requestLogger: Logger,
   ): Promise<PreflightProblem | undefined> => {
-    if (key.kind === "unsupported-version") {
-      return {
-        kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
-        encryptionVersion: key.encryptionVersion,
-      }
-    }
-    if (key.kind === "incomplete-listing") {
-      return {
-        kind: "vault-key-underivable",
-        vaultName: encryptedVaultName,
-        encryptionVersion: undefined,
-      }
-    }
     const keyMaterial = key.material
     const keyHash = await deriveVaultKeyHash({
       password,
@@ -248,6 +233,42 @@ export const createSetupRoutes = ({
         reason: describeApiFailure(error),
       })
       return undefined
+    }
+  }
+
+  /** Runs the vault-key check that `ob sync-setup` fails on at the next boot
+   *  when VAULT_PASSWORD is wrong. A key this server cannot derive blocks too — the next
+   *  boot cannot derive it either. Only a check that cannot reach Obsidian
+   *  is advisory, like the listing. */
+  const checkVaultKey = async (
+    {
+      token,
+      password,
+      key,
+      encryptedVaultName,
+    }: {
+      token: string
+      password: string
+      key: VaultKeyStatus
+      encryptedVaultName: string
+    },
+    requestLogger: Logger,
+  ): Promise<PreflightProblem | undefined> => {
+    switch (key.kind) {
+      case "unsupported-version":
+        return {
+          kind: "vault-key-underivable",
+          vaultName: encryptedVaultName,
+          encryptionVersion: key.encryptionVersion,
+        }
+      case "incomplete-listing":
+        return {
+          kind: "vault-key-underivable",
+          vaultName: encryptedVaultName,
+          encryptionVersion: undefined,
+        }
+      case "derivable":
+        return checkDerivableVaultKey({ token, password, key, encryptedVaultName }, requestLogger)
     }
   }
 
@@ -461,7 +482,7 @@ export const createSetupRoutes = ({
       const body: Record<string, unknown> = req.body
       const requestLogger = routeLogger.child({
         requestId: randomUUID(),
-        clientIp: extractClientIp(req, trustForwardedHops),
+        clientIp: resolveClientIp(req),
       })
 
       const isMfaCodeForm = Boolean(formField(body, "request_id"))

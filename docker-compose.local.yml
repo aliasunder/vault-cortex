@@ -28,6 +28,7 @@ services:
       # when a proxy or tunnel sits in front.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
+      TRUST_CDN_CLIENT_IP_HEADER: ${TRUST_CDN_CLIENT_IP_HEADER:-false}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
       RERANK_MODE: ${RERANK_MODE:-blended}

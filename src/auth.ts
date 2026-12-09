@@ -1,6 +1,7 @@
 /** Shared bearer-token auth utilities — used by both the Lambda authorizer and Express middleware. */
 
 import { timingSafeEqual } from "node:crypto"
+import { isIP } from "node:net"
 import type { Request } from "express"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 
@@ -57,12 +58,35 @@ export const tokenBindingForServer = (serverUrl: URL): TokenBinding => ({
 /** Extracts the token from an `Authorization: Bearer <token>` header. Case-insensitive prefix. */
 export const parseBearer = (header: string | undefined): string | null => {
   if (!header) return null
+
   const match = /^Bearer\s+(.+)$/i.exec(header.trim())
   return match?.[1]?.trim() || null
 }
 
-/** Bare or quoted `for=` value; capture stops at `"`, `;`, or `,`. */
-const FORWARDED_FOR_CLIENT = /for="?([^";,]+)"?/i
+/**
+ * The value of an RFC 7239 element's `for` parameter. Only a parameter named
+ * `for` counts, never `for=` text inside another parameter's value.
+ */
+const forwardedForValue = (element: string): string | undefined => {
+  for (const pair of element.split(";")) {
+    const separatorIndex = pair.indexOf("=")
+
+    if (separatorIndex === -1) continue
+
+    const name = pair.slice(0, separatorIndex).trim()
+
+    if (name.toLowerCase() !== "for") continue
+
+    const rawValue = pair.slice(separatorIndex + 1).trim()
+
+    // RFC 7239 §4 allows a quoted-string value: drop one pair of quotes.
+    const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
+    const value = isQuoted ? rawValue.slice(1, -1) : rawValue
+
+    return value || undefined
+  }
+  return undefined
+}
 
 /**
  * RFC 7239 §6 node value: a bracketed IPv6 address (`[2001:db8::17]`) or
@@ -70,7 +94,7 @@ const FORWARDED_FOR_CLIENT = /for="?([^";,]+)"?/i
  * `:port`. `ipv6` captures the address without its brackets; `ipv4` the
  * unbracketed form. A value with more than one colon and no brackets is
  * not a node (a bare IPv6 from a non-compliant proxy) and does not match.
- * The regex is the floor here: `URL.parse` keeps the brackets on an IPv6
+ * A regex is needed here because `URL.parse` keeps the brackets on an IPv6
  * hostname.
  */
 const FORWARDED_NODE = /^(?:\[(?<ipv6>[^\]]+)\]|(?<ipv4>[^:]+))(?::[^:]*)?$/
@@ -84,11 +108,9 @@ const forwardedNodeAddress = (forValue: string): string => {
   const node = FORWARDED_NODE.exec(forValue)?.groups
 
   if (!node) return forValue
-  // "[2001:db8::17]:4711" → "2001:db8::17"
-  if (node.ipv6) return node.ipv6
-  // "203.0.113.7:4711" → "203.0.113.7"
-  if (node.ipv4) return node.ipv4
-  return forValue
+
+  // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
+  return node.ipv6 ?? node.ipv4 ?? forValue
 }
 
 /**
@@ -100,12 +122,19 @@ const forwardedNodeAddress = (forValue: string): string => {
  *
  *     for=203.0.113.7, for=172.69.1.1        hops=1 → 172.69.1.1 (the CDN)
  *     ^ client          ^ CDN                 hops=2 → 203.0.113.7 (the client)
+ *     for=203.0.113.7, by=10.9.8.7;proto=https   hops=1 → undefined (no for=)
  *
  * Counting from the end matters: a client can prepend its own elements
  * whenever the edge proxy appends (as API Gateway does) rather than
- * replaces, so only the trailing elements are proxy-written. A chain
- * shorter than `hops` yields its first element — the same rule Express
- * applies to X-Forwarded-For when every hop is trusted.
+ * replaces, so only the trailing elements are proxy-written.
+ *
+ * - Every one of the last `hops` elements must carry `for=`, or the result
+ *   is undefined. A trusted proxy that writes an element without `for=` did
+ *   not report its peer, so any `for=` before that element is not the
+ *   proxy's, and none can be trusted.
+ * - A chain shorter than `hops` is checked whole and yields its first
+ *   element — the same rule Express applies to X-Forwarded-For when every
+ *   hop is trusted.
  */
 const forwardedClientIpBehindHops = ({
   forwarded,
@@ -114,16 +143,21 @@ const forwardedClientIpBehindHops = ({
   forwarded: string
   hops: number
 }): string | undefined => {
-  const forValues = forwarded
+  // Stray commas leave empty elements, which no proxy writes.
+  const elements = forwarded
     .split(",")
-    .map((element) => FORWARDED_FOR_CLIENT.exec(element)?.[1])
-    .filter((forValue) => forValue !== undefined)
-    .map(forwardedNodeAddress)
-  // hops=1 is the last element, hops=2 the one before it, and so on; a
-  // chain shorter than hops clamps to the first element.
-  const clientIndexFromStart = forValues.length - hops
-  const clientIndex = Math.max(0, clientIndexFromStart)
-  return forValues[clientIndex]
+    .map((element) => element.trim())
+    .filter((element) => element !== "")
+
+  // hops=1 keeps the last element, hops=2 the last two, and so on; a chain
+  // shorter than hops keeps every element.
+  const trustedElements = elements.slice(-hops)
+  const trustedForValues = trustedElements.map(forwardedForValue)
+  const clientForValue = trustedForValues[0]
+  const chainIsUnbroken = trustedForValues.every(Boolean)
+
+  if (!clientForValue || !chainIsUnbroken) return undefined
+  return forwardedNodeAddress(clientForValue)
 }
 
 /**
@@ -141,7 +175,7 @@ const forwardedClientIpBehindHops = ({
  * - `2` — a CDN fronts the proxy; the peer is the CDN and the client is
  *   the element before it.
  */
-export const extractClientIp = (
+const extractClientIp = (
   req: Pick<Request, "headers" | "ip">,
   trustForwardedHops: number,
 ): string => {
@@ -162,5 +196,54 @@ export const extractClientIp = (
       if (clientIp) return clientIp
     }
   }
+
+  // req.ip is undefined only when the socket has no remote address, as after
+  // the client disconnects.
   return req.ip ?? "unknown"
+}
+
+/**
+ * The `CDN-Client-IP` header's value when it is exactly one IP address.
+ * The name is this project's own. The operator's CDN rule writes it, and
+ * while API Gateway admits clients without the CDN's certificate,
+ * scripts/gateway-domain.ts has the gateway remove it.
+ *
+ * A CDN that overwrites the header writes a bare address, so any other shape
+ * did not come from it, and none of it is trusted:
+ *
+ * - several header lines, or a comma-separated list
+ * - a port suffix, brackets or surrounding spaces
+ * - an empty value or text that is not an address
+ */
+const cdnClientIp = (headers: Request["headers"]): string | undefined => {
+  const headerValue = headers["cdn-client-ip"]
+
+  if (typeof headerValue !== "string") return undefined
+
+  // isIP returns 4 or 6 for an address and 0 for anything else.
+  if (isIP(headerValue) === 0) return undefined
+  return headerValue
+}
+
+/** The client IP of one request, for logging and rate limiting. */
+export type ClientIpResolver = (req: Pick<Request, "headers" | "ip">) => string
+
+/**
+ * Builds the deployment's one client-IP rule from its settings, so every
+ * route, limiter and log line resolves a request the same way.
+ *
+ * `trustCdnClientIpHeader` reads the client IP from a `CDN-Client-IP` header
+ * holding one address, before the Forwarded header and `req.ip`. Any
+ * client can send this header, so it is only safe when a CDN that overwrites
+ * it is the only way to reach the server.
+ */
+export const createClientIpResolver = ({
+  trustForwardedHops,
+  trustCdnClientIpHeader,
+}: {
+  trustForwardedHops: number
+  trustCdnClientIpHeader: boolean
+}): ClientIpResolver => {
+  if (!trustCdnClientIpHeader) return (req) => extractClientIp(req, trustForwardedHops)
+  return (req) => cdnClientIp(req.headers) ?? extractClientIp(req, trustForwardedHops)
 }

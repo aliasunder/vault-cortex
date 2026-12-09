@@ -386,6 +386,22 @@ describe("deploy workflows", () => {
     })
   })
 
+  // The compose file reads the setting from the instance .env; a release that
+  // never writes it leaves the server on the gateway's address behind the lock.
+  it("writes TRUST_CDN_CLIENT_IP_HEADER to the instance .env from its repo Variable", () => {
+    const writeEnvStep = findDeployStep({
+      workflowFile: "deploy.yml",
+      stepName: "Write Lightsail .env from secrets",
+    })
+
+    expect(writeEnvStep.env?.TRUST_CDN_CLIENT_IP_HEADER).toBe(
+      "${{ vars.TRUST_CDN_CLIENT_IP_HEADER }}",
+    )
+    expect(writeEnvStep.run?.split("\n")).toContain(
+      'if [ -n "$TRUST_CDN_CLIENT_IP_HEADER" ]; then echo "TRUST_CDN_CLIENT_IP_HEADER=$TRUST_CDN_CLIENT_IP_HEADER" >> "$RUNNER_TEMP/lightsail.env"; fi',
+    )
+  })
+
   // Each workflow writes the instance .env itself, so a setting added to only
   // one of them reaches only test deploys or only releases.
   it("write the same instance .env, apart from test_deploy.yml's image tag", () => {

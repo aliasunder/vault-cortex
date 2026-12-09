@@ -184,6 +184,46 @@ describe("setup-server entry point", () => {
     expect(server.stderr()).toBe("")
   })
 
+  // The entry point builds the client-IP rule the limiter keys on, so each
+  // boot sends five empty sign-ins (400) from one CDN-Client-IP value, a
+  // sixth from it, and one from a second value. Every request reaches the
+  // server from the same socket peer.
+  it.each([
+    {
+      label: "keys the sign-in limiter by CDN-Client-IP when TRUST_CDN_CLIENT_IP_HEADER is true",
+      trustEnv: { TRUST_CDN_CLIENT_IP_HEADER: "true" },
+      otherClientStatus: 400,
+    },
+    {
+      label: "ignores CDN-Client-IP for the sign-in limiter by default",
+      trustEnv: {},
+      otherClientStatus: 429,
+    },
+  ])("$label", async ({ trustEnv, otherClientStatus }) => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      ...trustEnv,
+    })
+    await waitForStart(server)
+
+    const postEmptySignIn = async (cdnClientIp: string): Promise<number> => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/setup`, {
+        method: "POST",
+        headers: { "cdn-client-ip": cdnClientIp },
+      })
+      return response.status
+    }
+
+    const statuses: number[] = []
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      statuses.push(await postEmptySignIn("198.51.100.1"))
+    }
+    statuses.push(await postEmptySignIn("198.51.100.2"))
+
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429, otherClientStatus])
+  })
+
   // The default decides what a bare run exposes, so this boot removes the
   // HOST the other tests pin and reads the address the server reports, which
   // is the value listen() received.

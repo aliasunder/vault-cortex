@@ -10,6 +10,7 @@ import { join } from "node:path"
 import env from "env-var"
 import { loadConfig } from "../config.js"
 import { logger } from "../../logger.js"
+import { createClientIpResolver } from "../../auth.js"
 import { createErrorMiddleware } from "../../http-error-middleware.js"
 import { describeError } from "../../utils/describe-error.js"
 import { securityHeaders } from "../../utils/security-headers.js"
@@ -37,7 +38,7 @@ const startSetupServer = (): void => {
   const host = env.get("HOST").default("127.0.0.1").asString()
   // Optional here — a template deploy derives it, a plain `docker run` may
   // not have set it yet — where server.ts requires it.
-  const publicUrl = URL.parse(env.get("PUBLIC_URL").default("").asString())
+  const publicUrl = URL.parse(env.get("PUBLIC_URL").default("").asString()) ?? undefined
   // The Sync client's credential file. obsidian-headless resolves its config
   // home the same way: XDG_CONFIG_HOME, else $HOME/.config.
   const configHome =
@@ -69,6 +70,11 @@ const startSetupServer = (): void => {
   })
   app.set("trust proxy", config.trustProxyHops)
 
+  const resolveClientIp = createClientIpResolver({
+    trustForwardedHops: config.trustForwardedHops,
+    trustCdnClientIpHeader: config.trustCdnClientIpHeader,
+  })
+
   // Healthy on purpose: the platform's health check must pass for the
   // setup page to be reachable at all. `mode` tells the completion page's
   // poll — and any curious client — that this is not the full server yet.
@@ -79,14 +85,14 @@ const startSetupServer = (): void => {
   app.use(
     createSetupRoutes({
       authToken,
-      publicUrl: publicUrl ?? undefined,
+      publicUrl,
       vaultName: vaultName || undefined,
       vaultPassword,
       tokenFilePath,
       obsidianApiBaseUrl,
       savedLoginFailed,
       hostingPlatform,
-      trustForwardedHops: config.trustForwardedHops,
+      resolveClientIp,
       onSetupComplete: () => {
         logger.info("setup server exiting for restart")
         process.exit(0)
@@ -109,7 +115,7 @@ const startSetupServer = (): void => {
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
   })
 
-  app.use(createErrorMiddleware({ trustForwardedHops: config.trustForwardedHops }))
+  app.use(createErrorMiddleware({ resolveClientIp }))
 
   // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
   // callback's error argument — it registers the callback as the server's

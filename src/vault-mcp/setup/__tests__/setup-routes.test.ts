@@ -8,6 +8,7 @@ import express from "express"
 import { DateTime } from "luxon"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { logger, type Logger } from "../../../logger.js"
+import { createClientIpResolver } from "../../../auth.js"
 import { createSetupRoutes } from "../setup-routes.js"
 import type { HostingPlatform } from "../setup-page.js"
 import { syncTokenStore } from "../sync-token-store.js"
@@ -146,7 +147,10 @@ const startHarness = async ({
       obsidianApiBaseUrl: fakeApi.baseUrl,
       savedLoginFailed,
       hostingPlatform,
-      trustForwardedHops: forwardedHeaderTrusted ? 1 : 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: forwardedHeaderTrusted ? 1 : 0,
+        trustCdnClientIpHeader: false,
+      }),
       onSetupComplete,
       logger: recordingLogger(logs),
     }),

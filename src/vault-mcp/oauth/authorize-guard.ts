@@ -5,12 +5,12 @@
 
 import { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
-import { extractClientIp } from "../../auth.js"
+import type { ClientIpResolver } from "../../auth.js"
 import type { Logger } from "../../logger.js"
 import { renderUnknownClientPage } from "./unknown-client-page.js"
 
 type AuthorizeGuardOptions = {
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
   logger: Logger
 }
 
@@ -66,7 +66,7 @@ const isUnknownClientAnswer = (body: unknown): boolean => {
  *  from this server's domain to any site. The guard answers the error here
  *  instead (RFC 9700 §4.11.2 permits refusing to redirect). */
 export const createAuthorizeGuard = ({
-  trustForwardedHops,
+  resolveClientIp,
   logger,
 }: AuthorizeGuardOptions): Router => {
   const guard = Router()
@@ -79,7 +79,7 @@ export const createAuthorizeGuard = ({
   })
 
   guard.use((req: Request, res: Response, next: NextFunction) => {
-    const clientIp = extractClientIp(req, trustForwardedHops)
+    const clientIp = resolveClientIp(req)
 
     // Own properties on this response shadow Express's prototype methods for
     // this request only. The original json is kept to send every JSON answer.

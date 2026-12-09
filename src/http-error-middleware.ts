@@ -1,25 +1,29 @@
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import { logger } from "./logger.js"
-import { extractClientIp, headerAsString } from "./auth.js"
+import { headerAsString, type ClientIpResolver } from "./auth.js"
 import { describeError } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 
+/** The `type` body-parser gives the error for a body over its size limit. */
+const BODY_TOO_LARGE_ERROR_TYPE = "entity.too.large"
+
 /** Request-body errors get a short 4xx warning; server failures retain their stack. */
 export const createErrorMiddleware = ({
-  trustForwardedHops,
+  resolveClientIp,
 }: {
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
 }): ErrorRequestHandler => {
   return (err: Error, req: Request, res: Response, _next: NextFunction): void => {
     const requestContext = {
       sessionId: headerAsString(req.headers["mcp-session-id"]),
-      clientIp: extractClientIp(req, trustForwardedHops),
+      clientIp: resolveClientIp(req),
       method: req.method,
       path: req.path,
     }
 
-    // Routes answer other client errors themselves, so exposed 4xx errors
-    // reaching this handler can use a short body error.
+    // Routes answer other client errors themselves, so a 4xx error that
+    // http-errors marks `expose` (a body-parser rejection) can get a short
+    // body error here.
     if (isHttpClientError(err)) {
       logger.warn("request_body_rejected", {
         ...requestContext,
@@ -27,7 +31,7 @@ export const createErrorMiddleware = ({
         status: err.status,
       })
       const error =
-        "type" in err && err.type === "entity.too.large"
+        "type" in err && err.type === BODY_TOO_LARGE_ERROR_TYPE
           ? "request body too large"
           : "invalid request body"
 

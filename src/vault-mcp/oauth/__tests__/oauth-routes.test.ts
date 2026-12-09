@@ -12,6 +12,7 @@ import {
 } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
+import { createClientIpResolver } from "../../../auth.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 import { renderAccessDeniedPage } from "../consent-page.js"
@@ -131,7 +132,10 @@ describe("OAuth consent token submission", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     })
     const app = express()
@@ -333,7 +337,10 @@ describe("OAuth consent body validation", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     })
     const app = express()
@@ -457,7 +464,10 @@ describe("OAuth consent audit logging", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger: testLogger,
     })
     const app = express()
@@ -654,7 +664,10 @@ describe("OAuth endpoint rate limiting", () => {
       serviceDocumentationUrl: "https://example.com",
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
-      trustForwardedHops: 1,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 1,
+        trustCdnClientIpHeader: false,
+      }),
       logger: testLogger,
     })
     const app = express()
@@ -671,7 +684,7 @@ describe("OAuth endpoint rate limiting", () => {
   })
 
   // Without forwardedClientIp all requests share the loopback peer; with it,
-  // the RFC 7239 Forwarded header drives extractClientIp, so distinct values
+  // the RFC 7239 Forwarded header drives the client-IP resolver, so distinct values
   // are distinct rate-limit identities.
   const register = (forwardedClientIp?: string) => {
     return fetch(`${baseUrl}/register`, {
@@ -982,7 +995,10 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger: testLogger,
     })
     const app = express()
@@ -1095,7 +1111,10 @@ describe("OAuth registration body cap", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     })
     const app = express()
@@ -1189,7 +1208,10 @@ describe("OAuth protected resource metadata", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 0,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     })
     const app = express()
@@ -1342,7 +1364,10 @@ describe("OAuth refresh over HTTP", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      trustForwardedHops: 1,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 1,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     })
     const app = express()

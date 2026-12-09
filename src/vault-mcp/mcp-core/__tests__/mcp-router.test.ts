@@ -4,6 +4,7 @@ import express from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Server } from "node:http"
+import { createClientIpResolver } from "../../../auth.js"
 import { createMcpRouter } from "../mcp-router.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
@@ -203,6 +204,10 @@ const setupHarness = async (
       search,
       provider,
       config,
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: config.trustForwardedHops,
+        trustCdnClientIpHeader: config.trustCdnClientIpHeader,
+      }),
       serverUrl: new URL("http://localhost:8000"),
       failedAuthLimiterEnabled: opts.failedAuthLimiterEnabled ?? false,
     }),
@@ -770,14 +775,16 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       ])
     })
 
-    it("logs the 'session created' response", async () => {
-      const { sessionId } = await setupInitializedSession({
-        config: TRUSTED_PROXY_CONFIG,
-      })
+    it("logs the 'session created' response with the status the transport sent", async () => {
+      const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+      const { sessionId } = await createSession(harness)
+
+      // The default mock answers 202, not the SDK's 200, so a log that
+      // hard-codes 200 fails here.
       expect(mockedLogger.info).toHaveBeenCalledWith("mcp_response", {
         sessionId,
         clientIp: FORWARDED_IP,
-        status: 200,
+        status: 202,
         outcome: "session created",
       })
     })

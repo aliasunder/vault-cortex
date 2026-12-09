@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, onTestFinished, vi } from "vitest"
 import type { Server } from "node:http"
 import express from "express"
+import { createClientIpResolver } from "../../../auth.js"
 import { createAuthorizeGuard } from "../authorize-guard.js"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 import { logger } from "../../../logger.js"
@@ -13,7 +14,13 @@ const startGuardedAuthorize = async (
   const app = express()
   app.use(
     "/authorize",
-    createAuthorizeGuard({ trustForwardedHops: 0, logger }),
+    createAuthorizeGuard({
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
+      logger,
+    }),
     (_req: express.Request, res: express.Response) => {
       answerWith(res)
     },

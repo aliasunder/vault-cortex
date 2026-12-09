@@ -1,9 +1,27 @@
 /**
- * Decides which hostnames API Gateway answers on and whether clients need a
- * certificate, from the deploy settings. sst.config.ts cannot be imported into
- * a test (its globals come from SST), so the rules live here and it applies the
- * result.
+ * Decides which hostnames API Gateway answers on, whether clients need a
+ * certificate, and which headers it removes before a request goes on, from
+ * the deploy settings. sst.config.ts cannot be imported into a test (its
+ * globals come from SST), so the rules live here and it applies the result.
  */
+
+/**
+ * The header a CDN writes the visitor's address into, which the server trusts
+ * when TRUST_CDN_CLIENT_IP_HEADER is true. Only the client-certificate
+ * requirement keeps clients from sending it to the gateway themselves.
+ * src/auth.ts reads it under the same name.
+ */
+const CDN_CLIENT_IP_HEADER = "CDN-Client-IP"
+
+/**
+ * An API Gateway parameter mapping that removes every copy of the header from
+ * the request it forwards
+ * (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-parameter-mapping.html).
+ * The mapping's value is unused, but an update that sets it to "" deletes the
+ * mapping, so the value is the two-character string '' from AWS's own
+ * examples.
+ */
+const REMOVE_CDN_CLIENT_IP_HEADER = { [`remove:header.${CDN_CLIENT_IP_HEADER}`]: "''" }
 
 type GatewayDomain = {
   /** The `domain` argument of sst.aws.ApiGatewayV2. Undefined keeps the default hostname only. */
@@ -12,6 +30,12 @@ type GatewayDomain = {
   disableExecuteApiEndpoint: boolean
   /** When set, the custom domain requires a client certificate signed by an authority in the truststore, a PEM file in S3. */
   mutualTlsAuthentication: { truststoreUri: string } | undefined
+  /**
+   * Parameter mappings every integration applies. Without a client-certificate
+   * requirement any client reaches the gateway, so it removes the CDN's
+   * visitor-address header before the request goes on.
+   */
+  requestParameters: Readonly<Record<string, string>>
 }
 
 /**
@@ -52,6 +76,7 @@ export const resolveGatewayDomain = ({
       domain: undefined,
       disableExecuteApiEndpoint: false,
       mutualTlsAuthentication: undefined,
+      requestParameters: REMOVE_CDN_CLIENT_IP_HEADER,
     }
   }
 
@@ -71,5 +96,8 @@ export const resolveGatewayDomain = ({
     mutualTlsAuthentication: customDomainTruststoreUri
       ? { truststoreUri: customDomainTruststoreUri }
       : undefined,
+    // The check at the top closed the default hostname whenever a truststore
+    // is set, so every client then presents the CDN's certificate.
+    requestParameters: customDomainTruststoreUri ? {} : REMOVE_CDN_CLIENT_IP_HEADER,
   }
 }

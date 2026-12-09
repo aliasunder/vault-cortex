@@ -778,6 +778,26 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("TRUST_CDN_CLIENT_IP_HEADER", () => {
+    it("defaults to false (CDN-Client-IP header ignored) when unset", () => {
+      const config = loadConfig(EMPTY_ENV)
+      expect(config.trustCdnClientIpHeader).toBe(false)
+    })
+
+    it("is true when TRUST_CDN_CLIENT_IP_HEADER is true", () => {
+      const config = loadConfig({ TRUST_CDN_CLIENT_IP_HEADER: "true" })
+      expect(config.trustCdnClientIpHeader).toBe(true)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      // Anchored, so the whole message must match: env-var throws its own
+      // error class, which an Error instance would not equal.
+      expect(() => loadConfig({ TRUST_CDN_CLIENT_IP_HEADER: "yes" })).toThrow(
+        /^env-var: "TRUST_CDN_CLIENT_IP_HEADER" should be either "true", "false", "TRUE", "FALSE", 1, or 0$/,
+      )
+    })
+  })
+
   describe("obsidianSyncEnabled", () => {
     it("defaults to false when OBSIDIAN_SYNC is unset", () => {
       const config = loadConfig(EMPTY_ENV)

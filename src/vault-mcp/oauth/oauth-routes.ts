@@ -6,7 +6,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js"
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js"
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { extractClientIp, safeEqual, tokenBindingForServer } from "../../auth.js"
+import { safeEqual, tokenBindingForServer, type ClientIpResolver } from "../../auth.js"
 import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import { VAULT_SCOPE, type OAuthProvider } from "./oauth-provider.js"
@@ -17,13 +17,7 @@ type OAuthRoutesOptions = {
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
-  /** How many trailing `for=` elements of the RFC 7239 Forwarded header
-   *  (https://www.rfc-editor.org/rfc/rfc7239) were written by trusted
-   *  proxies. With a value of N, the client IP used for rate limiting and
-   *  logs is the Nth element from the end of that list; 0 ignores the
-   *  header. The value comes from TRUST_FORWARDED_HOPS. Keep it at 0 unless
-   *  a known edge proxy (API Gateway) writes or appends the header. */
-  trustForwardedHops: number
+  resolveClientIp: ClientIpResolver
   logger: Logger
 }
 
@@ -36,7 +30,7 @@ export const createOAuthRoutes = ({
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
-  trustForwardedHops,
+  resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
   const routeLogger = logger.child({ component: "oauth-routes" })
@@ -52,16 +46,19 @@ export const createOAuthRoutes = ({
   // replace the SDK's values.
   const oauthRateLimitOptions = {
     windowMs: 60 * 1000,
+    // The SDK's limiters set their own `max`, which this key replaces, so it
+    // stays `max` rather than the newer `limit`.
     max: 5,
-    // The key is the client IP from extractClientIp:
-    // - With the Forwarded header trusted (trustForwardedHops > 0), it is
-    //   the resolved visitor. The library default (req.ip) would put every
-    //   client in one bucket, the gateway's egress address.
+    // The key is the client IP from resolveClientIp:
+    // - With a header from a CDN or proxy trusted (TRUST_CDN_CLIENT_IP_HEADER,
+    //   or TRUST_FORWARDED_HOPS above 0), it is the resolved visitor. Behind
+    //   API Gateway, which sends no X-Forwarded-For, the library default
+    //   (req.ip) would put every client in one bucket, the gateway's address.
     // - Otherwise it is req.ip, set by the server's trust-proxy hop count.
     // - ipKeyGenerator keys an IPv6 address by its /56, as the library
     //   default does. One host often holds a /64 and could otherwise rotate
     //   through its addresses for a fresh budget on every request.
-    keyGenerator: (req: Request) => ipKeyGenerator(extractClientIp(req, trustForwardedHops)),
+    keyGenerator: (req: Request) => ipKeyGenerator(resolveClientIp(req)),
     // The default handler sends the 429 silently — log the offender, then
     // send each limiter's own message unchanged. The query string is
     // stripped from the logged path (authorize carries client_id/state).
@@ -74,7 +71,7 @@ export const createOAuthRoutes = ({
       const requestPath =
         URL.parse(req.originalUrl, "http://localhost")?.pathname ?? "(unparseable path)"
       routeLogger.warn("oauth_rate_limited", {
-        clientIp: extractClientIp(req, trustForwardedHops),
+        clientIp: resolveClientIp(req),
         path: requestPath,
       })
       res.status(options.statusCode).send(options.message)
@@ -127,7 +124,7 @@ export const createOAuthRoutes = ({
   // answer into a page that says how to reconnect, and every error the SDK
   // would otherwise redirect to the client's registered address into a direct
   // response. The SDK's own limiter and checks run unchanged.
-  router.use("/authorize", createAuthorizeGuard({ trustForwardedHops, logger: routeLogger }))
+  router.use("/authorize", createAuthorizeGuard({ resolveClientIp, logger: routeLogger }))
 
   // Ahead of the SDK's /register handler, whose own JSON parser accepts 100 KB
   // and whose metadata schema caps no field:
@@ -189,7 +186,7 @@ export const createOAuthRoutes = ({
         return
       }
 
-      const clientIp = extractClientIp(req, trustForwardedHops)
+      const clientIp = resolveClientIp(req)
       const pendingRequest = getPendingRequest(
         requestId,
         routeLogger.child({ clientIp, requestId }),

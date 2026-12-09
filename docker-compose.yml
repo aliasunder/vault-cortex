@@ -8,9 +8,9 @@
 #
 # API Gateway handles TLS + auth upstream. vault-cortex ALSO validates
 # the bearer token in-process (Express middleware) as defense in
-# depth — see src/vault-mcp/server.ts. Port 8000 is published on every
-# IPv4 address unless BIND_ADDRESS says otherwise (see the ports line), and
-# unauthenticated requests are rejected at the application layer.
+# depth — see src/vault-mcp/mcp-core/mcp-router.ts. Port 8000 is published
+# on every IPv4 address unless BIND_ADDRESS says otherwise (see the ports
+# line), and unauthenticated requests are rejected at the application layer.
 
 name: vault-cortex
 
@@ -65,13 +65,16 @@ services:
       #     the gateway
       #   Gateway → a tunnel/proxy that cannot   1                 0                     the gateway's address
       #     check headers
-      #   CDN → gateway → tunnel that admits     1                 2                     the visitor
-      #     only the gateway, and the CDN is
-      #     the only way into the gateway
+      #   CDN → gateway that requires the        1                 1                     the visitor, from the
+      #     CDN's client certificate → tunnel                                              CDN-Client-IP header
+      #     that admits only the gateway, with
+      #     TRUST_CDN_CLIENT_IP_HEADER=true
       #     (DEPLOY.md, Client-IP trust)
       #
-      # On the rows where the client IP is the visitor, it comes from the
-      # Forwarded header and TRUST_PROXY_HOPS is not consulted. On the
+      # On the rows without a CDN where the client IP is the visitor, it comes
+      # from the Forwarded header and TRUST_PROXY_HOPS is not consulted. On the
+      # CDN row it comes from the CDN-Client-IP header
+      # (TRUST_CDN_CLIENT_IP_HEADER in the root .env.example). On the
       # TRUST_FORWARDED_HOPS=0 rows, the Forwarded header is ignored and the
       # client IP is what TRUST_PROXY_HOPS resolves: behind the gateway, the
       # gateway's own address, since it sends no X-Forwarded-For; at 0, the
@@ -96,6 +99,7 @@ services:
       # TRUST_PROXY_HOPS=1 and TRUST_FORWARDED_HOPS=1.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
+      TRUST_CDN_CLIENT_IP_HEADER: ${TRUST_CDN_CLIENT_IP_HEADER:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: ${LOG_DIR:-/data/logs}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-90}
