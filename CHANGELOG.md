@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.3.1] — 2026-12-09
+
+### Bug Fixes
+
+- **properties:** Comments and number forms kept by task edits, property updates and moves (#894)
+- **remote:** Download of synced files lost from the vault volume, instead of their deletion on every device (#890)
+- **files:** Remedies in the file tools' error entries when the tool they name is disabled (#887)
+
+### Refactoring
+
+- **cli:** One copy of the settings, deps and lint rules the commands repeated (#889)
+
+### Documentation
+
+- **agents:** Tighter AGENTS.md and a refresh of its code and doc rules (#883)
+
+### CI / Infrastructure
+
+- **release:** Fresh Debian security fixes in every release build (#895)
+- PR-title check against the release-notes types (#884)
+
+### Maintenance
+
+- **deploy:** Client certificates on the gateway's custom domain (#893)
+- Size limit on the generated Docker Hub page (#885)
+
 ## [1.3.0] — 2026-12-08
 
 ### Features
