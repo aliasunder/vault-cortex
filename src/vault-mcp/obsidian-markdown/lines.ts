@@ -369,7 +369,7 @@ const LIST_ITEM_END = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6})(?:[ \t]|$)|%%)/
 
 /** Matches a line indented by four or more columns. Outside a list, Obsidian
  *  opens no comment on one. */
-const DEEP_INDENT = /^(?: {4}| {0,3}\t)/
+export const DEEP_INDENT = /^(?: {4}| {0,3}\t)/
 
 /** An open comment, as the limits of the quote or list item it is in. A line
  *  belongs to it while its blockquote depth is at least `quoteDepth` and the
@@ -382,7 +382,7 @@ type ItemText = Readonly<{ quoteDepth: number; indent: number }>
 
 /** How far past an item's text a line starts its own block, as CommonMark's
  *  indented code does (§4.4, https://spec.commonmark.org/0.31.2/#indented-code-blocks). */
-const OWN_BLOCK_INDENT = 4
+export const OWN_BLOCK_INDENT = 4
 
 /** What a line-by-line walk carries from one line to the next. A fence and a
  *  comment are never both open, because each treats the other's marker as

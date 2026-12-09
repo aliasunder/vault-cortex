@@ -707,6 +707,11 @@ describe("findEndBeforeTrailingComment", () => {
     expect(findEndBeforeTrailingComment(lines)).toBe(2)
   })
 
+  it("keeps a last line of indented code that holds only a comment", () => {
+    const lines = ["## Notes", "Content", "", "    %% shown as code %%"]
+    expect(findEndBeforeTrailingComment(lines)).toBe(4)
+  })
+
   it("ignores a mid-body comment followed by more content", () => {
     const lines = ["%% reminder %%", "- [ ] Task A", "## Done", "- [x] Task D"]
     expect(findEndBeforeTrailingComment(lines)).toBe(4)

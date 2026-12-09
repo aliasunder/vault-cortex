@@ -3557,6 +3557,11 @@ kanban-plugin: board
         written: "Plan\n\n1. [ ] Card ^card\n   - [ ] Stage 1\n2. [ ] Next\n",
       },
       {
+        label: "at the card's text indent below a line four columns past that text",
+        note: "- [ ] Card ^card\n      - sample\n- [ ] Next ^next\n",
+        written: "- [ ] Card ^card\n      - sample\n  - [ ] Stage 1\n- [ ] Next ^next\n",
+      },
+      {
         label: "above a note that closes and reopens on one line",
         note: "- [ ] Card ^card\n  %% first\n  x %% %% second\n  y\n",
         written: "- [ ] Card ^card\n  - [ ] Stage 1\n  %% first\n  x %% %% second\n  y\n",

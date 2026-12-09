@@ -25,6 +25,7 @@ import {
   findLineKinds,
   findListItemTextStart,
   INITIAL_LINE_STATE,
+  OWN_BLOCK_INDENT,
   splitIntoLines,
   type LineState,
 } from "../obsidian-markdown/lines.js"
@@ -419,9 +420,17 @@ const subtaskIndentUnder = ({
     return blockLine.trim() !== "" && countQuoteMarkers(blockLine) === parentQuoteDepth
   })
 
-  if (firstChild) return readListItemPrefix(firstChild)
   const parentPrefix = readListItemPrefix(parentLine)
   const parentTextStart = findListItemTextStart(parentLine.slice(parentPrefix.length)) ?? 2
+  const childPrefix = firstChild ? readListItemPrefix(firstChild) : null
+
+  // Obsidian reads a line OWN_BLOCK_INDENT or more columns past the task's text
+  // as code or wrapped text, so a new item at that line's indent is not a task.
+  const isChildIndentInItem =
+    childPrefix !== null &&
+    childPrefix.length < parentPrefix.length + parentTextStart + OWN_BLOCK_INDENT
+
+  if (isChildIndentInItem) return childPrefix
   return `${parentPrefix}${" ".repeat(parentTextStart)}`
 }
 

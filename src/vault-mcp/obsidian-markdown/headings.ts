@@ -6,7 +6,13 @@
  * parser: "read section X" and "edit section X" resolve to the exact same span.
  */
 
-import { advanceLineState, findLineKinds, INITIAL_LINE_STATE, isThematicBreak } from "./lines.js"
+import {
+  advanceLineState,
+  DEEP_INDENT,
+  findLineKinds,
+  INITIAL_LINE_STATE,
+  isThematicBreak,
+} from "./lines.js"
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -125,7 +131,9 @@ export const findEndBeforeTrailingComment = (lines: readonly string[]): number =
     // does not hide it.
     const isInQuoteOrList = line.trimStart().startsWith(">") || state.isListOpen
     const isCommentLine = lineKind === "comment" || (lineKind === "text" && holdsOnlyComments(line))
-    const startsBlock = !isInQuoteOrList && isCommentLine
+    // Outside a list, a line indented four or more columns is indented code or
+    // part of the paragraph above, not a comment block of its own.
+    const startsBlock = !isInQuoteOrList && isCommentLine && !DEEP_INDENT.test(line)
     trailingBlockStart = startsBlock ? lineIndex : null
   }
 
