@@ -58,20 +58,24 @@ export const tokenBindingForServer = (serverUrl: URL): TokenBinding => ({
 /** Extracts the token from an `Authorization: Bearer <token>` header. Case-insensitive prefix. */
 export const parseBearer = (header: string | undefined): string | null => {
   if (!header) return null
+
   const match = /^Bearer\s+(.+)$/i.exec(header.trim())
   return match?.[1]?.trim() || null
 }
 
 /** The value of an RFC 7239 element's `for` parameter, read by parameter name. */
-const forwardedForParameter = (element: string): string | undefined => {
+const forwardedForValue = (element: string): string | undefined => {
   for (const pair of element.split(";")) {
     const separatorIndex = pair.indexOf("=")
 
     if (separatorIndex === -1) continue
+
     const name = pair.slice(0, separatorIndex).trim()
 
     if (name.toLowerCase() !== "for") continue
+
     const rawValue = pair.slice(separatorIndex + 1).trim()
+
     // RFC 7239 §4 allows a quoted-string value: drop one pair of quotes.
     const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
     const value = isQuoted ? rawValue.slice(1, -1) : rawValue
@@ -101,6 +105,7 @@ const forwardedNodeAddress = (forValue: string): string => {
   const node = FORWARDED_NODE.exec(forValue)?.groups
 
   if (!node) return forValue
+
   // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
   return node.ipv6 ?? node.ipv4 ?? forValue
 }
@@ -140,10 +145,11 @@ const forwardedClientIpBehindHops = ({
     .split(",")
     .map((element) => element.trim())
     .filter((element) => element !== "")
+
   // hops=1 keeps the last element, hops=2 the last two, and so on; a chain
   // shorter than hops keeps every element.
   const trustedElements = elements.slice(-hops)
-  const trustedForValues = trustedElements.map(forwardedForParameter)
+  const trustedForValues = trustedElements.map(forwardedForValue)
   const clientForValue = trustedForValues[0]
   const chainIsUnbroken = trustedForValues.every(Boolean)
 
@@ -187,6 +193,7 @@ const extractClientIp = (
       if (clientIp) return clientIp
     }
   }
+
   // req.ip is undefined only when the socket has no remote address, as after
   // the client disconnects.
   return req.ip ?? "unknown"
@@ -209,8 +216,10 @@ const cdnClientIp = (headers: Request["headers"]): string | undefined => {
   const headerValue = headers["cdn-client-ip"]
 
   if (typeof headerValue !== "string") return undefined
+
   // isIP returns 4 or 6 for an address and 0 for anything else.
   if (isIP(headerValue) === 0) return undefined
+
   // isIP also accepts an IPv6 zone suffix ("fe80::1%eth0").
   if (headerValue.includes("%")) return undefined
   return headerValue
