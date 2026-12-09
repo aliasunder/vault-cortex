@@ -1,13 +1,14 @@
 /** Heading-aware chunking for embedding, and the text both models read.
- *  - Splits a note into chunks sized for the embedding model's context window
- *    (512 tokens for bge-small-en-v1.5). File content is chunked here too, so
- *    "note" in this module covers a file's text as well.
- *  - Every text the embedding model or the reranker reads is cut here
+ *  - Splits a note into chunks sized for the 512 tokens the embedder reads of
+ *    each one, whichever model is set (MAX_INPUT_TOKENS in embedder.ts). File
+ *    content is chunked here too, so "note" in this module covers a file's text
+ *    as well.
+ *  - Every document text the embedding model or the reranker reads is cut here
  *    (truncateModelInput), and a memory entry's model text is built here
  *    (memoryEntryModelText), because entries reach the models without being
  *    chunked.
  *
- *  Algorithm (every prefix counts against the chunk budget — see
+ *  Algorithm (every chunk prefix counts against the chunk budget — see
  *  chunkContent):
  *  1. Strip markdown syntax (via plaintext.ts)
  *  2. Short notes (< CHUNK_THRESHOLD_TOKENS) → single chunk, unless a
@@ -102,7 +103,10 @@ export const memoryEntryModelText = (
 }
 
 /** Approximate token count via whitespace splitting — good enough for
- *  deciding chunk boundaries without loading a real tokenizer. */
+ *  deciding chunk boundaries without loading a real tokenizer. Text with no
+ *  spaces between words (Japanese, Chinese, Thai) counts as a few tokens
+ *  however long it is, so it stays in one chunk and the model reads only its
+ *  first 512 tokens. */
 const approximateTokenCount = (text: string): number => text.split(/\s+/).filter(Boolean).length
 
 /** Split a single oversized paragraph at word boundaries when it exceeds
@@ -218,7 +222,7 @@ const takeWithinChunkLimits = (chunkTexts: Iterable<string>, maxCharacters: numb
   return keptTexts
 }
 
-const indexChunks = (chunkTexts: readonly string[]): NoteChunk[] => {
+const toNoteChunks = (chunkTexts: readonly string[]): NoteChunk[] => {
   return chunkTexts.map((chunkText, index) => ({
     index,
     text: truncateModelInput(chunkText),
@@ -443,9 +447,10 @@ const buildTableOfContentsText = (params: {
  *  and — when `metadataPrefix` is given — a metadata line,
  *  plus one table-of-contents chunk naming the note's headings.
  *
- *  Every prefix counts against the chunk token budget — the embedding and
- *  reranker windows truncate at 512 model tokens, so an unbudgeted prefix
- *  would push body tail content out of view. A short note (under
+ *  Every chunk prefix counts against the chunk token budget — the embedding
+ *  and reranker windows truncate at 512 model tokens, so an unbudgeted prefix
+ *  would push body tail content out of view. The few words of the embedder's
+ *  own passage prefix are not counted. A short note (under
  *  CHUNK_THRESHOLD_TOKENS) without a metadata prefix is always one chunk,
  *  the title and then the stripped body; changing that form would change
  *  every such note's content hash and re-embed it.
@@ -533,8 +538,8 @@ export const chunkContent = (params: {
     const exceedsBudgetWithPrefix =
       Boolean(prefixMetadata) && bodyTokenCount > budgetAfterBasePrefix
 
-    if (!exceedsBudgetWithPrefix) return indexChunks([prefixFragment(basePrefix, strippedBody)])
-    return indexChunks(
+    if (!exceedsBudgetWithPrefix) return toNoteChunks([prefixFragment(basePrefix, strippedBody)])
+    return toNoteChunks(
       takeWithinChunkLimits(sectionChunkTexts([], strippedBody), maxChunkTextCharacters),
     )
   }
@@ -551,7 +556,7 @@ export const chunkContent = (params: {
 
   // No headings — split at paragraph boundaries
   if (!firstHeading) {
-    return indexChunks(
+    return toNoteChunks(
       takeWithinChunkLimits(sectionChunkTexts([], strippedBody), maxChunkTextCharacters),
     )
   }
@@ -611,7 +616,7 @@ export const chunkContent = (params: {
   // A note whose split yields nothing (no preamble, every section empty, and
   // no heading name fits the TOC's budget) keeps the whole-body fallback so it
   // never silently leaves the vector index.
-  if (chunkTexts.length === 0) return indexChunks([prefixFragment(basePrefix, strippedBody)])
+  if (chunkTexts.length === 0) return toNoteChunks([prefixFragment(basePrefix, strippedBody)])
 
-  return indexChunks(chunkTexts)
+  return toNoteChunks(chunkTexts)
 }

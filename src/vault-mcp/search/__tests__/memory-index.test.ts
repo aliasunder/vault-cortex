@@ -9,6 +9,7 @@ vi.mock("sqlite-vec", { spy: true })
 import { createSearchIndex } from "../search-index.js"
 import { logger } from "../../../logger.js"
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
+import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 
 /** Read-only inspection connection — needs the vec extension loaded so the
  *  memory_entry_vectors virtual table is queryable from outside the factory. */
@@ -22,8 +23,9 @@ const DIMENSIONS = 384
 
 /** Creates a mock embedder that returns deterministic embeddings. */
 const createMockEmbedder = () => ({
-  embedText: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
-  embedBatch: vi.fn(async (texts: readonly string[]): Promise<Float32Array[]> => {
+  ...DEFAULT_MODEL_STUB,
+  embedPassage: vi.fn().mockResolvedValue(new Float32Array(DIMENSIONS).fill(0.1)),
+  embedPassages: vi.fn(async (texts: readonly string[]): Promise<Float32Array[]> => {
     return texts.map(() => new Float32Array(DIMENSIONS).fill(0.1))
   }),
 })
@@ -34,10 +36,10 @@ const testStat = (mtimeMs: number, size = 100): { mtimeMs: number; size: number 
   size,
 })
 
-/** Total entry texts sent to the embedder across all embedBatch calls —
+/** Total entry texts sent to the embedder across all embedPassages calls —
  *  the observable that proves how many entries were actually (re-)embedded. */
 const totalTextsEmbedded = (embedder: ReturnType<typeof createMockEmbedder>): number =>
-  embedder.embedBatch.mock.calls.reduce((sum, [texts]) => sum + texts.length, 0)
+  embedder.embedPassages.mock.calls.reduce((sum, [texts]) => sum + texts.length, 0)
 
 /** File-backed index plus a second read-only connection for asserting raw
  *  table state — :memory: databases can't be inspected from outside the
@@ -198,7 +200,7 @@ describe("memory entry indexing", () => {
       { sourceVersion: sourceVersion, notePath: "About Me/Opinions.md", rawContent: OPINIONS_V1 },
       logger,
     )
-    expect(embedder.embedBatch).toHaveBeenCalledExactlyOnceWith([
+    expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
       "Opinions > Code patterns (newest first)\n- **2026-07-02**: Wrap function bodies in braces.",
       "Opinions > Code patterns (newest first)\n- **2026-05-07**: Immutable over mutable.",
       "Opinions > Process (newest first)\n- **2026-06-25**: Sequential over parallel review.",
@@ -225,7 +227,7 @@ describe("memory entry indexing", () => {
       },
       logger,
     )
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
 
     // Top-insert (the memory append default) shifts every later entry's
     // index — hash-identity reconciliation must still see them as unchanged.
@@ -250,7 +252,7 @@ describe("memory entry indexing", () => {
       logger,
     )
 
-    expect(embedder.embedBatch).toHaveBeenCalledExactlyOnceWith([
+    expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
       "Opinions > Code patterns (newest first)\n- **2026-07-11**: Newest opinion lands on top.",
     ])
     // The shifted entries kept their rows; indices were refreshed in place.
@@ -278,7 +280,7 @@ describe("memory entry indexing", () => {
       },
       logger,
     )
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
 
     const withEdit = OPINIONS_V1.replace(
       "- **2026-05-07**: Immutable over mutable.",
@@ -301,7 +303,7 @@ describe("memory entry indexing", () => {
       logger,
     )
 
-    expect(embedder.embedBatch).toHaveBeenCalledExactlyOnceWith([
+    expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
       "Opinions > Code patterns (newest first)\n- **2026-05-07**: Immutable over mutable, always.",
     ])
     // Still 3 rows and 3 vectors — the old row and its vector are gone, not
@@ -394,7 +396,7 @@ describe("memory entry indexing", () => {
       },
       logger,
     )
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
 
     // The watcher delivers a rename as unlink + add.
     index.removeNote("About Me/Opinions.md")
@@ -479,10 +481,10 @@ describe("memory embedding source versions", () => {
     const content = `## Practices\n\n${entryTexts.join("\n")}`
     const secondBatchStarted = Promise.withResolvers<undefined>()
     const secondBatchModel = Promise.withResolvers<Float32Array[]>()
-    embedder.embedBatch.mockImplementationOnce(async (texts) => {
+    embedder.embedPassages.mockImplementationOnce(async (texts) => {
       return texts.map(() => new Float32Array(DIMENSIONS).fill(0.1))
     })
-    embedder.embedBatch.mockImplementationOnce(() => {
+    embedder.embedPassages.mockImplementationOnce(() => {
       secondBatchStarted.resolve(undefined)
       return secondBatchModel.promise
     })
@@ -518,7 +520,7 @@ describe("memory embedding source versions", () => {
     secondBatchModel.resolve([new Float32Array(DIMENSIONS).fill(0.9)])
     await staleJob
 
-    expect(embedder.embedBatch).toHaveBeenCalledTimes(2)
+    expect(embedder.embedPassages).toHaveBeenCalledTimes(2)
     expect(
       inspect
         .prepare(
@@ -530,7 +532,7 @@ describe("memory embedding source versions", () => {
       ...entryTexts.slice(0, 16),
       replacementText,
     ])
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
     await index.embedNote(
       {
         notePath: "About Me/Opinions.md",
@@ -539,7 +541,7 @@ describe("memory embedding source versions", () => {
       },
       logger,
     )
-    expect(embedder.embedBatch).toHaveBeenCalledExactlyOnceWith([
+    expect(embedder.embedPassages).toHaveBeenCalledExactlyOnceWith([
       `Opinions > Practices\n${replacementText}`,
     ])
     expect(countVectors(inspect)).toBe(17)
@@ -566,7 +568,7 @@ describe("memory embedding source versions", () => {
       ).join("\n")}`
       const firstBatchStarted = Promise.withResolvers<undefined>()
       const batchModel = Promise.withResolvers<Float32Array[]>()
-      embedder.embedBatch.mockImplementationOnce(() => {
+      embedder.embedPassages.mockImplementationOnce(() => {
         firstBatchStarted.resolve(undefined)
         return batchModel.promise
       })
@@ -612,7 +614,7 @@ describe("memory embedding source versions", () => {
       await staleJob
 
       // Check the stale batch before replacement work can repair its state.
-      expect(embedder.embedBatch).toHaveBeenCalledTimes(1)
+      expect(embedder.embedPassages).toHaveBeenCalledTimes(1)
       expect(countVectors(inspect)).toBe(0)
       const expectedEntryCounts = { delete: 0, prune: 1, recreate: 17 }
       expect(selectEntryRows(inspect)).toHaveLength(expectedEntryCounts[mutation])
@@ -626,7 +628,7 @@ describe("memory embedding source versions", () => {
       expect(replacementIds.filter((entryId) => originalIds.includes(entryId))).toEqual([])
 
       if (replacementVersion === null) return
-      embedder.embedBatch.mockClear()
+      embedder.embedPassages.mockClear()
       await index.embedNote(
         {
           notePath: "About Me/Opinions.md",
@@ -635,7 +637,7 @@ describe("memory embedding source versions", () => {
         },
         logger,
       )
-      expect(embedder.embedBatch).toHaveBeenCalledTimes(mutation === "prune" ? 1 : 2)
+      expect(embedder.embedPassages).toHaveBeenCalledTimes(mutation === "prune" ? 1 : 2)
       expect(countVectors(inspect)).toBe(replacementIds.length)
       expect(
         inspect
@@ -869,7 +871,7 @@ title: Agents
       logger,
     )
     await firstBuild.embedding
-    embedder.embedBatch.mockClear()
+    embedder.embedPassages.mockClear()
 
     const secondBuild = await index.rebuildFromVault(
       {

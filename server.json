@@ -81,8 +81,29 @@
           "default": "true"
         },
         {
+          "name": "EMBEDDING_MODEL",
+          "description": "Embedding model for semantic search, as a Hugging Face id (owner/name) with ONNX weights. The default is trained on English. Changing it embeds the whole vault again at the next start.",
+          "default": "Xenova/bge-small-en-v1.5"
+        },
+        {
+          "name": "EMBEDDING_DIMENSIONS",
+          "description": "Number of dimensions in the embedding model's vectors. Must match EMBEDDING_MODEL; with a wrong number, search falls back to keywords.",
+          "default": "384",
+          "format": "number"
+        },
+        {
+          "name": "EMBEDDING_QUERY_PREFIX",
+          "description": "Words the embedding model expects before a search query, such as query: for the E5 models. The server adds the space after it.",
+          "default": ""
+        },
+        {
+          "name": "EMBEDDING_PASSAGE_PREFIX",
+          "description": "Words the embedding model expects before the text of a note, such as passage: for the E5 models. The server adds the space after it.",
+          "default": ""
+        },
+        {
           "name": "RERANK_MODE",
-          "description": "Cross-encoder reranking mode: blended (position-aware score blending after RRF fusion) or none (skip reranking). Only takes effect when EMBEDDING_ENABLED is true.",
+          "description": "Cross-encoder reranking mode: blended (position-aware score blending after RRF fusion) or none (skip reranking). The reranker is trained on English. Only takes effect when EMBEDDING_ENABLED is true.",
           "default": "blended",
           "choices": ["blended", "none"]
         },
@@ -175,6 +196,11 @@
         {
           "name": "ORPHAN_EXCLUDE_FOLDERS",
           "description": "Comma-separated vault folder names excluded from vault_find_orphans. Default: the daily notes folder, \"Templates\", and MEMORY_DIR. DAILY_NOTES_FOLDER wins; otherwise .obsidian/daily-notes.json is read per query (fallback \"Daily Notes\"; no daily folder when that setting is the vault root or empty). When set, replaces the defaults entirely. Set to a comma (,) to exclude nothing; an empty value uses the defaults."
+        },
+        {
+          "name": "TRASH_RETENTION_DAYS",
+          "description": "Days a note or file deleted under Obsidian's default \"Move to system trash\" setting stays in the vault's .trash folder before the server cleans it up, or none to keep it forever. Only what the server moved there is cleaned up.",
+          "default": "30"
         },
         {
           "name": "SERVICE_DOCUMENTATION_URL",

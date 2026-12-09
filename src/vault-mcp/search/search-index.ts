@@ -25,7 +25,7 @@ import { parseFrontmatterTags } from "../obsidian-markdown/tags.js"
 import { parseFrontmatterAliases } from "../obsidian-markdown/aliases.js"
 import { DEFAULT_STATUS_REGISTRY, tasks } from "../obsidian-markdown/tasks.js"
 import type { StatusClassification, TaskPriority, TaskStatus } from "../obsidian-markdown/tasks.js"
-import { contentHash, type Embedder } from "./embedder.js"
+import { contentHash, type Embedder, type VectorSettings } from "./embedder.js"
 import type { Reranker } from "./reranker.js"
 import { buildChunkMetadataPrefix, chunkContent, memoryEntryModelText } from "./chunker.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-extractor.js"
@@ -509,8 +509,8 @@ const readStoredBodyTags = (
 /** How long a background model call (a chunk's text, or a batch of memory
  *  entries) waits for running tool calls and prompts to finish.
  *  - A model call holds the JavaScript thread until it returns (see
- *    `embedText` in embedder.ts), so one made during a tool call delays that
- *    call by one inference.
+ *    `computeVectors` in embedder.ts), so one made during a tool call delays
+ *    that call by one inference.
  *  - The cap keeps a stream of overlapping calls from stalling the index for
  *    good: a tool call that runs longer than 5 seconds is delayed by one
  *    inference every 5 seconds, so a 30-second call pays for about six. */
@@ -632,6 +632,127 @@ const prepareFileContentStatements = (db: Database.Database) => {
       }
     >("SELECT path, title, folder, mtime, bytes FROM file_content WHERE path = ?"),
   }
+}
+
+// ── Vector tables ───────────────────────────────────────────────
+
+/** The settings assumed for a database that records none. Any vectors in it come from a release
+ *  that ran this model only, so the value stays as it is when the default model changes. */
+const UNRECORDED_VECTOR_SETTINGS: VectorSettings = {
+  model: "Xenova/bge-small-en-v1.5",
+  dimensions: 384,
+  passagePrefix: "",
+}
+
+/** The search_settings row that records the settings the stored vectors were made with. */
+const VECTOR_SETTINGS_KEY = "vector_settings"
+
+/** Names each key because the result is compared as text: adding, renaming or reordering one makes
+ *  every install embed its vault again. */
+const serializeVectorSettings = (vectorSettings: VectorSettings): string => {
+  const { model, dimensions, passagePrefix } = vectorSettings
+  return JSON.stringify({ model, dimensions, passagePrefix })
+}
+
+/** Creates the tables that hold embedded text and its vectors, for notes always and for memory
+ *  entries and files while their feature is on.
+ *  - When the stored vectors were made with other settings, it drops the tables first, and the
+ *    embedding pass then embeds the whole vault again. Deleting the rows would not do, because a
+ *    vector column's width is fixed when its table is created.
+ *  - One transaction covers it all, so a crash can't leave recorded settings that don't match the
+ *    stored vectors. */
+const createVectorTables = (
+  db: Database.Database,
+  params: { vectorSettings: VectorSettings; memoryEnabled: boolean; fileToolsEnabled: boolean },
+): void => {
+  const { vectorSettings, memoryEnabled, fileToolsEnabled } = params
+  const vectorColumn = `embedding float[${String(vectorSettings.dimensions)}]`
+  const currentSettings = serializeVectorSettings(vectorSettings)
+
+  const createTables = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS search_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `)
+    const settingsRow = db
+      .prepare<[string], { value: string }>("SELECT value FROM search_settings WHERE key = ?")
+      .get(VECTOR_SETTINGS_KEY)
+    const recordedSettings =
+      settingsRow?.value ?? serializeVectorSettings(UNRECORDED_VECTOR_SETTINGS)
+
+    // - The chunk tables go with the vectors, because embedding skips a chunk whose stored hash
+    //   matches its text.
+    // - The tables of a feature that is off are dropped too. Otherwise its old vectors would be
+    //   searched again when the feature comes back on.
+    if (recordedSettings !== currentSettings) {
+      db.exec(`
+        DROP TABLE IF EXISTS note_vectors;
+        DROP TABLE IF EXISTS note_chunks;
+        DROP TABLE IF EXISTS memory_entry_vectors;
+        DROP TABLE IF EXISTS file_content_vectors;
+        DROP TABLE IF EXISTS file_content_chunks;
+      `)
+    }
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS note_chunks (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        note_path    TEXT NOT NULL,
+        chunk_index  INTEGER NOT NULL,
+        chunk_text   TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        UNIQUE(note_path, chunk_index)
+      );
+      CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
+        chunk_id  INTEGER PRIMARY KEY,
+        ${vectorColumn}
+      );
+    `)
+
+    if (memoryEnabled) {
+      // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
+      // identical on L2-normalized vectors, but memoryRecall's fallback
+      // cut is a distance margin, which needs the interpretable cosine scale.
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
+          entry_id  INTEGER PRIMARY KEY,
+          ${vectorColumn} distance_metric=cosine
+        );
+      `)
+    }
+
+    if (fileToolsEnabled) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS file_content_chunks (
+          id           INTEGER PRIMARY KEY AUTOINCREMENT,
+          file_path    TEXT NOT NULL,
+          chunk_index  INTEGER NOT NULL,
+          chunk_text   TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          UNIQUE(file_path, chunk_index)
+        );
+        CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
+          chunk_id  INTEGER PRIMARY KEY,
+          ${vectorColumn}
+        );
+      `)
+    }
+
+    db.prepare("INSERT OR REPLACE INTO search_settings (key, value) VALUES (?, ?)").run(
+      VECTOR_SETTINGS_KEY,
+      currentSettings,
+    )
+  })
+
+  // Immediate because the transaction can read before its first write; see the busy_timeout comment
+  // where the database opens.
+  createTables.immediate()
 }
 
 // ── Startup rebuild reads ───────────────────────────────────────
@@ -931,33 +1052,19 @@ export const createSearchIndex = (
     );
   `)
 
-  // ── Vector tables (embedding pipeline) ────────────────────────
-  // Created only when an embedder is provided — otherwise the search index
-  // operates in FTS5-only mode with no model download or vector storage.
+  // Without an embedder, the search index operates in FTS5-only mode with no
+  // model download or vector storage.
   if (embedder) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS note_chunks (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        note_path    TEXT NOT NULL,
-        chunk_index  INTEGER NOT NULL,
-        chunk_text   TEXT NOT NULL,
-        content_hash TEXT NOT NULL,
-        UNIQUE(note_path, chunk_index)
-      );
-      CREATE INDEX IF NOT EXISTS idx_note_chunks_path ON note_chunks(note_path);
-
-      CREATE VIRTUAL TABLE IF NOT EXISTS note_vectors USING vec0(
-        chunk_id  INTEGER PRIMARY KEY,
-        embedding float[384]
-      );
-    `)
+    createVectorTables(db, {
+      vectorSettings: embedder.vectorSettings,
+      memoryEnabled: memoryDir !== undefined,
+      fileToolsEnabled,
+    })
   }
 
   // ── Memory-entry tables (vault_memory_recall) ──────────────────
   // Created whenever a memory dir is configured: the entry rows and their FTS
-  // index power the lexical leg, which must work even with embeddings off —
-  // the same split as the always-on notes_fts vs the embedder-gated
-  // note_chunks. Only the vector table additionally requires the embedder.
+  // index power the lexical leg, which must work even with embeddings off.
   //
   // No UNIQUE(file, entry_index): the hash reconcile in upsertMemoryEntries
   // UPDATEs indices in place as entries shift (memory appends insert at the
@@ -980,17 +1087,6 @@ export const createSearchIndex = (
         entry_id UNINDEXED, file UNINDEXED, section, entry_text, tokenize='porter unicode61'
       );
     `)
-    if (embedder) {
-      // distance_metric=cosine (unlike note_vectors' L2 default): ordering is
-      // identical on L2-normalized bge vectors, but memoryRecall's fallback
-      // cut is a distance margin, which needs the interpretable cosine scale.
-      db.exec(`
-        CREATE VIRTUAL TABLE IF NOT EXISTS memory_entry_vectors USING vec0(
-          entry_id  INTEGER PRIMARY KEY,
-          embedding float[384] distance_metric=cosine
-        );
-      `)
-    }
   }
 
   // ── File content tables (gated behind fileToolsEnabled) ──────
@@ -1011,24 +1107,6 @@ export const createSearchIndex = (
         path UNINDEXED, title, content, tokenize='porter unicode61'
       );
     `)
-    if (embedder) {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS file_content_chunks (
-          id           INTEGER PRIMARY KEY AUTOINCREMENT,
-          file_path    TEXT NOT NULL,
-          chunk_index  INTEGER NOT NULL,
-          chunk_text   TEXT NOT NULL,
-          content_hash TEXT NOT NULL,
-          UNIQUE(file_path, chunk_index)
-        );
-        CREATE INDEX IF NOT EXISTS idx_file_content_chunks_path ON file_content_chunks(file_path);
-
-        CREATE VIRTUAL TABLE IF NOT EXISTS file_content_vectors USING vec0(
-          chunk_id  INTEGER PRIMARY KEY,
-          embedding float[384]
-        );
-      `)
-    }
   }
 
   // CREATE TABLE IF NOT EXISTS is a no-op on a pre-existing DB file, so a warm
@@ -1671,14 +1749,13 @@ export const createSearchIndex = (
    *    path lists when the transaction rolls back. */
   const indexNonMarkdownFiles = (
     files: ReadonlyArray<{ relativePath: string; sizeBytes: number }>,
-  ): number => {
+  ): void => {
     for (const file of files) {
       const basePath = links.stripExtension(file.relativePath)
       const baseFilename = links.stripExtension(basename(file.relativePath))
       upsertNonMdFileStmt.run(file.relativePath, basePath, baseFilename, file.sizeBytes)
     }
     cachedNonMarkdownPaths = undefined
-    return files.length
   }
 
   /** Adds or updates one non-markdown file. Called by the file watcher on add
@@ -2278,7 +2355,7 @@ export const createSearchIndex = (
     if (!embedder) throw new Error("background embedding ran without an embedder")
 
     const embedding = await callModelWhenIdle(
-      { sourcePath, sourceVersion, callModel: () => embedder.embedText(text) },
+      { sourcePath, sourceVersion, callModel: () => embedder.embedPassage(text) },
       logger,
     )
 
@@ -2378,7 +2455,8 @@ export const createSearchIndex = (
 
       const hash = contentHash(chunk.text)
 
-      // Skip if content hasn't changed
+      // The hash covers the text only, because createVectorTables already emptied these rows if the
+      // embedding settings changed
       if (existingHashes.get(chunk.index) === hash) continue
 
       const storedVector = storedVectors.find(hash)
@@ -2460,10 +2538,10 @@ export const createSearchIndex = (
     return runEmbeddingJob(() => embedAndStoreChunksNow(params, logger))
   }
 
-  /** How many memory entries go to the embedder per embedBatch call. Entries
+  /** How many memory entries go to the embedder per embedPassages call. Entries
    *  are uniformly short (~20–80 tokens), so padding waste inside a batch is
    *  negligible while the initial whole-corpus backfill collapses from one
-   *  pipeline call per entry to one per 16. */
+   *  model call per entry to one per 16. */
   const MEMORY_EMBED_BATCH_SIZE = 16
 
   /** Missing vectors are retried on the next call if embedding stops after source indexing.
@@ -2496,7 +2574,11 @@ export const createSearchIndex = (
       const batchRows = unembeddedRows.slice(batchStart, batchStart + MEMORY_EMBED_BATCH_SIZE)
       const batchTexts = batchRows.map(memoryEntryModelText)
       const embeddings = await callModelWhenIdle(
-        { sourcePath: notePath, sourceVersion, callModel: () => embedder.embedBatch(batchTexts) },
+        {
+          sourcePath: notePath,
+          sourceVersion,
+          callModel: () => embedder.embedPassages(batchTexts),
+        },
         logger,
       )
 
@@ -2513,7 +2595,7 @@ export const createSearchIndex = (
 
           if (embedding === undefined) {
             throw new Error(
-              `embedBatch returned ${String(embeddings.length)} vectors for ${String(batchRows.length)} entries`,
+              `embedPassages returned ${String(embeddings.length)} vectors for ${String(batchRows.length)} entries`,
             )
           }
 
@@ -3008,8 +3090,8 @@ export const createSearchIndex = (
       db.transaction(() => {
         // Index non-markdown files so extensionless wikilinks to .canvas, .base,
         // etc. are recognized as file references rather than broken note links.
-        const nonMdCount = indexNonMarkdownFiles(nonMarkdownFileStats)
-        logger.debug("indexed non-md files", { count: nonMdCount })
+        indexNonMarkdownFiles(nonMarkdownFileStats)
+        logger.debug("indexed non-md files", { count: nonMarkdownFileStats.length })
 
         // Pass 1 indexes note content before links can resolve against the complete path list.
         // Queue every successful upsert for embedding, even if its later link pass fails.

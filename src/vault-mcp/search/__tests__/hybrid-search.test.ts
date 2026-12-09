@@ -9,6 +9,7 @@ import { IndexIntegrityError } from "../search-helpers.js"
 import type { SearchFilters, SearchIndex } from "../search-index.js"
 import { logger } from "../../../logger.js"
 import { withBodyTags } from "./body-tag-test-helpers.js"
+import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 
 const testStat = (mtimeMs: number, size = 100): { mtimeMs: number; size: number } => ({
   mtimeMs,
@@ -55,10 +56,12 @@ describe("hybridSearch", () => {
 
   /** Creates a mock embedder where all texts get the same embedding (distance 0
    *  between any two notes). For tests that need differentiated distances, override
-   *  embedText after creation. */
+   *  embedPassage or embedQuery after creation. */
   const createHybridMockEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
-    embedBatch: vi
+    ...DEFAULT_MODEL_STUB,
+    embedQuery: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassages: vi
       .fn()
       .mockImplementation((texts: string[]) =>
         Promise.resolve(texts.map(() => new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1))),
@@ -135,12 +138,13 @@ the Lightsail budget estimates for next quarter.
 
       expect(results.map((result) => result.path)).toEqual(["a.md"])
       expect(search_mode).toBe("fts")
-      expect(mockEmbedder.embedText).toHaveBeenCalledExactlyOnceWith("career goals")
+      expect(mockEmbedder.embedQuery).toHaveBeenCalledExactlyOnceWith("career goals")
+      expect(mockEmbedder.embedPassage).not.toHaveBeenCalled()
     })
 
     it("returns FTS results when embedder fails", async () => {
       const mockEmbedder = createHybridMockEmbedder()
-      mockEmbedder.embedText.mockRejectedValue(new Error("model unavailable"))
+      mockEmbedder.embedQuery.mockRejectedValue(new Error("model unavailable"))
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
       hybridIndex.upsertNote(
         withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
@@ -192,7 +196,7 @@ the Lightsail budget estimates for next quarter.
 
     it("finds nothing when the query embedding fails", async () => {
       const { mockEmbedder, hybridIndex } = await createEmbeddedIndex()
-      mockEmbedder.embedText.mockRejectedValue(new Error("model unavailable"))
+      mockEmbedder.embedQuery.mockRejectedValue(new Error("model unavailable"))
       const warnSpy = vi.spyOn(logger, "warn")
       onTestFinished(() => warnSpy.mockRestore())
 
@@ -291,15 +295,11 @@ the Lightsail budget estimates for next quarter.
 
     it("generates snippets from chunk text for vector-only results", async () => {
       const mockEmbedder = createHybridMockEmbedder()
-      // Embed call 1 (a.md chunk): seed 0
-      // Embed call 2 (c.md chunk): seed 1
-      // Embed call 3+ (query): seed 0 — matches a.md exactly (distance 0)
-      let embedCallIndex = 0
-      mockEmbedder.embedText.mockImplementation(() => {
-        const seed = embedCallIndex === 1 ? 1 : 0
-        embedCallIndex++
-        return Promise.resolve(seededEmbedding(seed))
-      })
+      // a.md's chunk embeds first and takes the query's vector (distance 0); c.md's takes another
+      mockEmbedder.embedPassage
+        .mockResolvedValueOnce(seededEmbedding(0))
+        .mockResolvedValueOnce(seededEmbedding(1))
+      mockEmbedder.embedQuery.mockResolvedValue(seededEmbedding(0))
 
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
@@ -324,15 +324,20 @@ the Lightsail budget estimates for next quarter.
       // Query that doesn't match any note via FTS — results are vector-only
       const { results } = await hybridIndex.hybridSearch({ query: "zzz_no_fts_match" }, logger)
 
-      // a.md should appear (closest vector match) with a snippet from its chunk
-      const noteA = results.find((result) => result.path === "a.md")
-
-      if (!noteA) throw new Error("expected a.md in results")
-      // Default snippet_tokens is 30 — chunk text is title-prefixed body,
-      // well under 30 words, so no truncation
-      expect(noteA.snippet).toBe(
-        "Career Goals I aspire to build meaningful products and grow as a technical leader. My targets include shipping a major open source project.",
-      )
+      // a.md ranks first as the closest vector match. Default snippet_tokens is
+      // 30 — each chunk text is title-prefixed body, under 30 words, so no truncation
+      expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+        {
+          path: "a.md",
+          snippet:
+            "Career Goals I aspire to build meaningful products and grow as a technical leader. My targets include shipping a major open source project.",
+        },
+        {
+          path: "c.md",
+          snippet:
+            "Meeting Notes Discussed the deployment timeline and infrastructure costs. Need to follow up on the Lightsail budget estimates for next quarter.",
+        },
+      ])
     })
   })
 
@@ -772,7 +777,7 @@ Content about quarterly planning and roadmaps.
       notes: ReadonlyArray<VectorFilterNote>,
     ): Promise<SearchIndex> => {
       const mockEmbedder = createHybridMockEmbedder()
-      mockEmbedder.embedText.mockResolvedValue(seededEmbedding(0))
+      mockEmbedder.embedQuery.mockResolvedValue(seededEmbedding(0))
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
       // Seeding is sequential so each note consumes its own controlled vector.
@@ -786,10 +791,10 @@ Content about quarterly planning and roadmaps.
           }),
           logger,
         )
-        mockEmbedder.embedText.mockClear().mockResolvedValueOnce(note.embedding)
+        mockEmbedder.embedPassage.mockClear().mockResolvedValueOnce(note.embedding)
 
         await hybridIndex.embedNote({ sourceVersion, notePath: note.path, rawContent }, logger)
-        expect(mockEmbedder.embedText).toHaveBeenCalledTimes(1)
+        expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(1)
       }
 
       return hybridIndex
@@ -1050,7 +1055,7 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
         { sourceVersion: longNoteSourceVersion, notePath: "long.md", rawContent: longNote },
         logger,
       )
-      expect(mockEmbedder.embedText.mock.calls.length).toBeGreaterThan(1)
+      expect(mockEmbedder.embedPassage.mock.calls.length).toBeGreaterThan(1)
 
       const { results } = await hybridIndex.hybridSearch({ query: "zzqq" }, logger)
 
@@ -1141,7 +1146,7 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
       const queryEmbedding = seededEmbedding(0)
       // Orthogonal to the query, so keyword matches rank below every semantic match.
       const distantEmbedding = seededEmbedding(1)
-      mockEmbedder.embedText.mockResolvedValue(queryEmbedding)
+      mockEmbedder.embedQuery.mockResolvedValue(queryEmbedding)
       const hybridIndex = createSearchIndex(":memory:", mockEmbedder, undefined, {
         fileToolsEnabled: true,
       })
@@ -1173,7 +1178,7 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
             }),
             logger,
           )
-          mockEmbedder.embedText.mockResolvedValueOnce(leg.embedding)
+          mockEmbedder.embedPassage.mockResolvedValueOnce(leg.embedding)
           await hybridIndex.embedNote(
             { sourceVersion: noteSourceVersion, notePath, rawContent: leg.noteContent },
             logger,
@@ -1189,12 +1194,12 @@ ${"Deployment coordination requires project planning and monitoring. ".repeat(12
             },
             logger,
           )
-          mockEmbedder.embedText.mockResolvedValueOnce(leg.embedding)
+          mockEmbedder.embedPassage.mockResolvedValueOnce(leg.embedding)
           await hybridIndex.embedFileContent({ sourceVersion: fileSourceVersion, filePath }, logger)
         }
       }
       // Each note and file embeds as one chunk, so each one took its group's vector.
-      expect(mockEmbedder.embedText).toHaveBeenCalledTimes(MATCHES_PER_LEG * 4)
+      expect(mockEmbedder.embedPassage).toHaveBeenCalledTimes(MATCHES_PER_LEG * 4)
 
       const { results, search_mode } = await hybridIndex.hybridSearch(
         { query: CAP_QUERY, limit: UNBOUNDED_LIMIT },
@@ -1697,8 +1702,10 @@ describe("hybridSearch — file content vector search", () => {
   const EMBEDDING_DIMENSIONS = 384
 
   const createHybridMockEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
-    embedBatch: vi
+    ...DEFAULT_MODEL_STUB,
+    embedQuery: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassages: vi
       .fn()
       .mockImplementation((texts: string[]) =>
         Promise.resolve(texts.map(() => new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1))),
@@ -2191,8 +2198,10 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
       return embedding
     }
     return {
-      embedText: vi.fn().mockImplementation((text: string) => Promise.resolve(axisFor(text))),
-      embedBatch: vi
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockImplementation((text: string) => Promise.resolve(axisFor(text))),
+      embedPassage: vi.fn().mockImplementation((text: string) => Promise.resolve(axisFor(text))),
+      embedPassages: vi
         .fn()
         .mockImplementation((texts: string[]) => Promise.resolve(texts.map(axisFor))),
     }
@@ -2290,8 +2299,10 @@ describe("hybridSearch — ranking tuning", () => {
   /** Uniform-embedding mock — every text embeds identically, so vector
    *  legs contribute rank without favoring any one item. */
   const createHybridMockEmbedder = () => ({
-    embedText: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
-    embedBatch: vi.fn().mockImplementation((texts: string[]) => {
+    ...DEFAULT_MODEL_STUB,
+    embedQuery: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassage: vi.fn().mockResolvedValue(new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)),
+    embedPassages: vi.fn().mockImplementation((texts: string[]) => {
       return Promise.resolve(texts.map(() => new Float32Array(EMBEDDING_DIMENSIONS).fill(0.1)))
     }),
   })

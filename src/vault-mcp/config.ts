@@ -13,6 +13,8 @@ import { logger } from "../logger.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
+import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
+import type { EmbedderSettings } from "./search/embedder.js"
 
 // ── Validation ─────────────────────────────────────────────────
 
@@ -98,6 +100,52 @@ const validateDailyNotesFormat = (momentFormat: string): string => {
   return momentFormat
 }
 
+/** Refuses a 0 that env-var's asIntPositive admits, for a setting where 0 would fail every use
+ *  after startup. */
+const requireNonZero = (name: string, value: number): number => {
+  if (value === 0) {
+    throw new Error(`env-var: "${name}" must be greater than 0`)
+  }
+  return value
+}
+
+/** Matches a Hugging Face model id, `owner/name`. Neither part can start with a dot, so the id,
+ *  which names a folder in the model cache, can't lead out of it. */
+const HUGGING_FACE_MODEL_ID_RE = /^\w[\w.-]*\/\w[\w.-]*$/
+
+/** Parses the four EMBEDDING_* settings that choose the model.
+ *  - A blank value is the default model's, so a compose file can pass each one through without
+ *    repeating its default. An install with another model sets that model's dimensions and
+ *    prefixes too.
+ *  - Prefixes are trimmed because launchers disagree on whether a trailing space survives; the
+ *    embedder adds the space. */
+const parseEmbedderSettings = (env: Record<string, string | undefined>): EmbedderSettings => {
+  const model = env.EMBEDDING_MODEL?.trim() || DEFAULT_EMBEDDER_SETTINGS.model
+
+  if (!HUGGING_FACE_MODEL_ID_RE.test(model)) {
+    throw new Error(
+      `env-var: "EMBEDDING_MODEL" must be a Hugging Face model id in the form owner/name, got "${model}"`,
+    )
+  }
+
+  const dimensionsRaw = env.EMBEDDING_DIMENSIONS?.trim() || undefined
+  const dimensions = requireNonZero(
+    "EMBEDDING_DIMENSIONS",
+    envVar
+      .from({ EMBEDDING_DIMENSIONS: dimensionsRaw })
+      .get("EMBEDDING_DIMENSIONS")
+      .default(DEFAULT_EMBEDDER_SETTINGS.dimensions)
+      .asIntPositive(),
+  )
+
+  return {
+    model,
+    dimensions,
+    queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
+    passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
+  }
+}
+
 // ── Config type ────────────────────────────────────────────────
 
 export type VaultConfig = Readonly<{
@@ -170,10 +218,16 @@ export type VaultConfig = Readonly<{
   orphanExcludeFoldersOverride: readonly string[] | null
   serviceDocumentationUrl: string
   /** When true, the embedding pipeline is active — notes are chunked, embedded
-   *  via a local ONNX model (bge-small-en-v1.5), and stored in sqlite-vec for
-   *  vector search. When false, no model is loaded, no vector tables are created,
-   *  and search uses FTS5 only. */
+   *  via a local ONNX model, and stored in sqlite-vec for vector search. When
+   *  false, no model is loaded, no vector tables are created, and search uses
+   *  FTS5 only. */
   embeddingEnabled: boolean
+  /** The embedding model and how texts are passed to it. Changing anything but
+   *  the query prefix re-embeds the whole vault at the next start. Set via
+   *  EMBEDDING_MODEL, EMBEDDING_DIMENSIONS, EMBEDDING_QUERY_PREFIX and
+   *  EMBEDDING_PASSAGE_PREFIX. Only takes effect when embeddingEnabled is true, but
+   *  is still parsed when it is false. */
+  embedderSettings: EmbedderSettings
   /** Controls cross-encoder reranking after RRF fusion in hybrid search.
    *  "blended" applies position-aware score blending (~200ms added latency).
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
@@ -271,20 +325,13 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const embeddingEnabled = envVar.from(env).get("EMBEDDING_ENABLED").default("true").asBool()
 
+  const embedderSettings = parseEmbedderSettings(env)
+
   const rerankMode = z
     .enum(["none", "blended"])
     .parse(envVar.from(env).get("RERANK_MODE").default("blended").asString())
 
   const windowsBindMount = envVar.from(env).get("WINDOWS_MODE").default("false").asBool()
-
-  // env-var's asIntPositive admits 0, but a zero byte cap would make every
-  // file read fail at runtime — reject it at startup instead.
-  const requireNonZero = (name: string, value: number): number => {
-    if (value === 0) {
-      throw new Error(`env-var: "${name}" must be greater than 0`)
-    }
-    return value
-  }
 
   // 50 MiB — matches the most permissive prior art for MCP file reads.
   const maxFileBytes = requireNonZero(
@@ -361,6 +408,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     orphanExcludeFoldersOverride,
     serviceDocumentationUrl,
     embeddingEnabled,
+    embedderSettings,
     rerankMode,
     windowsBindMount,
     maxFileBytes,
