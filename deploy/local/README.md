@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Other languages](#search-in-another-language) · [Config](#configuration) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -430,41 +430,6 @@ wins over `daily-notes.json`. Ordinals (`Do`, `Mo`, `DDDo`, `wo`), `dd`, `d`,
 `vault_get_daily_note` return an error, so change the format in Obsidian or
 set `DAILY_NOTES_FORMAT` to one without them.
 
-## Search in another language
-
-Semantic search uses an embedding model trained on English. For a vault in
-another language, you can set one trained on that language or on many:
-
-1. Pick a model from Hugging Face's
-   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
-   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
-   tokens. A larger model needs more memory than the default one, which takes
-   about 200 MB.
-2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
-   page. Leave out a prefix the model doesn't use:
-
-   ```bash
-   EMBEDDING_MODEL=owner/name
-   EMBEDDING_DIMENSIONS=384
-   EMBEDDING_QUERY_PREFIX=query:
-   EMBEDDING_PASSAGE_PREFIX=passage:
-   RERANK_MODE=none
-   ```
-
-   If your `.env` already has a `RERANK_MODE` line, change that one. `none`
-   turns off the reranker, which is trained on English too.
-
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says. The server embeds the vault again in the background, and search finds
-   a note by keyword only until its turn comes.
-4. Check the [server logs](#verify): `embedding model loaded` names your model.
-   An `embedding model failed to load` or `embedding width mismatch` line says
-   what to fix.
-
-In languages written without spaces between words, such as Japanese, Chinese
-and Thai, keyword search finds only whole phrases and semantic search reads
-only the start of a long note, whichever model you set.
-
 ## Configuration
 
 Only `MCP_AUTH_TOKEN` and `VAULT_PATH` are required. The table lists every optional setting, and
@@ -505,6 +470,41 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `LOG_DIR`                   | `none`                                        | Directory inside the container for log files that survive container re-creation; use a path under `/data`, where the search index volume is mounted (e.g. `/data/logs`). The container's own log (what `docker logs` shows) is always written, but Docker discards it when the container is re-created                                                                               |
 | `LOG_RETENTION_DAYS`        | `90`                                          | Days to keep log files once `LOG_DIR` is a path; cleanup runs at startup and each day. Digits only; `0` keeps today, and invalid values warn and use `90`                                                                                                                                                                                                                            |
 | `LOG_MAX_DAILY_MB`          | `25`                                          | Maximum MB per daily log file: whole numbers of at least 1, or `none` for no cap. At the cap, file logging pauses until midnight in `TZ`; the container log continues                                                                                                                                                                                                                |
+
+## Search in another language
+
+Semantic search uses an embedding model trained on English. For a vault in
+another language, you can set one trained on that language or on many:
+
+1. Pick a model from Hugging Face's
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
+   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
+   tokens. A larger model needs more memory than the default one, which takes
+   about 200 MB.
+2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
+   page. Leave out a prefix the model doesn't use:
+
+   ```bash
+   EMBEDDING_MODEL=owner/name
+   EMBEDDING_DIMENSIONS=384
+   EMBEDDING_QUERY_PREFIX=query:
+   EMBEDDING_PASSAGE_PREFIX=passage:
+   RERANK_MODE=none
+   ```
+
+   If your `.env` already has a `RERANK_MODE` line, change that one. `none`
+   turns off the reranker, which is trained on English too.
+
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says. The server embeds the vault again in the background, and search finds
+   a note by keyword only until its turn comes.
+4. Check the [server logs](#verify): `embedding model loaded` names your model.
+   An `embedding model failed to load` or `embedding width mismatch` line says
+   what to fix.
+
+In languages written without spaces between words, such as Japanese, Chinese
+and Thai, keyword search finds only whole phrases and semantic search reads
+only the start of a long note, whichever model you set.
 
 ## Troubleshooting
 

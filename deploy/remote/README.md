@@ -16,7 +16,7 @@ Docker. A hosting platform that allows only one volume runs the same image with
 everything on that volume, as **Single persistent volume** under
 [Setup](#setup) describes.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Other languages](#search-in-another-language) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [HTTPS access](#https-access) · [Sign in](#sign-in-to-obsidian-sync) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Hardening](#hardening-recommended) · [Other languages](#search-in-another-language) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -744,41 +744,6 @@ formats (`L`–`LLLL`, `LT`, `LTS`) are unsupported; a format that uses one
 makes `vault_get_daily_note` return an error, so change the format in
 Obsidian or set `DAILY_NOTES_FORMAT` to one without them.
 
-## Search in another language
-
-Semantic search uses an embedding model trained on English. For a vault in
-another language, you can set one trained on that language or on many:
-
-1. Pick a model from Hugging Face's
-   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
-   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
-   tokens. A larger model needs more memory than the default one, which takes
-   about 200 MB.
-2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
-   page. Leave out a prefix the model doesn't use:
-
-   ```bash
-   EMBEDDING_MODEL=owner/name
-   EMBEDDING_DIMENSIONS=384
-   EMBEDDING_QUERY_PREFIX=query:
-   EMBEDDING_PASSAGE_PREFIX=passage:
-   RERANK_MODE=none
-   ```
-
-   If your `.env` already has a `RERANK_MODE` line, change that one. `none`
-   turns off the reranker, which is trained on English too.
-
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says. The server embeds the vault again in the background, and search finds
-   a note by keyword only until its turn comes.
-4. Check the [server logs](#verify): `embedding model loaded` names your model.
-   An `embedding model failed to load` or `embedding width mismatch` line says
-   what to fix.
-
-In languages written without spaces between words, such as Japanese, Chinese
-and Thai, keyword search finds only whole phrases and semantic search reads
-only the start of a long note, whichever model you set.
-
 ## Configuration
 
 Only `MCP_AUTH_TOKEN`, `PUBLIC_URL`, and `VAULT_NAME` are required, and Render
@@ -866,6 +831,41 @@ sign-in pages are public. These optional measures add defense-in-depth:
 
 These measures stack. Start with whichever is easiest for your setup — even
 one makes a meaningful difference.
+
+## Search in another language
+
+Semantic search uses an embedding model trained on English. For a vault in
+another language, you can set one trained on that language or on many:
+
+1. Pick a model from Hugging Face's
+   [Transformers.js list](https://huggingface.co/models?library=transformers.js&pipeline_tag=feature-extraction).
+   It needs an `onnx/model_quantized.onnx` file, mean pooling and room for 512
+   tokens. A larger model needs more memory than the default one, which takes
+   about 200 MB.
+2. Set these in your `.env`, with the `EMBEDDING_*` values from the model's
+   page. Leave out a prefix the model doesn't use:
+
+   ```bash
+   EMBEDDING_MODEL=owner/name
+   EMBEDDING_DIMENSIONS=384
+   EMBEDDING_QUERY_PREFIX=query:
+   EMBEDDING_PASSAGE_PREFIX=passage:
+   RERANK_MODE=none
+   ```
+
+   If your `.env` already has a `RERANK_MODE` line, change that one. `none`
+   turns off the reranker, which is trained on English too.
+
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says. The server embeds the vault again in the background, and search finds
+   a note by keyword only until its turn comes.
+4. Check the [server logs](#verify): `embedding model loaded` names your model.
+   An `embedding model failed to load` or `embedding width mismatch` line says
+   what to fix.
+
+In languages written without spaces between words, such as Japanese, Chinese
+and Thai, keyword search finds only whole phrases and semantic search reads
+only the start of a long note, whichever model you set.
 
 ## Troubleshooting
 
