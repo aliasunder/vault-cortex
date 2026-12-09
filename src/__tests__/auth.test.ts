@@ -298,6 +298,90 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
     })
 
+    // A proxy can copy client text, such as the Host header, into a quoted
+    // value of its own element; the commas and semicolons in that text
+    // belong to the value.
+    it("reads the proxy's for= when a quoted value before it holds a comma, a semicolon and for= text", () => {
+      const request = requestWith(
+        { forwarded: 'proto=https;host="h,for=6.6.6.6;x=y";for=192.0.2.60' },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
+    it("reads the proxy's for= when a quoted value after it holds a comma and for= text", () => {
+      const request = requestWith({ forwarded: 'for=192.0.2.60;host="h,for=6.6.6.6"' }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
+    it("keeps a quoted value open past a backslash-escaped quote", () => {
+      const request = requestWith(
+        { forwarded: 'for=192.0.2.60;host="a\\",for=6.6.6.6"' },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
+    it("resolves backslash escapes in a quoted for= value", () => {
+      const request = requestWith({ forwarded: 'for="192.0.2.\\60"' }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
+    // Proxies append whole elements, so a quote a client leaves open ahead of
+    // them must not change how the proxy's element reads.
+    it("reads the proxy's element after a client element with an unclosed quote", () => {
+      const request = requestWith(
+        { forwarded: 'for=198.51.100.9;x="abc, for=192.0.2.60' },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
+    it("falls back to req.ip when a quoted-string in the trusted element is never closed", () => {
+      const request = requestWith({ forwarded: 'for="192.0.2.60' }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    // RFC 7239 §8.3 has proxies generate obfuscated identifiers per request,
+    // so each would otherwise get its own rate-limit allowance.
+    it("keys an obfuscated for= node on the shared 'unknown' key", () => {
+      const request = requestWith({ forwarded: "for=_hidden-7f3a:_port1" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("unknown")
+    })
+
+    it("keys an unknown for= node on the shared 'unknown' key", () => {
+      const request = requestWith({ forwarded: "for=UNKNOWN" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("unknown")
+    })
+
+    it("falls back to req.ip when the for= value is not a node", () => {
+      const request = requestWith({ forwarded: "for=mcp.example.com" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the for= node's port is not a port", () => {
+      const request = requestWith({ forwarded: 'for="192.0.2.60:abc"' }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    // RFC 7239 §4 allows each parameter once per element.
+    it("falls back to req.ip when an element carries two for= parameters", () => {
+      const request = requestWith({ forwarded: "for=6.6.6.6;for=192.0.2.60" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    // Only spaces and tabs surround a parameter name, so a no-break space
+    // makes a different name.
+    it("falls back to req.ip when the only for-like name starts with a no-break space", () => {
+      const request = requestWith({ forwarded: "proto=https; for=6.6.6.6" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("reads a for parameter name surrounded by spaces and tabs", () => {
+      const request = requestWith({ forwarded: "proto=https; \tfor\t =192.0.2.60" }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("192.0.2.60")
+    })
+
     it("falls back to req.ip when the for= value is an empty quoted string", () => {
       const request = requestWith({ forwarded: 'for=""' }, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
@@ -362,6 +446,22 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
         "10.0.0.1",
       )
       expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+    })
+
+    it("reads the trusted elements after a client element with an unclosed quote", () => {
+      const request = requestWith(
+        { forwarded: 'x="abc, for=203.0.113.7, for=172.69.214.195' },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("203.0.113.7")
+    })
+
+    it("counts a quoted value holding a comma as part of its element", () => {
+      const request = requestWith(
+        { forwarded: 'for=203.0.113.7, for=172.69.214.195;host="h,for=6.6.6.6"' },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("203.0.113.7")
     })
 
     it("falls back to req.ip when an element within the trusted hops carries no for=", () => {
