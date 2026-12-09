@@ -1,0 +1,138 @@
+/**
+ * A stand-in for `ob sync` that runs the image's real Sync engine. Only
+ * Obsidian's server is replaced, by a JSON file. So the store init-first-sync
+ * reads and writes is one the engine itself wrote, and the rows the script
+ * queues are handled by the engine.
+ *
+ * It runs the engine's one-shot sync with the settings the real
+ * `ob sync-config` wrote, and exits non-zero when the sync fails.
+ *
+ * Environment (set by helpers/first-sync-device.ts):
+ * - OB_CLI_PATH: the image's obsidian-headless cli.js.
+ * - OB_SERVER_FILE: the JSON file that holds the server's history.
+ * - OB_SETTINGS_FILE: the Sync client's settings for the vault.
+ */
+import { readFileSync, writeFileSync } from "node:fs"
+
+/** One version in the server's history. `uid` grows with each version. */
+type ServerVersion = {
+  uid: number
+  path: string
+  folder: boolean
+  deleted: boolean
+  ctime: number
+  mtime: number
+  hash: string
+  size: number
+  contents: string
+}
+
+export type ServerState = {
+  history: ServerVersion[]
+  /** True while the server answers no download. */
+  downloadsFail: boolean
+}
+
+type ServerConnection = {
+  pull: (uid: number) => Promise<Uint8Array | null>
+  push: (
+    path: string,
+    previousPath: string | null,
+    folder: boolean,
+    deleted: boolean,
+    ctime: number,
+    mtime: number,
+    hash: string,
+    contents: ArrayBuffer | null,
+  ) => Promise<void>
+}
+
+/** The engine members this command uses. */
+type SyncEngine = {
+  version: number
+  ready: boolean
+  initial: boolean
+  stateStore: { setInitial: (initial: boolean) => void }
+  getServer: () => Promise<ServerConnection>
+  handlePush: (version: ServerVersion & { wasJustPushed?: boolean }) => void
+  sync: () => Promise<void>
+}
+
+const requireEnv = (name: string): string => {
+  const value = process.env[name]
+
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
+const runSync = async (): Promise<void> => {
+  // A variable, because Node needs the `.ts` name here and TypeScript refuses
+  // it in an import.
+  const loaderPath = "./load-sync-engine.ts"
+  const { loadSyncEngine }: typeof import("./load-sync-engine.js") = await import(loaderPath)
+  const Engine = loadSyncEngine<SyncEngine>(requireEnv("OB_CLI_PATH"))
+
+  const serverFile = requireEnv("OB_SERVER_FILE")
+  const server: ServerState = JSON.parse(readFileSync(serverFile, "utf8"))
+
+  const engine = new Engine({
+    config: JSON.parse(readFileSync(requireEnv("OB_SETTINGS_FILE"), "utf8")),
+    token: "fake-token",
+    continuous: false,
+    encryption: {},
+  })
+
+  const connection: ServerConnection = {
+    pull: async (uid) => {
+      const version = server.history.find((candidate) => candidate.uid === uid)
+      return server.downloadsFail || !version ? null : new TextEncoder().encode(version.contents)
+    },
+    push: async (path, _previousPath, folder, deleted, ctime, mtime, hash, contents) => {
+      const version: ServerVersion = {
+        uid: server.history.length + 1,
+        path,
+        folder,
+        deleted,
+        ctime,
+        mtime,
+        hash,
+        size: contents?.byteLength ?? 0,
+        contents: contents ? new TextDecoder().decode(contents) : "",
+      }
+      server.history.push(version)
+      writeFileSync(serverFile, JSON.stringify(server))
+      // The real server tells the device about its own push. Without that, the
+      // engine keeps uploading the file.
+      engine.handlePush({ ...version, wasJustPushed: true })
+    },
+  }
+
+  // `let` because the first call connects and the engine asks again on each pass.
+  let connected = false
+  engine.getServer = async () => {
+    if (connected) return connection
+
+    connected = true
+    // The server sends every version newer than the one the device names.
+    const missedVersions = server.history.filter((version) => version.uid > engine.version)
+
+    for (const version of missedVersions) engine.handlePush(version)
+    engine.ready = true
+    engine.initial = false
+    engine.stateStore.setInitial(false)
+    return connection
+  }
+
+  await engine.sync()
+}
+
+const obArguments = process.argv.slice(2).join(" ")
+
+if (obArguments !== "sync") {
+  throw new Error(`this stand-in answers only \`ob sync\`, not \`ob ${obArguments}\``)
+}
+await runSync()
+
+// The engine leaves timers running after a sync, which would keep the process
+// alive for about a minute.
+process.exit(0)

@@ -29,7 +29,7 @@ export const runLabel = (runId: string): string => `${RUN_LABEL_KEY}=${runId}`
  *  worker, and the global setup imports this module too. */
 const currentRunId = (): string => inject("remoteBootRunId")
 
-const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
+export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
 
 const runLabelFilterArgs = (): string[] => ["--filter", `label=${runLabel(currentRunId())}`]
 
@@ -43,11 +43,11 @@ const DOCKER_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Path of the real obsidian-headless CLI inside the image — the target of
  *  the `.bin/ob` symlink on PATH. Mounting the stub here (not over the
  *  symlink) keeps the override explicit about which file it replaces. */
-const OB_CLI_PATH_IN_IMAGE = "/opt/obsidian-headless/node_modules/obsidian-headless/cli.js"
+export const OB_CLI_PATH_IN_IMAGE = "/opt/obsidian-headless/node_modules/obsidian-headless/cli.js"
 
-const OB_STUB_PATH = resolve(import.meta.dirname, "fixtures/ob")
+export const FIXTURES_PATH = resolve(import.meta.dirname, "fixtures")
 
-const SYNC_ENGINE_ORACLE_PATH = resolve(import.meta.dirname, "fixtures/sync-engine-oracle.ts")
+const OB_STUB_PATH = resolve(FIXTURES_PATH, "ob")
 
 /** Path of the server's built move module inside the image. */
 const MOVER_PATH_IN_IMAGE = "/app/dist/src/vault-mcp/vault-operations/mover.js"
@@ -68,10 +68,10 @@ const runOracleInImage = async (params: {
     "--entrypoint",
     "node",
     "-v",
-    `${SYNC_ENGINE_ORACLE_PATH}:/tmp/sync-engine-oracle.ts:ro`,
+    `${FIXTURES_PATH}:/fixtures:ro`,
     params.image,
     "--no-warnings",
-    "/tmp/sync-engine-oracle.ts",
+    "/fixtures/sync-engine-oracle.ts",
     ...params.oracleArgs,
   ])
 }
@@ -89,7 +89,7 @@ export const runRenameOracle = async (image: string): Promise<string> => {
 /** Port the MCP server listens on inside the container (Dockerfile `PORT`). */
 const CONTAINER_PORT = 8000
 
-type CommandResult = {
+export type CommandResult = {
   code: number
   stdout: string
   stderr: string
@@ -277,6 +277,32 @@ export const countSyncStateFiles = async ({
     configDir,
   ])
   return Number(output.trim())
+}
+
+/** The paths queued for download in the stub vault's sync state (under
+ *  `configDir` inside the container), in the order the client takes them. */
+export const readQueuedPaths = async ({
+  name,
+  configDir,
+}: {
+  name: string
+  configDir: string
+}): Promise<unknown> => {
+  const output = await dockerOrThrow([
+    "exec",
+    name,
+    "node",
+    "--no-warnings",
+    "-e",
+    `
+      const { DatabaseSync } = require("node:sqlite")
+      const db = new DatabaseSync(process.argv[1], { readOnly: true })
+      const rows = db.prepare("SELECT path FROM pending_files ORDER BY uid").all()
+      console.log(JSON.stringify(rows.map((row) => row.path)))
+    `,
+    `${configDir}/obsidian-headless/sync/ci-vault-id/state.db`,
+  ])
+  return JSON.parse(output)
 }
 
 /** Seed a named config volume with sync state recording `knownFiles` local

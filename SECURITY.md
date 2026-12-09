@@ -246,6 +246,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   synced `.obsidian/` settings), the container refuses to start,
   preventing the sync engine from interpreting the empty vault as mass
   local deletions
+- Missing-file queue (remote image): in two-way sync, the init chain queues
+  each recorded file that is missing from the vault folder before the first
+  sync, so the file downloads again instead of being deleted on every device
 - Sync vault check (remote image): before `ob sync-setup` writes anything,
   the init chain asks the Sync client which vault it would sync into the
   vault folder. When that is a vault other than `VAULT_NAME`, or a Sync
@@ -310,7 +313,7 @@ The server, and the `:remote` image's setup mode, set these headers:
 - If the log file or folder cannot be written, read or pruned, file logging
   stops with one console warning and the server keeps running
 
-### Crafted note content
+### Crafted notes and files
 
 - A link target longer than any link Obsidian writes is skipped before it is
   indexed or resolved: over 4,095 bytes unless every `..` segment comes
@@ -327,20 +330,17 @@ The server, and the `:remote` image's setup mode, set these headers:
   before the embedding model or the reranker reads it
 - Chunks embed one note or file at a time, so the server holds one note's
   or file's chunks in memory at a time
-
-### Container hardening
-
 - PDF text extraction (reads and indexing) runs in one child process
-  the server can lose without going down: a 512 MiB V8 heap limit, on
-  Linux a data limit of 512 MiB above its startup footprint and a
-  best-effort `oom_score_adj=1000`, a 20 s deadline per request, and a
-  replacement child after a crash. The child receives only `PATH`,
-  `HOME`, `TMPDIR`, `TZ` and `LANG` from the server's environment, never
-  a token or vault setting. The limits are not an RSS ceiling, and the
-  data limit does not apply on macOS
+  the server can lose without going down: memory limits, a 20 s deadline
+  per request, and a new child for the next request after a crash. The
+  child receives only `PATH`, `HOME`, `TMPDIR`, `TZ` and `LANG` from the
+  server's environment, never a token or vault setting
 - Index extraction stops at 100 KiB of text or 500 pages per PDF and
   starts after the HTTP server listens. PDF page rendering (`raw: true`)
   runs in the server process, outside the child's limits
+
+### Container hardening
+
 - Non-root user (UID 1000 — `node` on `:latest`, `obsidian` on `:remote`)
 - PID 1 init — `:latest` uses `tini`, `:remote` uses s6-overlay's `/init`;
   both forward SIGTERM for clean SQLite WAL closure
@@ -349,17 +349,13 @@ The server, and the `:remote` image's setup mode, set these headers:
 - Multi-stage build — build deps (`python3`, `make`, `g++`) never enter
   the runtime image
 - Digest-pinned base image (`node:24-trixie-slim@sha256:...`)
-- Debian security fixes applied at build time (`apt-get upgrade`); daily
-  layer-cache bust in CI keeps patches current between base image rebuilds
+- Debian security fixes applied in every release build (`apt-get upgrade`)
 - Graceful shutdown: SIGTERM handler drains in-flight requests (10s
   timeout) before exiting
-- Loopback by default: the local installs (the CLI, the local Compose file
-  and the MCP Registry entry) publish the server's port on the host's
-  loopback address only, and the server listens on 127.0.0.1 when `HOST` is
-  unset. For CLI and Compose installs, the `BIND_ADDRESS` setting in `.env`
-  chooses the published address: local installs default to 127.0.0.1, and
-  remote installs leave it empty by default and publish on every address
-  until it is set to 127.0.0.1 behind a tunnel or reverse proxy
+- Loopback by default on local installs: the CLI, the local Compose file and
+  the MCP Registry entry publish the server's port on the host's loopback
+  address only. Remote installs publish it on every address until their owner
+  [closes the port](./deploy/remote/README.md#hardening-recommended)
 
 ### Setup mode (remote image)
 
@@ -441,8 +437,9 @@ error:
   client by its /56) has 30 requests in a minute answered 401 or still
   unanswered, that IP gets 429 for the rest of that minute, valid tokens
   included. The server also warns at boot about a short token. A generated
-  token (every install guide makes one of 256 random bits) cannot be guessed, so the limiter stays off and no one sharing the
-  owner's IP or proxy can lock the owner's clients out
+  token (every install guide makes one of 256 random bits) cannot be guessed,
+  so the limiter stays off and no one sharing the owner's IP or proxy can
+  lock the owner's clients out
 - **Sessions expire** — an MCP session idle for 24 hours closes, and the
   server keeps at most 300 open, closing the least recently used one when a
   new session starts; a closed session's client gets 404 and starts a new
