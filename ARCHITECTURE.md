@@ -1017,10 +1017,11 @@ proxy-trust config:
   bucket for every address in it. The setup page's own 5-per-minute limiter
   keys the same way.
 
-The custom `extractClientIp` key generator replaces express-rate-limit's
-default one, so the library's proxy-header checks, which live in that
-default, do not fire behind the reverse proxy; its other validators still
-run. A tripped limiter
+The limiters' key generator, `ipKeyGenerator` over the client IP that
+`createClientIpResolver` (`src/auth.ts`) resolves, replaces
+express-rate-limit's default one, so the library's proxy-header checks,
+which live in that default, do not fire behind the reverse proxy; its other
+validators still run. A tripped limiter
 emits an `oauth_rate_limited` warn log with the client IP and endpoint path
 before returning the 429.
 

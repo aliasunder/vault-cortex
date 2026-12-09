@@ -412,9 +412,7 @@ error:
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
   `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
   and `TRUST_CDN_CLIENT_IP_HEADER` only when a CDN that replaces any
-  `CDN-Client-IP` a client sent is the only way to reach the server. While
-  the gateway admits clients without the CDN's certificate, each deploy
-  configures it to remove that header
+  `CDN-Client-IP` a client sent is the only way to reach the server
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN`
