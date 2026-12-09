@@ -309,6 +309,24 @@ describe("renameLetterCase when a step fails", () => {
     expect(await readParkingFolders()).toEqual([])
   })
 
+  it("goes on when the disk reports a failure for the park it carried out", async () => {
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    stubRenameWait()
+    vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
+      await actualFs.rename(source, destination)
+      throw Object.assign(new Error("EIO: i/o error, rename"), {
+        errno: -5,
+        code: "EIO",
+        syscall: "rename",
+      })
+    })
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
+  })
+
   it("puts the entry back when the new name cannot be created", async () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()

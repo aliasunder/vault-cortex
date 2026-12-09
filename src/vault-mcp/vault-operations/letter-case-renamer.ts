@@ -28,6 +28,7 @@ import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
 import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
+import { lstatOrNull } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
 
@@ -123,8 +124,9 @@ const openSyncObservationOrNull = (
   }
 }
 
-/** Removes a folder in PARKING_FOLDER that no longer holds the entry. A folder
- *  left behind is empty and hidden, so a failure is only logged. */
+/** Removes a rename's folder in PARKING_FOLDER once the entry has left it. rmdir
+ *  removes only an empty folder, so anything another program put there stays,
+ *  and a failure is only logged. */
 const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promise<void> => {
   try {
     await rmdir(parkingFolder)
@@ -134,6 +136,21 @@ const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promi
       error: describeError(error),
     })
   }
+}
+
+/** Whether the entry has left its old name and reached its parked name. The old
+ *  name is looked for in its folder's listing, because a Docker Desktop mount
+ *  keeps opening a spelling looked up before. */
+const isEntryParked = async (params: {
+  oldFullPath: string
+  parkedFullPath: string
+}): Promise<boolean> => {
+  const parkedStats = await lstatOrNull(params.parkedFullPath)
+
+  if (!parkedStats) return false
+
+  const oldFolderNames = await readdir(dirname(params.oldFullPath))
+  return !oldFolderNames.includes(basename(params.oldFullPath))
 }
 
 /** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
@@ -146,10 +163,21 @@ const moveIntoParkingFolder = async (
   const parkingRoot = join(params.vaultPath, PARKING_FOLDER)
   await mkdir(parkingRoot, { recursive: true })
   const parkingFolder = await mkdtemp(join(parkingRoot, "rename-"))
+  const oldFullPath = join(params.vaultPath, params.oldPath)
   const parkedFullPath = join(parkingFolder, basename(params.oldPath))
   try {
-    await rename(join(params.vaultPath, params.oldPath), parkedFullPath)
+    await rename(oldFullPath, parkedFullPath)
   } catch (error) {
+    // Some disks report a failure for a rename they carried out. The entry is
+    // then parked, so the rename goes on from there instead of reporting that
+    // nothing was written.
+    if (await isEntryParked({ oldFullPath, parkedFullPath })) {
+      logger.warn("the disk reported a failure for a rename it carried out", {
+        path: params.oldPath,
+        error: describeError(error),
+      })
+      return relative(params.vaultPath, parkedFullPath)
+    }
     await removeParkingFolder(parkingFolder, logger)
     throw error
   }
