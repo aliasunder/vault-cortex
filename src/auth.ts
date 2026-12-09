@@ -91,19 +91,26 @@ const forwardedNodeAddress = (forValue: string): string => {
 
 /**
  * The client's `for=` value in an RFC 7239 Forwarded header, counting
- * `hops` `for=` elements back from the end. The proxy that writes the header
+ * `hops` elements back from the end. The proxy that writes the header
  * appends its own peer last, so with one trusted proxy the client is the
  * last element; with a CDN in front of that proxy the last element is the
  * CDN and the client is the one before it:
  *
  *     for=203.0.113.7, for=172.69.1.1        hops=1 → 172.69.1.1 (the CDN)
  *     ^ client          ^ CDN                 hops=2 → 203.0.113.7 (the client)
+ *     for=203.0.113.7, by=10.9.8.7;proto=https   hops=1 → undefined (no for=)
  *
  * Counting from the end matters: a client can prepend its own elements
  * whenever the edge proxy appends (as API Gateway does) rather than
- * replaces, so only the trailing elements are proxy-written. A chain
- * shorter than `hops` yields its first element — the same rule Express
- * applies to X-Forwarded-For when every hop is trusted.
+ * replaces, so only the trailing elements are proxy-written.
+ *
+ * - Every one of the last `hops` elements must carry `for=`, or the result
+ *   is undefined. A trusted proxy that writes an element without `for=` did
+ *   not report its peer, so any `for=` before that element is not the
+ *   proxy's, and none can be trusted.
+ * - A chain shorter than `hops` is checked whole and yields its first
+ *   element — the same rule Express applies to X-Forwarded-For when every
+ *   hop is trusted.
  */
 const forwardedClientIpBehindHops = ({
   forwarded,
@@ -112,16 +119,20 @@ const forwardedClientIpBehindHops = ({
   forwarded: string
   hops: number
 }): string | undefined => {
-  const forValues = forwarded
+  // Stray commas leave empty elements, which no proxy writes.
+  const elements = forwarded
     .split(",")
-    .map((element) => FORWARDED_FOR_CLIENT.exec(element)?.[1])
-    .filter((forValue) => forValue !== undefined)
-    .map(forwardedNodeAddress)
-  // hops=1 is the last element, hops=2 the one before it, and so on; a
-  // chain shorter than hops clamps to the first element.
-  const clientIndexFromStart = forValues.length - hops
-  const clientIndex = Math.max(0, clientIndexFromStart)
-  return forValues[clientIndex]
+    .map((element) => element.trim())
+    .filter((element) => element !== "")
+  // hops=1 keeps the last element, hops=2 the last two, and so on; a chain
+  // shorter than hops keeps every element.
+  const trustedElements = elements.slice(-hops)
+  const trustedForValues = trustedElements.map((element) => FORWARDED_FOR_CLIENT.exec(element)?.[1])
+  const clientForValue = trustedForValues[0]
+  const chainIsUnbroken = trustedForValues.every(Boolean)
+
+  if (!clientForValue || !chainIsUnbroken) return undefined
+  return forwardedNodeAddress(clientForValue)
 }
 
 /**

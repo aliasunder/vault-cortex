@@ -247,9 +247,32 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
     })
 
-    it("skips trailing elements that carry no for= parameter", () => {
+    // A trusted proxy that writes its element without for= reports no peer,
+    // so a for= before that element came from the client.
+    it("falls back to req.ip when the last element carries no for= parameter", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7, proto=https" }, "10.0.0.1")
-      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when a for= precedes a proxy element with by= and no for=", () => {
+      const request = requestWith(
+        { forwarded: "for=198.51.100.9, by=10.9.8.7;host=mcp.example.com;proto=https" },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the proxy element without for= arrives on its own header line", () => {
+      const request = requestWith(
+        { forwarded: ["for=198.51.100.9", "by=10.9.8.7;host=mcp.example.com;proto=https"] },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+    })
+
+    it("ignores empty elements left by stray commas", () => {
+      const request = requestWith({ forwarded: "for=203.0.113.7, , for=70.41.3.18," }, "10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
     })
 
     it("falls back to req.ip when no Forwarded header is present", () => {
@@ -308,12 +331,28 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
       expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
 
-    it("skips elements without for= when counting hops", () => {
+    it("falls back to req.ip when an element within the trusted hops carries no for=", () => {
       const request = requestWith(
         { forwarded: "for=70.41.3.18, proto=https, for=172.69.214.195" },
         "10.0.0.1",
       )
-      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when a for= precedes a proxy element with by= and no for=", () => {
+      const request = requestWith(
+        { forwarded: "for=198.51.100.9, by=10.9.8.7;host=mcp.example.com;proto=https" },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("10.0.0.1")
+    })
+
+    it("falls back to req.ip when the proxy element without for= arrives on its own header line", () => {
+      const request = requestWith(
+        { forwarded: ["for=198.51.100.9", "by=10.9.8.7;host=mcp.example.com;proto=https"] },
+        "10.0.0.1",
+      )
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("10.0.0.1")
     })
 
     // A chain with fewer elements than trusted hops is entirely
