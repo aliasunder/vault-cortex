@@ -542,8 +542,9 @@ re-verify each contract against the new source before merging:
 - In `pull-only`, `init-first-sync` also drops a queued download whose
   `hash` equals the local record's `synchash`, which would replay the synced
   version over a local edit. The oracle scenarios named in parentheses cover
-  their behaviour; re-check by hand behaviours 1 and 5, the upload half of 3
-  and the cursor half of 4:
+  their behaviour, and the pull-only edit test in
+  `first-sync-with-engine.test.ts` covers 1 and the cursor half of 4. Re-check
+  by hand behaviour 5 and the upload half of 3:
   1. The re-queue in the `sync-setup` bullet above includes files this
      device already downloaded (`ss()`, `changeFilter`).
   2. `pull-only` and `mirror-remote` download a queued file over a differing
@@ -575,9 +576,12 @@ because the stub still behaves the old way. Only the sync-engine oracle and
 `first-sync-with-engine.test.ts` run the image's real engine. After updating
 the pinned version:
 
-1. Update the stub to match the new behaviour, and the minified names in
-   `fixtures/load-sync-engine.ts` if they changed: the closing `x.parse();`
-   call, and `is` as the engine class's name.
+1. Update these to match the new version:
+   - the stub;
+   - the settings `helpers/first-sync-device.ts` writes in place of
+     `sync-setup`;
+   - the minified names in `fixtures/load-sync-engine.ts`: the closing
+     `x.parse();` call, and `is` as the engine class's name.
 2. Run the remote-boot tests (those two among them) and the init-script
    tests.
 3. Boot the new image once against real Obsidian Sync. Confirm the first

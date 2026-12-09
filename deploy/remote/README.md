@@ -512,8 +512,10 @@ docker stop vault-cortex
 > and keep the Sync setup, the container refuses to start, because two-way sync
 > could delete your notes from every connected device.
 >
-> - **To start fresh,** delete everything together with the commands above.
->   The server then downloads the vault from Obsidian Sync.
+> - **To start fresh,** delete everything together with the commands above,
+>   then start the container. If you signed in on the `/setup` page,
+>   [sign in there again](#sign-in-to-obsidian-sync). The server then downloads
+>   the vault from Obsidian Sync.
 > - **To restore a backup,** restore the vault and the Sync setup from the
 >   same one. An older vault next to a newer Sync setup uploads old versions
 >   of your notes over newer ones, which you would then have to recover from
@@ -859,11 +861,13 @@ stopped before anything was deleted from Obsidian Sync.
 
 - **The vault is on another volume:** mount the volume this install last
   synced into, then re-create the container.
-- **The vault is gone:** delete the Sync setup with the command for your
-  volumes, then start the container again as under [Stop](#stop). The server
-  downloads the vault from Obsidian Sync.
-  - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
-  - Single volume: the single-volume command under [Stop](#stop)
+- **The vault is gone:**
+  1. Delete the Sync setup with the command for your volumes:
+     - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
+     - Single volume: the single-volume command under [Stop](#stop)
+  2. Start the container again as under [Stop](#stop). If you signed in on the
+     `/setup` page, [sign in there again](#sign-in-to-obsidian-sync). The server
+     then downloads the vault from Obsidian Sync.
 
 **"First sync failed with N file(s) still waiting to download" in
 `docker logs`, and the container stops.** The container stopped on purpose.
