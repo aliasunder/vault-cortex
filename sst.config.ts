@@ -404,17 +404,19 @@ export default $config({
 
     // Service-token headers on every integration. `overwrite:` so a
     // client-supplied copy of either header is replaced, never joined.
-    const originAccessHeaders: sst.aws.ApiGatewayV2RouteArgs["transform"] =
-      originAccessClientId && originAccessClientSecret
-        ? {
-            integration: {
-              requestParameters: {
-                "overwrite:header.CF-Access-Client-Id": originAccessClientId.value,
-                "overwrite:header.CF-Access-Client-Secret": originAccessClientSecret.value,
-              },
-            },
-          }
-        : undefined
+    const originAccessParameters: Record<string, $util.Input<string>> = originAccessClientId &&
+    originAccessClientSecret
+      ? {
+          "overwrite:header.CF-Access-Client-Id": originAccessClientId.value,
+          "overwrite:header.CF-Access-Client-Secret": originAccessClientSecret.value,
+        }
+      : {}
+
+    const integrationParameters: sst.aws.ApiGatewayV2RouteArgs["transform"] = {
+      integration: {
+        requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },
+      },
+    }
 
     // ── Open routes — no authorizer ──────────────────────────────
     // OAuth discovery/flow endpoints must be reachable unauthenticated
@@ -424,14 +426,14 @@ export default $config({
     // catch-alls below regardless of declaration order.
     for (const path of ["/authorize", "/token", "/register", "/revoke", "/healthz"]) {
       api.routeUrl(`ANY ${path}`, target(path), {
-        transform: originAccessHeaders,
+        transform: integrationParameters,
       })
     }
     api.routeUrl("ANY /.well-known/{proxy+}", target("/.well-known/{proxy}"), {
-      transform: originAccessHeaders,
+      transform: integrationParameters,
     })
     api.routeUrl("ANY /oauth/{proxy+}", target("/oauth/{proxy}"), {
-      transform: originAccessHeaders,
+      transform: integrationParameters,
     })
 
     // ── Protected routes — Lambda authorizer ─────────────────────
@@ -439,11 +441,11 @@ export default $config({
     // the bare root "/". You need both routes.
     api.routeUrl("ANY /{proxy+}", target("/{proxy}"), {
       auth: { lambda: authorizer.id },
-      transform: originAccessHeaders,
+      transform: integrationParameters,
     })
     api.routeUrl("ANY /", target(""), {
       auth: { lambda: authorizer.id },
-      transform: originAccessHeaders,
+      transform: integrationParameters,
     })
 
     // Deliberately NOT outputs: the Lightsail IP and the custom domain's

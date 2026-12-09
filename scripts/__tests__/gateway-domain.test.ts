@@ -5,6 +5,10 @@ import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-
 const CERT_ARN = "arn:aws:acm:us-east-1:123456789012:certificate/example"
 const TRUSTSTORE_URI = "s3://example-bucket/mcp-client-ca.pem"
 
+// The value is the two-character string '': API Gateway reads "" in an
+// update as deleting the mapping.
+const STRIPS_CDN_CLIENT_IP = { "remove:header.CDN-Client-IP": "''" }
+
 describe("resolveGatewayDomain", () => {
   it.each([
     {
@@ -39,6 +43,7 @@ describe("resolveGatewayDomain", () => {
       domain: undefined,
       disableExecuteApiEndpoint: false,
       mutualTlsAuthentication: undefined,
+      requestParameters: STRIPS_CDN_CLIENT_IP,
     })
   })
 
@@ -46,7 +51,7 @@ describe("resolveGatewayDomain", () => {
     { label: "unset", customDomainTruststoreUri: undefined },
     { label: "empty", customDomainTruststoreUri: "" },
   ])(
-    "serves the custom domain to any client when the truststore is $label",
+    "serves the custom domain to any client, stripping the CDN's visitor header, when the truststore is $label",
     ({ customDomainTruststoreUri }) => {
       expect(
         resolveGatewayDomain({
@@ -59,11 +64,12 @@ describe("resolveGatewayDomain", () => {
         domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
         disableExecuteApiEndpoint: false,
         mutualTlsAuthentication: undefined,
+        requestParameters: STRIPS_CDN_CLIENT_IP,
       })
     },
   )
 
-  it("requires a client certificate once the default hostname is closed and a truststore is set", () => {
+  it("requires a client certificate and passes the CDN's visitor header once the default hostname is closed and a truststore is set", () => {
     expect(
       resolveGatewayDomain({
         customDomain: "mcp.example.com",
@@ -75,6 +81,7 @@ describe("resolveGatewayDomain", () => {
       domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
       disableExecuteApiEndpoint: true,
       mutualTlsAuthentication: { truststoreUri: TRUSTSTORE_URI },
+      requestParameters: {},
     })
   })
 
@@ -97,6 +104,7 @@ describe("resolveGatewayDomain", () => {
         domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
         disableExecuteApiEndpoint: closesDefaultHostname,
         mutualTlsAuthentication: undefined,
+        requestParameters: STRIPS_CDN_CLIENT_IP,
       })
     },
   )
@@ -209,5 +217,21 @@ describe("resolveGatewayDomain in sst.config.ts", () => {
     expect(sstConfigLines).toContain(
       "domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },",
     )
+  })
+
+  // Without these lines an unlocked gateway passes a client's own
+  // CDN-Client-IP to a server that trusts it.
+  it("applies the domain's parameter mappings on every route, beside the service-token mappings", () => {
+    const routeLines = sstConfigLines.filter((line) => line.startsWith("api.routeUrl("))
+    // The ApiGatewayV2 constructor's own `transform: {` block is not a route's.
+    const routeTransformLines = sstConfigLines.filter(
+      (line) => line.startsWith("transform:") && line !== "transform: {",
+    )
+
+    expect(sstConfigLines).toContain(
+      "requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },",
+    )
+    expect(routeLines).toHaveLength(5)
+    expect(routeTransformLines).toEqual(Array(5).fill("transform: integrationParameters,"))
   })
 })
