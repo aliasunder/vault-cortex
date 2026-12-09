@@ -775,10 +775,9 @@ another language, you can set one trained on that language or on many:
    An `embedding model failed to load` or `embedding width mismatch` line says
    what to fix.
 
-Japanese, Chinese and Thai put no spaces between words, and the server splits
-text into words at spaces. So in these languages, whichever model you set,
-keyword search finds only whole phrases and semantic search reads only the start
-of a long note.
+In languages written without spaces between words, such as Japanese, Chinese
+and Thai, keyword search finds only whole phrases and semantic search reads
+only the start of a long note, whichever model you set.
 
 ## Configuration
 
