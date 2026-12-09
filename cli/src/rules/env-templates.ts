@@ -165,12 +165,13 @@ BIND_ADDRESS=127.0.0.1
 #
 #   What sits in front of the server       TRUST_PROXY_HOPS  TRUST_FORWARDED_HOPS  Client IP is
 #   Nothing (default)                      0                 0                     the visitor (socket peer)
-#   A proxy or tunnel you control          1                 0                     the visitor (X-Forwarded-For)
-#     (Caddy, nginx, Cloudflare Tunnel)
-#   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
+#   A proxy or tunnel you control that     1                 0                     the visitor (X-Forwarded-For)
+#     adds the address each request came
+#     from to X-Forwarded-For (Caddy,
+#     Cloudflare Tunnel; nginx with
+#     proxy_add_x_forwarded_for)
+#   A proxy that reports visitors in       0                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of AWS API Gateway,     1                 2                     the visitor (Forwarded)
-#     and the CDN is the only way to reach it
 #
 # - With TRUST_FORWARDED_HOPS above 0, the Forwarded entry it counts to sets
 #   the client IP: an address wins, and unknown or an obfuscated name puts
@@ -179,14 +180,11 @@ BIND_ADDRESS=127.0.0.1
 # - Each setting counts entries back from the end of its header, and a
 #   visitor can add entries ahead of them, so count only entries your own
 #   proxies write.
-# - A CDN counts toward TRUST_FORWARDED_HOPS only when its report of the
-#   visitor reaches Forwarded: the CDN adds its own Forwarded entry, or the
-#   proxy behind it copies the CDN's X-Forwarded-For into Forwarded ahead of
-#   its own entry, as AWS API Gateway does. Otherwise, behind a proxy that
-#   writes Forwarded, use 1, which reads the CDN's address.
-# - Block direct access to the server's port, and to any proxy behind a CDN
-#   you count (AWS API Gateway answers on its execute-api URL until that is
-#   disabled), or a visitor who connects directly chooses its own client IP.
+# - A CDN in front of AWS API Gateway is the AWS reference deployment's
+#   setup; its client-IP steps are in DEPLOY.md, "Refuse clients that skip
+#   the CDN" (https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md).
+# - Block direct access to the server's port, or a visitor who connects
+#   directly chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 
@@ -360,12 +358,13 @@ BIND_ADDRESS=
 #
 #   What sits in front of the server       TRUST_PROXY_HOPS  TRUST_FORWARDED_HOPS  Client IP is
 #   Nothing (default)                      0                 0                     the visitor (socket peer)
-#   A proxy or tunnel you control          1                 0                     the visitor (X-Forwarded-For)
-#     (Caddy, nginx, Cloudflare Tunnel)
-#   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
+#   A proxy or tunnel you control that     1                 0                     the visitor (X-Forwarded-For)
+#     adds the address each request came
+#     from to X-Forwarded-For (Caddy,
+#     Cloudflare Tunnel; nginx with
+#     proxy_add_x_forwarded_for)
+#   A proxy that reports visitors in       0                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of AWS API Gateway,     1                 2                     the visitor (Forwarded)
-#     and the CDN is the only way to reach it
 #
 # - With TRUST_FORWARDED_HOPS above 0, the Forwarded entry it counts to sets
 #   the client IP: an address wins, and unknown or an obfuscated name puts
@@ -374,14 +373,11 @@ BIND_ADDRESS=
 # - Each setting counts entries back from the end of its header, and a
 #   visitor can add entries ahead of them, so count only entries your own
 #   proxies write.
-# - A CDN counts toward TRUST_FORWARDED_HOPS only when its report of the
-#   visitor reaches Forwarded: the CDN adds its own Forwarded entry, or the
-#   proxy behind it copies the CDN's X-Forwarded-For into Forwarded ahead of
-#   its own entry, as AWS API Gateway does. Otherwise, behind a proxy that
-#   writes Forwarded, use 1, which reads the CDN's address.
-# - Block direct access to the server's port, and to any proxy behind a CDN
-#   you count (AWS API Gateway answers on its execute-api URL until that is
-#   disabled), or a visitor who connects directly chooses its own client IP.
+# - A CDN in front of AWS API Gateway is the AWS reference deployment's
+#   setup; its client-IP steps are in DEPLOY.md, "Refuse clients that skip
+#   the CDN" (https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md).
+# - Block direct access to the server's port, or a visitor who connects
+#   directly chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 
