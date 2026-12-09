@@ -821,111 +821,30 @@ Once step 1 and either firewall change are done, the direct `curl http://<lights
 
 ## Custom Domain (Optional)
 
-By default, clients reach the server at the auto-generated API Gateway URL (`https://<id>.execute-api.<region>.amazonaws.com`). A custom domain (e.g. `mcp.example.com`) replaces that with your own hostname — nicer connect URLs, and MCP clients that derive a connector icon from the URL's domain show your site's favicon instead of the AWS one.
+A custom domain (e.g. `mcp.example.com`) replaces the gateway's auto-generated `execute-api` URL with your own hostname. DNS stays with your provider; SST creates only the API Gateway domain, from a certificate you already hold.
 
-DNS stays with your provider (Cloudflare, Route 53, anything) — SST only creates the API Gateway domain and stage mapping from a certificate you already hold. The default execute-api URL keeps working alongside the custom domain, so existing OAuth clients are not cut off — until you close it in step 5.
+**1. Get an ACM certificate** in the API's region that covers the domain, and wait for status **Issued**.
 
-**1. Get an ACM certificate** in the same region as the API, covering the domain (exact name or a wildcard like `*.example.com`). Request it in the ACM console (or any IaC), add the DNS validation record at your DNS provider, and wait for status **Issued**. The cert is referenced by ARN — it can live in your account already.
+**2. Deploy with the domain configured.** Set `CUSTOM_DOMAIN` and `CUSTOM_DOMAIN_CERT_ARN` together in `~/.config/vault-cortex/.env` (repo secrets for CI deploys), then run `npm run deploy` and `npm run lightsail:up`.
 
-**2. Deploy with the domain configured.** For a laptop deploy:
+**3. Point DNS at the gateway:** create a CNAME from the domain to the gateway's target hostname, which `aws apigatewayv2 get-domain-name` prints, and check that `https://mcp.example.com/healthz` answers.
 
-- Uncomment `CUSTOM_DOMAIN` and `CUSTOM_DOMAIN_CERT_ARN` in `~/.config/vault-cortex/.env`. One edit reaches both commands: `npm run deploy` loads the file into SST, and `lightsail:up` reads it directly.
-- Deploy both layers — the Lambda picks up the domain at `sst deploy`, and `lightsail:up` rewrites the instance `.env` to the matching `PUBLIC_URL`:
+**4. Move clients to the custom domain.** `PUBLIC_URL` now follows the custom domain, so each client reconnects there and consents once.
 
-```bash
-npm run deploy
-npm run lightsail:up
-```
-
-For CI deploys, set both as repo secrets instead — `deploy.yml` passes them through to both `sst deploy` and the instance `.env`. Both must be set together; `CUSTOM_DOMAIN` without the cert ARN fails fast with an error.
-
-**3. Point DNS at the gateway** — fetch the gateway's target hostname (a `d-xxxx.execute-api.<region>.amazonaws.com` name; deliberately not a deploy output, so it stays out of public CI logs):
-
-```bash
-aws apigatewayv2 get-domain-name --domain-name mcp.example.com \
-  --query 'DomainNameConfigurations[0].ApiGatewayDomainName' --output text
-```
-
-Create a CNAME from your domain to that target at your DNS provider. Verify:
-
-```bash
-curl https://mcp.example.com/healthz
-# → {"ok":true}
-```
-
-**4. Move clients to the custom domain.** A CI deploy with `CUSTOM_DOMAIN` set derives `PUBLIC_URL` from it (unless the `PUBLIC_URL` secret pins another value), so OAuth discovery metadata advertises the custom domain and every access token is minted for it. Access tokens are bound to that URL: a client still connected through the execute-api URL is rejected on its next request (its token names the old audience) and reconnects on the custom domain, where it consents once. To stage the cutover, set the `PUBLIC_URL` secret to the execute-api URL until the CNAME resolves, then clear it and redeploy. A laptop deploy follows the same rule — `npm run lightsail:up` resolves `PUBLIC_URL` identically and writes it into the instance `.env`, so the Lambda and Express stay in agreement; stage the cutover by setting `PUBLIC_URL` in `~/.config/vault-cortex/.env` instead of the secret (`npm run deploy` loads it into SST too), and re-run both `npm run deploy` and `npm run lightsail:up` when you clear it.
-
-**5. Close the default hostname (optional)** — once every client connects through the custom domain, set `DISABLE_EXECUTE_API_ENDPOINT=true` in `~/.config/vault-cortex/.env` (a repo Variable for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). The gateway then answers only on the custom domain; a client still pointed at the execute-api URL gets a connection error until it is re-pointed.
+**5. Close the default hostname (optional)** with `DISABLE_EXECUTE_API_ENDPOINT=true` and a gateway redeploy, once every client has moved.
 
 ### Refuse clients that skip the CDN (Optional)
 
-With a proxied Cloudflare record in front of the custom domain, the gateway still answers a client that connects to the domain's target hostname directly, even with the default hostname closed. To make Cloudflare the only way in, give it a client certificate and have the gateway require one (mutual TLS). With step 6, an instance behind a locked tunnel ([Port 8000 Hardening](#port-8000-hardening-optional)) then sees each visitor's own address in OAuth rate limits and request logs.
+With a proxied Cloudflare record in front of the domain, the gateway still answers clients that connect to its target hostname directly. Requiring a client certificate that only Cloudflare holds (mutual TLS) makes Cloudflare the only way in. Close the default hostname first (step 5 above), and follow the steps in order: a gateway that requires a certificate Cloudflare does not present yet locks every client out.
 
-Before you start:
+1. Create a certificate authority and a client certificate that it signs.
+2. In Cloudflare's Authenticated Origin Pulls, upload the client certificate and key for the domain.
+3. Upload the authority to a private S3 bucket.
+4. Set `CUSTOM_DOMAIN_TRUSTSTORE_URI` to its S3 address and redeploy the gateway.
+5. Check that `/healthz` answers through Cloudflare and refuses a direct connection to the target hostname.
+6. For each visitor's address, add a Cloudflare Request Header Transform Rule that sets `CDN-Client-IP` to `to_string(ip.src)`, then set `TRUST_CDN_CLIENT_IP_HEADER=true` and redeploy the instance.
 
-- **Close the default hostname** (step 5 above). The deploy refuses to require a certificate while that hostname is open.
-- **Check that ACM issued the certificate in `CUSTOM_DOMAIN_CERT_ARN`** (step 1 above). For an imported one, API Gateway also asks for a certificate that proves you own the domain, which the deploy does not send.
-
-Follow the steps in order: a gateway that requires a certificate Cloudflare does not present yet locks every client out.
-
-1. In a folder outside the repository, create a certificate authority and a client certificate that it signs. Both last 20 years:
-
-   ```bash
-   openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7300 \
-     -subj "/CN=MCP gateway client CA" -addext "basicConstraints=critical,CA:TRUE" \
-     -keyout ca.key -out ca.pem
-
-   openssl req -new -newkey rsa:2048 -nodes -sha256 \
-     -subj "/CN=mcp.example.com" -keyout client.key -out client.csr
-
-   printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=clientAuth\n' > client.ext
-
-   openssl x509 -req -in client.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
-     -sha256 -days 7300 -extfile client.ext -out client.pem
-   ```
-
-   Anyone who holds `ca.key` or `client.key` can reach the gateway without Cloudflare. Delete `ca.key` now and `client.key` after step 2; no later step uses them.
-
-2. In the Cloudflare dashboard, have Cloudflare present the client certificate to the gateway:
-   - Check that the domain's SSL/TLS encryption mode is **Full** or **Full (strict)**. Cloudflare presents no certificate in the other modes.
-   - Open SSL/TLS → Origin Server → Authenticated Origin Pulls. Under **Per-hostname**, upload `client.pem` and `client.key` and associate them with `mcp.example.com` ([Cloudflare's guide](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/per-hostname/)). The other switches on that page can stay off.
-   - Wait until Cloudflare shows the certificate as active.
-
-3. Upload the authority to a private S3 bucket in the gateway's AWS account (`aws s3 mb s3://<bucket>` creates one). The credentials you deploy with need read access to it:
-
-   ```bash
-   aws s3 cp ca.pem s3://<bucket>/mcp-client-ca.pem
-   ```
-
-4. Add `CUSTOM_DOMAIN_TRUSTSTORE_URI=s3://<bucket>/mcp-client-ca.pem` to `~/.config/vault-cortex/.env` (a repo secret for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). The deploy waits while API Gateway applies the change, and every client gets 403 for about three minutes of that time. Set it everywhere you deploy from: a deploy without it lets every client in again.
-
-5. Once the deploy has finished, verify both routes. The `aws` command under **Point DNS at the gateway** prints the gateway's target hostname:
-
-   ```bash
-   # Through Cloudflare — {"ok":true}
-   curl https://mcp.example.com/healthz
-
-   # Straight to the gateway — "Connection reset by peer"
-   curl --connect-to mcp.example.com:443:<target-hostname>:443 https://mcp.example.com/healthz
-   ```
-
-   If the request through Cloudflare fails, Cloudflare is not presenting a certificate the gateway trusts. Check the encryption mode, the certificate's status and its hostname from step 2, or stop requiring the certificate as described below.
-
-6. If the instance is behind a tunnel or proxy that admits only the gateway, have Cloudflare write each visitor's address into a header the server reads. A gateway that requires the certificate sends the server a `Forwarded` header with no `for=` entry, so `TRUST_FORWARDED_HOPS` finds no visitor. Do these in order:
-   - Create the rule. In the Cloudflare dashboard, open Rules → Overview → Create rule → Request Header Transform Rule ([Cloudflare's guide](https://developers.cloudflare.com/rules/transform/request-header-modification/)) and set:
-     - Operation **Set**, header name `CDN-Client-IP` and value expression `to_string(ip.src)`. Set replaces any copy a client sent.
-     - Scope: **All incoming requests**, or, when the tunnel hostname is in the same Cloudflare zone, a **Custom filter expression** that excludes it, such as `http.host ne "tunnel.example.com"`. The gateway's own request to the tunnel passes through Cloudflare, and the rule would replace the visitor with the gateway's address. A rule scoped to the gateway's hostname alone can be skipped by a client that spells the Host header differently, for example in capital letters; an exclusion has no such gap, because a host spelled differently still matches the rule.
-   - Set `TRUST_CDN_CLIENT_IP_HEADER=true` and `TRUST_FORWARDED_HOPS=1` and redeploy the instance (step 10 of [Port 8000 Hardening](#port-8000-hardening-optional)). Create the rule first: with the setting on and no rule, a client's own `CDN-Client-IP` header chooses its rate-limit bucket.
-   - Check the rule. Through Cloudflare, send a sign-in request for a client that does not exist, with a made-up `CDN-Client-IP` value, for example `curl -H "CDN-Client-IP: 192.0.2.1" "https://mcp.example.com/authorize?client_id=check"`, then read the `clientIp` of the `oauth_authorize_rejected` line the server logged for it ([Filtering with jq](#filtering-with-jq)). It must be your own address:
-     - If it is the made-up one, set `TRUST_CDN_CLIENT_IP_HEADER` back to `false`, redeploy the instance and fix the rule.
-     - If it is the gateway's address, the rule also matches the gateway's request to the tunnel hostname, so exclude that hostname from the scope.
-
-While the gateway requires the certificate:
-
-- **Keep the DNS record proxied and the hostname associated.** A DNS-only record, or a removed association, locks every client out.
-- **To replace a leaked key,** repeat steps 1 to 4 with a new name for the S3 file, because the gateway reads the file only when the setting changes. Clients are locked out from step 2 until step 4 finishes.
-- **Keep the Cloudflare rule while `TRUST_CDN_CLIENT_IP_HEADER` is on.** Without it, a client's own `CDN-Client-IP` header reaches the server and chooses its rate-limit bucket.
-- **To stop requiring the certificate,** first set `TRUST_CDN_CLIENT_IP_HEADER` back to `false` (or remove it), check that `TRUST_FORWARDED_HOPS` is `1`, and redeploy the instance. Then remove `CUSTOM_DOMAIN_TRUSTSTORE_URI` everywhere you set it and redeploy the gateway. While that setting is unset, every gateway deploy removes `CDN-Client-IP` from each request on every route, so the header stops reaching the server.
+**To stop requiring the certificate,** set `TRUST_CDN_CLIENT_IP_HEADER` back to `false` and redeploy the instance, then remove `CUSTOM_DOMAIN_TRUSTSTORE_URI` and redeploy the gateway.
 
 ---
 
