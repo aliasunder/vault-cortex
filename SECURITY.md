@@ -236,7 +236,7 @@ The server, and the `:remote` image's setup mode, set these headers:
   memory file or folder name is refused, since Obsidian Sync can replace or
   delete one of the two on every device. A case-only rename passes through
   `.trash/` and takes the new name once the Sync client has dropped the old
-  one from its record
+  one from its record (on the local image, after a 5-second pause)
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so in two-way sync memory bootstrap
   can never race an incoming sync (`pull-only` and `mirror-remote` never
