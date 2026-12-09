@@ -862,91 +862,12 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
       clientIp: FORWARDED_IP,
       status: 406,
-      outcome: "initialize rejected",
+      outcome: "initialize rejected, no session created",
     })
     expect(mockedLogger.info).not.toHaveBeenCalledWith(
       "mcp_response",
       expect.objectContaining({ outcome: "session created" }),
     )
-  })
-
-  it("logs a warn, not 'session created', when the transport rejects the initialize request after generating a session id", async () => {
-    const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
-    // Mimics the SDK's parse-error exit: it assigns the session id, then
-    // answers 400.
-    useCustomTransportOnce(harness, (transport) => {
-      transport.handleRequest.mockImplementation(
-        async (_req: express.Request, res: express.Response) => {
-          await initializeLikeSdk(transport)
-          res.status(400).json({ error: "parse error" })
-        },
-      )
-    })
-
-    const response = await fetch(harness.url(), {
-      method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify(initializeBody),
-    })
-    await response.arrayBuffer()
-
-    expect(response.status).toBe(400)
-    const sessionId = harness.transportInstances[0]?.sessionId
-
-    if (!sessionId) {
-      throw new Error("the transport never generated a session id")
-    }
-    expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
-      sessionId,
-      clientIp: FORWARDED_IP,
-      status: 400,
-      outcome: "initialize rejected",
-    })
-    expect(mockedLogger.info).not.toHaveBeenCalledWith(
-      "mcp_response",
-      expect.objectContaining({ outcome: "session created" }),
-    )
-  })
-
-  it("removes and closes the admitted session when the transport rejects the initialize request after generating a session id", async () => {
-    const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
-    // Mimics the SDK's parse-error exit: it assigns the session id and calls
-    // onsessioninitialized, then answers 400 without a session id header.
-    useCustomTransportOnce(harness, (transport) => {
-      transport.handleRequest.mockImplementation(
-        async (_req: express.Request, res: express.Response) => {
-          await initializeLikeSdk(transport)
-          res.status(400).json({ error: "parse error" })
-        },
-      )
-    })
-
-    const response = await fetch(harness.url(), {
-      method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify(initializeBody),
-    })
-    await response.arrayBuffer()
-
-    expect(response.status).toBe(400)
-    const transport = harness.transportInstances[0]
-    const sessionId = transport?.sessionId
-
-    if (!transport || !sessionId) {
-      throw new Error("the transport never generated a session id")
-    }
-    expect(transport.close).toHaveBeenCalledTimes(1)
-
-    const followUp = await fetch(harness.url(), {
-      method: "POST",
-      headers: { ...baseHeaders, "mcp-session-id": sessionId },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-    })
-    expect({ status: followUp.status, body: await followUp.json() }).toEqual({
-      status: 404,
-      body: { error: "session not found" },
-    })
-    expect(transport.handleRequest).toHaveBeenCalledTimes(1)
   })
 
   it("routes a follow-up POST to the existing transport when the session id matches", async () => {

@@ -368,8 +368,7 @@ export const createMcpRouter = ({
       return
     }
     // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID. An initialize it rejects before that admits no
-    // session; one it rejects after that is removed once handleRequest returns.
+    // assigned the session ID, and never for a rejected initialize.
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => admitSession(newSessionId, transport),
@@ -414,28 +413,14 @@ export const createMcpRouter = ({
 
     await server.connect(transport)
     await transport.handleRequest(req, res, body)
-    // A rejected initialize leaves no working session, so it is never logged
-    // as "session created". The transport rejects one:
-    // - before generating a session id (e.g. missing Accept header → 406)
-    // - after generating it (a parse failure → 400, a transport closed
-    //   mid-request → 404)
-    const initializeRejected = !transport.sessionId || res.statusCode >= 400
-
-    if (initializeRejected) {
-      // A rejection after the transport generated its session id comes after
-      // onsessioninitialized admitted the session. The error response carries
-      // no session id, so no client can use or close that session.
-      const admittedSessionId = transport.sessionId
-      const admittedSession = admittedSessionId ? sessions.get(admittedSessionId) : undefined
-
-      if (admittedSessionId && admittedSession) {
-        removeSession({ sessionId: admittedSessionId, session: admittedSession })
-      }
+    if (!transport.sessionId) {
+      // The transport rejected the initialize request before generating a
+      // session id (e.g. missing Accept header → 406) — no session exists,
+      // so don't log "session created".
       logger.warn("mcp_response", {
-        sessionId: transport.sessionId,
         clientIp,
         status: res.statusCode,
-        outcome: "initialize rejected",
+        outcome: "initialize rejected, no session created",
       })
       return
     }
