@@ -135,8 +135,9 @@ const trailingForwardedElements = (forwarded: string, count: number): string[][]
       parameterEnd = index
     }
     if (isBoundary && character === ",") {
-      if (elementHasText(parametersFromRight))
+      if (elementHasText(parametersFromRight)) {
         elementsFromRight.push(parametersFromRight.toReversed())
+      }
       parametersFromRight = []
     }
     index--
