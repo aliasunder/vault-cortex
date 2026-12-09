@@ -139,7 +139,7 @@ const forwardedClientIpBehindHops = ({
  * - `2` — a CDN fronts the proxy; the peer is the CDN and the client is
  *   the element before it.
  */
-export const extractClientIp = (
+const extractClientIp = (
   req: Pick<Request, "headers" | "ip">,
   trustForwardedHops: number,
 ): string => {

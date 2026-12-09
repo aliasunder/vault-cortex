@@ -684,7 +684,7 @@ describe("OAuth endpoint rate limiting", () => {
   })
 
   // Without forwardedClientIp all requests share the loopback peer; with it,
-  // the RFC 7239 Forwarded header drives extractClientIp, so distinct values
+  // the RFC 7239 Forwarded header drives the client-IP resolver, so distinct values
   // are distinct rate-limit identities.
   const register = (forwardedClientIp?: string) => {
     return fetch(`${baseUrl}/register`, {

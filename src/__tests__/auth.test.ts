@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest"
 import {
   canonicalResourceUri,
   createClientIpResolver,
-  extractClientIp,
   mcpResourceUrl,
   safeEqual,
   parseBearer,
@@ -174,11 +173,13 @@ describe("parseBearer", () => {
   })
 })
 
-describe("extractClientIp", () => {
+describe("createClientIpResolver Forwarded header fallback with the CDN header setting off", () => {
   const requestWith = (
     headers: Record<string, string | string[]>,
     ip?: string,
-  ): Parameters<typeof extractClientIp>[0] => ({ headers, ip })
+  ): Parameters<ClientIpResolver>[0] => ({ headers, ip })
+  const resolveWithHops = (request: Parameters<ClientIpResolver>[0], trustForwardedHops: number) =>
+    createClientIpResolver({ trustForwardedHops, trustCdnClientIpHeader: false })(request)
   const IGNORE_FORWARDED_HEADER = 0
   const TRUSTED_ONE_HOP = 1
   const TRUSTED_TWO_HOPS = 2
@@ -188,46 +189,46 @@ describe("extractClientIp", () => {
     // value, so it must never become the rate-limit identity.
     it("ignores a client-supplied Forwarded header and returns req.ip", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7" }, "10.0.0.1")
-      expect(extractClientIp(request, IGNORE_FORWARDED_HEADER)).toBe("10.0.0.1")
+      expect(resolveWithHops(request, IGNORE_FORWARDED_HEADER)).toBe("10.0.0.1")
     })
 
     it("falls back to 'unknown' when req.ip is also unavailable", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7" })
-      expect(extractClientIp(request, IGNORE_FORWARDED_HEADER)).toBe("unknown")
+      expect(resolveWithHops(request, IGNORE_FORWARDED_HEADER)).toBe("unknown")
     })
   })
 
   describe("when the Forwarded header is trusted (edge proxy deployment)", () => {
     it("extracts the IP from a plain Forwarded for= element", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
     })
 
     it("extracts the IP from a quoted Forwarded for= element", () => {
       const request = requestWith({ forwarded: 'for="203.0.113.7"' }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
     })
 
     // RFC 7239 §6 writes IPv6 nodes bracketed and quoted, optionally with a
     // port; the rate-limit key and logged IP must be the bare address.
     it("strips the brackets and port from a bracketed IPv6 for= node", () => {
       const request = requestWith({ forwarded: 'for="[2001:db8::17]:4711"' }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("2001:db8::17")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("2001:db8::17")
     })
 
     it("strips the port from an IPv4 for= node", () => {
       const request = requestWith({ forwarded: 'for="203.0.113.7:4711"' }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
     })
 
     it("returns an unbracketed IPv6 for= value unchanged", () => {
       const request = requestWith({ forwarded: "for=2001:db8::17" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("2001:db8::17")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("2001:db8::17")
     })
 
     it("stops at parameter separators in the for= value", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7;proto=https" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
     })
 
     // A client can prepend its own elements whenever the edge proxy appends
@@ -235,7 +236,7 @@ describe("extractClientIp", () => {
     // client-chosen — the last for= is the proxy's own claim.
     it("takes the last for= element of a multi-element Forwarded header", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7, for=70.41.3.18" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
     })
 
     // Duplicate header lines can arrive as an array when middleware or a
@@ -243,27 +244,27 @@ describe("extractClientIp", () => {
     // the joined lines, not just the first line's value.
     it("takes the last for= element across duplicate Forwarded header lines", () => {
       const request = requestWith({ forwarded: ["for=203.0.113.7", "for=70.41.3.18"] }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("70.41.3.18")
     })
 
     it("skips trailing elements that carry no for= parameter", () => {
       const request = requestWith({ forwarded: "for=203.0.113.7, proto=https" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("203.0.113.7")
     })
 
     it("falls back to req.ip when no Forwarded header is present", () => {
       const request = requestWith({}, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
     })
 
     it("falls back to req.ip when the Forwarded header carries no for=", () => {
       const request = requestWith({ forwarded: "proto=https" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
     })
 
     it("returns 'unknown' when neither Forwarded nor req.ip is available", () => {
       const request = requestWith({})
-      expect(extractClientIp(request, TRUSTED_ONE_HOP)).toBe("unknown")
+      expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("unknown")
     })
   })
 
@@ -276,7 +277,7 @@ describe("extractClientIp", () => {
         { forwarded: "for=203.0.113.7, for=70.41.3.18, for=172.69.214.195" },
         "10.0.0.1",
       )
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
 
     it("returns the bare IPv6 visitor behind an IPv4 CDN element", () => {
@@ -284,7 +285,7 @@ describe("extractClientIp", () => {
         { forwarded: 'for="[2606:4700:4700::1111]:4711", for=172.69.214.195' },
         "10.0.0.1",
       )
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("2606:4700:4700::1111")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("2606:4700:4700::1111")
     })
 
     it("ignores client-prepended elements beyond the trusted hops", () => {
@@ -294,7 +295,7 @@ describe("extractClientIp", () => {
         },
         "10.0.0.1",
       )
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
 
     it("counts for= elements across duplicate Forwarded header lines", () => {
@@ -304,7 +305,7 @@ describe("extractClientIp", () => {
         },
         "10.0.0.1",
       )
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
 
     it("skips elements without for= when counting hops", () => {
@@ -312,7 +313,7 @@ describe("extractClientIp", () => {
         { forwarded: "for=70.41.3.18, proto=https, for=172.69.214.195" },
         "10.0.0.1",
       )
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
 
     // A chain with fewer elements than trusted hops is entirely
@@ -320,7 +321,7 @@ describe("extractClientIp", () => {
     // mirroring Express's X-Forwarded-For rule when every hop is trusted.
     it("takes the first for= element of a chain shorter than the hop count", () => {
       const request = requestWith({ forwarded: "for=70.41.3.18" }, "10.0.0.1")
-      expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+      expect(resolveWithHops(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
     })
   })
 })
