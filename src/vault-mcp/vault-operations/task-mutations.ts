@@ -23,6 +23,7 @@ import {
 import {
   advanceLineState,
   findLineKinds,
+  findListItemTextStart,
   INITIAL_LINE_STATE,
   splitIntoLines,
   type LineState,
@@ -393,7 +394,8 @@ const readListItemPrefix = (line: string): string => {
 const countQuoteMarkers = (line: string): number => readListItemPrefix(line).split(">").length - 1
 
 /** Prefix for a new checklist item under a task: the first existing child's
- *  prefix, or the parent's prefix + 2 spaces. Carrying the prefix rather than
+ *  prefix, or the parent's prefix indented to where the parent's text starts,
+ *  which is three spaces under `1. `. Carrying the prefix rather than
  *  a space count keeps a quoted card's children inside the blockquote. A child
  *  in a quote of its own (`  > text`) is passed over, because its prefix would
  *  put the new item in that quote, where it is not the task's child. */
@@ -417,7 +419,10 @@ const subtaskIndentUnder = ({
     return blockLine.trim() !== "" && countQuoteMarkers(blockLine) === parentQuoteDepth
   })
 
-  return firstChild ? readListItemPrefix(firstChild) : `${readListItemPrefix(parentLine)}  `
+  if (firstChild) return readListItemPrefix(firstChild)
+  const parentPrefix = readListItemPrefix(parentLine)
+  const parentTextStart = findListItemTextStart(parentLine.slice(parentPrefix.length)) ?? 2
+  return `${parentPrefix}${" ".repeat(parentTextStart)}`
 }
 
 /** Where a line written under a task is read as the task's child. An unclosed

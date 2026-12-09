@@ -358,7 +358,7 @@ const LIST_MARKER_AND_PADDING = /^\s*(?:[-*+]|\d+[.)])(?: {1,4}(?! )| |\t|$)/
 /** Where a list item's text starts in a line without quote markers, which is the
  *  least indent that keeps a line below it inside the item. Null when the line
  *  is not a list item. */
-const findListItemTextStart = (text: string): number | null => {
+export const findListItemTextStart = (text: string): number | null => {
   return LIST_MARKER_AND_PADDING.exec(text)?.[0].length ?? null
 }
 

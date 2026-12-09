@@ -3552,6 +3552,11 @@ kanban-plugin: board
         written: "1. [ ] Card ^card\n   Wrapped description\n   - [ ] Stage 1\n",
       },
       {
+        label: "at a numbered card's text indent when nothing is under it",
+        note: "Plan\n\n1. [ ] Card ^card\n2. [ ] Next\n",
+        written: "Plan\n\n1. [ ] Card ^card\n   - [ ] Stage 1\n2. [ ] Next\n",
+      },
+      {
         label: "above a note that closes and reopens on one line",
         note: "- [ ] Card ^card\n  %% first\n  x %% %% second\n  y\n",
         written: "- [ ] Card ^card\n  - [ ] Stage 1\n  %% first\n  x %% %% second\n  y\n",
