@@ -414,6 +414,33 @@ const subtaskIndentUnder = ({
   return firstChild ? readListItemPrefix(firstChild) : `${readListItemPrefix(parentLine)}  `
 }
 
+/** Where a line written under a task is read as the task's child:
+ *  - the end of the task's block, normally;
+ *  - the first line of an unclosed `%%` note that runs to that end. A line
+ *    written below it would be comment text that neither the task index nor
+ *    Obsidian lists, and a retry would write it again. */
+const insertIndexOutsideOpenComment = ({
+  lines,
+  blockEnd,
+  indent,
+}: {
+  lines: readonly string[]
+  blockEnd: number
+  indent: string
+}): number => {
+  // Whether the comment still runs at the block end depends on the new line's
+  // indent, so the check reads the note with a task line written there.
+  const kindsWithNewLine = findLineKinds(lines.toSpliced(blockEnd, 0, `${indent}- [ ] task`))
+
+  if (kindsWithNewLine[blockEnd] !== "comment") return blockEnd
+
+  // The task's own line is text, so the walk stops at it at the latest.
+  const lastLineAboveComment = findLineKinds(lines)
+    .slice(0, blockEnd)
+    .findLastIndex((lineKind) => lineKind !== "comment")
+  return lastLineAboveComment + 1
+}
+
 /** Skips past a `**Complete**` marker when present — inserting above it
  *  would break done-lane detection on later reads. */
 const taskInsertIndexUnderHeading = ({
@@ -679,8 +706,10 @@ const headingNotFoundError = ({
   return new Error(`heading "${heading}" not found; ${headingList}`)
 }
 
-/** Where a created task goes: under its parent's block, under a named
- *  heading, or at the end of the body, above a trailing `%%` comment block.
+/** Where a created task goes:
+ *  - under its parent's block, above an unclosed `%%` note that ends it;
+ *  - under a named heading;
+ *  - at the end of the body, above a trailing `%%` comment block.
  *  Kanban boards require a heading.
  *  Position is silently ignored for parent and no-heading cases. */
 const resolveNewTaskPlacement = ({
@@ -712,9 +741,14 @@ const resolveNewTaskPlacement = ({
     const nearestHeading = headings.findLast(
       (headingInfo) => headingInfo.startLine < parentLineIndex,
     )
+    const indent = subtaskIndentUnder({ lines: bodyLines, parentLineIndex })
     return {
-      insertAt: findTaskBlockEnd(bodyLines, parentLineIndex),
-      indent: subtaskIndentUnder({ lines: bodyLines, parentLineIndex }),
+      insertAt: insertIndexOutsideOpenComment({
+        lines: bodyLines,
+        blockEnd: findTaskBlockEnd(bodyLines, parentLineIndex),
+        indent,
+      }),
+      indent,
       heading: nearestHeading?.text,
     }
   }
@@ -1105,7 +1139,8 @@ const moveTaskBlock = ({
   }
 }
 
-/** Appends checklist items under a task, after its existing sub-items. */
+/** Appends checklist items under a task, after its existing sub-items and
+ *  above an unclosed `%%` note that ends its block. */
 const appendSubtasks = ({
   lines,
   taskLineIndex,
@@ -1126,10 +1161,14 @@ const appendSubtasks = ({
    *  this append can be shifted (spawnIndexAfterSplices). */
   checklistSplice: { insertIndex: number; lineCount: number }
 } => {
-  const blockEnd = findTaskBlockEnd(lines, taskLineIndex)
   const subtaskIndent = subtaskIndentUnder({
     lines,
     parentLineIndex: taskLineIndex,
+  })
+  const insertIndex = insertIndexOutsideOpenComment({
+    lines,
+    blockEnd: findTaskBlockEnd(lines, taskLineIndex),
+    indent: subtaskIndent,
   })
   const todoChar = tasks.charForStatus("todo", statusRegistry)
   const subtaskLines = descriptions.map(
@@ -1143,10 +1182,10 @@ const appendSubtasks = ({
     .extractTasksFromBody(bodyContent, statusRegistry)
     .filter((extractedTask) => extractedTask.parentLine === taskBodyLine).length
   return {
-    lines: lines.toSpliced(blockEnd, 0, ...subtaskLines),
+    lines: lines.toSpliced(insertIndex, 0, ...subtaskLines),
     subtaskPositions: subtaskPositionsFrom({
       bodyStartLine,
-      firstBodyIndex: blockEnd,
+      firstBodyIndex: insertIndex,
       descriptions,
     }),
     change: formatChange({
@@ -1154,7 +1193,7 @@ const appendSubtasks = ({
       before: existingSubtaskCount,
       after: existingSubtaskCount + descriptions.length,
     }),
-    checklistSplice: { insertIndex: blockEnd, lineCount: descriptions.length },
+    checklistSplice: { insertIndex, lineCount: descriptions.length },
   }
 }
 

@@ -3435,6 +3435,78 @@ kanban-plugin: board
         "- [ ] Card ^card\n    > Quote\n    - [ ] Stage 1\n    - [ ] Stage 2\n",
       )
     })
+
+    // Below the note, the item would be comment text that no listing shows
+    // and that an update by its reported line refuses.
+    it("writes an added checklist item above a note under the card whose comment never closes", async () => {
+      const vault = await createVault()
+      await writeTestNote(
+        vault,
+        "notes.md",
+        "- [ ] Card ^card\n  %% ask Sam\n  more\n- [ ] Next ^next\n",
+      )
+
+      const result = await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          blockId: "card",
+          addSubtasks: ["Stage 1"],
+        },
+        logger,
+      )
+
+      expect(result).toEqual({
+        path: "notes.md",
+        line: 1,
+        description: "Card",
+        block_id: "card",
+        subtasks: [{ line: 2, description: "Stage 1" }],
+        changes: ["subtasks: 0 → 1"],
+      })
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        "- [ ] Card ^card\n  - [ ] Stage 1\n  %% ask Sam\n  more\n- [ ] Next ^next\n",
+      )
+      await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          line: 2,
+          expectedDescription: "Stage 1",
+          status: "done",
+        },
+        logger,
+      )
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        `- [ ] Card ^card\n  - [x] Stage 1 ✅ ${today()}\n  %% ask Sam\n  more\n- [ ] Next ^next\n`,
+      )
+    })
+
+    it("writes an added checklist item below a note under the card whose comment closes", async () => {
+      const vault = await createVault()
+      await writeTestNote(
+        vault,
+        "notes.md",
+        "- [ ] Card ^card\n  %% ask Sam\n  more %%\n- [ ] Next ^next\n",
+      )
+
+      await taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "notes.md",
+          blockId: "card",
+          addSubtasks: ["Stage 1"],
+        },
+        logger,
+      )
+
+      expect(await readTestNote(vault, "notes.md")).toBe(
+        "- [ ] Card ^card\n  %% ask Sam\n  more %%\n  - [ ] Stage 1\n- [ ] Next ^next\n",
+      )
+    })
   })
 
   // ── position param ──────────────────────────────────────────────
@@ -9342,6 +9414,37 @@ title: Tasks
       expect(written).toBe(`${note}\n- [ ] New task ➕ ${today()} ^new-task\n`)
       await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
         new Error('blockId "new-task" already exists in this note'),
+      )
+      expect(await readTestNote(vault, "notes.md")).toBe(written)
+    })
+
+    it("createTask adds a sub-task above its parent's note whose comment never closes, where a retry finds its block id", async () => {
+      const vault = await createVault()
+      await writeTestNote(vault, "notes.md", "- [ ] Card ^card\n  %% ask Sam\n  more\n")
+      const params = {
+        statusRegistry: DEFAULT_STATUS_REGISTRY,
+        vaultPath: vault,
+        path: "notes.md",
+        description: "Child",
+        blockId: "child",
+        parentBlockId: "card",
+      }
+
+      const created = await taskMutations.createTask(params, logger)
+
+      expect(created).toEqual({
+        path: "notes.md",
+        line: 2,
+        description: "Child",
+        block_id: "child",
+        changes: [`created: (none) → ${today()}`],
+      })
+      const written = await readTestNote(vault, "notes.md")
+      expect(written).toBe(
+        `- [ ] Card ^card\n  - [ ] Child ➕ ${today()} ^child\n  %% ask Sam\n  more\n`,
+      )
+      await expect(taskMutations.createTask(params, logger)).rejects.toThrow(
+        new Error('blockId "child" already exists in this note'),
       )
       expect(await readTestNote(vault, "notes.md")).toBe(written)
     })
