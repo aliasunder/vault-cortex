@@ -17,15 +17,34 @@ import {
 const FIRST_SYNC_SCRIPT_PATH = "/etc/s6-overlay/scripts/init-first-sync"
 const SERVER_FILE = "/obsidian-server/server.json"
 
-/** Holds the `ob` stand-in, and a `sleep` that returns at once so a failing
- *  first sync does not wait out its two pauses. */
+const VAULT_ID = "first-sync-test-vault"
+
+/** Holds an `ob` that answers `sync-config` with the image's real Sync client
+ *  and every other command with the stand-in, and a `sleep` that returns at once
+ *  so a failing first sync does not wait out its two pauses. */
 const COMMANDS_FOLDER = "/test-commands"
 
 const INSTALL_COMMANDS_SCRIPT = `
   mkdir -p ${COMMANDS_FOLDER} /obsidian-server
-  printf '#!/bin/sh\\nexec node --no-warnings /fixtures/ob-with-engine.ts "$@"\\n' > ${COMMANDS_FOLDER}/ob
+  printf '#!/bin/sh\\nif [ "$1" = sync-config ]; then exec node ${OB_CLI_PATH_IN_IMAGE} "$@"; fi\\nexec node --no-warnings /fixtures/ob-with-engine.ts "$@"\\n' > ${COMMANDS_FOLDER}/ob
   printf '#!/bin/sh\\nexit 0\\n' > ${COMMANDS_FOLDER}/sleep
   chmod +x ${COMMANDS_FOLDER}/ob ${COMMANDS_FOLDER}/sleep
+`
+
+/** Does what init-setup-vault does before init-first-sync on every start:
+ *  - `ob sync-setup` writes the Sync settings with the default filter and mode.
+ *    It needs Obsidian's server, so this writes the same file itself.
+ *  - The real `ob sync-config` then applies the filter. That queues every server
+ *    file the default filter keeps out, downloaded or not.
+ *  Takes the default settings, the file types and the sync mode as arguments. */
+const SET_UP_SYNC_SCRIPT = `
+  mkdir -p "$(dirname "$OB_SETTINGS_FILE")"
+  printf '%s' "$1" > "$OB_SETTINGS_FILE"
+  cd "$VAULT_PATH"
+  ob sync-config --excluded-folders ""
+  ob sync-config --file-types "$2"
+  ob sync-config --mode "$3"
+  ob sync-config --configs app
 `
 
 /** The attachment types of the image's SYNC_FILE_TYPES default. A CSV is
@@ -56,8 +75,11 @@ export type ServerFiles = Record<string, string>
 type StartResult = { exitCode: number; stdout: string; stderr: string }
 
 export type FirstSyncDevice = {
-  /** Runs init-first-sync, as a container start does before any service. */
+  /** Runs the Sync setup step and init-first-sync, as a container start does
+   *  before any service. */
   start: (options?: { fileTypes?: string }) => Promise<StartResult>
+  /** Writes a file in the vault while nothing runs, as the Sync user. */
+  writeToVault: (path: string, text: string) => Promise<void>
   /** Removes files and folders from the vault while nothing runs. */
   removeFromVault: (paths: string[]) => Promise<void>
   /** Deletes the Sync client's setup, as the guide's recovery command does. */
@@ -95,8 +117,8 @@ const createServerState = (files: ServerFiles): string => {
   return JSON.stringify({ history, downloadsFail: false })
 }
 
-/** Prints the vault's files and their text as JSON. The Sync client's lock is a
- *  folder, so it is not listed. Takes the vault folder as its argument. */
+/** Prints the vault's files and their text as JSON. Takes the vault folder as
+ *  its argument. */
 const READ_VAULT_SCRIPT = `
   const { readdirSync, readFileSync } = require("node:fs")
   const { join, relative } = require("node:path")
@@ -173,16 +195,42 @@ export const createFirstSyncDevice = async ({
       MEMORY_ENABLED: "false",
       OB_CLI_PATH: OB_CLI_PATH_IN_IMAGE,
       OB_SERVER_FILE: SERVER_FILE,
-      OB_SYNC_MODE: syncMode,
-      OB_FILE_TYPES: fileTypes,
+      OB_SETTINGS_FILE: `${configDir}/obsidian-headless/sync/${VAULT_ID}/config.json`,
     }
     const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
+    const defaultSettings = JSON.stringify({
+      vaultId: VAULT_ID,
+      vaultPath,
+      host: "sync.invalid",
+      conflictStrategy: "merge",
+    })
+    await dockerOrThrow([
+      "exec",
+      ...envArgs,
+      name,
+      "s6-setuidgid",
+      "obsidian",
+      "sh",
+      "-euc",
+      SET_UP_SYNC_SCRIPT,
+      "sh",
+      defaultSettings,
+      fileTypes,
+      syncMode,
+    ])
     const result = await docker(["exec", ...envArgs, name, "sh", FIRST_SYNC_SCRIPT_PATH])
     return { exitCode: result.code, stdout: result.stdout, stderr: result.stderr }
   }
 
   return {
     start,
+    writeToVault: async (path, text) => {
+      await execShell(`cd "$1" && printf '%s' "$3" > "$2" && chown obsidian:obsidian "$2"`, [
+        vaultPath,
+        path,
+        text,
+      ])
+    },
     removeFromVault: async (paths) => {
       await execShell(`cd "$1" && shift && rm -r -- "$@"`, [vaultPath, ...paths])
     },
