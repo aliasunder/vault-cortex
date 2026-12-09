@@ -413,14 +413,19 @@ export const createMcpRouter = ({
 
     await server.connect(transport)
     await transport.handleRequest(req, res, body)
-    if (!transport.sessionId) {
-      // The transport rejected the initialize request before generating a
-      // session id (e.g. missing Accept header → 406) — no session exists,
-      // so don't log "session created".
+    // A rejected initialize leaves no working session, so it is never logged
+    // as "session created". The transport rejects one:
+    // - before generating a session id (e.g. missing Accept header → 406)
+    // - after generating it (a parse failure → 400, a transport closed
+    //   mid-request → 404)
+    const initializeRejected = !transport.sessionId || res.statusCode >= 400
+
+    if (initializeRejected) {
       logger.warn("mcp_response", {
+        sessionId: transport.sessionId,
         clientIp,
         status: res.statusCode,
-        outcome: "initialize rejected, no session created",
+        outcome: "initialize rejected",
       })
       return
     }
