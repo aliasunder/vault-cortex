@@ -7,7 +7,6 @@ import {
   LineCounter,
   parseDocument,
   stringify as stringifyYaml,
-  visit,
   YAMLParseError,
 } from "yaml"
 import type { Document, Pair } from "yaml"
@@ -23,8 +22,8 @@ export type ParsedNote = {
 type UnsupportedPropertiesBlockKind = "invalid-yaml" | "not-key-value" | "explicit-tag"
 
 /**
- * A properties block the server cannot read, or cannot keep through a
- * rewrite. The default `name` is kept, so `describeError` prints it as
+ * A properties block the server cannot read, or cannot change without
+ * losing part of it. The default `name` is kept, so `describeError` prints it as
  * `[Error]: …` like every other domain error a client receives.
  */
 export class UnsupportedPropertiesBlockError extends Error {
@@ -37,11 +36,12 @@ export class UnsupportedPropertiesBlockError extends Error {
 }
 
 /**
- * An overwrite refused because the note's existing properties block cannot
- * be read or kept. Its own class lets the tool layer pick the overwrite's
+ * An overwrite refused because its properties cannot be merged into the
+ * note's existing block. Its own class lets the tool layer pick the overwrite's
  * repair steps: the overwrite replaces the body anyway, so the repair is a
  * block replace and a second try. The not-key-value repair, which moves
- * the block's text into the body, does not apply.
+ * the block's text into the body, does not apply. A refused tag keeps the
+ * steps of a merge, which touch no body text.
  */
 export class OverwriteBlockedError extends UnsupportedPropertiesBlockError {}
 
@@ -148,40 +148,13 @@ export const findBodyStartLine = (content: string): number => {
 /**
  * The result of reading a properties block:
  * - `unreadable`: the parser cannot read the YAML.
- * - `unkeepable`: readable, but a rewrite would lose it (a list, a single value, an explicit tag).
- * - `keepable`: a rewrite keeps its keys and values.
- *
- * `data` holds the block's top-level properties, or `{}` when the block is
- * not a key-value mapping.
+ * - `not-key-value`: a list or a single value, which holds no properties.
+ * - `properties`: a key-value mapping, or a block with nothing in it.
+ *   `document` is the parsed YAML, with the source offsets an edit needs.
  */
 type PropertiesBlockReading =
-  | { status: "unreadable"; error: UnsupportedPropertiesBlockError }
-  | { status: "unkeepable"; data: Record<string, unknown>; error: UnsupportedPropertiesBlockError }
-  | { status: "keepable"; data: Record<string, unknown> }
-
-const YAML_CORE_TAG_PREFIX = "tag:yaml.org,2002:"
-
-/** Shows a resolved tag as YAML spells it, writing the core prefix as `!!` (`!!str`). */
-const formatTagAsWritten = (tag: string): string => {
-  if (tag.startsWith(YAML_CORE_TAG_PREFIX)) return `!!${tag.slice(YAML_CORE_TAG_PREFIX.length)}`
-  return tag
-}
-
-/** The first tag written in the block's source, in document order. Implicit values carry no tag. */
-const findFirstExplicitTag = (document: Document): string | null => {
-  // visit() reports nodes through a callback, so the first tag is kept in a
-  // local the callback assigns before it stops the walk
-  let firstTag: string | null = null
-  visit(document, {
-    Node: (_key, node) => {
-      if (!node.tag) return undefined
-
-      firstTag = node.tag
-      return visit.BREAK
-    },
-  })
-  return firstTag
-}
+  | { status: "unreadable" | "not-key-value"; error: UnsupportedPropertiesBlockError }
+  | { status: "properties"; data: Record<string, unknown>; document: Document }
 
 /** True for the plain object toJS() builds from a YAML mapping. A tagged
  *  single value can convert to another object (`!!timestamp` to a Date,
@@ -192,14 +165,6 @@ const isYamlMappingValue = (value: unknown): value is object => {
   )
 }
 
-/** A YAML mapping's top-level entries as properties. Any other value (a
- *  list, a single value, null) holds no properties, so it becomes `{}`. */
-const yamlValueToProperties = (value: unknown): Record<string, unknown> => {
-  if (!isYamlMappingValue(value)) return {}
-  // Rebuilding from entries types the mapping as Record<string, unknown> without a cast
-  return Object.fromEntries(Object.entries(value))
-}
-
 const unreadableReading = (params: {
   message: string
   cause?: unknown
@@ -208,14 +173,9 @@ const unreadableReading = (params: {
   error: new UnsupportedPropertiesBlockError({ ...params, kind: "invalid-yaml" }),
 })
 
-const unkeepableReading = (params: {
-  value: unknown
-  message: string
-  kind: UnsupportedPropertiesBlockKind
-}): PropertiesBlockReading => ({
-  status: "unkeepable",
-  data: yamlValueToProperties(params.value),
-  error: new UnsupportedPropertiesBlockError({ message: params.message, kind: params.kind }),
+const notKeyValueReading = (message: string): PropertiesBlockReading => ({
+  status: "not-key-value",
+  error: new UnsupportedPropertiesBlockError({ message, kind: "not-key-value" }),
 })
 
 /**
@@ -342,7 +302,9 @@ export const parseYamlWithFirstError = (
   //   compares each key with every earlier key in its map; findFirstDuplicateKey
   //   finds the same first duplicate in one pass.
   // - keepSourceTokens keeps the source tokens duplicateKeyOffset reads to
-  //   place that error where the library would.
+  //   place that error where the library would. properties-block-edits.ts finds
+  //   each property's text by them too. Without them a move would leave the
+  //   links in properties as they were, with no error.
   const document = parseDocument(yamlText, {
     prettyErrors: false,
     lineCounter,
@@ -363,10 +325,10 @@ export const parseYamlWithFirstError = (
  * properties like `created` stay plain strings instead of becoming Dates
  * that would stringify back as UTC-Z.
  */
-const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
-  // The block text from splitPropertiesBlock starts with the end of the opener
-  // line, line break included, and keeps the note's line breaks, so line N of
-  // the block is line N of the note.
+export const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
+  // The block text starts with the end of the opener line, line break
+  // included, and has every line break of the note's block, so line N of the
+  // block is line N of the note.
   const { document, firstError } = parseYamlWithFirstError(blockText)
 
   if (firstError) {
@@ -382,43 +344,31 @@ const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
 
   const { value } = conversion
 
-  // The shape checks run before the tag check, so a tagged list or single
-  // value reports not-key-value: it holds no properties to keep, and its
-  // remedy (carry the text over to the body) fits better than the tag's
   if (Array.isArray(value)) {
-    return unkeepableReading({
-      value,
-      kind: "not-key-value",
-      message:
-        "properties block holds a list, not key-value pairs, so rewriting the note would delete it",
-    })
+    return notKeyValueReading(
+      "properties block holds a list, not key-value pairs, so rewriting the note would delete it",
+    )
   }
 
-  // A null value passes this check on purpose, because an empty block, or
-  // one holding only `null` or `~`, has no properties: Obsidian reads it as
-  // none, and a rewrite writes none
-  if (value !== null && !isYamlMappingValue(value)) {
-    return unkeepableReading({
-      value,
-      kind: "not-key-value",
-      message:
-        "properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
-    })
+  // An empty block, or one holding only `null` or `~`, reads as no properties in
+  // Obsidian, and a merge can add some
+  if (value === null) return { status: "properties", data: {}, document }
+
+  if (!isYamlMappingValue(value)) {
+    return notKeyValueReading(
+      "properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
+    )
   }
 
-  const explicitTag = findFirstExplicitTag(document)
+  // Rebuilding from entries types the mapping as Record<string, unknown> without a cast
+  return { status: "properties", data: Object.fromEntries(Object.entries(value)), document }
+}
 
-  // A tagged value comes back from a rewrite changed or empty (`!done`
-  // loses its value, `!!timestamp` becomes an ISO string), so any tag the
-  // source spells out makes the block one a rewrite cannot keep
-  if (explicitTag) {
-    return unkeepableReading({
-      value,
-      kind: "explicit-tag",
-      message: `properties block uses the YAML tag ${formatTagAsWritten(explicitTag)}, which rewriting the note would drop`,
-    })
-  }
-  return { status: "keepable", data: yamlValueToProperties(value) }
+/** A readable block's properties. A list or a single value holds none. */
+const findReadingData = (
+  reading: Exclude<PropertiesBlockReading, { status: "unreadable" }>,
+): Record<string, unknown> => {
+  return reading.status === "properties" ? reading.data : {}
 }
 
 /**
@@ -426,9 +376,8 @@ const readPropertiesBlock = (blockText: string): PropertiesBlockReading => {
  *
  * Only YAML the parser cannot read throws (`UnsupportedPropertiesBlockError`,
  * kind `invalid-yaml`). A list or a single value reads as no properties
- * (`{}`), and a tagged value reads as the parser resolves its tag. Rewrites
- * of the properties use `parseNoteForRewrite`, which also refuses the blocks
- * a rewrite would lose; edits that keep the block use `splitNoteKeepingBlock`.
+ * (`{}`), and a tagged value reads as the parser resolves its tag. A write
+ * uses `splitNoteKeepingBlock`, which keeps the block's text.
  */
 export const parseNote = (content: string): ParsedNote => {
   const { blockText, body } = splitPropertiesBlock(content)
@@ -439,25 +388,7 @@ export const parseNote = (content: string): ParsedNote => {
 
   // A read refuses only YAML the parser cannot read
   if (reading.status === "unreadable") throw reading.error
-  return { data: reading.data, content: body }
-}
-
-/**
- * Parses a note that is about to be rewritten. Beyond `parseNote`'s
- * refusal of unreadable YAML, it throws `UnsupportedPropertiesBlockError`
- * for a block the rewrite would delete or change — a list, a single value,
- * or a value with an explicit tag — so a write never silently drops it.
- */
-export const parseNoteForRewrite = (content: string): ParsedNote => {
-  const { blockText, body } = splitPropertiesBlock(content)
-
-  if (blockText === null) return { data: {}, content: body }
-
-  const reading = readPropertiesBlock(blockText)
-
-  // The one difference from parseNote: an unkeepable block is refused too
-  if (reading.status !== "keepable") throw reading.error
-  return { data: reading.data, content: body }
+  return { data: findReadingData(reading), content: body }
 }
 
 /**
@@ -479,19 +410,31 @@ export const parseNoteSkippingUnreadableBlock = (
   if (reading.status === "unreadable") {
     return { data: {}, content: body, unreadableBlockError: reading.error }
   }
-  return { data: reading.data, content: body, unreadableBlockError: null }
+  return { data: findReadingData(reading), content: body, unreadableBlockError: null }
 }
+
+/**
+ * How the server writes a property's value.
+ * - `lineWidth: 0` disables the dumper's 80-column folding of long values.
+ * - `nullStr: ""` dumps null values as empty properties (`due:`), matching
+ *   how Obsidian writes them, instead of a literal `due: null`.
+ */
+export const YAML_DUMP_OPTIONS = { lineWidth: 0, nullStr: "" } as const
+
+/**
+ * Matches the spaces and line breaks at the end of dumped YAML.
+ * - `trim()` would also remove a no-break space that ends the last value, and
+ *   what is left can be invalid YAML (`summary: Contents:`).
+ * - The lookbehind keeps the search linear on a long run of spaces.
+ */
+const TRAILING_YAML_SPACE = /(?<![ \t\n])[ \t\n]+$/
 
 /**
  * Serializes properties as a frontmatter block, `""` when there are none.
  * It writes gray-matter's format, trimmed YAML between `---` lines.
- *
- * `lineWidth: 0` disables the dumper's 80-column folding of long values.
- * `nullStr: ""` dumps null values as empty properties (`due:`), matching
- * how Obsidian writes them, instead of a literal `due: null`.
  */
 export const serializePropertiesBlock = (data: object): string => {
-  const dumpedYaml = stringifyYaml(data, { lineWidth: 0, nullStr: "" }).trim()
+  const dumpedYaml = stringifyYaml(data, YAML_DUMP_OPTIONS).replace(TRAILING_YAML_SPACE, "")
 
   // The dumper writes `{}` for an object with no keys, and for one whose
   // values are all undefined (it drops those keys), so there is no block to write
@@ -500,24 +443,9 @@ export const serializePropertiesBlock = (data: object): string => {
 }
 
 /**
- * The 0-based index of the line the body starts on in the note
- * `stringifyNote` writes for `data`: the number of lines in the properties
- * block it writes, 0 when there are none. It counts physical lines: with no
- * properties to write it returns 0, even for a body that opens with `---`
- * lines, which reading the written note back would split off as the block.
- */
-export const findWrittenBodyStartLine = (data: object): number => {
-  // The block ends in a line break, so splitting it yields one empty element
-  // past its last line. With no properties the block is `""`, which yields
-  // only that element and so counts 0
-  return splitIntoLines(serializePropertiesBlock(data)).length - 1
-}
-
-/**
  * Refuses a serialized note whose opening block the server could not read
  * or keep. With no properties to write, the body goes out verbatim, so a
- * body opening with `---` lines becomes the properties block; a block
- * dumped from properties reads back as a mapping and passes.
+ * body opening with `---` lines becomes the properties block.
  */
 const assertOpeningBlockIsKeepable = (serialized: string): void => {
   const { blockText } = splitPropertiesBlock(serialized)
@@ -526,24 +454,16 @@ const assertOpeningBlockIsKeepable = (serialized: string): void => {
 
   const reading = readPropertiesBlock(blockText)
 
-  if (reading.status === "keepable") return
+  if (reading.status === "properties") return
   throw new UnkeepableOpeningBlockError(
     `the note would open with a properties block the server cannot keep: ${reading.error.message}`,
     { cause: reading.error },
   )
 }
 
-/**
- * Serializes a body + frontmatter object into a note string, ending with
- * a newline, and refuses a result whose opening properties block could
- * not be read or kept on the next write.
- */
+/** Serializes a body + frontmatter object into a note string. */
 export const stringifyNote = (body: string, data: object): string => {
-  const bodyWithTrailingNewline = body.endsWith("\n") ? body : `${body}\n`
-  const serialized = `${serializePropertiesBlock(data)}${bodyWithTrailingNewline}`
-
-  assertOpeningBlockIsKeepable(serialized)
-  return serialized
+  return joinNoteKeepingBlock({ textBeforeBody: serializePropertiesBlock(data), body })
 }
 
 /**
@@ -554,11 +474,12 @@ export const stringifyNote = (body: string, data: object): string => {
 const CRLF_NOT_AFTER_CR = /(?<!\r)\r\n/g
 
 /**
- * Splits a note for an edit that leaves its properties unchanged, without
+ * Splits a note into the text of its properties block and its body, without
  * parsing the YAML, so a block the server cannot read or keep still splits.
  * - `textBeforeBody`: the opener, the block and the closer as the note holds
  *   them, with line breaks made LF except a CRLF after another CR; `""` when
  *   the note has no properties block. A leading BOM is dropped, as on every split.
+ *   Text that is not empty always ends in a line break.
  * - `body`: the body `splitPropertiesBlock` finds, the boundary every read uses.
  */
 export const splitNoteKeepingBlock = (
@@ -574,39 +495,48 @@ export const splitNoteKeepingBlock = (
   // A CR inside a line stays, because the YAML parser reads it as text, not a line break
   const blockWithCrlfAsLf = blockAsWritten.replace(CRLF_NOT_AFTER_CR, "\n")
 
-  // gray-matter, which splitPropertiesBlock calls, starts the body after a
-  // lone CR that follows the closer (`---\r`), reading that CR as the closer's
-  // line break
-  const textBeforeBody = blockWithCrlfAsLf.endsWith("\r")
-    ? `${blockWithCrlfAsLf.slice(0, -1)}\n`
-    : blockWithCrlfAsLf
+  if (!blockWithCrlfAsLf || blockWithCrlfAsLf.endsWith("\n")) {
+    return { textBeforeBody: blockWithCrlfAsLf, body }
+  }
 
-  return { textBeforeBody, body }
+  // The closer line gets its line break here in three cases:
+  // - the closer ends the note;
+  // - the closer has text past its `---` (`----`): that text is body text, as
+  //   Obsidian reads it, so a write puts it on its own line;
+  // - a lone CR follows the closer (`---\r`), which gray-matter, called by
+  //   splitPropertiesBlock, reads as the closer's line break.
+  return { textBeforeBody: `${blockWithCrlfAsLf.replace(/\r$/, "")}\n`, body }
 }
 
 /**
- * Joins the text from `splitNoteKeepingBlock` with an edited body, ending the
- * note with a line break as `stringifyNote` does. A note with no properties
- * block is refused when its body would open with a block the server cannot keep.
+ * Joins the text of a properties block, as `splitNoteKeepingBlock` returns it or
+ * `serializePropertiesBlock` writes it, with a body. The note ends with a line
+ * break. A note with no properties block is refused when its body would open
+ * with a block the server cannot keep.
  */
 export const joinNoteKeepingBlock = (params: { textBeforeBody: string; body: string }): string => {
   const { textBeforeBody, body } = params
   const bodyWithTrailingNewline = body.endsWith("\n") ? body : `${body}\n`
 
-  // A kept block was already in the note and the edit leaves it unchanged, so
+  // A note with a properties block opens with that block, changed or not, so
   // only a note without one can gain a new opening block from its body
   if (!textBeforeBody) {
     assertOpeningBlockIsKeepable(bodyWithTrailingNewline)
     return bodyWithTrailingNewline
   }
+  return `${textBeforeBody}${bodyWithTrailingNewline}`
+}
 
-  // A line break goes before the body when the text ends without one, so the body
-  // never joins the closer line. The text ends that way in two cases:
-  // - a closer at the end of the note;
-  // - a closer with text past its `---` (`----`): that text is body text, as
-  //   Obsidian reads it, and it moves to its own line.
-  const separator = textBeforeBody.endsWith("\n") ? "" : "\n"
-  return `${textBeforeBody}${separator}${bodyWithTrailingNewline}`
+/**
+ * The 0-based index of the line the body starts on in the note
+ * `joinNoteKeepingBlock` writes: the number of lines in the text before the
+ * body, 0 when there is none. It can be one more than `findBodyStartLine`
+ * gives for the note as read, because `splitNoteKeepingBlock` ends a closer line
+ * that has text past its `---` (`----`).
+ */
+export const findJoinedBodyStartLine = (textBeforeBody: string): number => {
+  // Splitting yields one empty element past the last line break
+  return splitIntoLines(textBeforeBody).length - 1
 }
 
 /**

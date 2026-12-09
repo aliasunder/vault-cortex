@@ -1,4 +1,9 @@
-import { assertSingleLineEnvValues, parseEnvValues, readEnvValue } from "./env-values.js"
+import {
+  assertSingleLineEnvValues,
+  parseEnvValues,
+  readEnvValue,
+  readPortText,
+} from "./env-values.js"
 import { DEFAULT_PORT, isValidPort } from "./ports.js"
 
 /** The .env values that tell one install on a machine apart from another. */
@@ -15,34 +20,30 @@ export type InstanceIdentity = {
   chosen: Record<string, string>
 }
 
-/** Matches the full active (uncommented) assignment line for a var. */
-const activeLinePattern = (name: string): RegExp => new RegExp(`^${name}=.*$`, "m")
+/**
+ * Matches every full active (uncommented) assignment line for a var. Built
+ * fresh per use, because the /g flag makes an instance stateful via lastIndex.
+ */
+const activeLinesPattern = (name: string): RegExp => new RegExp(`^${name}=.*$`, "gm")
 
 /** Matches the full commented-out assignment line (`# VAR=...`) for a var. */
 const commentedLinePattern = (name: string): RegExp => new RegExp(`^# ${name}=.*$`, "m")
 
 /**
- * Applies chosen values to .env content as a pure text transform: every
- * active line for the var is replaced (docker --env-file gives the last
- * duplicate precedence, so a single-line replace could leave a stale
- * duplicate winning), a commented-out line is uncommented and replaced, and
- * a var with no line at all (a .env predating the setting) is appended —
- * the chosen value must land in the file, never be silently dropped.
+ * Returns the .env text with each new value written into it:
+ * - a variable that is already set gets the new value on every line that sets
+ *   it, because docker --env-file uses the last one;
+ * - a variable with only a commented-out line has that line uncommented;
+ * - a variable with no line, as in a .env older than the setting, is added at
+ *   the end.
  */
-export const applyOptionalSettings = (
-  envContent: string,
-  overrides: Record<string, string>,
-): string => {
-  assertSingleLineEnvValues(overrides)
+export const applyEnvValues = (envContent: string, newValues: Record<string, string>): string => {
+  assertSingleLineEnvValues(newValues)
 
-  return Object.entries(overrides).reduce((content, [name, value]) => {
-    // Fresh RegExp per use (the /g flag makes instances stateful via
-    // lastIndex); function replacements avoid $-pattern interpretation in
-    // values.
-    const everyActiveLine = new RegExp(`^${name}=.*$`, "gm")
-
-    if (activeLinePattern(name).test(content)) {
-      return content.replace(everyActiveLine, () => `${name}=${value}`)
+  return Object.entries(newValues).reduce((content, [name, value]) => {
+    // Function replacements avoid $-pattern interpretation in values.
+    if (activeLinesPattern(name).test(content)) {
+      return content.replace(activeLinesPattern(name), () => `${name}=${value}`)
     }
     if (commentedLinePattern(name).test(content)) {
       return content.replace(commentedLinePattern(name), () => `${name}=${value}`)
@@ -50,6 +51,8 @@ export const applyOptionalSettings = (
     return `${content.trimEnd()}\n\n${name}=${value}\n`
   }, envContent)
 }
+
+const buildLocalhostUrl = (port: string): string => `http://localhost:${port}`
 
 /**
  * A PORT override moves the server, and the local quickstart derives
@@ -68,21 +71,22 @@ export const withPublicUrlOverride = (params: {
 
   if (!newPort) return overrides
   const envValues = parseEnvValues(envContent)
-  // An empty PORT= line leaves the default port in effect, as readEnvPort reads it.
-  const currentPort = readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
+  const currentPort = readPortText(envValues)
   const currentPublicUrl = readEnvValue(envValues, "PUBLIC_URL")
+
   // A generated .env starts with PUBLIC_URL=http://localhost:8000, the default
   // port. When PORT was edited into a value that isn't a port, such as
-  // PORT=abc, a URL that still names the default port follows the new port too.
+  // PORT=abc, a URL that still names the default port follows the new port
+  // too. So does one edited to the same bad value, such as http://localhost:abc.
   const followedPorts = isValidPort(currentPort)
     ? [currentPort]
     : [currentPort, String(DEFAULT_PORT)]
   const publicUrlFollowsPort = followedPorts.some(
-    (followedPort) => currentPublicUrl === `http://localhost:${followedPort}`,
+    (followedPort) => currentPublicUrl === buildLocalhostUrl(followedPort),
   )
 
   if (!publicUrlFollowsPort) return overrides
-  return { ...overrides, PUBLIC_URL: `http://localhost:${newPort}` }
+  return { ...overrides, PUBLIC_URL: buildLocalhostUrl(newPort) }
 }
 
 /**
@@ -90,81 +94,105 @@ export const withPublicUrlOverride = (params: {
  * withPublicUrlOverride never rewrites a custom URL, so it may still name
  * the old port. Returns undefined when there is nothing to warn about.
  */
-export const describeStrandedPublicUrl = (params: {
+const describePublicUrlKeptOnPortChange = (params: {
   envContent: string
-  pickedOverrides: Record<string, string>
-  appliedOverrides: Record<string, string>
+  pickedSettings: Record<string, string>
+  appliedSettings: Record<string, string>
 }): string | undefined => {
-  const { envContent, pickedOverrides, appliedOverrides } = params
+  const { envContent, pickedSettings, appliedSettings } = params
   const envValues = parseEnvValues(envContent)
   const currentPublicUrl = readEnvValue(envValues, "PUBLIC_URL")
+  const newPort = pickedSettings.PORT
 
-  // Picking PORT and accepting its pre-filled current value changes nothing.
-  const currentPort = readEnvValue(envValues, "PORT") || String(DEFAULT_PORT)
-  const portChanged = Boolean(pickedOverrides.PORT) && pickedOverrides.PORT !== currentPort
+  // On a re-run, --port can name the port the install already uses, which is
+  // not a change.
+  const portChanged = newPort !== readPortText(envValues)
+  const publicUrlFollowedPort = Boolean(appliedSettings.PUBLIC_URL)
 
-  if (!portChanged || appliedOverrides.PUBLIC_URL || !currentPublicUrl) return undefined
+  if (!portChanged || publicUrlFollowedPort || !currentPublicUrl) return undefined
+
   // A localhost URL that already names the new port still reaches the server.
-  const publicUrlNamesNewPort = currentPublicUrl === `http://localhost:${pickedOverrides.PORT}`
+  const publicUrlNamesNewPort = currentPublicUrl === buildLocalhostUrl(newPort)
 
   if (publicUrlNamesNewPort) return undefined
   return `PORT changed — make sure PUBLIC_URL (${currentPublicUrl}) still reaches the server.`
 }
 
+/** The .env text after an edit, and what to warn the user about once it is written. */
+type EditedEnv = {
+  envContent: string
+  /** Set when PUBLIC_URL may no longer reach the server. */
+  publicUrlWarning: string | undefined
+}
+
 /**
- * Writes the identity into freshly generated .env content, before the
- * optional-settings chooser reads it, so the chooser shows the identity's port
- * as current. A `http://localhost:<port>` PUBLIC_URL follows a carried or a
- * chosen port; a carried PUBLIC_URL is the user's own and lands verbatim.
+ * Applies settings the user gave in this run, in the optional-settings
+ * chooser or as the install's name and port. A PUBLIC_URL that names the
+ * current port on localhost follows a picked PORT. Any other PUBLIC_URL stays,
+ * with a warning unless it already names the new port on localhost.
+ * `changedNames` lists every setting written, PUBLIC_URL included.
  */
-export const applyInstanceIdentity = (envContent: string, identity: InstanceIdentity): string => {
-  const carriedSettings = identity.carried.PUBLIC_URL
-    ? identity.carried
-    : withPublicUrlOverride({ overrides: identity.carried, envContent })
-  const withCarried = applyOptionalSettings(envContent, carriedSettings)
-  const chosenSettings = withPublicUrlOverride({
-    overrides: identity.chosen,
-    envContent: withCarried,
-  })
-  return applyOptionalSettings(withCarried, chosenSettings)
+export const applyPickedSettings = (
+  currentEnv: { envContent: string; publicUrlWarning?: string | undefined },
+  pickedSettings: Record<string, string>,
+): EditedEnv & { changedNames: string[] } => {
+  const { envContent } = currentEnv
+  const appliedSettings = withPublicUrlOverride({ overrides: pickedSettings, envContent })
+  return {
+    envContent: applyEnvValues(envContent, appliedSettings),
+    // An earlier warning is about the port before this edit, so a picked PORT replaces it.
+    publicUrlWarning: pickedSettings.PORT
+      ? describePublicUrlKeptOnPortChange({ envContent, pickedSettings, appliedSettings })
+      : currentEnv.publicUrlWarning,
+    changedNames: Object.keys(appliedSettings),
+  }
 }
 
 /** Matches a `http://localhost:<port>` URL, capturing the port. */
 const LOCALHOST_URL = /^http:\/\/localhost:(?<port>\d+)$/
 
 /**
- * Warns when a re-run's carried PUBLIC_URL may no longer reach the server:
- * - --port changed the port, and applyInstanceIdentity moves only a
- *   `http://localhost:<port>` URL, never a custom one;
- * - the carried URL is a `http://localhost:<port>` URL naming a port the
- *   install no longer uses, such as after its PORT line was removed. The URL
- *   is kept as written, since its owner may have chosen it.
- * Returns undefined when there is nothing to warn about.
+ * Warns when a `http://localhost:<port>` PUBLIC_URL names a port the install
+ * does not use, such as after its PORT line was removed.
  */
-export const describeStrandedCarriedPublicUrl = (
-  envContent: string,
-  identity: InstanceIdentity,
-): string | undefined => {
-  if (!identity.carried.PUBLIC_URL) return undefined
-  const withCarried = applyOptionalSettings(envContent, identity.carried)
-  const chosenPortWarning = describeStrandedPublicUrl({
-    envContent: withCarried,
-    pickedOverrides: identity.chosen,
-    appliedOverrides: withPublicUrlOverride({
-      overrides: identity.chosen,
-      envContent: withCarried,
-    }),
-  })
-
-  if (chosenPortWarning) return chosenPortWarning
-  const writtenValues = parseEnvValues(applyInstanceIdentity(envContent, identity))
-  // An empty or missing PORT line leaves the default port in effect, as readEnvPort reads it.
-  const port = readEnvValue(writtenValues, "PORT") || String(DEFAULT_PORT)
-  const publicUrl = readEnvValue(writtenValues, "PUBLIC_URL")
+const describeLocalhostPortMismatch = (envContent: string): string | undefined => {
+  const envValues = parseEnvValues(envContent)
+  const port = readPortText(envValues)
+  const publicUrl = readEnvValue(envValues, "PUBLIC_URL")
 
   if (!publicUrl) return undefined
   const publicUrlPort = LOCALHOST_URL.exec(publicUrl)?.groups?.port
 
   if (!publicUrlPort || publicUrlPort === port) return undefined
   return `PUBLIC_URL (${publicUrl}) names port ${publicUrlPort}, but this install uses port ${port} — make sure it still reaches the server.`
+}
+
+/**
+ * Writes the identity into freshly generated .env content, before the
+ * optional-settings chooser reads it, so the chooser shows the identity's port
+ * as current. A PUBLIC_URL that names the current port on localhost follows
+ * the port:
+ * - one generated or typed in this run follows a carried or a chosen port;
+ * - a carried one is the user's own, so it follows only a chosen port. When it
+ *   stays, the result warns if it may no longer reach the server.
+ */
+export const applyInstanceIdentity = (
+  generatedEnvContent: string,
+  identity: InstanceIdentity,
+): EditedEnv => {
+  const carriedSettings = identity.carried.PUBLIC_URL
+    ? identity.carried
+    : withPublicUrlOverride({ overrides: identity.carried, envContent: generatedEnvContent })
+  const carriedEnvContent = applyEnvValues(generatedEnvContent, carriedSettings)
+  const { envContent, publicUrlWarning } = applyPickedSettings(
+    { envContent: carriedEnvContent },
+    identity.chosen,
+  )
+
+  // Without a carried PUBLIC_URL, the URL was generated or typed in this run, so it is current.
+  if (!identity.carried.PUBLIC_URL) return { envContent, publicUrlWarning: undefined }
+  return {
+    envContent,
+    publicUrlWarning: publicUrlWarning ?? describeLocalhostPortMismatch(envContent),
+  }
 }

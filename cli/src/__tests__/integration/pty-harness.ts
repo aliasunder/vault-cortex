@@ -15,6 +15,9 @@ const pty: typeof import("node-pty") = require("node-pty")
 const thisDir = fileURLToPath(new URL(".", import.meta.url))
 const FIXTURES_DIR = resolve(thisDir, "fixtures")
 const CLI_BIN = resolve(thisDir, "../../bin.ts")
+// Resolved here because the CLI runs in a temp folder, where a bare "tsx" is
+// not found and npx would ask to download it.
+const TSX_LOADER = import.meta.resolve("tsx")
 
 type PtyPrompt = { match: string; send: string; label: string }
 
@@ -83,8 +86,6 @@ const drivePty = (options: PtyOptions): Promise<PtyResult> => {
     let settled = false
     let exited = false
 
-    const npxPath = process.env.NVM_BIN ? `${process.env.NVM_BIN}/npx` : "npx"
-
     const envEntries = Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
     )
@@ -95,7 +96,7 @@ const drivePty = (options: PtyOptions): Promise<PtyResult> => {
       ...extraEnv,
     }
 
-    const child = pty.spawn(npxPath, ["tsx", CLI_BIN, ...args], {
+    const child = pty.spawn(process.execPath, ["--import", TSX_LOADER, CLI_BIN, ...args], {
       name: "xterm-256color",
       cols: 120,
       rows: 40,

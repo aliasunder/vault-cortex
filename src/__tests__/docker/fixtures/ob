@@ -51,7 +51,9 @@
 # Test-only verbs (not real ob commands) that stand in for what continuous
 # sync does to the record while the container runs:
 #   ob sync-record <paths>  — files arrived: add their rows
-#   ob sync-forget <paths>  — files were deleted locally: drop their rows
+#   ob sync-forget <paths>  — files were deleted locally and the deletion was
+#                             uploaded: drop their local rows and mark their
+#                             server rows deleted
 set -eu
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -100,29 +102,41 @@ export STATE_SCHEMA='
 
 # The real client records every file it holds locally in
 # obsidian-headless/sync/<vaultId>/state.db (table local_files) — the
-# record init-first-sync reads to decide whether an empty vault was wiped.
-# Each one-shot sync records what it delivered; the vault-relative paths
-# arrive as the arguments.
-record_local_files() {
+# record init-first-sync reads to decide whether an empty vault was wiped —
+# and the server version it came from in server_files. Each one-shot sync
+# records what it delivered, under the next free uid; the vault-relative
+# paths arrive as the arguments.
+record_delivered_files() {
   mkdir -p "$STATE_DIR"
   node --no-warnings -e '
     const { DatabaseSync } = require("node:sqlite")
     const db = new DatabaseSync(process.argv[1])
     db.exec(process.env.STATE_SCHEMA)
-    const insert = db.prepare("INSERT OR REPLACE INTO local_files VALUES (?, ?)")
-    for (const path of process.argv.slice(2)) insert.run(path, JSON.stringify({ folder: false }))
+    const insertLocal = db.prepare("INSERT OR REPLACE INTO local_files VALUES (?, ?)")
+    const insertServer = db.prepare("INSERT OR REPLACE INTO server_files VALUES (?, ?)")
+    const newestUid = db.prepare("SELECT COALESCE(MAX(json_extract(data, ?)), 0) AS uid FROM server_files")
+    for (const path of process.argv.slice(2)) {
+      insertLocal.run(path, JSON.stringify({ folder: false }))
+      const uid = newestUid.get("$.uid").uid + 1
+      insertServer.run(path, JSON.stringify({ path, uid, folder: false, deleted: false }))
+    }
     db.close()
   ' "$STATE_DIR/state.db" "$@"
 }
 
-# The real client drops a file's row when the file is deleted locally, so
-# a vault emptied by hand while the device runs leaves an empty record.
-forget_local_files() {
+# The real client drops a file's local row when the file is deleted locally,
+# and marks its server row deleted once the deletion uploads, so a vault
+# emptied by hand while the device runs leaves an empty record.
+forget_deleted_files() {
   node --no-warnings -e '
     const { DatabaseSync } = require("node:sqlite")
     const db = new DatabaseSync(process.argv[1])
-    const remove = db.prepare("DELETE FROM local_files WHERE path = ?")
-    for (const path of process.argv.slice(2)) remove.run(path)
+    const removeLocal = db.prepare("DELETE FROM local_files WHERE path = ?")
+    const markDeleted = db.prepare("UPDATE server_files SET data = json_set(data, ?, json(?)) WHERE path = ?")
+    for (const path of process.argv.slice(2)) {
+      removeLocal.run(path)
+      markDeleted.run("$.deleted", "true", path)
+    }
     db.close()
   ' "$STATE_DIR/state.db" "$@"
 }
@@ -224,14 +238,14 @@ case "${1:-}" in
     # Test-only verb: record files that "arrived" through continuous sync
     # (which the stub otherwise just sleeps through). Not a real ob command.
     shift
-    record_local_files "$@"
+    record_delivered_files "$@"
     exit 0
     ;;
   sync-forget)
-    # Test-only verb: drop the rows for files deleted locally while the
+    # Test-only verb: record the deletion of files removed locally while the
     # stub's continuous sync was "running". Not a real ob command.
     shift
-    forget_local_files "$@"
+    forget_deleted_files "$@"
     exit 0
     ;;
   sync)
@@ -257,20 +271,20 @@ case "${1:-}" in
     # A remote vault with nothing in it: the sync state records no files,
     # so on restart the guard must treat the device as fresh, not wiped.
     if [ "${OB_STUB_SYNC_EMPTY:-}" = "1" ]; then
-      record_local_files
+      record_delivered_files
       exit 0
     fi
     # A remote vault holding only Obsidian settings: the one recorded file
     # lives under .obsidian/, which init-first-sync must count as content.
     if [ "${OB_STUB_SYNC_CONFIG_ONLY:-}" = "1" ]; then
       printf '{"theme":"obsidian"}\n' > .obsidian/appearance.json
-      record_local_files ".obsidian/appearance.json"
+      record_delivered_files ".obsidian/appearance.json"
       exit 0
     fi
     # One-shot first sync (init-first-sync cd's into $VAULT_PATH first):
     # "deliver" the remote vault by writing the fixture notes into the
     # current directory and recording them in the sync state.
-    record_local_files "Projects/Remote Boot.md" "Sync Log.md"
+    record_delivered_files "Projects/Remote Boot.md" "Sync Log.md"
     mkdir -p Projects
     cat > "Projects/Remote Boot.md" << 'EOF'
 ---

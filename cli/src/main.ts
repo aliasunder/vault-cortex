@@ -8,53 +8,17 @@ import { runUpgrade } from "./commands/upgrade.js"
 import { buildProgram } from "./program.js"
 
 export const run = async (version: string): Promise<void> => {
+  const deps = { prompts: createPrompts(), docker: createDockerRunner(), fetchFn: fetch }
   const program = buildProgram({
     version,
-    runInit: (flags) =>
-      runInit(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-        fetchFn: fetch,
-      }),
-    runConfigure: (flags) =>
-      runConfigure(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-        fetchFn: fetch,
-      }),
-    runUpgrade: (flags) =>
-      runUpgrade(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-        fetchFn: fetch,
-      }),
-    runStart: (flags) =>
-      runStart(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-        fetchFn: fetch,
-      }),
-    runRestart: (flags) =>
-      runRestart(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-        fetchFn: fetch,
-      }),
-    runLogs: (flags) =>
-      runLogs(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-      }),
-    runDown: (flags) =>
-      runDown(flags, {
-        prompts: createPrompts(),
-        docker: createDockerRunner(),
-      }),
-    runGetSyncToken: (flags) =>
-      runGetSyncToken(flags, {
-        prompts: createPrompts(),
-        fetchFn: fetch,
-      }),
+    runInit: (flags) => runInit(flags, deps),
+    runConfigure: (flags) => runConfigure(flags, deps),
+    runUpgrade: (flags) => runUpgrade(flags, deps),
+    runStart: (flags) => runStart(flags, deps),
+    runRestart: (flags) => runRestart(flags, deps),
+    runLogs: (flags) => runLogs(flags, deps),
+    runDown: (flags) => runDown(flags, deps),
+    runGetSyncToken: (flags) => runGetSyncToken(flags, deps),
   })
   await program.parseAsync()
 }

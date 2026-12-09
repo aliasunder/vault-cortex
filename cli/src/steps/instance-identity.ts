@@ -310,10 +310,9 @@ export const resolveInstanceIdentity = async (
       return { kind: "exit" }
     }
     const daemonRunning = docker.daemonStatus() === "running"
-    const portsInUse = portsOfOtherContainers(
-      daemonRunning ? docker.publishedHostPorts() : [],
-      carriedName,
-    )
+    const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+    const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
+
     // A kept port is the install's own; only a new --port can collide.
     const portSetting = flags.port
       ? await choosePort(

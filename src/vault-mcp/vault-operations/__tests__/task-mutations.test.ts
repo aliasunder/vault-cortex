@@ -14,10 +14,7 @@ import {
   DEFAULT_STATUS_REGISTRY,
   type StatusClassification,
 } from "../../obsidian-markdown/tasks.js"
-import {
-  UnkeepableOpeningBlockError,
-  UnsupportedPropertiesBlockError,
-} from "../../obsidian-markdown/frontmatter.js"
+import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { logger } from "../../../logger.js"
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -10043,161 +10040,15 @@ title: Plan
   })
 })
 
-describe("properties block a rewrite would lose", () => {
-  /** Awaits a call that must reject and returns what it rejected with. */
-  const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
-    try {
-      await pending
-    } catch (error) {
-      return error
-    }
-    throw new Error("expected the call to reject, but it resolved")
+/** Awaits a call that must reject and returns what it rejected with. */
+const captureRejection = async (pending: Promise<unknown>): Promise<unknown> => {
+  try {
+    await pending
+  } catch (error) {
+    return error
   }
-
-  /** The parts of a properties-block refusal callers rely on, or null when the throw is anything else. */
-  const describeRefusal = (thrown: unknown): { kind: string; message: string } | null => {
-    if (!(thrown instanceof UnsupportedPropertiesBlockError)) return null
-    return { kind: thrown.kind, message: thrown.message }
-  }
-
-  /** Each block sits above a task line, so updateTask has a task to find. */
-  const UNKEEPABLE_BLOCK_CASES = [
-    {
-      label: "a list block",
-      content: "---\n- a\n- b\n---\n- [ ] Kept task ^kept-task\n",
-      refusal: {
-        kind: "not-key-value",
-        message:
-          "properties block holds a list, not key-value pairs, so rewriting the note would delete it",
-      },
-    },
-    {
-      label: "an explicitly tagged block",
-      content: "---\nstatus: !done\n---\n- [ ] Kept task ^kept-task\n",
-      refusal: {
-        kind: "explicit-tag",
-        message: "properties block uses the YAML tag !done, which rewriting the note would drop",
-      },
-    },
-  ]
-
-  it.each(UNKEEPABLE_BLOCK_CASES)(
-    "createTask refuses $label and leaves the note unchanged",
-    async ({ content, refusal: expectedRefusal }) => {
-      const vault = await createVault()
-      await writeTestNote(vault, "tasks.md", content)
-      expect(await readTestNote(vault, "tasks.md")).toBe(content)
-
-      const refusal = await captureRejection(
-        taskMutations.createTask(
-          {
-            statusRegistry: DEFAULT_STATUS_REGISTRY,
-            vaultPath: vault,
-            path: "tasks.md",
-            description: "New task",
-            blockId: "new-task",
-          },
-          logger,
-        ),
-      )
-
-      expect(describeRefusal(refusal)).toEqual(expectedRefusal)
-      expect(await readTestNote(vault, "tasks.md")).toBe(content)
-    },
-  )
-
-  it.each(UNKEEPABLE_BLOCK_CASES)(
-    "updateTask refuses $label and leaves the note unchanged",
-    async ({ content, refusal: expectedRefusal }) => {
-      const vault = await createVault()
-      await writeTestNote(vault, "tasks.md", content)
-      expect(await readTestNote(vault, "tasks.md")).toBe(content)
-
-      const refusal = await captureRejection(
-        taskMutations.updateTask(
-          {
-            statusRegistry: DEFAULT_STATUS_REGISTRY,
-            vaultPath: vault,
-            path: "tasks.md",
-            blockId: "kept-task",
-            status: "done",
-          },
-          logger,
-        ),
-      )
-
-      expect(describeRefusal(refusal)).toEqual(expectedRefusal)
-      expect(await readTestNote(vault, "tasks.md")).toBe(content)
-    },
-  )
-
-  /** An empty block reads as no properties, so a rewrite writes none and the
-   *  body's own --- lines would become the note's first block. */
-  const STACKED_BLOCK_NOTE = "---\n---\n---\nJust a paragraph.\n---\n- [ ] Kept task ^kept-task\n"
-
-  /** The parts of a write's output refusal, an UnkeepableOpeningBlockError whose cause is the block refusal. */
-  const describeOutputRefusal = (
-    thrown: unknown,
-  ): { message: string; causeIsBlockRefusal: boolean } | null => {
-    if (!(thrown instanceof UnkeepableOpeningBlockError)) return null
-    return {
-      message: thrown.message,
-      causeIsBlockRefusal: thrown.cause instanceof UnsupportedPropertiesBlockError,
-    }
-  }
-
-  const OPENING_BLOCK_REFUSAL = {
-    message:
-      "the note would open with a properties block the server cannot keep: properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
-    causeIsBlockRefusal: true,
-  }
-
-  it("createTask refuses a write that would open the note with --- lines it cannot keep", async () => {
-    const vault = await createVault()
-    await writeTestNote(vault, "tasks.md", STACKED_BLOCK_NOTE)
-    expect(await readTestNote(vault, "tasks.md")).toBe(STACKED_BLOCK_NOTE)
-
-    const refusal = await captureRejection(
-      taskMutations.createTask(
-        {
-          statusRegistry: DEFAULT_STATUS_REGISTRY,
-          vaultPath: vault,
-          path: "tasks.md",
-          description: "New task",
-          blockId: "new-task",
-        },
-        logger,
-      ),
-    )
-
-    expect(describeOutputRefusal(refusal)).toEqual(OPENING_BLOCK_REFUSAL)
-    expect(await readTestNote(vault, "tasks.md")).toBe(STACKED_BLOCK_NOTE)
-  })
-
-  it("updateTask refuses a write that would open the note with --- lines it cannot keep", async () => {
-    const vault = await createVault()
-    await writeTestNote(vault, "tasks.md", STACKED_BLOCK_NOTE)
-    expect(await readTestNote(vault, "tasks.md")).toBe(STACKED_BLOCK_NOTE)
-
-    const refusal = await captureRejection(
-      taskMutations.updateTask(
-        {
-          statusRegistry: DEFAULT_STATUS_REGISTRY,
-          vaultPath: vault,
-          path: "tasks.md",
-          blockId: "kept-task",
-          status: "done",
-        },
-        logger,
-      ),
-    )
-
-    expect(describeOutputRefusal(refusal)).toEqual(OPENING_BLOCK_REFUSAL)
-    expect(await readTestNote(vault, "tasks.md")).toBe(STACKED_BLOCK_NOTE)
-  })
-})
-
-// ── Where the body starts, and the lines a write reports ─────────
+  throw new Error("expected the call to reject, but it resolved")
+}
 
 /** Written as a code point so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)
@@ -10238,6 +10089,268 @@ const createTaskInNote = async (
   )
   return { vault, result }
 }
+
+describe("properties blocks a task write keeps as written", () => {
+  /** Everything a rebuild from parsed values would change: comments, number
+   *  forms, a 20-digit ID, a flow list, quotes, an anchor and its alias, a
+   *  folded value, and blank lines that end the last value. */
+  const HAND_WRITTEN_BLOCK = [
+    "---",
+    "# review states",
+    "status: draft  # draft | review | done",
+    "id: 12345678901234567890",
+    "lead: 007",
+    "ver: 1.0",
+    "hex: 0x1F",
+    "tags: [a, b]",
+    "title: 'Quoted'",
+    "base: &b [x]",
+    "copy: *b",
+    "folded: >",
+    "  one",
+    "  two",
+    "kept: |+",
+    "  A",
+    "",
+    "",
+    "---",
+    "",
+  ].join("\n")
+
+  const KEPT_BLOCKS = [
+    { label: "a hand-written block", block: HAND_WRITTEN_BLOCK },
+    { label: "a block that is not valid YAML", block: "---\ntitle: [unclosed\n---\n" },
+    { label: "a list block", block: "---\n- a\n- b\n---\n" },
+    { label: "a single-value block", block: "---\nJust a paragraph.\n---\n" },
+    { label: "an explicitly tagged block", block: "---\nstatus: !done\n---\n" },
+    { label: "a comment-only block", block: "---\n# kept for later\n---\n" },
+    // The empty block stays above the body's own --- lines, so they never
+    // become the note's first block
+    {
+      label: "an empty block above body --- lines",
+      block: "---\n---\n---\nJust a paragraph.\n---\n",
+    },
+  ].map((keptBlock) => ({ ...keptBlock, blockLineCount: keptBlock.block.split("\n").length - 1 }))
+
+  it.each(KEPT_BLOCKS)(
+    "updateTask completes a task below $label",
+    async ({ block, blockLineCount }) => {
+      const { vault, result } = await updateTaskInNote(
+        `${block}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n`,
+        { blockId: "bb", status: "done" },
+      )
+
+      expect(result).toEqual({
+        path: "tasks.md",
+        line: blockLineCount + 3,
+        description: "B",
+        block_id: "bb",
+        heading: "Active",
+        changes: ["status: todo → done"],
+      })
+      expect(await readTestNote(vault, "tasks.md")).toBe(
+        `${block}## Active\n- [ ] A ^aa\n- [x] B ✅ ${today()} ^bb\n`,
+      )
+    },
+  )
+
+  it.each(KEPT_BLOCKS)("createTask adds a task below $label", async ({ block, blockLineCount }) => {
+    const { vault, result } = await createTaskInNote(`${block}## Active\n- [ ] A ^aa\n`, {
+      description: "B",
+      blockId: "bb",
+      heading: "Active",
+    })
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: blockLineCount + 3,
+      description: "B",
+      block_id: "bb",
+      heading: "Active",
+      changes: [`created: (none) → ${today()}`],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${block}## Active\n- [ ] A ^aa\n- [ ] B ➕ ${today()} ^bb\n`,
+    )
+  })
+
+  it("updateTask deletes a completed task below a hand-written block", async () => {
+    const { vault, result } = await updateTaskInNote(
+      `${HAND_WRITTEN_BLOCK}- [ ] A 🏁 delete ^aa\n- [ ] B ^bb\n`,
+      { blockId: "aa", status: "done" },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: HAND_WRITTEN_BLOCK.split("\n").length,
+      description: "A",
+      block_id: "aa",
+      changes: ["status: todo → done", "on_completion: task removed (🏁 delete)"],
+      on_completion_applied: "delete",
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(`${HAND_WRITTEN_BLOCK}- [ ] B ^bb\n`)
+  })
+
+  it("keeps the blank lines the Kanban plugin writes in a new board's block", async () => {
+    const pluginBlock = "---\n\nkanban-plugin: board\n\n---\n\n"
+    const { vault, result } = await updateTaskInNote(
+      `${pluginBlock}## Active\n\n- [ ] A ^aa\n\n## Done\n`,
+      { blockId: "aa", status: "done" },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 11,
+      description: "A",
+      block_id: "aa",
+      heading: "Done",
+      changes: ["status: todo → done", "heading: Active → Done"],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${pluginBlock}## Active\n\n\n## Done\n- [x] A ✅ ${today()} ^aa\n`,
+    )
+  })
+
+  it("treats a note whose kanban-plugin property has no value as a regular note", async () => {
+    const block = "---\nkanban-plugin:\n---\n"
+    const { vault, result } = await updateTaskInNote(
+      `${block}## Active\n- [ ] A ^aa\n\n## Done\n`,
+      { blockId: "aa", status: "done" },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 5,
+      description: "A",
+      block_id: "aa",
+      heading: "Active",
+      changes: ["status: todo → done"],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${block}## Active\n- [x] A ✅ ${today()} ^aa\n\n## Done\n`,
+    )
+  })
+
+  it("updateTask refuses a delete that would leave --- lines it cannot keep at the top of the note", async () => {
+    const vault = await createVault()
+    const note = "- [ ] Gone 🏁 delete ^gone\n---\nJust a paragraph.\n---\nbody\n"
+    await writeTestNote(vault, "tasks.md", note)
+
+    const refusal = await captureRejection(
+      taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          blockId: "gone",
+          status: "done",
+        },
+        logger,
+      ),
+    )
+
+    expect(refusal).toBeInstanceOf(UnkeepableOpeningBlockError)
+    expect(refusal).toEqual(
+      new UnkeepableOpeningBlockError(
+        "the note would open with a properties block the server cannot keep: properties block holds a single value, not key-value pairs (a --- line at the top and a later --- line make a properties block), so rewriting the note would delete it",
+      ),
+    )
+    expect(await readTestNote(vault, "tasks.md")).toBe(note)
+  })
+
+  it("createTask refuses a note whose --- lines would become a block it cannot keep", async () => {
+    const vault = await createVault()
+    // The note has no block as written; the save drops one of its two BOMs,
+    // so its opening --- lines would become one
+    const note = `${BOM}${BOM}---\ntitle: [unclosed\n---\n- [ ] Kept task ^kept-task\n`
+    await writeTestNote(vault, "tasks.md", note)
+
+    const refusal = await captureRejection(
+      taskMutations.createTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          description: "New task",
+          blockId: "new-task",
+        },
+        logger,
+      ),
+    )
+
+    expect(refusal).toBeInstanceOf(UnkeepableOpeningBlockError)
+    expect(refusal).toEqual(
+      new UnkeepableOpeningBlockError(
+        "the note would open with a properties block the server cannot keep: properties block is not valid YAML at line 2, column 17: Flow sequence in block collection must be sufficiently indented and end with a ]",
+      ),
+    )
+    expect(await readTestNote(vault, "tasks.md")).toBe(note)
+  })
+})
+
+describe("a Kanban board whose properties block is not valid YAML", () => {
+  const BROKEN_BOARD_BLOCK = "---\nkanban-plugin: board\ntitle: [unclosed\n---\n"
+  const BROKEN_BOARD = `${BROKEN_BOARD_BLOCK}## Active\n- [ ] A ^aa\n\n## Done\n`
+
+  it("moves a completed card to the done lane", async () => {
+    const { vault, result } = await updateTaskInNote(BROKEN_BOARD, {
+      blockId: "aa",
+      status: "done",
+    })
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 8,
+      description: "A",
+      block_id: "aa",
+      heading: "Done",
+      changes: ["status: todo → done", "heading: Active → Done"],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${BROKEN_BOARD_BLOCK}## Active\n\n## Done\n- [x] A ✅ ${today()} ^aa\n`,
+    )
+  })
+
+  it("refuses a new card without a heading", async () => {
+    await expect(
+      createTaskInNote(BROKEN_BOARD, { description: "B", blockId: "bb" }),
+    ).rejects.toThrow(
+      new Error("heading required for Kanban boards (note has kanban-plugin frontmatter)"),
+    )
+  })
+
+  it("refuses a block id on a sub-task", async () => {
+    await expect(
+      createTaskInNote(BROKEN_BOARD, { description: "S", blockId: "ss", parentBlockId: "aa" }),
+    ).rejects.toThrow(
+      new Error(
+        "blockId is not allowed on a sub-task on a Kanban board — the Kanban plugin copies an indented line's block ID onto its card when it saves the board",
+      ),
+    )
+  })
+
+  it("treats a broken block without a kanban-plugin line as a regular note's", async () => {
+    const block = "---\ntitle: [unclosed\nnote: not a kanban-plugin: board\n---\n"
+    const { vault, result } = await createTaskInNote(`${block}## Active\n- [ ] A ^aa\n`, {
+      description: "B",
+      blockId: "bb",
+    })
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 8,
+      description: "B",
+      block_id: "bb",
+      heading: "Active",
+      changes: [`created: (none) → ${today()}`],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${block}## Active\n- [ ] A ^aa\n\n- [ ] B ➕ ${today()} ^bb\n`,
+    )
+  })
+})
+
+// ── Where the body starts, and the lines a write reports ─────────
 
 /** Two tasks whose values differ, so a write that reads the wrong one shows it. */
 const TWO_TASK_SECTION = "## Active\n- [ ] A ⏫ 🏁 delete ^aa\n\n\n- [ ] B ^bb\n"
@@ -10405,165 +10518,122 @@ describe("properties blocks that open or close on an odd line", () => {
   })
 })
 
-/** A block a task write rewrites with more lines: the flow list becomes a block list. */
-const FLOW_LIST_NOTE = "---\ntags: [a, b]\n---\n## Active\n- [ ] A ^aa\n- [ ] B ^bb\n"
+/** The write puts the closer's text past `---` on its own line, so every line
+ *  of the body sits one lower on the note as written than on the note as read. */
+const LOOSE_CLOSER_BLOCK = "---\na: 1\n----\n"
+const LOOSE_CLOSER_BLOCK_AFTER_WRITE = "---\na: 1\n---\n-\n"
 
-/** A comment-only block reads as no properties, so a task write removes it. */
-const COMMENT_ONLY_NOTE = "---\n# kept for later\n---\n## Active\n- [ ] A ^aa\n- [ ] B ^bb\n"
-
-const FLOW_LIST_AFTER_WRITE = "---\ntags:\n  - a\n  - b\n---\n"
-
-describe("lines reported after a write rewrites the properties block", () => {
-  it("reports B's line in the written file when a flow list becomes a block list", async () => {
-    const { vault, result } = await updateTaskInNote(FLOW_LIST_NOTE, {
-      blockId: "bb",
-      status: "done",
-    })
+describe("lines reported when the write adds a line above the body", () => {
+  it("reports a created task's line and its checklist lines in the written file", async () => {
+    const { vault, result } = await createTaskInNote(
+      `${LOOSE_CLOSER_BLOCK}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n`,
+      { description: "C", blockId: "cc", heading: "Active", subtasks: ["s1"] },
+    )
 
     expect(result).toEqual({
       path: "tasks.md",
       line: 8,
-      description: "B",
-      block_id: "bb",
-      heading: "Active",
-      changes: ["status: todo → done"],
-    })
-    expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] A ^aa\n- [x] B ✅ ${today()} ^bb\n`,
-    )
-  })
-
-  it("reports B's line in the written file when a comment-only block is removed", async () => {
-    const { vault, result } = await updateTaskInNote(COMMENT_ONLY_NOTE, {
-      blockId: "bb",
-      status: "done",
-    })
-
-    expect(result).toEqual({
-      path: "tasks.md",
-      line: 3,
-      description: "B",
-      block_id: "bb",
-      heading: "Active",
-      changes: ["status: todo → done"],
-    })
-    expect(await readTestNote(vault, "tasks.md")).toBe(
-      `## Active\n- [ ] A ^aa\n- [x] B ✅ ${today()} ^bb\n`,
-    )
-  })
-
-  it("reports a created task's line and its checklist lines in the written file", async () => {
-    const { vault, result } = await createTaskInNote(FLOW_LIST_NOTE, {
-      description: "C",
-      blockId: "cc",
-      heading: "Active",
-      subtasks: ["s1"],
-    })
-
-    expect(result).toEqual({
-      path: "tasks.md",
-      line: 9,
       description: "C",
       block_id: "cc",
       heading: "Active",
-      subtasks: [{ line: 10, description: "s1" }],
+      subtasks: [{ line: 9, description: "s1" }],
       changes: [`created: (none) → ${today()}`, "subtasks: 0 → 1"],
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n- [ ] C ➕ ${today()} ^cc\n  - [ ] s1\n`,
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n- [ ] C ➕ ${today()} ^cc\n  - [ ] s1\n`,
     )
   })
 
   it("reports added checklist lines in the written file", async () => {
-    const { vault, result } = await updateTaskInNote(FLOW_LIST_NOTE, {
-      blockId: "bb",
-      addSubtasks: ["s1"],
-    })
-
-    expect(result).toEqual({
-      path: "tasks.md",
-      line: 8,
-      description: "B",
-      block_id: "bb",
-      heading: "Active",
-      subtasks: [{ line: 9, description: "s1" }],
-      changes: ["subtasks: 0 → 1"],
-    })
-    expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n  - [ ] s1\n`,
-    )
-  })
-
-  it("reports a recurring task's next occurrence in the written file", async () => {
     const { vault, result } = await updateTaskInNote(
-      "---\ntags: [a, b]\n---\n- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n",
-      { blockId: "rr", status: "done" },
+      `${LOOSE_CLOSER_BLOCK}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n`,
+      { blockId: "bb", addSubtasks: ["s1"] },
     )
 
     expect(result).toEqual({
       path: "tasks.md",
       line: 7,
-      description: "R",
-      block_id: "rr",
-      next_occurrence: { line: 6, description: "R", due: "2026-01-12" },
-      changes: ["status: todo → done", "next_occurrence: (none) → line 6"],
+      description: "B",
+      block_id: "bb",
+      heading: "Active",
+      subtasks: [{ line: 8, description: "s1" }],
+      changes: ["subtasks: 0 → 1"],
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}- [ ] R 🔁 every week 📅 2026-01-12\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n`,
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}## Active\n- [ ] A ^aa\n- [ ] B ^bb\n  - [ ] s1\n`,
+    )
+  })
+
+  it("reports a recurring task's next occurrence in the written file", async () => {
+    const { vault, result } = await updateTaskInNote(
+      `${LOOSE_CLOSER_BLOCK}- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n`,
+      { blockId: "rr", status: "done" },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 6,
+      description: "R",
+      block_id: "rr",
+      next_occurrence: { line: 5, description: "R", due: "2026-01-12" },
+      changes: ["status: todo → done", "next_occurrence: (none) → line 5"],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}- [ ] R 🔁 every week 📅 2026-01-12\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n`,
     )
   })
 
   it("reports every line when one call completes a recurring card, moves it to Done and adds a checklist", async () => {
     const { vault, result } = await updateTaskInNote(
-      "---\nkanban-plugin: board\ntags: [a, b]\n---\n## Active\n- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n\n## Done\n",
+      "---\nkanban-plugin: board\n----\n## Active\n- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n\n## Done\n",
       { blockId: "rr", status: "done", addSubtasks: ["s1"] },
     )
 
     expect(result).toEqual({
       path: "tasks.md",
-      line: 11,
+      line: 9,
       description: "R",
       block_id: "rr",
       heading: "Done",
-      subtasks: [{ line: 12, description: "s1" }],
-      next_occurrence: { line: 8, description: "R", due: "2026-01-12" },
+      subtasks: [{ line: 10, description: "s1" }],
+      next_occurrence: { line: 6, description: "R", due: "2026-01-12" },
       changes: [
         "status: todo → done",
         "heading: Active → Done",
         "subtasks: 0 → 1",
-        "next_occurrence: (none) → line 8",
+        "next_occurrence: (none) → line 6",
       ],
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `---\nkanban-plugin: board\ntags:\n  - a\n  - b\n---\n## Active\n- [ ] R 🔁 every week 📅 2026-01-12\n\n## Done\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n  - [ ] s1\n`,
+      `---\nkanban-plugin: board\n---\n-\n## Active\n- [ ] R 🔁 every week 📅 2026-01-12\n\n## Done\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n  - [ ] s1\n`,
     )
   })
 
-  it("reports the next occurrence's line when a checklist is added in the same call and the block is removed", async () => {
+  it("reports the next occurrence's line when a checklist is added in the same call", async () => {
     // The checklist lands below the spawn, so the spawn keeps its line, and
     // every reported line counts from the top of the note as written
     const { vault, result } = await updateTaskInNote(
-      "---\n# kept for later\n---\n- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n",
+      `${LOOSE_CLOSER_BLOCK}- [ ] R 🔁 every week 📅 2026-01-05 ^rr\n`,
       { blockId: "rr", status: "done", addSubtasks: ["s1"] },
     )
 
     expect(result).toEqual({
       path: "tasks.md",
-      line: 2,
+      line: 6,
       description: "R",
       block_id: "rr",
-      subtasks: [{ line: 3, description: "s1" }],
-      next_occurrence: { line: 1, description: "R", due: "2026-01-12" },
-      changes: ["status: todo → done", "subtasks: 0 → 1", "next_occurrence: (none) → line 1"],
+      subtasks: [{ line: 7, description: "s1" }],
+      next_occurrence: { line: 5, description: "R", due: "2026-01-12" },
+      changes: ["status: todo → done", "subtasks: 0 → 1", "next_occurrence: (none) → line 5"],
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `- [ ] R 🔁 every week 📅 2026-01-12\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n  - [ ] s1\n`,
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}- [ ] R 🔁 every week 📅 2026-01-12\n- [x] R 🔁 every week 📅 2026-01-05 ✅ ${today()} ^rr\n  - [ ] s1\n`,
     )
   })
 
   it("reports a deleted recurring task's line below its spawn on the read offset, and the spawn's line in the written file", async () => {
     const { vault, result } = await updateTaskInNote(
-      "---\ntags: [a, b]\n---\n## Active\n- [ ] A 🔁 every week 📅 2026-01-05 🏁 delete ^aa\n- [ ] B ^bb\n",
+      `${LOOSE_CLOSER_BLOCK}## Active\n- [ ] A 🔁 every week 📅 2026-01-05 🏁 delete ^aa\n- [ ] B ^bb\n`,
       { blockId: "aa", status: "done" },
     )
 
@@ -10573,42 +10643,81 @@ describe("lines reported after a write rewrites the properties block", () => {
       description: "A",
       block_id: "aa",
       heading: "Active",
-      next_occurrence: { line: 7, description: "A", due: "2026-01-12" },
+      next_occurrence: { line: 6, description: "A", due: "2026-01-12" },
       changes: [
         "status: todo → done",
-        "next_occurrence: (none) → line 7",
+        "next_occurrence: (none) → line 6",
         "on_completion: task removed (🏁 delete)",
       ],
       on_completion_applied: "delete",
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] A 🔁 every week 🏁 delete 📅 2026-01-12\n- [ ] B ^bb\n`,
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}## Active\n- [ ] A 🔁 every week 🏁 delete 📅 2026-01-12\n- [ ] B ^bb\n`,
     )
   })
 
-  it("reports physical lines when the written note opens with a mapping that was body", async () => {
-    // The comment-only block is removed, so the body's own --- lines open
-    // the written file; the task still sits on the line counted from the top.
-    // In the body as read, `x: 1` over a --- line is a heading.
+  it("reports a deleted task's line on the note as read", async () => {
     const { vault, result } = await updateTaskInNote(
-      "---\n# kept for later\n---\n---\nx: 1\n---\n- [ ] A ^aa\n",
+      `${LOOSE_CLOSER_BLOCK}## Active\n- [ ] A 🏁 delete ^aa\n- [ ] B ^bb\n`,
       { blockId: "aa", status: "done" },
     )
 
     expect(result).toEqual({
       path: "tasks.md",
-      line: 4,
+      line: 5,
       description: "A",
       block_id: "aa",
-      heading: "x: 1",
-      changes: ["status: todo → done"],
+      heading: "Active",
+      changes: ["status: todo → done", "on_completion: task removed (🏁 delete)"],
+      on_completion_applied: "delete",
     })
     expect(await readTestNote(vault, "tasks.md")).toBe(
-      `---\nx: 1\n---\n- [x] A ✅ ${today()} ^aa\n`,
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}## Active\n- [ ] B ^bb\n`,
     )
   })
 
-  it("counts existing checklist items in a body that opens with a pair of --- rules", async () => {
+  it("finds a parent by its line on the note as read and reports the sub-task on the note as written", async () => {
+    const { vault, result } = await createTaskInNote(
+      `${LOOSE_CLOSER_BLOCK}## Active\n- [ ] P ^pp\n`,
+      { description: "S", blockId: "ss", parentLine: 5 },
+    )
+
+    expect(result).toEqual({
+      path: "tasks.md",
+      line: 7,
+      description: "S",
+      block_id: "ss",
+      heading: "Active",
+      changes: [`created: (none) → ${today()}`],
+    })
+    expect(await readTestNote(vault, "tasks.md")).toBe(
+      `${LOOSE_CLOSER_BLOCK_AFTER_WRITE}## Active\n- [ ] P ^pp\n  - [ ] S ➕ ${today()} ^ss\n`,
+    )
+  })
+
+  it("names a duplicate block id's lines on the note as read", async () => {
+    const vault = await createVault()
+    const note = `${LOOSE_CLOSER_BLOCK}- [ ] A ^dup\n- [ ] B ^dup\n`
+    await writeTestNote(vault, "tasks.md", note)
+
+    await expect(
+      taskMutations.updateTask(
+        {
+          statusRegistry: DEFAULT_STATUS_REGISTRY,
+          vaultPath: vault,
+          path: "tasks.md",
+          blockId: "dup",
+          status: "done",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('blockId "dup" matches 2 task lines (4, 5) in "tasks.md"'))
+    expect(await readTestNote(vault, "tasks.md")).toBe(note)
+  })
+})
+
+describe("a body that opens with --- lines below a properties block", () => {
+  it("counts existing checklist items when the body opens with a pair of --- rules", async () => {
     // In the body, the --- lines are rules, not a second properties block
     const { vault, result } = await updateTaskInNote(
       "---\na: 1\n---\n---\n- [ ] P ^pp\n  - [ ] s1\n---\n",
@@ -10628,68 +10737,7 @@ describe("lines reported after a write rewrites the properties block", () => {
     )
   })
 
-  it("finds a parent by its line on the note as read and reports the sub-task on the note as written", async () => {
-    const { vault, result } = await createTaskInNote(
-      "---\ntags: [a, b]\n---\n## Active\n- [ ] P ^pp\n",
-      { description: "S", blockId: "ss", parentLine: 5 },
-    )
-
-    expect(result).toEqual({
-      path: "tasks.md",
-      line: 8,
-      description: "S",
-      block_id: "ss",
-      heading: "Active",
-      changes: [`created: (none) → ${today()}`],
-    })
-    expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] P ^pp\n  - [ ] S ➕ ${today()} ^ss\n`,
-    )
-  })
-
-  // ── Regression controls: these pass on the code before the fix too ──
-
-  it("names a duplicate block id's lines on the note as read", async () => {
-    const vault = await createVault()
-    const note = "---\ntags: [a, b]\n---\n- [ ] A ^dup\n- [ ] B ^dup\n"
-    await writeTestNote(vault, "tasks.md", note)
-
-    await expect(
-      taskMutations.updateTask(
-        {
-          statusRegistry: DEFAULT_STATUS_REGISTRY,
-          vaultPath: vault,
-          path: "tasks.md",
-          blockId: "dup",
-          status: "done",
-        },
-        logger,
-      ),
-    ).rejects.toThrow(new Error('blockId "dup" matches 2 task lines (4, 5) in "tasks.md"'))
-    expect(await readTestNote(vault, "tasks.md")).toBe(note)
-  })
-
-  it("reports a deleted task's line on the note as read", async () => {
-    const { vault, result } = await updateTaskInNote(
-      "---\ntags: [a, b]\n---\n## Active\n- [ ] A 🏁 delete ^aa\n- [ ] B ^bb\n",
-      { blockId: "aa", status: "done" },
-    )
-
-    expect(result).toEqual({
-      path: "tasks.md",
-      line: 5,
-      description: "A",
-      block_id: "aa",
-      heading: "Active",
-      changes: ["status: todo → done", "on_completion: task removed (🏁 delete)"],
-      on_completion_applied: "delete",
-    })
-    expect(await readTestNote(vault, "tasks.md")).toBe(
-      `${FLOW_LIST_AFTER_WRITE}## Active\n- [ ] B ^bb\n`,
-    )
-  })
-
-  it("counts existing checklist items in a body that opens with --- and ends with ----", async () => {
+  it("counts existing checklist items when the body opens with --- and ends with ----", async () => {
     const { vault, result } = await updateTaskInNote(
       "---\na: 1\n---\n---\n- [ ] P ^pp\n  - [ ] s1\n----\n",
       { blockId: "pp", addSubtasks: ["s2"] },

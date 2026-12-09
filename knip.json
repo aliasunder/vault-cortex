@@ -5,7 +5,9 @@
     "src/vault-mcp/search/body-tag-worker.ts",
     "src/utils/glob-filter-worker.ts",
     "src/vault-mcp/vault-operations/pdf-extraction-child.ts",
-    "src/__tests__/docker/fixtures/sync-engine-oracle.ts"
+    "src/__tests__/docker/fixtures/sync-engine-oracle.ts",
+    "src/__tests__/docker/fixtures/ob-with-engine.ts",
+    "src/__tests__/docker/fixtures/load-sync-engine.ts"
   ],
   "project": ["src/**/*.ts", "cli/src/**/*.ts", "scripts/**/*.ts"],
   "ignoreBinaries": ["optipng", "perl", "setpriv"]

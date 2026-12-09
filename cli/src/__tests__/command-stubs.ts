@@ -31,7 +31,6 @@ export type ScriptedPrompts = {
   errors: string[]
   warnings: string[]
   logs: string[]
-  notes: string[]
   prints: string[]
   outros: string[]
   spinnerMessages: string[]
@@ -55,7 +54,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
   const errors: string[] = []
   const warnings: string[] = []
   const logs: string[] = []
-  const notes: string[] = []
   const prints: string[] = []
   const outros: string[] = []
   const spinnerMessages: string[] = []
@@ -93,9 +91,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     intro: () => {},
     outro: (message) => {
       outros.push(message)
-    },
-    note: (message) => {
-      notes.push(message)
     },
     print: (message) => {
       prints.push(message)
@@ -161,7 +156,6 @@ export const createScriptedPrompts = (answers: ScriptedAnswer[] = []): ScriptedP
     errors,
     warnings,
     logs,
-    notes,
     prints,
     outros,
     spinnerMessages,

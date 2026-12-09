@@ -5,11 +5,11 @@ import { describe, it, expect, vi } from "vitest"
 import { readParserComplexityReport } from "./helpers/frontmatter-canvas-adversary.js"
 import {
   findBodyStartLine,
-  findWrittenBodyStartLine,
+  findJoinedBodyStartLine,
   joinNoteKeepingBlock,
   parseNote,
-  parseNoteForRewrite,
   parseNoteSkippingUnreadableBlock,
+  readPropertiesBlock,
   splitNoteKeepingBlock,
   splitPropertiesBlock,
   serializePropertiesBlock,
@@ -19,8 +19,9 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../frontmatter.js"
 
-/** Written as a code point so no invisible literal hides in the source. */
+/** Written as code points so no invisible literal hides in the source. */
 const BOM = String.fromCharCode(0xfeff)
+const NO_BREAK_SPACE = String.fromCharCode(0xa0)
 
 // Spied, not replaced, so one test can make the YAML parser fail in a way that
 // is not an unreadable block
@@ -297,111 +298,56 @@ describe("parseNote", () => {
   })
 })
 
-// ── parseNoteForRewrite ──────────────────────────────────────────
+// ── readPropertiesBlock ──────────────────────────────────────────
 
-describe("parseNoteForRewrite", () => {
+describe("readPropertiesBlock", () => {
+  /** Reads a note's block, which every case here has. */
+  const readNoteBlock = (note: string): ReturnType<typeof readPropertiesBlock> => {
+    const { blockText } = splitPropertiesBlock(note)
+
+    if (blockText === null) throw new Error("expected the note to have a properties block")
+    return readPropertiesBlock(blockText)
+  }
+
   it.each([
-    {
-      label: "a list block",
-      note: "---\n- a\n- b\n---\nbody\n",
-      kind: "not-key-value",
-      message: LIST_MESSAGE,
-    },
-    {
-      label: "a false block",
-      note: "---\nfalse\n---\nbody\n",
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
-    {
-      label: "a zero block",
-      note: "---\n0\n---\nbody\n",
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
-    {
-      label: 'a "" block',
-      note: '---\n""\n---\nbody\n',
-      kind: "not-key-value",
-      message: SINGLE_VALUE_MESSAGE,
-    },
+    { label: "a list block", note: "---\n- a\n- b\n---\nbody\n", message: LIST_MESSAGE },
+    { label: "a false block", note: "---\nfalse\n---\nbody\n", message: SINGLE_VALUE_MESSAGE },
+    { label: "a zero block", note: "---\n0\n---\nbody\n", message: SINGLE_VALUE_MESSAGE },
+    { label: 'a "" block', note: '---\n""\n---\nbody\n', message: SINGLE_VALUE_MESSAGE },
     {
       label: "a prose block between --- lines",
       note: "---\nJust a paragraph.\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
     {
-      label: "a custom tag",
-      note: "---\nstatus: !done\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !done, which rewriting the note would drop",
-    },
-    {
-      label: "the bare ! tag",
-      note: "---\na: ! 12\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !, which rewriting the note would drop",
-    },
-    {
-      label: "a !!str tag",
-      note: "---\nn: !!str 123\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!str, which rewriting the note would drop",
-    },
-    {
-      label: "a !!float tag",
-      note: "---\nr: !!float 1\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!float, which rewriting the note would drop",
-    },
-    {
-      label: "a !!timestamp tag",
-      note: "---\nq: !!timestamp 2024-01-01\n---\nbody\n",
-      kind: "explicit-tag",
-      message:
-        "properties block uses the YAML tag !!timestamp, which rewriting the note would drop",
-    },
-    {
-      label: "a !!map tag on a list",
-      note: "---\nm: !!map [one, two]\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !!map, which rewriting the note would drop",
-    },
-    {
-      label: "two tags, naming the first in the block",
-      note: "---\na: !one x\nb: !two y\n---\nbody\n",
-      kind: "explicit-tag",
-      message: "properties block uses the YAML tag !one, which rewriting the note would drop",
-    },
-    {
-      label: "a tagged list as a list, not a tag",
+      label: "a tagged list",
       note: "---\n!!seq\n- a\n- b\n---\nbody\n",
-      kind: "not-key-value",
       message: LIST_MESSAGE,
     },
     {
-      label: "a tagged single value as a single value, not a tag",
+      label: "a tagged single value",
       note: "---\n!!str hello\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
     {
-      label: "a tagged single value the parser reads as a Date as a single value, not a tag",
+      label: "a tagged single value the parser reads as a Date",
       note: "---\n!!timestamp 2024-01-01\n---\nbody\n",
-      kind: "not-key-value",
       message: SINGLE_VALUE_MESSAGE,
     },
-    {
-      label: "unreadable YAML",
-      note: "---\ntitle: [unclosed\n---\nbody\n",
+  ])("reads $label as not key-value", ({ note, message }) => {
+    const reading = readNoteBlock(note)
+
+    if (reading.status !== "not-key-value") throw new Error(`read as ${reading.status}`)
+    expect(describeRefusal(reading.error)).toEqual({ kind: "not-key-value", message })
+  })
+
+  it("reads YAML the parser cannot read as unreadable", () => {
+    const reading = readNoteBlock("---\ntitle: [unclosed\n---\nbody\n")
+
+    if (reading.status !== "unreadable") throw new Error(`read as ${reading.status}`)
+    expect(describeRefusal(reading.error)).toEqual({
       kind: "invalid-yaml",
       message: UNCLOSED_FLOW_MESSAGE,
-    },
-  ])("refuses $label", ({ note, kind, message }) => {
-    expect(describeRefusal(catchThrown(() => parseNoteForRewrite(note)))).toEqual({
-      kind,
-      message,
     })
   })
 
@@ -409,8 +355,8 @@ describe("parseNoteForRewrite", () => {
     { label: "a null block", note: "---\nnull\n---\nbody\n", data: {} },
     { label: "a ~ block", note: "---\n~\n---\nbody\n", data: {} },
     { label: "an empty block", note: "---\n---\nbody\n", data: {} },
+    { label: "an empty CRLF block", note: "---\r\n---\r\nbody\r\n", data: {} },
     { label: "a comment-only block", note: "---\n# a comment\n---\nbody\n", data: {} },
-    { label: "no block", note: "body\n", data: {} },
     {
       label: "a mapping of every implicit scalar type",
       note: "---\na: 1\nb: 2.5\nc: true\nd: null\ne: ~\nf: 2024-01-01\ng: text\nh: [x, y]\nj: {k: v}\n---\nbody\n",
@@ -426,15 +372,12 @@ describe("parseNoteForRewrite", () => {
         j: { k: "v" },
       },
     },
-  ])("accepts $label", ({ note, data }) => {
-    expect(parseNoteForRewrite(note)).toEqual({ data, content: "body\n" })
-  })
+    { label: "a tagged value", note: "---\nn: !!str 123\n---\nbody\n", data: { n: "123" } },
+  ])("reads $label as properties", ({ note, data }) => {
+    const reading = readNoteBlock(note)
 
-  it("accepts an empty CRLF block as no properties", () => {
-    expect(parseNoteForRewrite("---\r\n---\r\nbody\r\n")).toEqual({
-      data: {},
-      content: "body\r\n",
-    })
+    if (reading.status !== "properties") throw new Error(`read as ${reading.status}`)
+    expect(reading.data).toEqual(data)
   })
 })
 
@@ -589,30 +532,29 @@ describe("serializePropertiesBlock", () => {
     { label: "no properties", data: {}, block: "" },
     { label: "a null value as an empty property", data: { due: null }, block: "---\ndue:\n---\n" },
     {
+      label: "a value longer than 80 characters on one line",
+      data: { summary: `${"word ".repeat(20)}end` },
+      block: `---\nsummary: ${"word ".repeat(20)}end\n---\n`,
+    },
+    {
       label: "a value ending in blank lines, trimmed like gray-matter",
       data: { note: "line\n\n" },
       block: "---\nnote: |+\n  line\n---\n",
     },
+    // Without its no-break space the line would be `summary: Contents:`, which
+    // is not valid YAML
+    {
+      label: "a last value ending in a no-break space, which stays",
+      data: { summary: `Contents:${NO_BREAK_SPACE}` },
+      block: `---\nsummary: Contents:${NO_BREAK_SPACE}\n---\n`,
+    },
+    {
+      label: "a first name starting with a no-break space, which stays",
+      data: { [`${NO_BREAK_SPACE}title`]: "x" },
+      block: `---\n${NO_BREAK_SPACE}title: x\n---\n`,
+    },
   ])("serializes $label", ({ data, block }) => {
     expect(serializePropertiesBlock(data)).toBe(block)
-  })
-})
-
-// ── findWrittenBodyStartLine ─────────────────────────────────────
-
-describe("findWrittenBodyStartLine", () => {
-  it.each([
-    { label: "no properties", data: {}, bodyStartLine: 0 },
-    { label: "only undefined values", data: { title: undefined }, bodyStartLine: 0 },
-    { label: "one value", data: { a: 1 }, bodyStartLine: 3 },
-    { label: "a list", data: { tags: ["a", "b"] }, bodyStartLine: 5 },
-    { label: "nested values", data: { meta: { a: [1, { b: "c" }] } }, bodyStartLine: 6 },
-    { label: "a multi-line string", data: { text: "one\ntwo\nthree" }, bodyStartLine: 6 },
-    { label: "a value the serializer quotes", data: { title: "a: b" }, bodyStartLine: 3 },
-  ])("finds the written body's first line for $label", ({ data, bodyStartLine }) => {
-    expect(findWrittenBodyStartLine(data)).toBe(bodyStartLine)
-    // The count is the physical line stringifyNote writes the body on
-    expect(stringifyNote("sentinel\n", data).split("\n")[bodyStartLine]).toBe("sentinel")
   })
 })
 
@@ -714,6 +656,7 @@ describe("stringifyNote", () => {
 
   it.each([
     { label: "a valid block", body: "---\ntitle: ok\n---\nbody\n" },
+    { label: "a block with a tagged value", body: "---\na: !!str x\n---\nbody\n" },
     { label: "a CRLF block", body: "---\r\ntitle: ok\r\n---\r\nbody\r\n" },
     {
       label: "a CRLF block ending in a quoted value",
@@ -902,7 +845,7 @@ describe("splitNoteKeepingBlock", () => {
 
   it("leaves a loose closer's trailing text in the body, as every read splits it", () => {
     expect(splitNoteKeepingBlock("---\na: 1\n--- suffix\nbody")).toEqual({
-      textBeforeBody: "---\na: 1\n---",
+      textBeforeBody: "---\na: 1\n---\n",
       body: " suffix\nbody",
     })
   })
@@ -1028,7 +971,7 @@ describe("joinNoteKeepingBlock", () => {
   it("writes the same note as stringifyNote when the block is already in its serialized form", () => {
     const note = "---\ntitle: Plan\ntags:\n  - a\n  - b\n---\nbody\n"
     const { textBeforeBody, body } = splitNoteKeepingBlock(note)
-    const { data, content } = parseNoteForRewrite(note)
+    const { data, content } = parseNote(note)
 
     expect(joinNoteKeepingBlock({ textBeforeBody, body: `${body}more\n` })).toBe(
       stringifyNote(`${content}more\n`, data),
@@ -1053,6 +996,41 @@ describe("joinNoteKeepingBlock", () => {
         body: "---\ntitle: [unclosed\n---\n",
       }),
     ).toBe("---\na: 1\n---\n---\ntitle: [unclosed\n---\n")
+  })
+})
+
+// ── findJoinedBodyStartLine ──────────────────────────────────────
+
+describe("findJoinedBodyStartLine", () => {
+  it.each([
+    { label: "no block", note: "body\n", bodyStartLine: 0 },
+    { label: "an empty block", note: "---\n---\nbody\n", bodyStartLine: 2 },
+    {
+      label: "a commented block",
+      note: "---\n# note\ntags: [a, b]\n---\nbody\n",
+      bodyStartLine: 4,
+    },
+    {
+      label: "a block ending in blank lines",
+      note: "---\ntext: |+\n  A\n\n\n---\nbody\n",
+      bodyStartLine: 6,
+    },
+    { label: "a CRLF block", note: "---\r\na: 1\r\n---\r\nbody\r\n", bodyStartLine: 3 },
+    {
+      label: "a carriage return inside a block line",
+      note: "---\na: x\r\r\nb: 1\n---\nbody\n",
+      bodyStartLine: 4,
+    },
+    { label: "a ---- closer", note: "---\na: 1\n----\nbody\n", bodyStartLine: 3 },
+    { label: "a closer at the end of the note", note: "---\na: 1\n---", bodyStartLine: 3 },
+    { label: "a lone CR after the closer", note: "---\na: 1\n---\rbody\n", bodyStartLine: 3 },
+  ])("finds the joined body's first line below $label", ({ note, bodyStartLine }) => {
+    const { textBeforeBody } = splitNoteKeepingBlock(note)
+
+    expect(findJoinedBodyStartLine(textBeforeBody)).toBe(bodyStartLine)
+    // The count is the physical line joinNoteKeepingBlock writes the body on
+    const joined = joinNoteKeepingBlock({ textBeforeBody, body: "sentinel\n" })
+    expect(joined.split("\n")[bodyStartLine]).toBe("sentinel")
   })
 })
 
@@ -1093,7 +1071,6 @@ describe("linear duplicate-key checking", () => {
     const tolerant = parseNoteSkippingUnreadableBlock(note)
     return {
       strict: strictReading(parseNote),
-      rewrite: strictReading(parseNoteForRewrite),
       tolerant: {
         data: tolerant.data,
         content: tolerant.content,
@@ -1155,7 +1132,6 @@ describe("linear duplicate-key checking", () => {
       }
       expect(snapshot(`---\n${yaml}\n---\nbody`)).toEqual({
         strict: { error },
-        rewrite: { error },
         tolerant: { data: {}, content: "body", error },
       })
     },
@@ -1201,7 +1177,6 @@ describe("linear duplicate-key checking", () => {
     }
     expect(snapshot(note)).toEqual({
       strict: { error },
-      rewrite: { error },
       tolerant: { data: {}, content: "body", error },
     })
   })

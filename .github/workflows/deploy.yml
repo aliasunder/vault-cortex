@@ -91,6 +91,7 @@ jobs:
           ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: ${{ vars.ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED }}
           CUSTOM_DOMAIN: ${{ secrets.CUSTOM_DOMAIN }}
           CUSTOM_DOMAIN_CERT_ARN: ${{ secrets.CUSTOM_DOMAIN_CERT_ARN }}
+          CUSTOM_DOMAIN_TRUSTSTORE_URI: ${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}
           DISABLE_EXECUTE_API_ENDPOINT: ${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}
           PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
           # sst.config.ts refuses a bind that would leave the gateway calling
@@ -179,12 +180,14 @@ jobs:
 
       # The base stage's apt-get upgrade layer is content-addressed — it
       # caches indefinitely until the Dockerfile or base image changes.
-      # Passing today's date as APT_UPGRADE_DATE busts that layer so
-      # Debian security patches are always current in the released image.
-      - name: Cache-bust date for apt-get upgrade
+      # Passing the current time as APT_UPGRADE_DATE reruns the upgrade for
+      # every release. A date alone would let a release reuse the layer of an
+      # earlier build from the same day and miss a fix Debian published in
+      # between. Both targets get the same value, so they share one layer.
+      - name: Cache-bust time for apt-get upgrade
         if: ${{ !inputs.skip_build }}
-        id: date
-        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+        id: apt-upgrade
+        run: echo "time=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       # The built-in GITHUB_TOKEN pushes to the repo-linked GHCR package
       # (packages: write above) — no PAT to expire or rotate.
@@ -223,7 +226,7 @@ jobs:
             ${{ env.IMAGE }}:remote
             ${{ env.IMAGE_HUB != '' && format('{0}:v{1}-remote', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:remote', env.IMAGE_HUB) || '' }}
-          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          build-args: APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.time }}
           # The revision label records which commit this image was built from —
           # `docker inspect` on the instance proves what the moving :remote tag
           # currently runs, same verification test_deploy.yml enables for :test.
@@ -254,7 +257,7 @@ jobs:
             ${{ env.IMAGE_HUB != '' && format('{0}:v{1}', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:{1}', env.IMAGE_HUB, inputs.version) || '' }}
             ${{ env.IMAGE_HUB != '' && format('{0}:latest', env.IMAGE_HUB) || '' }}
-          build-args: APT_UPGRADE_DATE=${{ steps.date.outputs.date }}
+          build-args: APT_UPGRADE_DATE=${{ steps.apt-upgrade.outputs.time }}
           # Same commit-provenance label as the remote target above.
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}

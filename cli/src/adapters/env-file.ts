@@ -16,7 +16,7 @@ import {
 } from "node:fs"
 import { join, relative, sep } from "node:path"
 
-export type EnvWriteStatus = "created" | "unchanged" | "overwritten" | "kept"
+export type EnvWriteStatus = "created" | "overwritten" | "kept"
 
 /** .env holds the bearer token (and possibly a vault password), so only its owner may read it. */
 const ENV_FILE_MODE = 0o600
@@ -132,11 +132,6 @@ const writeOwnerOnly = (envFilePath: string, envContent: string): void => {
   }
 }
 
-/** Replaces an existing .env's text, leaving it readable by its owner only. */
-const replace = (envFilePath: string, envContent: string): void => {
-  writeOwnerOnly(envFilePath, envContent)
-}
-
 /**
  * Strips surrounding quotes from env values in the file. `docker run
  * --env-file` passes quotes literally (`VAULT_NAME="My Vault"` becomes
@@ -190,9 +185,9 @@ const createInstallFolder = (targetDir: string): void => {
 
 /**
  * Writes .env into targetDir (created if missing), readable by its owner
- * only. An existing .env is never overwritten silently: identical content is
- * skipped, and differing content defers to the resolveConflict callback
- * (interactive prompt, or a constant `false` in non-interactive mode).
+ * only. An existing .env is never overwritten silently: the resolveConflict
+ * callback decides (an interactive prompt, or a constant `false` in
+ * non-interactive mode), and a kept file is left as it was.
  */
 const write = async (
   params: { targetDir: string; envContent: string },
@@ -201,13 +196,11 @@ const write = async (
   const { targetDir, envContent } = params
   createInstallFolder(targetDir)
   const envFilePath = join(targetDir, ".env")
-  const existingContent = read(envFilePath)
 
-  if (existingContent === undefined) {
+  if (!existsSync(envFilePath)) {
     writeOwnerOnly(envFilePath, envContent)
     return "created"
   }
-  if (existingContent === envContent) return "unchanged"
   const overwrite = await resolveConflict()
 
   if (!overwrite) return "kept"
@@ -267,7 +260,7 @@ const trustedOwnerIds = (): ReadonlyArray<number> | undefined => {
 export const envFile = {
   folderOwnership,
   read,
-  replace,
+  replace: writeOwnerOnly,
   stripQuotedValues,
   trustedOwnerIds,
   write,
