@@ -63,7 +63,10 @@ export const parseBearer = (header: string | undefined): string | null => {
   return match?.[1]?.trim() || null
 }
 
-/** The value of an RFC 7239 element's `for` parameter, read by parameter name. */
+/**
+ * The value of an RFC 7239 element's `for` parameter. Only a parameter named
+ * `for` counts, never `for=` text inside another parameter's value.
+ */
 const forwardedForValue = (element: string): string | undefined => {
   for (const pair of element.split(";")) {
     const separatorIndex = pair.indexOf("=")
