@@ -392,19 +392,11 @@ const readListItemPrefix = (line: string): string => {
 
 const countQuoteMarkers = (line: string): number => readListItemPrefix(line).split(">").length - 1
 
-/** Matches a line whose text, after its indentation and quote markers, starts
- *  with a list marker: `-`, `*`, `+`, or a number followed by `.` or `)`. */
-const LIST_ITEM_LINE_RE = /^[\s>]*(?:[-*+]|\d+[.)])(?:[ \t]|$)/u
-
-/** Prefix for a new checklist item under a task: the prefix of the task's first
- *  child item, or the parent's prefix + 2 spaces. Carrying the prefix rather
- *  than a space count keeps a quoted card's children inside the blockquote.
- *  Lines that are not child items are passed over, because their indent would
- *  put the new item under another item:
- *  - wrapped text and comment lines;
- *  - a list item hidden in a comment;
- *  - a child in a quote of its own (`  > text`), which would put the new item
- *    in that quote. */
+/** Prefix for a new checklist item under a task: the first existing child's
+ *  prefix, or the parent's prefix + 2 spaces. Carrying the prefix rather than
+ *  a space count keeps a quoted card's children inside the blockquote. A child
+ *  in a quote of its own (`  > text`) is passed over, because its prefix would
+ *  put the new item in that quote, where it is not the task's child. */
 const subtaskIndentUnder = ({
   lines,
   parentLineIndex,
@@ -420,13 +412,9 @@ const subtaskIndentUnder = ({
 
   const blockEnd = findTaskBlockEnd(lines, parentLineIndex)
   const parentQuoteDepth = countQuoteMarkers(parentLine)
-  const lineKinds = findLineKinds(lines)
-  const firstChild = lines.slice(parentLineIndex + 1, blockEnd).find((blockLine, offset) => {
-    return (
-      lineKinds[parentLineIndex + 1 + offset] === "text" &&
-      LIST_ITEM_LINE_RE.test(blockLine) &&
-      countQuoteMarkers(blockLine) === parentQuoteDepth
-    )
+  // A blank line can sit between the parent and its first child.
+  const firstChild = lines.slice(parentLineIndex + 1, blockEnd).find((blockLine) => {
+    return blockLine.trim() !== "" && countQuoteMarkers(blockLine) === parentQuoteDepth
   })
 
   return firstChild ? readListItemPrefix(firstChild) : `${readListItemPrefix(parentLine)}  `

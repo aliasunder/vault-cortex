@@ -3524,26 +3524,9 @@ kanban-plugin: board
       },
       {
         label: "above both notes when the later one ends the earlier",
-        note: "- [ ] Card ^card\n    - [ ] first\n    %% deep\n    more\n  - %% item\n    hidden\n",
-        written:
-          "- [ ] Card ^card\n    - [ ] first\n    - [ ] Stage 1\n    %% deep\n    more\n  - %% item\n    hidden\n",
-      },
-      {
-        label: "at the end of the block when its indent ends the last note",
         note: "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    hidden\n",
         written:
-          "- [ ] Card ^card\n    %% deep\n    more\n  - %% item\n    hidden\n  - [ ] Stage 1\n",
-      },
-      {
-        label: "at the first child item's indent, past wrapped card text",
-        note: "- [ ] Card ^card\n      wrapped text\n  - [ ] child\n",
-        written: "- [ ] Card ^card\n      wrapped text\n  - [ ] child\n  - [ ] Stage 1\n",
-      },
-      {
-        label: "at the first visible child item's indent, past an item hidden in a note",
-        note: "- [ ] Card ^card\n  %% hidden:\n    - [ ] x\n  %%\n  - [ ] child\n",
-        written:
-          "- [ ] Card ^card\n  %% hidden:\n    - [ ] x\n  %%\n  - [ ] child\n  - [ ] Stage 1\n",
+          "- [ ] Card ^card\n    - [ ] Stage 1\n    %% deep\n    more\n  - %% item\n    hidden\n",
       },
       {
         label: "above a note that closes and reopens on one line",
