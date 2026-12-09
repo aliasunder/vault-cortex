@@ -343,13 +343,15 @@ it.each([
       return true
     })
     onTestFinished(() => stdoutSpy.mockRestore())
-    const harness = await setupHarness({ config: loadConfig({ TRUST_FORWARDED_HOPS: "1" }) })
+    // A Forwarded for= value must be an address, so a long client IP can
+    // only come from X-Forwarded-For through a trusted proxy.
+    const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
     const response = await fetch(harness.url(), {
       method,
       headers: {
         ...baseHeaders,
         "mcp-session-id": "s".repeat(1_000),
-        forwarded: `for=${"x".repeat(1_000)}`,
+        "x-forwarded-for": "x".repeat(1_000),
       },
       ...(method === "POST" ? { body: JSON.stringify(initializeBody) } : {}),
     })
