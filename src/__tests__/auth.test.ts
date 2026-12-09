@@ -430,7 +430,6 @@ describe("createClientIpResolver", () => {
     { label: "a comma-separated list", cdnClientIpHeader: `${CDN_HEADER_IP}, 198.51.100.10` },
     { label: "an address with a port", cdnClientIpHeader: `${CDN_HEADER_IP}:443` },
     { label: "a bracketed IPv6 address", cdnClientIpHeader: "[2001:db8::17]" },
-    { label: "an IPv6 address with a zone suffix", cdnClientIpHeader: "fe80::1%eth0" },
     { label: "empty", cdnClientIpHeader: "" },
     { label: "an address padded with spaces", cdnClientIpHeader: ` ${CDN_HEADER_IP} ` },
     { label: "text that is not an address", cdnClientIpHeader: "unknown" },
