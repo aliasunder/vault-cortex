@@ -29,7 +29,7 @@ export const runLabel = (runId: string): string => `${RUN_LABEL_KEY}=${runId}`
  *  worker, and the global setup imports this module too. */
 const currentRunId = (): string => inject("remoteBootRunId")
 
-const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
+export const runLabelArgs = (): string[] => ["--label", runLabel(currentRunId())]
 
 const runLabelFilterArgs = (): string[] => ["--filter", `label=${runLabel(currentRunId())}`]
 
@@ -45,9 +45,9 @@ const DOCKER_OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
  *  symlink) keeps the override explicit about which file it replaces. */
 export const OB_CLI_PATH_IN_IMAGE = "/opt/obsidian-headless/node_modules/obsidian-headless/cli.js"
 
-const OB_STUB_PATH = resolve(import.meta.dirname, "fixtures/ob")
-
 export const FIXTURES_PATH = resolve(import.meta.dirname, "fixtures")
+
+const OB_STUB_PATH = resolve(FIXTURES_PATH, "ob")
 
 /** Run fixtures/sync-engine-oracle.ts inside the image against the image's
  *  own obsidian-headless CLI, and return what it prints: one JSON line per
@@ -73,7 +73,7 @@ export const runSyncEngineOracle = async (image: string): Promise<string> => {
 /** Port the MCP server listens on inside the container (Dockerfile `PORT`). */
 const CONTAINER_PORT = 8000
 
-type CommandResult = {
+export type CommandResult = {
   code: number
   stdout: string
   stderr: string

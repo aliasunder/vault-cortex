@@ -14,18 +14,19 @@
  *  downloads the vault, a change made while nothing runs, and the starts after
  *  it. */
 
-import { describe, expect, inject, it, onTestFinished } from "vitest"
-import {
-  STORAGE_LAYOUTS,
-  createFirstSyncDevice,
-  syncScriptLines,
+import { describe, expect, inject, it, vi } from "vitest"
+import { createFirstSyncDevice, syncScriptLines } from "./helpers/first-sync-device.js"
+import type {
+  FirstSyncDevice,
+  ServerFiles,
+  StorageLayout,
+  SyncMode,
 } from "./helpers/first-sync-device.js"
-import type { FirstSyncDevice, ServerFiles, SyncMode } from "./helpers/first-sync-device.js"
 
 const IMAGE = inject("remoteImage")
 
-/** A failing first sync runs the engine three times. */
-const DEVICE_TEST_TIMEOUT_MS = 120_000
+// A failing first sync runs the engine three times.
+vi.setConfig({ testTimeout: 120_000 })
 
 const SERVER_FILES: ServerFiles = {
   "Notes/": "",
@@ -59,30 +60,29 @@ const COMPLETE_LINE = "[obsidian-sync] First sync complete."
 /** Creates a device whose first start has downloaded the whole vault. */
 const createSyncedDevice = async (options: {
   syncMode: SyncMode
-  layout: keyof typeof STORAGE_LAYOUTS
+  layout: StorageLayout
 }): Promise<FirstSyncDevice> => {
   const device = await createFirstSyncDevice({
     image: IMAGE,
     serverFiles: SERVER_FILES,
     ...options,
   })
-  onTestFinished(() => device.cleanup())
 
   const firstStart = await device.start()
 
   // Every scenario needs the files on disk and recorded before it removes any.
-  expect(firstStart.exitCode).toBe(0)
+  expect(firstStart.code).toBe(0)
   expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
   return device
 }
 
-const layouts = [
+const LAYOUT_CASES: ReadonlyArray<{ layout: StorageLayout }> = [
   { layout: "three volumes" },
   { layout: "a single volume" },
-] as const satisfies ReadonlyArray<{ layout: keyof typeof STORAGE_LAYOUTS }>
+]
 
 describe("first sync with the image's Sync engine — two-way sync", () => {
-  it.each(layouts)(
+  it.each(LAYOUT_CASES)(
     "downloads files lost from $layout again and deletes nothing remotely",
     async ({ layout }) => {
       const device = await createSyncedDevice({ syncMode: "bidirectional", layout })
@@ -92,7 +92,7 @@ describe("first sync with the image's Sync engine — two-way sync", () => {
 
       expect(await device.readPushes()).toEqual([])
       expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(start.exitCode).toBe(0)
+      expect(start.code).toBe(0)
       expect(syncScriptLines(start.stderr)).toEqual([
         "[obsidian-sync] WARNING: 3 synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.",
         "[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.",
@@ -103,31 +103,26 @@ describe("first sync with the image's Sync engine — two-way sync", () => {
         COMPLETE_LINE,
       ])
     },
-    DEVICE_TEST_TIMEOUT_MS,
   )
 
-  it(
-    "queues nothing on a start after the lost files came back",
-    async () => {
-      const device = await createSyncedDevice({
-        syncMode: "bidirectional",
-        layout: "three volumes",
-      })
-      await device.removeFromVault(LOST_PATHS)
-      await device.start()
+  it("queues nothing on a start after the lost files came back", async () => {
+    const device = await createSyncedDevice({
+      syncMode: "bidirectional",
+      layout: "three volumes",
+    })
+    await device.removeFromVault(LOST_PATHS)
+    await device.start()
 
-      const nextStart = await device.start()
+    const nextStart = await device.start()
 
-      expect(await device.readPushes()).toEqual([])
-      expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(nextStart.exitCode).toBe(0)
-      expect(syncScriptLines(nextStart.stderr)).toEqual([])
-      expect(syncScriptLines(nextStart.stdout)).toEqual([FIRST_ATTEMPT_LINE, COMPLETE_LINE])
-    },
-    DEVICE_TEST_TIMEOUT_MS,
-  )
+    expect(await device.readPushes()).toEqual([])
+    expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
+    expect(nextStart.code).toBe(0)
+    expect(syncScriptLines(nextStart.stderr)).toEqual([])
+    expect(syncScriptLines(nextStart.stdout)).toEqual([FIRST_ATTEMPT_LINE, COMPLETE_LINE])
+  })
 
-  it.each(layouts)(
+  it.each(LAYOUT_CASES)(
     "refuses to start while files lost from $layout can't download, and restores them once they can",
     async ({ layout }) => {
       const device = await createSyncedDevice({ syncMode: "bidirectional", layout })
@@ -137,12 +132,14 @@ describe("first sync with the image's Sync engine — two-way sync", () => {
       const failingStart = await device.start()
 
       expect(await device.readPushes()).toEqual([])
-      expect(failingStart.exitCode).toBe(1)
+      expect(failingStart.code).toBe(1)
       expect(syncScriptLines(failingStart.stderr)).toEqual([
         "[obsidian-sync] WARNING: 3 synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.",
         "[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.",
         "[obsidian-sync] First sync failed — retrying in 10s...",
         "[obsidian-sync] First sync failed — retrying in 10s...",
+        // The folder came back without a download, so its two notes, the CSV and
+        // the settings file are left.
         "[obsidian-sync] ERROR: First sync failed with 4 file(s) still waiting to download.",
         "[obsidian-sync] Refusing to start two-way sync: it could delete those files from Obsidian Sync and your other devices.",
         "[obsidian-sync] The count may include files excluded by SYNC_FILE_TYPES, SYNC_EXCLUDED_FOLDERS, or SYNC_CONFIGS — those are dropped from the queue during a successful sync.",
@@ -155,85 +152,71 @@ describe("first sync with the image's Sync engine — two-way sync", () => {
 
       expect(await device.readPushes()).toEqual([])
       expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(nextStart.exitCode).toBe(0)
+      expect(nextStart.code).toBe(0)
     },
-    DEVICE_TEST_TIMEOUT_MS,
   )
 
-  it(
-    "downloads a file the filter kept out once the filter allows it, and deletes nothing remotely",
-    async () => {
-      const device = await createFirstSyncDevice({
-        image: IMAGE,
-        syncMode: "bidirectional",
-        layout: "three volumes",
-        serverFiles: SERVER_FILES,
-      })
-      onTestFinished(() => device.cleanup())
-      await device.start({ fileTypes: "image,audio,video,unsupported" })
-      const { "scan.pdf": _filteredOut, ...filteredVaultFiles } = ALL_VAULT_FILES
-      expect(await device.readVault()).toEqual(filteredVaultFiles)
+  it("downloads a file the filter kept out once the filter allows it, and deletes nothing remotely", async () => {
+    const device = await createFirstSyncDevice({
+      image: IMAGE,
+      syncMode: "bidirectional",
+      layout: "three volumes",
+      serverFiles: SERVER_FILES,
+    })
+    await device.start({ fileTypes: "image,audio,video,unsupported" })
+    const { "scan.pdf": _filteredOut, ...filteredVaultFiles } = ALL_VAULT_FILES
+    expect(await device.readVault()).toEqual(filteredVaultFiles)
 
-      const start = await device.start()
+    const start = await device.start()
 
-      expect(await device.readPushes()).toEqual([])
-      expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(start.exitCode).toBe(0)
-      expect(syncScriptLines(start.stderr)).toEqual([])
-    },
-    DEVICE_TEST_TIMEOUT_MS,
-  )
+    expect(await device.readPushes()).toEqual([])
+    expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
+    expect(start.code).toBe(0)
+    expect(syncScriptLines(start.stderr)).toEqual([])
+  })
 })
 
 describe("first sync with the image's Sync engine — modes that never upload", () => {
-  it(
-    "restores lost files on the same start in mirror-remote",
-    async () => {
-      const device = await createSyncedDevice({
-        syncMode: "mirror-remote",
-        layout: "three volumes",
-      })
-      await device.removeFromVault(LOST_PATHS)
+  it("restores lost files on the same start in mirror-remote", async () => {
+    const device = await createSyncedDevice({
+      syncMode: "mirror-remote",
+      layout: "three volumes",
+    })
+    await device.removeFromVault(LOST_PATHS)
 
-      const start = await device.start()
+    const start = await device.start()
 
-      expect(await device.readPushes()).toEqual([])
-      expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(start.exitCode).toBe(0)
-      expect(syncScriptLines(start.stderr)).toEqual([])
-    },
-    DEVICE_TEST_TIMEOUT_MS,
-  )
+    expect(await device.readPushes()).toEqual([])
+    expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
+    expect(start.code).toBe(0)
+    expect(syncScriptLines(start.stderr)).toEqual([])
+  })
 
-  it(
-    "restores lost files one start later in pull-only",
-    async () => {
-      const device = await createSyncedDevice({ syncMode: "pull-only", layout: "three volumes" })
-      await device.removeFromVault(LOST_PATHS)
+  it("restores lost files one start later in pull-only", async () => {
+    const device = await createSyncedDevice({ syncMode: "pull-only", layout: "three volumes" })
+    await device.removeFromVault(LOST_PATHS)
 
-      const firstStart = await device.start()
+    const firstStart = await device.start()
 
-      const {
-        "Projects/Plan.md": _lostPlan,
-        "Projects/Café.md": _lostCafe,
-        ...firstStartFiles
-      } = ALL_VAULT_FILES
-      expect(await device.readVault()).toEqual(firstStartFiles)
-      expect(firstStart.exitCode).toBe(0)
-      expect(syncScriptLines(firstStart.stderr)).toEqual([])
+    const {
+      "Projects/Plan.md": _lostPlan,
+      "Projects/Café.md": _lostCafe,
+      ...firstStartFiles
+    } = ALL_VAULT_FILES
+    expect(await device.readVault()).toEqual(firstStartFiles)
+    expect(firstStart.code).toBe(0)
+    expect(syncScriptLines(firstStart.stderr)).toEqual([])
 
-      const secondStart = await device.start()
+    const secondStart = await device.start()
 
-      expect(await device.readPushes()).toEqual([])
-      expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(secondStart.exitCode).toBe(0)
-    },
-    DEVICE_TEST_TIMEOUT_MS,
-  )
+    expect(await device.readPushes()).toEqual([])
+    expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
+    expect(secondStart.code).toBe(0)
+  })
 })
 
 describe("first sync with the image's Sync engine — pull-only edits", () => {
-  it.each(layouts)(
+  it.each(LAYOUT_CASES)(
     "keeps a synced file edited on this device across a start ($layout)",
     async ({ layout }) => {
       const device = await createSyncedDevice({ syncMode: "pull-only", layout })
@@ -243,7 +226,7 @@ describe("first sync with the image's Sync engine — pull-only edits", () => {
 
       expect(await device.readVault()).toEqual({ ...ALL_VAULT_FILES, "data.csv": "edited here" })
       expect(await device.readPushes()).toEqual([])
-      expect(start.exitCode).toBe(0)
+      expect(start.code).toBe(0)
       // The setup step had queued the synced version, so the edit was at risk.
       expect(syncScriptLines(start.stdout)).toEqual([
         "[obsidian-sync] Skipped 1 queued download(s) of the version this device last synced (pull-only).",
@@ -251,7 +234,6 @@ describe("first sync with the image's Sync engine — pull-only edits", () => {
         COMPLETE_LINE,
       ])
     },
-    DEVICE_TEST_TIMEOUT_MS,
   )
 })
 
@@ -270,7 +252,7 @@ describe("first sync with the image's Sync engine — the whole vault is gone", 
 
       expect(await device.readPushes()).toEqual([])
       expect(await device.readVault()).toEqual({})
-      expect(stoppedStart.exitCode).toBe(1)
+      expect(stoppedStart.code).toBe(1)
       expect(syncScriptLines(stoppedStart.stderr).at(0)).toBe(
         "[obsidian-sync] ERROR: The vault is empty but this device has previously synced.",
       )
@@ -280,8 +262,7 @@ describe("first sync with the image's Sync engine — the whole vault is gone", 
 
       expect(await device.readPushes()).toEqual([])
       expect(await device.readVault()).toEqual(ALL_VAULT_FILES)
-      expect(freshStart.exitCode).toBe(0)
+      expect(freshStart.code).toBe(0)
     },
-    DEVICE_TEST_TIMEOUT_MS,
   )
 })

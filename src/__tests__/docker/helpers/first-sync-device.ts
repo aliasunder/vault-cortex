@@ -4,18 +4,23 @@
  *  test starts the script itself, once per simulated container start. */
 
 import { createHash } from "node:crypto"
-import { inject } from "vitest"
+import { onTestFinished } from "vitest"
 import {
   FIXTURES_PATH,
   OB_CLI_PATH_IN_IMAGE,
   docker,
   dockerOrThrow,
   outputLines,
-  runLabel,
+  runLabelArgs,
 } from "../docker-harness.js"
+import type { CommandResult } from "../docker-harness.js"
+import type { ServerState } from "../fixtures/ob-with-engine.js"
 
 const FIRST_SYNC_SCRIPT_PATH = "/etc/s6-overlay/scripts/init-first-sync"
-const SERVER_FILE = "/obsidian-server/server.json"
+const SERVER_FOLDER = "/obsidian-server"
+const SERVER_FILE = `${SERVER_FOLDER}/server.json`
+
+const SERVER_FILE_TIME_MS = 1_700_000_000_000
 
 const VAULT_ID = "first-sync-test-vault"
 
@@ -25,15 +30,28 @@ const VAULT_ID = "first-sync-test-vault"
 const COMMANDS_FOLDER = "/test-commands"
 
 const INSTALL_COMMANDS_SCRIPT = `
-  mkdir -p ${COMMANDS_FOLDER} /obsidian-server
-  printf '#!/bin/sh\\nif [ "$1" = sync-config ]; then exec node ${OB_CLI_PATH_IN_IMAGE} "$@"; fi\\nexec node --no-warnings /fixtures/ob-with-engine.ts "$@"\\n' > ${COMMANDS_FOLDER}/ob
-  printf '#!/bin/sh\\nexit 0\\n' > ${COMMANDS_FOLDER}/sleep
+  mkdir -p ${COMMANDS_FOLDER} ${SERVER_FOLDER}
+
+  cat > ${COMMANDS_FOLDER}/ob <<'OB'
+#!/bin/sh
+if [ "$1" = sync-config ]; then
+  exec node ${OB_CLI_PATH_IN_IMAGE} "$@"
+fi
+exec node --no-warnings /fixtures/ob-with-engine.ts "$@"
+OB
+
+  cat > ${COMMANDS_FOLDER}/sleep <<'SLEEP'
+#!/bin/sh
+exit 0
+SLEEP
+
   chmod +x ${COMMANDS_FOLDER}/ob ${COMMANDS_FOLDER}/sleep
 `
 
 /** Does what init-setup-vault does before init-first-sync on every start:
  *  - `ob sync-setup` writes the Sync settings with the default filter and mode.
- *    It needs Obsidian's server, so this writes the same file itself.
+ *    It needs Obsidian's server, so this writes those settings itself, without
+ *    the vault name, encryption and device fields.
  *  - The real `ob sync-config` then applies the filter. That queues every server
  *    file the default filter keeps out, downloaded or not.
  *  Takes the default settings, the file types and the sync mode as arguments. */
@@ -56,7 +74,7 @@ export type SyncMode = "bidirectional" | "pull-only" | "mirror-remote"
 /** Where the vault and the Sync client's setup live in each storage layout.
  *  Only the single-volume layout sets XDG_CONFIG_HOME, as init-derive-env does;
  *  the other uses the Sync client's default under HOME. */
-export const STORAGE_LAYOUTS = {
+const STORAGE_LAYOUTS = {
   "three volumes": {
     vaultPath: "/vault",
     configDir: "/home/obsidian/.config",
@@ -69,15 +87,15 @@ export const STORAGE_LAYOUTS = {
   },
 } as const
 
+export type StorageLayout = keyof typeof STORAGE_LAYOUTS
+
 /** The files on the Obsidian server, by path. A path ending in "/" is a folder. */
 export type ServerFiles = Record<string, string>
-
-type StartResult = { exitCode: number; stdout: string; stderr: string }
 
 export type FirstSyncDevice = {
   /** Runs the Sync setup step and init-first-sync, as a container start does
    *  before any service. */
-  start: (options?: { fileTypes?: string }) => Promise<StartResult>
+  start: (options?: { fileTypes?: string }) => Promise<CommandResult>
   /** Writes a file in the vault while nothing runs, as the Sync user. */
   writeToVault: (path: string, text: string) => Promise<void>
   /** Removes files and folders from the vault while nothing runs. */
@@ -89,17 +107,14 @@ export type FirstSyncDevice = {
   /** What the device pushed to the server since it was created, in order. */
   readPushes: () => Promise<string[]>
   setDownloadsFail: (downloadsFail: boolean) => Promise<void>
-  cleanup: () => Promise<void>
 }
 
-type ServerVersion = { uid: number; path: string; deleted: boolean }
-
-const isServerState = (value: unknown): value is { history: ServerVersion[] } => {
+const isServerState = (value: unknown): value is ServerState => {
   return typeof value === "object" && value !== null && "history" in value
 }
 
 /** A server history that adds each file once. */
-const createServerState = (files: ServerFiles): string => {
+const createServerState = (files: ServerFiles): ServerState => {
   const history = Object.entries(files).map(([listedPath, contents], index) => {
     const folder = listedPath.endsWith("/")
     return {
@@ -107,14 +122,14 @@ const createServerState = (files: ServerFiles): string => {
       path: folder ? listedPath.slice(0, -1) : listedPath,
       folder,
       deleted: false,
-      ctime: folder ? 0 : 1_700_000_000_000,
-      mtime: folder ? 0 : 1_700_000_000_000,
+      ctime: folder ? 0 : SERVER_FILE_TIME_MS,
+      mtime: folder ? 0 : SERVER_FILE_TIME_MS,
       hash: folder ? "" : createHash("sha256").update(contents).digest("hex"),
       size: contents.length,
       contents,
     }
   })
-  return JSON.stringify({ history, downloadsFail: false })
+  return { history, downloadsFail: false }
 }
 
 /** Prints the vault's files and their text as JSON. Takes the vault folder as
@@ -140,20 +155,19 @@ export const createFirstSyncDevice = async ({
 }: {
   image: string
   syncMode: SyncMode
-  layout: keyof typeof STORAGE_LAYOUTS
+  layout: StorageLayout
   serverFiles: ServerFiles
 }): Promise<FirstSyncDevice> => {
   const { vaultPath, configDir, configEnv } = STORAGE_LAYOUTS[layout]
 
   // The container has no network, so a sync that tried to reach Obsidian would
   // fail instead of passing by accident.
-  const containerId = await dockerOrThrow([
+  const runOutput = await dockerOrThrow([
     "run",
     "-d",
     "--pull=never",
     "--network=none",
-    "--label",
-    runLabel(inject("remoteBootRunId")),
+    ...runLabelArgs(),
     "-v",
     `${FIXTURES_PATH}:/fixtures:ro`,
     "--entrypoint",
@@ -161,17 +175,20 @@ export const createFirstSyncDevice = async ({
     image,
     "infinity",
   ])
-  const name = containerId.trim()
+  const containerId = runOutput.trim()
+  onTestFinished(async () => {
+    await dockerOrThrow(["rm", "-f", "-v", containerId])
+  })
 
   const execShell = async (script: string, args: string[] = []): Promise<string> => {
-    return dockerOrThrow(["exec", name, "sh", "-euc", script, "sh", ...args])
+    return dockerOrThrow(["exec", containerId, "sh", "-euc", script, "sh", ...args])
   }
 
-  const writeServerState = async (serverState: string): Promise<void> => {
-    await execShell(`printf '%s' "$1" > "$2"`, [serverState, SERVER_FILE])
+  const writeServerState = async (serverState: ServerState): Promise<void> => {
+    await execShell(`printf '%s' "$1" > "$2"`, [JSON.stringify(serverState), SERVER_FILE])
   }
 
-  const readServerState = async (): Promise<{ history: ServerVersion[] }> => {
+  const readServerState = async (): Promise<ServerState> => {
     const serverState: unknown = JSON.parse(await execShell(`cat "$1"`, [SERVER_FILE]))
 
     if (!isServerState(serverState)) throw new Error("the server file holds no history")
@@ -183,31 +200,31 @@ export const createFirstSyncDevice = async ({
   await execShell(`mkdir -p "$@" && chown -R obsidian:obsidian "$@"`, [
     vaultPath,
     configDir,
-    "/obsidian-server",
+    SERVER_FOLDER,
   ])
 
+  const env = {
+    PATH: `${COMMANDS_FOLDER}:/command:/usr/local/bin:/usr/bin:/bin`,
+    HOME: "/home/obsidian",
+    ...configEnv,
+    VAULT_PATH: vaultPath,
+    OB_CLI_PATH: OB_CLI_PATH_IN_IMAGE,
+    OB_SERVER_FILE: SERVER_FILE,
+    OB_SETTINGS_FILE: `${configDir}/obsidian-headless/sync/${VAULT_ID}/config.json`,
+  }
+  const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
+  const defaultSettings = JSON.stringify({
+    vaultId: VAULT_ID,
+    vaultPath,
+    host: "sync.invalid",
+    conflictStrategy: "merge",
+  })
+
   const start: FirstSyncDevice["start"] = async ({ fileTypes = ALL_FILE_TYPES } = {}) => {
-    const env = {
-      PATH: `${COMMANDS_FOLDER}:/command:/usr/local/bin:/usr/bin:/bin`,
-      HOME: "/home/obsidian",
-      ...configEnv,
-      VAULT_PATH: vaultPath,
-      MEMORY_ENABLED: "false",
-      OB_CLI_PATH: OB_CLI_PATH_IN_IMAGE,
-      OB_SERVER_FILE: SERVER_FILE,
-      OB_SETTINGS_FILE: `${configDir}/obsidian-headless/sync/${VAULT_ID}/config.json`,
-    }
-    const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
-    const defaultSettings = JSON.stringify({
-      vaultId: VAULT_ID,
-      vaultPath,
-      host: "sync.invalid",
-      conflictStrategy: "merge",
-    })
     await dockerOrThrow([
       "exec",
       ...envArgs,
-      name,
+      containerId,
       "s6-setuidgid",
       "obsidian",
       "sh",
@@ -218,8 +235,7 @@ export const createFirstSyncDevice = async ({
       fileTypes,
       syncMode,
     ])
-    const result = await docker(["exec", ...envArgs, name, "sh", FIRST_SYNC_SCRIPT_PATH])
-    return { exitCode: result.code, stdout: result.stdout, stderr: result.stderr }
+    return docker(["exec", ...envArgs, containerId, "sh", FIRST_SYNC_SCRIPT_PATH])
   }
 
   return {
@@ -238,7 +254,14 @@ export const createFirstSyncDevice = async ({
       await execShell(`rm -r -- "$1/obsidian-headless"`, [configDir])
     },
     readVault: async () => {
-      const output = await dockerOrThrow(["exec", name, "node", "-e", READ_VAULT_SCRIPT, vaultPath])
+      const output = await dockerOrThrow([
+        "exec",
+        containerId,
+        "node",
+        "-e",
+        READ_VAULT_SCRIPT,
+        vaultPath,
+      ])
       return JSON.parse(output)
     },
     readPushes: async () => {
@@ -248,10 +271,7 @@ export const createFirstSyncDevice = async ({
     },
     setDownloadsFail: async (downloadsFail) => {
       const serverState = await readServerState()
-      await writeServerState(JSON.stringify({ ...serverState, downloadsFail }))
-    },
-    cleanup: async () => {
-      await dockerOrThrow(["rm", "-f", "-v", name])
+      await writeServerState({ ...serverState, downloadsFail })
     },
   }
 }

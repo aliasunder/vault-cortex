@@ -27,16 +27,13 @@ type ServerVersion = {
   contents: string
 }
 
-type ServerState = {
+export type ServerState = {
   history: ServerVersion[]
   /** True while the server answers no download. */
   downloadsFail: boolean
 }
 
 type ServerConnection = {
-  perFileMax: number
-  lastNetworkRequestTs: number
-  disconnect: () => void
   pull: (uid: number) => Promise<Uint8Array | null>
   push: (
     path: string,
@@ -85,14 +82,7 @@ const runSync = async (): Promise<void> => {
     encryption: {},
   })
 
-  const isNewestVersion = (version: ServerVersion): boolean => {
-    return server.history.findLast((newer) => newer.path === version.path) === version
-  }
-
   const connection: ServerConnection = {
-    perFileMax: 1_000_000,
-    lastNetworkRequestTs: 0,
-    disconnect: () => {},
     pull: async (uid) => {
       const version = server.history.find((candidate) => candidate.uid === uid)
       return server.downloadsFail || !version ? null : new TextEncoder().encode(version.contents)
@@ -123,12 +113,8 @@ const runSync = async (): Promise<void> => {
     if (connected) return connection
 
     connected = true
-    // The server sends every version newer than the one the device names. A new
-    // device gets only the newest version of each file, because the engine
-    // ignores deletions on its first sync and would bring deleted files back.
-    const missedVersions = server.history.filter((version) => {
-      return version.uid > engine.version && (!engine.initial || isNewestVersion(version))
-    })
+    // The server sends every version newer than the one the device names.
+    const missedVersions = server.history.filter((version) => version.uid > engine.version)
 
     for (const version of missedVersions) engine.handlePush(version)
     engine.ready = true
