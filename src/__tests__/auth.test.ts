@@ -402,7 +402,7 @@ describe("createClientIpResolver Forwarded header fallback with the CDN header s
     // Only spaces and tabs surround a parameter name, so a no-break space
     // makes a different name.
     it("falls back to req.ip when the only for-like name starts with a no-break space", () => {
-      const request = requestWith({ forwarded: "proto=https; for=6.6.6.6" }, "10.0.0.1")
+      const request = requestWith({ forwarded: "proto=https;\u00A0for=6.6.6.6" }, "10.0.0.1")
       expect(resolveWithHops(request, TRUSTED_ONE_HOP)).toBe("10.0.0.1")
     })
 
