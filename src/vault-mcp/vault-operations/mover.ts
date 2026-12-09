@@ -1548,6 +1548,9 @@ const moveNoteOrFile = async (
 
         // ── Preflight: read every file and compute its rewrite, mutating nothing. ──
 
+        /** Rewrites the moved note's own links for its new path. A letter-case
+         *  rename runs it again on the text it reads after its wait, so an
+         *  edit made during the wait is kept. */
         const rewriteMovedNote = (rawContent: string): ReturnType<typeof rewriteNoteContent> => {
           return rewriteNoteContent(
             rawContent,

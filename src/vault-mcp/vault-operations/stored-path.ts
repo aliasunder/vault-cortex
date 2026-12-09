@@ -177,6 +177,9 @@ export const findNewNameCollision = async (params: {
 
   const existingFolderNames = names.slice(0, existingNameCount)
   const foldedNewName = foldPathAsMacDisk(newName)
+  /** Whether a name in the folder is another spelling of the new name: equal to
+   *  it once letter case is folded, but neither the new name itself nor the
+   *  ignored one. */
   const collidesWithNewName = (listedName: string): boolean => {
     // newName itself can appear after the walk. The caller's own check for an
     // existing file answers that.

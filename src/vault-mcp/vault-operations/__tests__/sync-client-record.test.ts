@@ -5,6 +5,8 @@ import { join } from "node:path"
 import { openSyncClientRecord } from "../sync-client-record.js"
 import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
 
+/** Opens the record and closes it when the test ends, even after a failed
+ *  assertion. */
 const openForTest = (stateDbPath: string) => {
   const record = openSyncClientRecord(stateDbPath)
   onTestFinished(() => record.close())

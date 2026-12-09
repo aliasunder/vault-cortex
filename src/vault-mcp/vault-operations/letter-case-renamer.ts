@@ -79,6 +79,9 @@ class SpellingTakenError extends Error {
  *  parked. */
 type SyncObservation = { record: SyncClientRecord; oldNameWasListed: boolean }
 
+/** Opens the Sync client's list and reads whether it holds the old name. Throws
+ *  when the container's startup gave no path, and closes the list when that
+ *  first read fails. */
 const openSyncObservation = (params: {
   stateDbPath: string | undefined
   oldPath: string
@@ -153,6 +156,9 @@ const moveIntoParkingFolder = async (
   return relative(params.vaultPath, parkedFullPath)
 }
 
+/** Takes the old name away by parking the entry, and returns its vault-relative
+ *  path in PARKING_FOLDER. Any failure is a "move aborted" error, because the
+ *  entry is then still under its old name. */
 const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<string> => {
   const { oldPath, newPath } = params
   try {
@@ -210,6 +216,9 @@ const waitForOldNameToLeave = async (
   return false
 }
 
+/** Throws SpellingTakenError when the folder's listing holds the name in any
+ *  letter case. It reads the listing rather than looking the name up, because a
+ *  Docker Desktop mount keeps opening a spelling looked up before. */
 const assertNoSpellingListed = async (fullPath: string): Promise<void> => {
   const foldedName = foldPathAsMacDisk(basename(fullPath))
   const listedNames = await readdir(dirname(fullPath))
@@ -296,6 +305,8 @@ const cleanUpParkingFolder = async (
 /** `parkedPath` is the entry's vault-relative path in PARKING_FOLDER. */
 type ParkedEntry = { rename: LetterCaseRename; parkedPath: string }
 
+/** Gives the parked entry `targetPath`, the new spelling or the old one, then
+ *  removes what parking left. */
 const unparkEntry = async (
   params: ParkedEntry & { targetPath: string },
   logger: Logger,
@@ -347,6 +358,8 @@ const buildStaysParkedError = (params: ParkedEntry & { error: unknown }): Error 
   )
 }
 
+/** Gives the parked entry its old name again. When that fails too, the entry
+ *  stays parked, and the "move incomplete" error says where to find it. */
 const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {
@@ -362,6 +375,9 @@ const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<v
   }
 }
 
+/** Gives the parked entry its new name. When that fails, the entry goes back to
+ *  its old name and the error is "move aborted"; when the put-back fails as
+ *  well, its "move incomplete" error is thrown instead. */
 const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise<void> => {
   const { oldPath, newPath, kind } = parkedEntry.rename
   try {

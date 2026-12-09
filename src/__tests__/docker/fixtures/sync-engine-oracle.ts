@@ -688,11 +688,16 @@ const runRenameScenario = async (params: {
   return { label: params.label, pushes: pushes.slice(pushesBeforeRename), files }
 }
 
+/** Runs the letter-case scenario twice and prints one JSON line per run: first
+ *  with the server's own rename, loaded from the image's built mover at
+ *  `moverPath`, then with the control that creates the new name first. */
 const runRenameScenarios = async (params: {
   cliPath: string
   moverPath: string
 }): Promise<void> => {
   const { mover }: MoverModule = await import(params.moverPath)
+  /** The server's letter-case rename, as `vault_move_note` calls it on the
+   *  `:remote` image. */
   const renameWithMover = async (vault: {
     vaultPath: string
     stateDbPath: string
@@ -713,8 +718,8 @@ const runRenameScenarios = async (params: {
       silentLogger,
     )
   }
-  // This order makes a synced device lose the note. It runs as a control, so
-  // the test fails if the scenario cannot tell the two orders apart.
+  /** The order that makes a synced device lose the note. It runs as a control,
+   *  so the test fails if the scenario cannot tell the two orders apart. */
   const createNewNameFirst = async ({ vaultPath }: { vaultPath: string }): Promise<void> => {
     linkSync(join(vaultPath, "Notes/Spec.md"), join(vaultPath, "Notes/spec.md"))
     unlinkSync(join(vaultPath, "Notes/Spec.md"))

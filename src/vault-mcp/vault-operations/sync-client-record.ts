@@ -34,6 +34,9 @@ export const openSyncClientRecord = (stateDbPath: string): SyncClientRecord => {
     fileMustExist: true,
     timeout: BUSY_TIMEOUT_MS,
   })
+  /** Prepares the one query this module runs. Preparing fails when the file
+   *  has no `local_files` table, and the file is then closed, so a refused
+   *  open leaves no handle behind. */
   const prepareListedFileQuery = (): Database.Statement => {
     try {
       return db.prepare("SELECT 1 FROM local_files WHERE path = ?")
