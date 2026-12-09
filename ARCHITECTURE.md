@@ -1418,9 +1418,8 @@ Docker hardening, and durability seatbelts above.
     folder.
   - **A case-only rename takes the old name away first.** The note or file waits
     in a folder in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
-    name back when Sync does not. Sync skips that folder, and emptying `.trash/`
-    never reaches it. Other moves are refused meanwhile, because they would miss
-    the links in a waiting note.
+    name back when Sync does not. Sync skips that folder. Other moves are refused
+    meanwhile, because they would miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
     - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
       takes longer to notice can still delete the note or file on every device;

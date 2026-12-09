@@ -53,8 +53,7 @@ type LetterCaseRename = {
 
 /** The folder at the vault's root where an entry waits, one new folder per
  *  rename. Obsidian Sync skips a root folder whose name starts with a dot, and
- *  only this module writes here, so emptying `.trash/` or its retention sweep
- *  never reaches a waiting entry. */
+ *  nothing but this module writes to or empties this one. */
 const PARKING_FOLDER = ".vault-cortex-tmp"
 
 /** The pause when no list can show that the old name has left. Obsidian checks a
