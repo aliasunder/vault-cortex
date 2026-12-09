@@ -48,9 +48,10 @@ export const createOAuthRoutes = ({
     windowMs: 60 * 1000,
     max: 5,
     // The key is the client IP from resolveClientIp:
-    // - With the Forwarded header trusted (TRUST_FORWARDED_HOPS above 0), it
-    //   is the resolved visitor. The library default (req.ip) would put every
-    //   client in one bucket, the gateway's egress address.
+    // - With a header from a CDN or proxy trusted (TRUST_CDN_CLIENT_IP_HEADER,
+    //   or TRUST_FORWARDED_HOPS above 0), it is the resolved visitor. The
+    //   library default (req.ip) would put every client in one bucket, the
+    //   gateway's egress address.
     // - Otherwise it is req.ip, set by the server's trust-proxy hop count.
     // - ipKeyGenerator keys an IPv6 address by its /56, as the library
     //   default does. One host often holds a /64 and could otherwise rotate

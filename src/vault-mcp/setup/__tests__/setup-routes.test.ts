@@ -149,6 +149,7 @@ const startHarness = async ({
       hostingPlatform,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: forwardedHeaderTrusted ? 1 : 0,
+        trustCdnClientIpHeader: false,
       }),
       onSetupComplete,
       logger: recordingLogger(logs),

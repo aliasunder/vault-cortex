@@ -139,6 +139,12 @@ export type VaultConfig = Readonly<{
    *
    *  Set via TRUST_FORWARDED_HOPS. */
   trustForwardedHops: number
+  /** When true, a `CDN-Client-IP` header holding exactly one IP address is
+   *  the client IP used for rate limiting and request logs; any other value
+   *  falls back to the Forwarded header and then the socket peer. Any client
+   *  can send this header, so it is only safe when a CDN that overwrites it
+   *  is the only way to reach the server. Set via TRUST_CDN_CLIENT_IP_HEADER. */
+  trustCdnClientIpHeader: boolean
   memoryDir: string
   /** Sets the daily notes folder, taking precedence over
    *  .obsidian/daily-notes.json.
@@ -318,6 +324,15 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     )
   }
 
+  // Default false (header ignored), as with TRUST_FORWARDED_HOPS. Without a
+  // CDN that overwrites the header on every request, its value is whatever
+  // the client sent.
+  const trustCdnClientIpHeader = envVar
+    .from(env)
+    .get("TRUST_CDN_CLIENT_IP_HEADER")
+    .default("false")
+    .asBool()
+
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
 
   return Object.freeze({
@@ -327,6 +342,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     disabledTools,
     trustProxyHops,
     trustForwardedHops,
+    trustCdnClientIpHeader,
     memoryDir,
     dailyNotesFolder,
     dailyNotesFormat,

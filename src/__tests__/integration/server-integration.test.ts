@@ -2081,6 +2081,60 @@ describe("TRUST_FORWARDED_HOPS=2", () => {
   })
 })
 
+// ── TRUST_CDN_CLIENT_IP_HEADER=true ────────────────────────────
+
+// A CDN that overwrites CDN-Client-IP names the visitor directly; the header
+// outranks the Forwarded header, which this server also trusts.
+describe("TRUST_CDN_CLIENT_IP_HEADER=true", () => {
+  // One server for the block: each boot takes seconds.
+  let cleanup: (() => Promise<void>) | undefined
+  let port: number
+
+  beforeAll(async () => {
+    port = await freePort()
+    const server = await startServer(port, {
+      TRUST_CDN_CLIENT_IP_HEADER: "true",
+      TRUST_FORWARDED_HOPS: "1",
+    })
+    cleanup = server.cleanup
+  }, 30_000)
+
+  afterAll(async () => {
+    if (cleanup) await cleanup()
+  })
+
+  // Every request carries the same Forwarded claim, so only the
+  // CDN-Client-IP header can tell two clients apart.
+  const register = (cdnClientIp: string) => {
+    return fetch(`http://127.0.0.1:${port}/register`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        forwarded: "for=172.69.0.1",
+        "cdn-client-ip": cdnClientIp,
+      },
+      body: JSON.stringify({
+        client_name: "integration-test",
+        redirect_uris: ["http://127.0.0.1/callback"],
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      }),
+    })
+  }
+
+  it("buckets the /register rate limit by the CDN-Client-IP header", async () => {
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const response = await register("198.51.100.1")
+      expect(response.status).toBe(201)
+    }
+    const sixthSameClient = await register("198.51.100.1")
+    expect(sixthSameClient.status).toBe(429)
+    const firstOtherClient = await register("198.51.100.2")
+    expect(firstOtherClient.status).toBe(201)
+  })
+})
+
 // ── READONLY_MODE (20 tools, 2 prompts) ───────────────────────
 
 describe("READONLY_MODE=true", () => {

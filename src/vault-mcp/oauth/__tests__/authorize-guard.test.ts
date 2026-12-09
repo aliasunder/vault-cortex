@@ -15,7 +15,10 @@ const startGuardedAuthorize = async (
   app.use(
     "/authorize",
     createAuthorizeGuard({
-      resolveClientIp: createClientIpResolver({ trustForwardedHops: 0 }),
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
       logger,
     }),
     (_req: express.Request, res: express.Response) => {

@@ -178,6 +178,7 @@ export const startServer = async (): Promise<void> => {
     windowsBindMount: config.windowsBindMount,
     trustProxyHops: config.trustProxyHops,
     trustForwardedHops: config.trustForwardedHops,
+    trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
   })
 
@@ -272,6 +273,7 @@ export const startServer = async (): Promise<void> => {
 
     const resolveClientIp = createClientIpResolver({
       trustForwardedHops: config.trustForwardedHops,
+      trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     })
 
     app.get("/healthz", (_req: Request, res: Response) => {

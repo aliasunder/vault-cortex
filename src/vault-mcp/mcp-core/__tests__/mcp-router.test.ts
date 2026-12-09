@@ -204,7 +204,10 @@ const setupHarness = async (
       search,
       provider,
       config,
-      resolveClientIp: createClientIpResolver({ trustForwardedHops: config.trustForwardedHops }),
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: config.trustForwardedHops,
+        trustCdnClientIpHeader: config.trustCdnClientIpHeader,
+      }),
       serverUrl: new URL("http://localhost:8000"),
       failedAuthLimiterEnabled: opts.failedAuthLimiterEnabled ?? false,
     }),

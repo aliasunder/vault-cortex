@@ -2,11 +2,13 @@ import { execFileSync } from "node:child_process"
 import { describe, it, expect } from "vitest"
 import {
   canonicalResourceUri,
+  createClientIpResolver,
   extractClientIp,
   mcpResourceUrl,
   safeEqual,
   parseBearer,
   tokenBindingForServer,
+  type ClientIpResolver,
 } from "../auth.js"
 
 /** A quadratic scan of a run this long takes minutes; a linear one takes
@@ -319,6 +321,98 @@ describe("extractClientIp", () => {
     it("takes the first for= element of a chain shorter than the hop count", () => {
       const request = requestWith({ forwarded: "for=70.41.3.18" }, "10.0.0.1")
       expect(extractClientIp(request, TRUSTED_TWO_HOPS)).toBe("70.41.3.18")
+    })
+  })
+})
+
+describe("createClientIpResolver", () => {
+  // Three distinct addresses, so each result names the source that won.
+  const CDN_HEADER_IP = "198.51.100.9"
+  const FORWARDED_IP = "203.0.113.7"
+  const SOCKET_PEER_IP = "10.0.0.1"
+
+  const requestWithCdnHeader = (
+    cdnClientIpHeader: string | string[] | undefined,
+  ): Parameters<ClientIpResolver>[0] => ({
+    headers: {
+      forwarded: `for=${FORWARDED_IP}`,
+      ...(cdnClientIpHeader === undefined ? {} : { "cdn-client-ip": cdnClientIpHeader }),
+    },
+    ip: SOCKET_PEER_IP,
+  })
+
+  // Every shape a CDN that overwrites the header never writes.
+  const UNTRUSTED_HEADER_CASES = [
+    { label: "missing", cdnClientIpHeader: undefined },
+    { label: "sent on two lines", cdnClientIpHeader: [CDN_HEADER_IP, "198.51.100.10"] },
+    { label: "a comma-separated list", cdnClientIpHeader: `${CDN_HEADER_IP}, 198.51.100.10` },
+    { label: "an address with a port", cdnClientIpHeader: `${CDN_HEADER_IP}:443` },
+    { label: "a bracketed IPv6 address", cdnClientIpHeader: "[2001:db8::17]" },
+    { label: "empty", cdnClientIpHeader: "" },
+    { label: "an address padded with spaces", cdnClientIpHeader: ` ${CDN_HEADER_IP} ` },
+    { label: "text that is not an address", cdnClientIpHeader: "unknown" },
+  ]
+
+  describe("when the CDN-Client-IP header is trusted", () => {
+    it("returns the header's address ahead of the Forwarded header and req.ip", () => {
+      const resolveClientIp = createClientIpResolver({
+        trustForwardedHops: 1,
+        trustCdnClientIpHeader: true,
+      })
+
+      expect(resolveClientIp(requestWithCdnHeader(CDN_HEADER_IP))).toBe(CDN_HEADER_IP)
+    })
+
+    it.each([
+      { label: "an IPv6 address", address: "2001:db8::17" },
+      { label: "an IPv4-mapped IPv6 address", address: "::ffff:203.0.113.99" },
+    ])("returns $label unchanged", ({ address }) => {
+      const resolveClientIp = createClientIpResolver({
+        trustForwardedHops: 1,
+        trustCdnClientIpHeader: true,
+      })
+
+      expect(resolveClientIp(requestWithCdnHeader(address))).toBe(address)
+    })
+
+    it.each(UNTRUSTED_HEADER_CASES)(
+      "falls back to the Forwarded header when the header is $label",
+      ({ cdnClientIpHeader }) => {
+        const resolveClientIp = createClientIpResolver({
+          trustForwardedHops: 1,
+          trustCdnClientIpHeader: true,
+        })
+
+        expect(resolveClientIp(requestWithCdnHeader(cdnClientIpHeader))).toBe(FORWARDED_IP)
+      },
+    )
+
+    it.each(UNTRUSTED_HEADER_CASES)(
+      "falls back to req.ip when the header is $label and Forwarded is not trusted",
+      ({ cdnClientIpHeader }) => {
+        const resolveClientIp = createClientIpResolver({
+          trustForwardedHops: 0,
+          trustCdnClientIpHeader: true,
+        })
+
+        expect(resolveClientIp(requestWithCdnHeader(cdnClientIpHeader))).toBe(SOCKET_PEER_IP)
+      },
+    )
+  })
+
+  // Without a CDN that overwrites the header, any client can choose its
+  // value, so it must never become the rate-limit identity.
+  describe("when the CDN-Client-IP header is not trusted (default)", () => {
+    it.each([
+      { label: "the Forwarded header", trustForwardedHops: 1, expectedIp: FORWARDED_IP },
+      { label: "req.ip", trustForwardedHops: 0, expectedIp: SOCKET_PEER_IP },
+    ])("ignores a valid header and returns $label", ({ trustForwardedHops, expectedIp }) => {
+      const resolveClientIp = createClientIpResolver({
+        trustForwardedHops,
+        trustCdnClientIpHeader: false,
+      })
+
+      expect(resolveClientIp(requestWithCdnHeader(CDN_HEADER_IP))).toBe(expectedIp)
     })
   })
 })

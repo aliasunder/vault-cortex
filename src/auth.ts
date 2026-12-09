@@ -1,6 +1,7 @@
 /** Shared bearer-token auth utilities — used by both the Lambda authorizer and Express middleware. */
 
 import { timingSafeEqual } from "node:crypto"
+import { isIP } from "node:net"
 import type { Request } from "express"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 
@@ -165,15 +166,43 @@ export const extractClientIp = (
   return req.ip ?? "unknown"
 }
 
+/**
+ * The `CDN-Client-IP` header's value when it is exactly one IP address. A
+ * CDN that overwrites the header writes a bare address, so any other shape
+ * did not come from it, and none of it is trusted:
+ *
+ * - several header lines, or a comma-separated list
+ * - a port suffix, brackets or surrounding spaces
+ * - an empty value or text that is not an address
+ */
+const cdnClientIp = (headers: Request["headers"]): string | undefined => {
+  const headerValue = headers["cdn-client-ip"]
+
+  if (typeof headerValue !== "string") return undefined
+  // isIP returns 4 or 6 for an address and 0 for anything else.
+  if (isIP(headerValue) === 0) return undefined
+  return headerValue
+}
+
 /** The client IP of one request, for logging and rate limiting. */
 export type ClientIpResolver = (req: Pick<Request, "headers" | "ip">) => string
 
-/** Builds the deployment's one client-IP rule from its settings, so every
- *  route, limiter and log line resolves a request the same way. */
+/**
+ * Builds the deployment's one client-IP rule from its settings, so every
+ * route, limiter and log line resolves a request the same way.
+ *
+ * `trustCdnClientIpHeader` reads the client IP from a `CDN-Client-IP` header
+ * holding one address, before the Forwarded header and the socket peer. Any
+ * client can send this header, so it is only safe when a CDN that overwrites
+ * it is the only way to reach the server.
+ */
 export const createClientIpResolver = ({
   trustForwardedHops,
+  trustCdnClientIpHeader,
 }: {
   trustForwardedHops: number
+  trustCdnClientIpHeader: boolean
 }): ClientIpResolver => {
-  return (req) => extractClientIp(req, trustForwardedHops)
+  if (!trustCdnClientIpHeader) return (req) => extractClientIp(req, trustForwardedHops)
+  return (req) => cdnClientIp(req.headers) ?? extractClientIp(req, trustForwardedHops)
 }

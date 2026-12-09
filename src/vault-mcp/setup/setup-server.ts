@@ -72,6 +72,7 @@ const startSetupServer = (): void => {
 
   const resolveClientIp = createClientIpResolver({
     trustForwardedHops: config.trustForwardedHops,
+    trustCdnClientIpHeader: config.trustCdnClientIpHeader,
   })
 
   // Healthy on purpose: the platform's health check must pass for the
