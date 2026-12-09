@@ -987,8 +987,9 @@ proxy-trust config:
   of the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded`
   header trusted proxies wrote. The proxy that writes the header appends its
   own peer as the **last** element, so a client can prepend elements but
-  never displace the proxy's; `0` ignores the header. Behind API Gateway,
-  `Forwarded` is the only carrier of the client IP: the gateway writes that
+  never displace the proxy's; `0` ignores the header. Behind API Gateway
+  without a client-certificate requirement, `Forwarded` is the only carrier
+  of the client IP: the gateway writes that
   header, folds a client-supplied `X-Forwarded-For` into it as leading
   elements, and sends no `X-Forwarded-For` of its own.
 - `TRUST_PROXY_HOPS` (default `0`) sets Express `trust proxy` — how many
@@ -998,10 +999,12 @@ proxy-trust config:
   request header the client IP whenever it holds exactly one IP address; any
   other value falls through to the two settings above. A gateway that
   requires the CDN's client certificate (`CUSTOM_DOMAIN_TRUSTSTORE_URI`)
-  writes a `Forwarded` header with no visitor in it, so the CDN writes the
-  visitor into this header instead, replacing any copy a client sent. The SST
-  deploy removes the header from every gateway request while that certificate
-  is not required.
+  writes a `Forwarded` header with no `for=` element, and the tunnel's
+  Cloudflare hop rewrites `X-Forwarded-For` and `CF-Connecting-IP` with the
+  gateway's address, so the CDN writes the visitor into its own header,
+  replacing any copy a client sent. While that certificate is not required,
+  a `remove:header` parameter mapping on every gateway integration
+  (`scripts/gateway-domain.ts`) removes the header.
 - None of these settings prevents forged client IPs unless every request
   arrives through the proxies or CDN they trust, so direct access to the
   server must be blocked first. Which values each topology takes — an open port, a tunnel
