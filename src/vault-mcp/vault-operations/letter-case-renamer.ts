@@ -10,30 +10,24 @@
  *    spellings reports success and changes nothing.
  *
  *  So the old name leaves first, and the new one appears once Sync has noticed:
- *    1. Park the entry in the vault's .trash/ folder, which nothing syncs.
+ *    1. Park the entry in a new folder of its own inside .vault-cortex-tmp/.
  *    2. Wait until the old name has left the Sync client's list.
  *    3. Place the entry at the new spelling, or back at the old one when the
  *       wait or the placing fails.
- *  A server killed between steps 1 and 3 leaves the entry in .trash/.
+ *  A server killed between steps 1 and 3 leaves the entry in .vault-cortex-tmp/.
  *
  *  After step 1 the folder's listing is the only evidence of what is there. A
  *  Docker Desktop mount keeps opening the parked entry under a spelling that was
  *  looked up before, long after the listing has dropped it. A hard link or an
  *  exclusive create at that spelling still works there. */
-import { link, lstat, mkdir, readdir, unlink } from "node:fs/promises"
+import { link, lstat, mkdir, mkdtemp, readdir, rename, rmdir, unlink } from "node:fs/promises"
 import { basename, dirname, join, posix, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
-import {
-  moveToTrash,
-  pruneEmptyParents,
-  renameToReservedName,
-  trashDomainLockKey,
-} from "./vault-filesystem.js"
+import { renameToReservedName } from "./vault-filesystem.js"
 import { openSyncClientRecord } from "./sync-client-record.js"
 import type { SyncClientRecord } from "./sync-client-record.js"
 import { foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { describeError } from "../../utils/describe-error.js"
-import { withFileLock } from "../../utils/file-write-lock.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
 
@@ -54,11 +48,13 @@ type LetterCaseRename = {
   kind: "note" | "file"
   hardLinksSupported: boolean
   syncClient: SyncClient
-  /** Drops the search index's row for a file that was at the parked path before,
-   *  as a delete does. The retention sweep (trash-sweeper.ts) would otherwise
-   *  take the parked entry for that file and could delete it. */
-  clearStaleTrashEntry: (trashRelativePath: string) => void
 }
+
+/** The folder at the vault's root where an entry waits, one new folder per
+ *  rename. Obsidian Sync skips a root folder whose name starts with a dot, and
+ *  only this module writes here, so emptying `.trash/` or its retention sweep
+ *  never reaches a waiting entry. */
+const PARKING_FOLDER = ".vault-cortex-tmp"
 
 /** The pause when no list can show that the old name has left. Obsidian checks a
  *  removed file again after 100 ms, so this allows a busy app 50 times that. */
@@ -124,18 +120,43 @@ const openSyncObservationOrNull = (
   }
 }
 
-const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<string> => {
-  const { vaultPath, oldPath, newPath } = params
+/** Removes a folder in PARKING_FOLDER that no longer holds the entry. A folder
+ *  left behind is empty and hidden, so a failure is only logged. */
+const removeParkingFolder = async (parkingFolder: string, logger: Logger): Promise<void> => {
   try {
-    return await moveToTrash(
-      {
-        vaultPath,
-        relativePath: oldPath,
-        fullPath: join(vaultPath, oldPath),
-        clearStaleTrashEntry: params.clearStaleTrashEntry,
-      },
-      logger,
-    )
+    await rmdir(parkingFolder)
+  } catch (error) {
+    logger.warn(`could not remove a letter-case rename's folder in ${PARKING_FOLDER}/`, {
+      path: parkingFolder,
+      error: describeError(error),
+    })
+  }
+}
+
+/** Moves the entry into a new folder of its own in PARKING_FOLDER and returns
+ *  its vault-relative path there. The folder's random name means nothing else
+ *  can be at that path. */
+const moveIntoParkingFolder = async (
+  params: { vaultPath: string; oldPath: string },
+  logger: Logger,
+): Promise<string> => {
+  const parkingRoot = join(params.vaultPath, PARKING_FOLDER)
+  await mkdir(parkingRoot, { recursive: true })
+  const parkingFolder = await mkdtemp(join(parkingRoot, "rename-"))
+  const parkedFullPath = join(parkingFolder, basename(params.oldPath))
+  try {
+    await rename(join(params.vaultPath, params.oldPath), parkedFullPath)
+  } catch (error) {
+    await removeParkingFolder(parkingFolder, logger)
+    throw error
+  }
+  return relative(params.vaultPath, parkedFullPath)
+}
+
+const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<string> => {
+  const { oldPath, newPath } = params
+  try {
+    return await moveIntoParkingFolder({ vaultPath: params.vaultPath, oldPath }, logger)
   } catch (error) {
     logger.error(`${params.kind} move aborted: could not take the old name away`, {
       from: oldPath,
@@ -143,7 +164,7 @@ const parkEntry = async (params: LetterCaseRename, logger: Logger): Promise<stri
       error: describeError(error),
     })
     throw new Error(
-      `move aborted: could not rename to "${newPath}", because the ${params.kind} could not be moved through .trash/. Nothing was written.`,
+      `move aborted: could not rename to "${newPath}", because the ${params.kind} could not be moved into ${PARKING_FOLDER}/ first. Nothing was written.`,
       { cause: error },
     )
   }
@@ -242,41 +263,37 @@ const giveParkedEntryName = async (
 
   // Another call can prune the folder while the entry is parked. The folder's
   // own name is not checked for a second spelling, because a refusal here would
-  // leave the entry in .trash/.
+  // leave the entry in PARKING_FOLDER.
   await mkdir(dirname(targetFullPath), { recursive: true })
   await assertNoSpellingListed(targetFullPath)
   return linkOrRenameParkedEntry(params, logger)
 }
 
-/** Removes what parking left in .trash/. The entry already has its name, so a
- *  failure is logged and never undoes the rename. */
-const cleanUpTrash = async (
+/** Removes the parked name when a hard link kept it, then the folder parking
+ *  made for it. The entry already has its name, so a failure is logged and
+ *  never undoes the rename. PARKING_FOLDER itself stays, because removing it
+ *  could race another rename that is creating its folder there. */
+const cleanUpParkingFolder = async (
   params: { vaultPath: string; parkedPath: string; parkedNameRemains: boolean },
   logger: Logger,
 ): Promise<void> => {
-  const trashRoot = join(params.vaultPath, ".trash")
   const parkedFullPath = join(params.vaultPath, params.parkedPath)
-  try {
-    // Deletes and the retention sweep take this lock too, so neither has its
-    // .trash/ folder pruned while it works there
-    await withFileLock(trashDomainLockKey(params.vaultPath), async () => {
-      if (params.parkedNameRemains) await unlink(parkedFullPath)
 
-      // Walks up from the parked name and stops at .trash/, which stays
-      await pruneEmptyParents(
-        { vaultPath: trashRoot, path: relative(trashRoot, parkedFullPath) },
-        logger,
-      )
-    })
-  } catch (error) {
-    logger.warn("could not clean up .trash/ after a letter-case rename", {
-      path: params.parkedPath,
-      error: describeError(error),
-    })
+  if (params.parkedNameRemains) {
+    try {
+      await unlink(parkedFullPath)
+    } catch (error) {
+      logger.warn(`could not remove the parked name in ${PARKING_FOLDER}/`, {
+        path: params.parkedPath,
+        error: describeError(error),
+      })
+      return
+    }
   }
+  await removeParkingFolder(dirname(parkedFullPath), logger)
 }
 
-/** `parkedPath` is the entry's vault-relative path in .trash/. */
+/** `parkedPath` is the entry's vault-relative path in PARKING_FOLDER. */
 type ParkedEntry = { rename: LetterCaseRename; parkedPath: string }
 
 const unparkEntry = async (
@@ -293,11 +310,11 @@ const unparkEntry = async (
     },
     logger,
   )
-  await cleanUpTrash({ vaultPath, parkedPath, parkedNameRemains }, logger)
+  await cleanUpParkingFolder({ vaultPath, parkedPath, parkedNameRemains }, logger)
 }
 
-/** Where to find an entry that stays parked. No tool opens .trash/, and no
- *  device shows the `:remote` image's, so that message leads with what the
+/** Where to find an entry that stays parked. No tool opens PARKING_FOLDER, and
+ *  no device shows the `:remote` image's, so that message leads with what the
  *  vault's owner can reach. */
 const parkedEntryRemedy = ({ rename, parkedPath }: ParkedEntry): string => {
   const { oldPath, kind, syncClient } = rename
@@ -335,7 +352,7 @@ const putEntryBack = async (parkedEntry: ParkedEntry, logger: Logger): Promise<v
   try {
     await unparkEntry({ ...parkedEntry, targetPath: oldPath }, logger)
   } catch (error) {
-    logger.error(`${kind} move incomplete: the ${kind} stays in .trash/`, {
+    logger.error(`${kind} move incomplete: the ${kind} stays in ${PARKING_FOLDER}/`, {
       from: oldPath,
       to: newPath,
       parkedPath: parkedEntry.parkedPath,
@@ -368,7 +385,7 @@ const placeAtNewName = async (parkedEntry: ParkedEntry, logger: Logger): Promise
 
 /** Throws the move's own errors. Each one says where the entry is:
  *  - "move aborted": at its old name, unchanged;
- *  - "move incomplete": parked in .trash/. */
+ *  - "move incomplete": parked in PARKING_FOLDER. */
 const renameLetterCase = async (params: LetterCaseRename, logger: Logger): Promise<void> => {
   const { oldPath, kind } = params
   const observation = openSyncObservationOrNull(params, logger)

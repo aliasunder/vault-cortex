@@ -5,8 +5,9 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { onTestFinished, vi } from "vitest"
 
 /** Makes every wait return at once, until the test ends. `duringWait` runs in
- *  place of each one, while the entry is parked in .trash/, so a test can read
- *  the vault at that moment or write to it as another program would. */
+ *  place of each one, while the entry is parked in .vault-cortex-tmp/, so a
+ *  test can read the vault at that moment or write to it as another program
+ *  would. */
 export const stubRenameWait = (duringWait: () => Promise<void> = async () => {}): void => {
   vi.mocked(sleep).mockImplementation(async (_delayMs, value) => {
     await duringWait()

@@ -1,5 +1,5 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
-import { mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync } from "node:fs"
 import {
   link,
   lstat,
@@ -18,8 +18,6 @@ import { join, relative } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { letterCaseRenamer } from "../letter-case-renamer.js"
 import type { SyncClient } from "../letter-case-renamer.js"
-import { trashDomainLockKey } from "../vault-filesystem.js"
-import { withFileLock } from "../../../utils/file-write-lock.js"
 import { logger } from "../../../logger.js"
 import { stubRenameWait } from "./helpers/stub-rename-wait.js"
 import { createSyncClientDb } from "../../../__tests__/helpers/sync-client-db.js"
@@ -30,8 +28,32 @@ vi.mock("node:fs/promises", { spy: true })
 vi.mock("node:timers/promises", { spy: true })
 
 const actualFs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-const actualTimers =
-  await vi.importActual<typeof import("node:timers/promises")>("node:timers/promises")
+
+/** A rename's own folder in .vault-cortex-tmp/: "rename-" and a random suffix. */
+const PARKING_FOLDER_PATTERN = /\.vault-cortex-tmp\/rename-[^/"]+\//g
+
+/** Replaces the random name of a rename's folder in .vault-cortex-tmp/ with
+ *  "<rename>", so a test can state a parked path in full. A parked entry
+ *  anywhere else stays unmasked and fails the comparison. */
+const maskParkingFolder = (text: string): string => {
+  return text.replaceAll(PARKING_FOLDER_PATTERN, ".vault-cortex-tmp/<rename>/")
+}
+
+/** The message a rename failed with, its parking folder masked. */
+const readFailureMessage = async (rename: Promise<void>): Promise<string> => {
+  try {
+    await rename
+  } catch (error) {
+    if (error instanceof Error) return maskParkingFolder(error.message)
+    throw error
+  }
+  throw new Error("the rename succeeded")
+}
+
+/** Whether a full path is where a rename parks "Notes/Spec.md". */
+const isParkedSpecPath = (fullPath: string): boolean => {
+  return maskParkingFolder(fullPath).endsWith("/.vault-cortex-tmp/<rename>/Spec.md")
+}
 
 /** A temp vault holding "Notes/Spec.md", and a rename of it to "Notes/spec.md".
  *  The vault is removed when the test ends. */
@@ -40,7 +62,6 @@ const setupVault = async () => {
   onTestFinished(() => rm(vault, { recursive: true, force: true }))
   await mkdir(join(vault, "Notes"))
   await writeFile(join(vault, "Notes/Spec.md"), "spec text\n", "utf8")
-  const clearStaleTrashEntry = vi.fn<(trashRelativePath: string) => void>()
 
   const renameSpec = (
     params: { syncClient?: SyncClient; hardLinksSupported?: boolean } = {},
@@ -53,13 +74,13 @@ const setupVault = async () => {
         kind: "note",
         hardLinksSupported: params.hardLinksSupported ?? true,
         syncClient: params.syncClient ?? { kind: "unknown" },
-        clearStaleTrashEntry,
       },
       logger,
     )
   }
 
-  /** Every file in the vault with its text, by its stored name. */
+  /** Every file in the vault with its text, by its stored name with the parking
+   *  folder masked. */
   const readVaultFiles = async (): Promise<Record<string, string>> => {
     const entries = await readdir(vault, { recursive: true, withFileTypes: true })
     const filePaths = entries
@@ -67,13 +88,26 @@ const setupVault = async () => {
       .map((entry) => join(entry.parentPath, entry.name))
     const textsByPath = await Promise.all(
       filePaths.map(async (filePath) => {
-        return [relative(vault, filePath), await readFile(filePath, "utf8")] as const
+        const storedName = maskParkingFolder(relative(vault, filePath))
+        return [storedName, await readFile(filePath, "utf8")] as const
       }),
     )
     return Object.fromEntries(textsByPath)
   }
 
-  return { vault, renameSpec, readVaultFiles, clearStaleTrashEntry }
+  /** The full path a rename parked "Notes/Spec.md" at, or null before it has. */
+  const findParkedSpecPath = async (): Promise<string | null> => {
+    const parkingRoot = join(vault, ".vault-cortex-tmp")
+    const [parkingFolder] = existsSync(parkingRoot) ? await actualFs.readdir(parkingRoot) : []
+    return parkingFolder ? join(parkingRoot, parkingFolder, "Spec.md") : null
+  }
+
+  /** The folders .vault-cortex-tmp/ still holds. */
+  const readParkingFolders = (): Promise<string[]> => {
+    return readdir(join(vault, ".vault-cortex-tmp"))
+  }
+
+  return { vault, renameSpec, readVaultFiles, findParkedSpecPath, readParkingFolders }
 }
 
 /** A Sync client's list holding the given paths, and the renamer's handle on it. */
@@ -94,11 +128,11 @@ const refuseHardLinks = (): void => {
   onTestFinished(() => vi.mocked(link).mockRestore())
 }
 
-/** Makes a rename to any of the target paths fail, as a full or failing disk
+/** Makes a rename to a refused destination fail, as a full or failing disk
  *  would. */
-const refuseRenamesTo = (targetFullPaths: readonly string[]): void => {
+const refuseRenamesTo = (isRefused: (destinationFullPath: string) => boolean): void => {
   vi.mocked(rename).mockImplementation(async (source, destination) => {
-    if (targetFullPaths.includes(String(destination))) {
+    if (isRefused(String(destination))) {
       throw Object.assign(new Error("EIO: i/o error, rename"), {
         errno: -5,
         code: "EIO",
@@ -112,7 +146,7 @@ const refuseRenamesTo = (targetFullPaths: readonly string[]): void => {
 
 describe("renameLetterCase", () => {
   it("takes the old name away before the wait and creates the new one after it", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     const filesDuringWait: Record<string, string>[] = []
     stubRenameWait(async () => {
       filesDuringWait.push(await readVaultFiles())
@@ -120,9 +154,35 @@ describe("renameLetterCase", () => {
 
     await renameSpec()
 
-    expect(filesDuringWait).toEqual([{ ".trash/Notes/Spec.md": "spec text\n" }])
+    expect(filesDuringWait).toEqual([{ ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" }])
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
-    expect(await readdir(join(vault, ".trash"))).toEqual([])
+    expect(await readParkingFolders()).toEqual([])
+  })
+
+  it("keeps the entry when .trash/ is emptied during the wait", async () => {
+    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    await mkdir(join(vault, ".trash/Notes"), { recursive: true })
+    await writeFile(join(vault, ".trash/Notes/Spec.md"), "deleted earlier\n", "utf8")
+    stubRenameWait(() => rm(join(vault, ".trash"), { recursive: true, force: true }))
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
+  })
+
+  it("leaves another rename's parked entry in .vault-cortex-tmp/", async () => {
+    const { vault, renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    await mkdir(join(vault, ".vault-cortex-tmp/rename-other"), { recursive: true })
+    await writeFile(join(vault, ".vault-cortex-tmp/rename-other/Other.md"), "other\n", "utf8")
+    stubRenameWait()
+
+    await renameSpec()
+
+    expect(await readVaultFiles()).toEqual({
+      ".vault-cortex-tmp/<rename>/Other.md": "other\n",
+      "Notes/spec.md": "spec text\n",
+    })
+    expect(await readParkingFolders()).toEqual(["rename-other"])
   })
 
   it("pauses five seconds when there is no list to show that the old name left", async () => {
@@ -154,11 +214,12 @@ describe("renameLetterCase", () => {
   it("finishes where the new spelling keeps opening the parked entry", async () => {
     // A Docker Desktop mount does this for any spelling looked up before, while
     // its listing already shows the name gone
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { vault, renameSpec, readVaultFiles, findParkedSpecPath } = await setupVault()
     stubRenameWait()
     vi.mocked(lstat).mockImplementation(async (path, options) => {
-      const opensParkedEntry = String(path) === join(vault, "Notes/spec.md")
-      return actualFs.lstat(opensParkedEntry ? join(vault, ".trash/Notes/Spec.md") : path, options)
+      const parkedSpecPath = await findParkedSpecPath()
+      const opensParkedEntry = parkedSpecPath && String(path) === join(vault, "Notes/spec.md")
+      return actualFs.lstat(opensParkedEntry ? parkedSpecPath : path, options)
     })
     onTestFinished(() => vi.mocked(lstat).mockRestore())
 
@@ -168,18 +229,18 @@ describe("renameLetterCase", () => {
   })
 
   it("finishes on a disk that refuses hard links", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     stubRenameWait()
     refuseHardLinks()
 
     await renameSpec()
 
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
-    expect(await readdir(join(vault, ".trash"))).toEqual([])
+    expect(await readParkingFolders()).toEqual([])
   })
 
   it("finishes without trying a hard link on a Windows drive", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
     stubRenameWait()
     vi.mocked(link).mockClear()
 
@@ -187,7 +248,7 @@ describe("renameLetterCase", () => {
 
     expect(link).not.toHaveBeenCalled()
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
-    expect(await readdir(join(vault, ".trash"))).toEqual([])
+    expect(await readParkingFolders()).toEqual([])
   })
 
   it("renames a symlink without hard-linking it and keeps its target", async () => {
@@ -216,28 +277,11 @@ describe("renameLetterCase", () => {
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 
-  it("parks beside an earlier trash entry of the same name and leaves that one there", async () => {
-    const { vault, renameSpec, readVaultFiles, clearStaleTrashEntry } = await setupVault()
-    await mkdir(join(vault, ".trash/Notes"), { recursive: true })
-    await writeFile(join(vault, ".trash/Notes/Spec.md"), "deleted earlier\n", "utf8")
-    stubRenameWait()
-
-    await renameSpec()
-
-    expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "deleted earlier\n",
-      "Notes/spec.md": "spec text\n",
-    })
-    expect(clearStaleTrashEntry).toHaveBeenCalledTimes(1)
-    expect(clearStaleTrashEntry).toHaveBeenCalledWith(".trash/Notes/Spec 1.md")
-  })
-
   it("succeeds when the parked name cannot be removed afterwards", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
+    const { renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
-    const parkedFullPath = join(vault, ".trash/Notes/Spec.md")
     vi.mocked(unlink).mockImplementation(async (path) => {
-      if (String(path) === parkedFullPath) throw new Error("EACCES: permission denied, unlink")
+      if (isParkedSpecPath(String(path))) throw new Error("EACCES: permission denied, unlink")
       return actualFs.unlink(path)
     })
     onTestFinished(() => vi.mocked(unlink).mockRestore())
@@ -245,60 +289,31 @@ describe("renameLetterCase", () => {
     await expect(renameSpec()).resolves.toBeUndefined()
 
     expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "spec text\n",
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
       "Notes/spec.md": "spec text\n",
     })
-  })
-
-  it("cleans up .trash/ only after the delete or sweep that is working there", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
-    const filesWhileLocked: Record<string, string>[] = []
-    const lockHolders: Promise<void>[] = []
-    // Taken during the wait, because parking the entry needs the lock too
-    stubRenameWait(async () => {
-      lockHolders.push(
-        withFileLock(trashDomainLockKey(vault), async () => {
-          await vi.waitFor(
-            async () => {
-              expect(await readdir(join(vault, "Notes"))).toEqual(["spec.md"])
-            },
-            { timeout: 4_000 },
-          )
-          // Long enough for a cleanup that ignores the lock to finish
-          await actualTimers.setTimeout(50)
-          filesWhileLocked.push(await readVaultFiles())
-        }),
-      )
-    })
-
-    await renameSpec()
-    await Promise.all(lockHolders)
-
-    expect(filesWhileLocked).toEqual([
-      { ".trash/Notes/Spec.md": "spec text\n", "Notes/spec.md": "spec text\n" },
-    ])
-    expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
   })
 })
 
 describe("renameLetterCase when a step fails", () => {
   it("changes nothing when the old name cannot be taken away", async () => {
-    const { vault, renameSpec, readVaultFiles } = await setupVault()
-    refuseRenamesTo([join(vault, ".trash/Notes/Spec.md")])
+    const { renameSpec, readVaultFiles, readParkingFolders } = await setupVault()
+    refuseRenamesTo(isParkedSpecPath)
 
     await expect(renameSpec()).rejects.toThrow(
       new Error(
-        'move aborted: could not rename to "Notes/spec.md", because the note could not be moved through .trash/. Nothing was written.',
+        'move aborted: could not rename to "Notes/spec.md", because the note could not be moved into .vault-cortex-tmp/ first. Nothing was written.',
       ),
     )
     expect(await readVaultFiles()).toEqual({ "Notes/Spec.md": "spec text\n" })
+    expect(await readParkingFolders()).toEqual([])
   })
 
   it("puts the entry back when the new name cannot be created", async () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
     refuseHardLinks()
-    refuseRenamesTo([join(vault, "Notes/spec.md")])
+    refuseRenamesTo((destination) => destination === join(vault, "Notes/spec.md"))
 
     await expect(renameSpec()).rejects.toThrow(
       new Error(
@@ -312,14 +327,13 @@ describe("renameLetterCase when a step fails", () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
     refuseHardLinks()
-    refuseRenamesTo([join(vault, "Notes/spec.md"), join(vault, "Notes/Spec.md")])
+    const spellings = [join(vault, "Notes/spec.md"), join(vault, "Notes/Spec.md")]
+    refuseRenamesTo((destination) => spellings.includes(destination))
 
-    await expect(renameSpec()).rejects.toThrow(
-      new Error(
-        'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault\'s owner to move it back.',
-      ),
+    expect(await readFailureMessage(renameSpec())).toBe(
+      'move incomplete: could not put "Notes/Spec.md" back. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
     )
-    expect(await readVaultFiles()).toEqual({ ".trash/Notes/Spec.md": "spec text\n" })
+    expect(await readVaultFiles()).toEqual({ ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" })
   })
 
   it.each([
@@ -332,13 +346,11 @@ describe("renameLetterCase when a step fails", () => {
       const { vault, renameSpec, readVaultFiles } = await setupVault()
       stubRenameWait(() => writeFile(join(vault, createdPath), "from another device\n", "utf8"))
 
-      await expect(renameSpec()).rejects.toThrow(
-        new Error(
-          `move incomplete: another program created "${createdPath}" during the rename, and it was left as it is. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault's owner to move it back.`,
-        ),
+      expect(await readFailureMessage(renameSpec())).toBe(
+        `move incomplete: another program created "${createdPath}" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault's owner to move it back.`,
       )
       expect(await readVaultFiles()).toEqual({
-        ".trash/Notes/Spec.md": "spec text\n",
+        ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
         [createdPath]: "from another device\n",
       })
     },
@@ -352,13 +364,11 @@ describe("renameLetterCase when a step fails", () => {
       return actualFs.link(existingPath, newPath)
     })
 
-    await expect(renameSpec()).rejects.toThrow(
-      new Error(
-        'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault\'s owner to move it back.',
-      ),
+    expect(await readFailureMessage(renameSpec())).toBe(
+      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
     )
     expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "spec text\n",
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
       "Notes/spec.md": "from another device\n",
     })
   })
@@ -367,22 +377,19 @@ describe("renameLetterCase when a step fails", () => {
     const { vault, renameSpec, readVaultFiles } = await setupVault()
     stubRenameWait()
     // The parked entry is read after the folder's listing and before the rename
-    const parkedFullPath = join(vault, ".trash/Notes/Spec.md")
     vi.mocked(lstat).mockImplementation(async (path, options) => {
-      if (String(path) === parkedFullPath) {
+      if (isParkedSpecPath(String(path))) {
         await writeFile(join(vault, "Notes/spec.md"), "from another device\n", "utf8")
       }
       return actualFs.lstat(path, options)
     })
     onTestFinished(() => vi.mocked(lstat).mockRestore())
 
-    await expect(renameSpec({ hardLinksSupported: false })).rejects.toThrow(
-      new Error(
-        'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".trash/Notes/Spec.md"; ask the vault\'s owner to move it back.',
-      ),
+    expect(await readFailureMessage(renameSpec({ hardLinksSupported: false }))).toBe(
+      'move incomplete: another program created "Notes/spec.md" during the rename, and it was left as it is. The note is in the vault as ".vault-cortex-tmp/<rename>/Spec.md"; ask the vault\'s owner to move it back.',
     )
     expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "spec text\n",
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
       "Notes/spec.md": "from another device\n",
     })
   })
@@ -403,9 +410,9 @@ describe("renameLetterCase with the container's own Sync client", () => {
 
     // Three waits with the entry parked, and none after the row left
     expect(filesDuringWait).toEqual([
-      { ".trash/Notes/Spec.md": "spec text\n" },
-      { ".trash/Notes/Spec.md": "spec text\n" },
-      { ".trash/Notes/Spec.md": "spec text\n" },
+      { ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" },
+      { ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" },
+      { ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n" },
     ])
     expect(vi.mocked(sleep).mock.calls).toEqual([[50], [50], [50]])
     expect(await readVaultFiles()).toEqual({ "Notes/spec.md": "spec text\n" })
@@ -488,13 +495,11 @@ describe("renameLetterCase with the container's own Sync client", () => {
     const { syncClient } = createSyncList(["Notes/Spec.md"])
     stubRenameWait(() => writeFile(join(vault, "Notes/SPEC.md"), "from another device\n", "utf8"))
 
-    await expect(renameSpec({ syncClient })).rejects.toThrow(
-      new Error(
-        'move incomplete: another program created "Notes/SPEC.md" during the rename, and it was left as it is. Ask the vault\'s owner to restore "Notes/Spec.md" from Obsidian Sync\'s deleted files; the server also holds it as ".trash/Notes/Spec.md".',
-      ),
+    expect(await readFailureMessage(renameSpec({ syncClient }))).toBe(
+      'move incomplete: another program created "Notes/SPEC.md" during the rename, and it was left as it is. Ask the vault\'s owner to restore "Notes/Spec.md" from Obsidian Sync\'s deleted files; the server also holds it as ".vault-cortex-tmp/<rename>/Spec.md".',
     )
     expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "spec text\n",
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
       "Notes/SPEC.md": "from another device\n",
     })
   })
@@ -538,13 +543,11 @@ describe("renameLetterCase with the container's own Sync client", () => {
       await writeFile(join(vault, "Notes/Spec.md"), "from another device\n", "utf8")
     })
 
-    await expect(renameSpec({ syncClient })).rejects.toThrow(
-      new Error(
-        'move incomplete: another program created "Notes/Spec.md" during the rename, and it was left as it is. Ask the vault\'s owner to restore "Notes/Spec.md" from Obsidian Sync\'s deleted files; the server also holds it as ".trash/Notes/Spec.md".',
-      ),
+    expect(await readFailureMessage(renameSpec({ syncClient }))).toBe(
+      'move incomplete: another program created "Notes/Spec.md" during the rename, and it was left as it is. Ask the vault\'s owner to restore "Notes/Spec.md" from Obsidian Sync\'s deleted files; the server also holds it as ".vault-cortex-tmp/<rename>/Spec.md".',
     )
     expect(await readVaultFiles()).toEqual({
-      ".trash/Notes/Spec.md": "spec text\n",
+      ".vault-cortex-tmp/<rename>/Spec.md": "spec text\n",
       "Notes/Spec.md": "from another device\n",
     })
   })

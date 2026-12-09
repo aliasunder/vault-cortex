@@ -69,7 +69,6 @@ port.on("message", async () => {
       pruneEmptyFolders: false,
       windowsBindMount: false,
       syncClient: { kind: "unknown" },
-      clearStaleTrashEntry: () => {},
     },
     logger,
   )

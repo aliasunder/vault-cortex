@@ -53,9 +53,8 @@ const PROTECTED = ["About Me", "Daily Notes"] as const
 /** What the tool layer hands the mover on the local image, where no Sync client
  *  shares the container. Only a letter-case rename reads it, and
  *  letter-case-renamer.test.ts covers the other image. */
-const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient" | "clearStaleTrashEntry"> = {
+const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
   syncClient: { kind: "unknown" },
-  clearStaleTrashEntry: () => {},
 }
 
 /** The refusal of a move that changes only the letter case of a folder's name. */
@@ -3220,6 +3219,14 @@ describe("moveNote — guards", () => {
     stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
   }
 
+  /** Saves new text over "Foo.md" while a letter-case rename has it parked in
+   *  its own folder in .vault-cortex-tmp/. On a Docker Desktop mount, another
+   *  program's save at the new spelling can land there. */
+  const writeParkedFoo = async (vault: string, content: string): Promise<void> => {
+    const [parkingFolder = "none"] = await readdir(join(vault, ".vault-cortex-tmp"))
+    await writeFile(join(vault, ".vault-cortex-tmp", parkingFolder, "Foo.md"), content, "utf8")
+  }
+
   /** The real stats of a file with inode 0, as some mounts report for every file. */
   const statWithZeroInode = async (path: string) => {
     const actualFs =
@@ -3292,37 +3299,10 @@ describe("moveNote — guards", () => {
     })
     // The listing shows the stored spelling; on a disk that ignores letter case
     // a read of "foo.md" would also open an unrenamed "Foo.md"
-    expect((await readdir(vault)).toSorted()).toEqual([".trash", "Hub.md", "foo.md"])
-    expect(await readdir(join(vault, ".trash"))).toEqual([])
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Hub.md", "foo.md"])
+    expect(await readdir(join(vault, ".vault-cortex-tmp"))).toEqual([])
     expect(await readNote("foo.md")).toBe("Self [[foo]].\n")
     expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
-  })
-
-  it("clears the retention sweep's row for the trash path a letter-case rename uses", async () => {
-    const { vault, logger, writeFixture } = setupVault()
-    await writeFixture("Foo.md", "# Foo\n")
-    stubLetterCaseRename(vault)
-    const clearStaleTrashEntry = vi.fn<(trashRelativePath: string) => void>()
-
-    await mover.moveNote(
-      {
-        vaultPath: vault,
-        oldPath: "Foo.md",
-        newPath: "foo.md",
-        protectedPaths: PROTECTED,
-        backlinkSources: [],
-        allNotePaths: ["Foo.md"],
-        allAssetPaths: [],
-        pruneEmptyFolders: false,
-        windowsBindMount: false,
-        syncClient: { kind: "unknown" },
-        clearStaleTrashEntry,
-      },
-      logger,
-    )
-
-    expect(clearStaleTrashEntry).toHaveBeenCalledTimes(1)
-    expect(clearStaleTrashEntry).toHaveBeenCalledWith(".trash/Foo.md")
   })
 
   it("keeps an edit the renamed note gets during the wait of a letter-case rename", async () => {
@@ -3330,9 +3310,7 @@ describe("moveNote — guards", () => {
     // The self-link makes the rename save the note's text again
     await writeFixture("Foo.md", "Self [[Foo]].\n")
     stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
-    // On a Docker Desktop mount, another program's save at the new spelling can
-    // land in the parked note
-    stubRenameWait(() => writeFixture(".trash/Foo.md", "Self [[Foo]] and [[Foo]], edited.\n"))
+    stubRenameWait(() => writeParkedFoo(vault, "Self [[Foo]] and [[Foo]], edited.\n"))
 
     const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
 
@@ -3349,7 +3327,7 @@ describe("moveNote — guards", () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "Self [[Foo]].\n")
     stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
-    stubRenameWait(() => writeFixture(".trash/Foo.md", "Links nothing.\n"))
+    stubRenameWait(() => writeParkedFoo(vault, "Links nothing.\n"))
 
     const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
 
@@ -3601,7 +3579,7 @@ describe("moveNote — guards", () => {
       updated_notes: [],
       pruned_empty_folders: 0,
     })
-    expect((await readdir(vault)).toSorted()).toEqual([".trash", "foo.md"])
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "foo.md"])
     expect(await readNote("foo.md")).toBe("content\n")
   })
 
@@ -5111,7 +5089,6 @@ const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
           pruneEmptyFolders: false,
           windowsBindMount: false,
           syncClient: { kind: "unknown" },
-          clearStaleTrashEntry: () => {},
         }, logger);
         process.stdout.write("not refused");
       } catch (error) {

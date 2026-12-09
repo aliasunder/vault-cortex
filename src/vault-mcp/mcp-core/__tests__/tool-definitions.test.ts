@@ -3433,7 +3433,6 @@ describe("vault_move_note handler", () => {
         pruneEmptyFolders: true,
         windowsBindMount: true,
         syncClient: { kind: "unknown" },
-        clearStaleTrashEntry: deleteTrashEntry,
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -3498,7 +3497,6 @@ describe("vault_move_file handler", () => {
         pruneEmptyFolders: true,
         windowsBindMount: true,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
-        clearStaleTrashEntry: deleteTrashEntry,
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -3541,7 +3539,8 @@ describe("the move tools while another move runs", () => {
         isError: true,
       })
       // The vault is listed after this lookup. A list made before the refusal
-      // check could miss a note that a case-only rename has parked in .trash/.
+      // check could miss a note that a case-only rename has parked in
+      // .vault-cortex-tmp/.
       expect(getBacklinks).not.toHaveBeenCalled()
     },
   )

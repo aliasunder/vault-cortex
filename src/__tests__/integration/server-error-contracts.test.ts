@@ -3145,7 +3145,7 @@ describe("letter-case error contracts", () => {
 
       expect(result).toEqual(
         toolErrorResult(
-          `[Error]: move aborted: could not rename to "${newPath}", because the ${kind} could not be moved through .trash/. Nothing was written.`,
+          `[Error]: move aborted: could not rename to "${newPath}", because the ${kind} could not be moved into .vault-cortex-tmp/ first. Nothing was written.`,
         ),
       )
       await expect(readFolder()).resolves.toEqual(PLANTED_FILES)

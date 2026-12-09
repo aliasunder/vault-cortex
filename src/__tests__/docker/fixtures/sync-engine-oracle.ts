@@ -709,7 +709,6 @@ const runRenameScenarios = async (params: {
         pruneEmptyFolders: false,
         windowsBindMount: false,
         syncClient: { kind: "in-container", stateDbPath: vault.stateDbPath },
-        clearStaleTrashEntry: () => {},
       },
       silentLogger,
     )

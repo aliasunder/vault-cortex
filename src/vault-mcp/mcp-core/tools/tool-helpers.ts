@@ -90,7 +90,6 @@ export const readMoveInputs = async (
     | "allAssetPaths"
     | "windowsBindMount"
     | "syncClient"
-    | "clearStaleTrashEntry"
   >
 > => {
   const { vaultPath, search, config, canonicalOldPath } = params
@@ -113,7 +112,6 @@ export const readMoveInputs = async (
     syncClient: config.obsidianSyncEnabled
       ? { kind: "in-container", stateDbPath: config.syncStateDbPath }
       : { kind: "unknown" },
-    clearStaleTrashEntry: search.deleteTrashEntry,
   }
 }
 

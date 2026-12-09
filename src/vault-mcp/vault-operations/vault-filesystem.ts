@@ -981,9 +981,8 @@ const TRASH_COLLISION_ERROR_PREFIX = "cannot move to trash"
  *  on (clear old copies) instead of trying names without end. */
 export const TRASH_NAME_SUFFIX_LIMIT = 100
 
-/** The serializing-lock key that every trash move, each retention-sweep row
- *  (trash-sweeper.ts) and a letter-case rename's cleanup
- *  (letter-case-renamer.ts) MUST share.
+/** The serializing-lock key that every trash move and each retention-sweep
+ *  row (trash-sweeper.ts) MUST share.
  *  - It is an in-memory key for file-write-lock's map, not a lock file on disk.
  *  - The sweep decides what to unlink from a row it re-reads under this lock,
  *    so a trash move interleaving with that decision could hand it a fresh
@@ -1105,10 +1104,9 @@ const replaceOrClearTrashRow = async (
 }
 
 /** Moves a note or file into `.trash/` under the first name it can claim, and
- *  returns the vault-relative trash path. A delete calls it, and so does a
- *  letter-case rename, which keeps the entry here while it waits. When it throws,
- *  the entry is still at its old path, or in `.trash/` on a disk that reports a
- *  failure for a rename it carried out.
+ *  returns the vault-relative trash path. When it throws, the entry is still at
+ *  its old path, or in `.trash/` on a disk that reports a failure for a rename
+ *  it carried out.
  *  - Each candidate name, the original and then `name 1.ext` … `name 100.ext`,
  *    is claimed with an exclusive create before the move. The claim is the
  *    only existence check, so an existing trash copy is never overwritten,
@@ -1118,7 +1116,7 @@ const replaceOrClearTrashRow = async (
  *    `clearStaleTrashEntry` drops any earlier row at the landed path, so the
  *    sweep never deletes the new trash entry. A caller that passes neither
  *    leaves such a row in place. */
-export const moveToTrash = async (
+const moveToTrash = async (
   params: {
     vaultPath: string
     relativePath: string

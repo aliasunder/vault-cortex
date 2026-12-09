@@ -980,7 +980,7 @@ const commitDestination = async (params: CommitParams, logger: Logger): Promise<
  *  many of the note's own links it rewrote. */
 const commitLetterCaseRename = async (
   params: CommitParams &
-    Pick<MoveParams, "syncClient" | "clearStaleTrashEntry"> & {
+    Pick<MoveParams, "syncClient"> & {
       rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
     },
   logger: Logger,
@@ -1002,7 +1002,6 @@ const commitLetterCaseRename = async (
       kind: moved.kind,
       hardLinksSupported,
       syncClient: params.syncClient,
-      clearStaleTrashEntry: params.clearStaleTrashEntry,
     },
     logger,
   )
@@ -1280,9 +1279,6 @@ export type MoveParams = {
   windowsBindMount: boolean
   /** How a letter-case rename learns that Obsidian Sync saw the old name leave. */
   syncClient: SyncClient
-  /** Drops the retention sweep's row for a .trash/ path a letter-case rename
-   *  parks an entry at. */
-  clearStaleTrashEntry: (trashRelativePath: string) => void
 }
 
 /** Moves a note or a file and rewrites every link across the vault that
@@ -1616,10 +1612,9 @@ const moveNoteOrFile = async (
           hardLinksSupported: !params.windowsBindMount,
         }
 
-        const { syncClient, clearStaleTrashEntry } = params
         const movedLinksRewritten = isLetterCaseRename
           ? await commitLetterCaseRename(
-              { ...commitParams, syncClient, clearStaleTrashEntry, rewriteMovedNote },
+              { ...commitParams, syncClient: params.syncClient, rewriteMovedNote },
               logger,
             )
           : await commitDestination(commitParams, logger)
