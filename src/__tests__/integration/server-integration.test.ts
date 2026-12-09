@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from "v
 import { DateTime } from "luxon"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { request as httpRequest } from "node:http"
 import Database from "better-sqlite3"
 import { fileExists } from "../../utils/fs.js"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -1960,12 +1961,13 @@ describe("TRUST_FORWARDED_HOPS=1", () => {
     if (cleanup) await cleanup()
   })
 
-  const register = (forwardedIp: string) => {
+  const register = (forwardedIp: string, extraHeaders: Record<string, string> = {}) => {
     return fetch(`http://127.0.0.1:${port}/register`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         forwarded: `for=${forwardedIp}`,
+        ...extraHeaders,
       },
       body: JSON.stringify({
         client_name: "integration-test",
@@ -2013,6 +2015,18 @@ describe("TRUST_FORWARDED_HOPS=1", () => {
     // open a fresh bucket instead of joining 198.51.100.4's exhausted one.
     const sixth = await register("198.51.100.4")
     expect(sixth.status).toBe(429)
+  })
+
+  // TRUST_CDN_CLIENT_IP_HEADER is unset here, so a client that names a new
+  // CDN-Client-IP address on every request still uses its Forwarded bucket.
+  it("ignores the CDN-Client-IP header while TRUST_CDN_CLIENT_IP_HEADER is unset", async () => {
+    const statuses: number[] = []
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const response = await register("198.51.100.5", { "cdn-client-ip": `192.0.2.${attempt}` })
+      statuses.push(response.status)
+    }
+
+    expect(statuses).toEqual([201, 201, 201, 201, 201, 429])
   })
 })
 
@@ -2132,6 +2146,65 @@ describe("TRUST_CDN_CLIENT_IP_HEADER=true", () => {
     expect(sixthSameClient.status).toBe(429)
     const firstOtherClient = await register("198.51.100.2")
     expect(firstOtherClient.status).toBe(201)
+  })
+
+  // fetch merges a repeated header into one line, so node:http sends the raw
+  // header list to put CDN-Client-IP on two lines. Node adds no Host or
+  // Content-Length header to a raw list, so the list carries both.
+  const registerWithRawHeaders = (rawHeaders: ReadonlyArray<string>): Promise<number> => {
+    const body = JSON.stringify({
+      client_name: "integration-test",
+      redirect_uris: ["http://127.0.0.1/callback"],
+      grant_types: ["authorization_code"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    })
+    return new Promise((resolve, reject) => {
+      const clientRequest = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/register",
+          method: "POST",
+          headers: [
+            ...rawHeaders,
+            "host",
+            `127.0.0.1:${port}`,
+            "content-type",
+            "application/json",
+            "content-length",
+            String(Buffer.byteLength(body)),
+          ],
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode ?? 0)
+        },
+      )
+      clientRequest.on("error", reject)
+      clientRequest.end(body)
+    })
+  }
+
+  // Each request names two new addresses, so trusting either line would give
+  // every request a fresh bucket. Node joins the lines into one value that is
+  // not an address, and all six requests share the Forwarded claim's bucket.
+  it("falls back to the Forwarded header when CDN-Client-IP arrives on two lines", async () => {
+    const statuses: number[] = []
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      statuses.push(
+        await registerWithRawHeaders([
+          "forwarded",
+          "for=172.69.0.9",
+          "cdn-client-ip",
+          `192.0.2.${attempt}`,
+          "cdn-client-ip",
+          `192.0.2.${attempt + 10}`,
+        ]),
+      )
+    }
+
+    expect(statuses).toEqual([201, 201, 201, 201, 201, 429])
   })
 })
 

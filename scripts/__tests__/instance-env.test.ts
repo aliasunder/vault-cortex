@@ -397,9 +397,7 @@ describe("deploy workflows", () => {
     expect(writeEnvStep.env?.TRUST_CDN_CLIENT_IP_HEADER).toBe(
       "${{ vars.TRUST_CDN_CLIENT_IP_HEADER }}",
     )
-    // toContain is deliberate: the step's script is the haystack, and only
-    // this one line is under test.
-    expect(writeEnvStep.run).toContain(
+    expect(writeEnvStep.run?.split("\n")).toContain(
       'if [ -n "$TRUST_CDN_CLIENT_IP_HEADER" ]; then echo "TRUST_CDN_CLIENT_IP_HEADER=$TRUST_CDN_CLIENT_IP_HEADER" >> "$RUNNER_TEMP/lightsail.env"; fi',
     )
   })

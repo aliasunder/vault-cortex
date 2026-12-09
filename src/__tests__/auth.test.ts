@@ -332,7 +332,7 @@ describe("createClientIpResolver", () => {
   const SOCKET_PEER_IP = "10.0.0.1"
 
   const requestWithCdnHeader = (
-    cdnClientIpHeader: string | string[] | undefined,
+    cdnClientIpHeader: string | undefined,
   ): Parameters<ClientIpResolver>[0] => ({
     headers: {
       forwarded: `for=${FORWARDED_IP}`,
@@ -341,10 +341,11 @@ describe("createClientIpResolver", () => {
     ip: SOCKET_PEER_IP,
   })
 
-  // Every shape a CDN that overwrites the header never writes.
+  // Every shape a CDN that overwrites the header never writes. Node joins a
+  // header sent on two lines into one comma-separated value, so that case is
+  // the list; server-integration.test.ts sends the two lines over real HTTP.
   const UNTRUSTED_HEADER_CASES = [
     { label: "missing", cdnClientIpHeader: undefined },
-    { label: "sent on two lines", cdnClientIpHeader: [CDN_HEADER_IP, "198.51.100.10"] },
     { label: "a comma-separated list", cdnClientIpHeader: `${CDN_HEADER_IP}, 198.51.100.10` },
     { label: "an address with a port", cdnClientIpHeader: `${CDN_HEADER_IP}:443` },
     { label: "a bracketed IPv6 address", cdnClientIpHeader: "[2001:db8::17]" },
