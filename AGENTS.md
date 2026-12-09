@@ -1204,6 +1204,9 @@ its own environment or exit outcome boots its own container.
   asserting the ERROR line.
 - New Sync failure mode → a new stub switch (like
   `OB_STUB_SYNC_FAIL=1`).
+- Change to what `init-first-sync` reads or writes in the Sync client's
+  store → a scenario in `first-sync-with-engine.test.ts`, which runs that
+  script with the image's real Sync engine.
 
 **Never add:**
 

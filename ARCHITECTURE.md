@@ -1139,22 +1139,27 @@ process has spawned. The dependency and the first-sync oneshot have distinct job
   branch. Its steps, in order:
   1. **Deletion-storm guard** (before sync runs): the container refuses to
      start when the Sync client's own record of the files this device holds
-     lists files but the vault has no content, because at startup the Sync
-     client pushes every recorded file missing from disk as a deletion. A
-     record that cannot be read also stops the container; no record means a
-     fresh device, which downloads without deleting.
+     lists files but the vault has no content, which means the vault volume
+     was wiped, detached or replaced. Two-way sync would download the vault
+     again through the missing-file queue, but the owner should see an empty
+     volume before anything syncs, so the guard stops every mode. A record
+     that cannot be read also stops the container; no record means a fresh
+     device, which downloads without deleting.
   2. **Pull-only edit guard** (once, before the attempts, in `pull-only`
      only): the script drops each queued download that would only bring back
      the version an edit through Vault Cortex replaced. Every boot re-applies
      the file-type filter, which queues downloaded files again, and a
      `pull-only` edit has no copy in Sync.
-  3. **Filtered-out file queue** (before each attempt, and once after the
-     last): the script queues for download every file the Sync client knows
-     is in the vault but has no local record of, so widening a filter
-     (`SYNC_FILE_TYPES`, `SYNC_EXCLUDED_FOLDERS`, `SYNC_CONFIGS`) cannot
-     delete the files it kept out. A file deleted through Vault Cortex that
-     has not uploaded when the container restarts looks the same to this
-     step, so it downloads again.
+  3. **Missing-file queue** (before each attempt, and once after the last):
+     the script queues for download every file the Sync client knows is in
+     the vault but this server does not hold, so the first sync does not
+     delete it on every device. A file deleted through Vault Cortex whose
+     deletion had not uploaded when the container restarted looks the same to
+     this step, so it downloads again. The step protects:
+     - a file a filter kept out, so widening `SYNC_FILE_TYPES`,
+       `SYNC_EXCLUDED_FOLDERS` or `SYNC_CONFIGS` cannot delete it;
+     - under two-way sync, a file this server had synced that is gone from
+       the vault folder, such as after a restore that left some files out.
   4. **Failure policy:** the first sync runs to completion before any
      service starts. When it fails, the container stops if files are still
      queued for download under two-way sync, because continuous sync would
@@ -1381,7 +1386,7 @@ Docker hardening, and durability seatbelts above.
   - **With Obsidian Sync** (the `:remote` image): the delete skips
     `.trash/`, which never syncs back, and is permanent once it has
     uploaded; Sync's version history is the recovery path. A delete that
-    has not uploaded can return at the next start (the **Filtered-out file
+    has not uploaded can return at the next start (the **Missing-file
     queue** under [Container startup](#container-startup)) or, in
     `mirror-remote`, on the next sync pass.
   - **Retention sweep:** once a day the server deletes the files it trashed

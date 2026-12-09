@@ -1,16 +1,21 @@
 /**
- * Shows what the image's real Sync engine does with the two cases
- * init-first-sync handles before the first sync: a file the server lists but
- * this device never downloaded (the queue step), and a downloaded file edited
- * here and then queued again in pull-only (the drop step). The other
- * remote-boot tests replace the Sync CLI with a stub, so this script is the
- * only check against the engine itself.
+ * Shows what the image's real Sync engine does with the three cases
+ * init-first-sync handles before the first sync:
+ * - a file the server lists but this device never downloaded (the queue step);
+ * - a file this device synced and then lost from the vault folder (the queue
+ *   step);
+ * - a downloaded file edited here and then queued again in pull-only (the
+ *   drop step).
+ * The boot tests replace the Sync CLI with a stub, so they never run the engine.
+ * first-sync-with-engine.test.ts runs it together with the script.
  *
  * For each scenario in SCENARIOS below, it runs one sync pass (the engine's
- * `_sync()` method) and prints one JSON line. The scenarios vary the sync
- * mode, the local copy, what is queued, and whether the download fails or the
- * filter excludes the file. Each line gives:
- * - how the pass ended, and the engine's log lines, including any deletion it
+ * `_sync()` method) and prints one JSON line. A lost-file scenario runs the
+ * engine's whole one-shot sync (`sync()`) instead, because the engine drops a
+ * lost file's record at startup, outside `_sync()`. The scenarios vary the
+ * sync mode, the local copy, what is queued, and whether the download fails or
+ * the filter excludes the file. Each line gives:
+ * - how the run ended, and the engine's log lines, including any deletion it
  *   pushed;
  * - whether the file is still queued and recorded locally afterwards;
  * - the file's contents on disk, and the stored hash of the server version it
@@ -20,15 +25,10 @@
  * init-first-sync queues or drops" check every line exactly.
  *
  * Runs inside the `:remote` image (`node sync-engine-oracle.ts <cli.js>`),
- * so the engine under test is the exact one the image ships. The bundle has
- * no exports, so it is compiled with its closing CLI call (`x.parse();`)
- * replaced by an export of the engine class (`is`). Both names are minified
- * identifiers of obsidian-headless 0.0.14 — CONTRIBUTING.md → "Upgrading
- * obsidian-headless" lists them for re-checking on a bump.
- *
- * The bundle resolves its config root from HOME and XDG_CONFIG_HOME once, as
- * it loads, so each scenario points both at a fresh temp directory and then
- * loads its own copy. Nothing is written under the real home directory.
+ * so the engine under test is the exact one the image ships
+ * (load-sync-engine.ts loads it). Each scenario points HOME and
+ * XDG_CONFIG_HOME at a fresh temp directory and then loads its own copy, so
+ * nothing is written under the real home directory.
  *
  * A stand-in replaces the server. Its `pull` returns the requested version's
  * bytes, or nothing to fail the download, and its `push` records the call, so
@@ -36,16 +36,14 @@
  */
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
-/** The bundle's closing CLI call, which starts the command-line parser. */
-const BUNDLE_ENTRY_CALL = /x\.parse\(\);\s*$/
-
-/** A shebang line at the top of the bundle, which `new Function` rejects. */
-const SHEBANG_LINE = /^#!.*\n/
+// A variable, because Node needs the `.ts` name here and TypeScript refuses it
+// in an import.
+const loaderPath = "./load-sync-engine.ts"
+const { loadSyncEngine }: typeof import("./load-sync-engine.js") = await import(loaderPath)
 
 type ServerRecord = {
   path: string
@@ -88,6 +86,7 @@ type SyncEngine = {
   getServer: () => Promise<FakeServer>
   onChange: (...change: unknown[]) => void
   _sync: () => Promise<boolean>
+  sync: () => Promise<void>
   ready: boolean
   initial: boolean
   serverFiles: Record<string, ServerRecord>
@@ -105,48 +104,6 @@ type SyncEngine = {
   }
 }
 
-type SyncEngineConstructor = new (options: unknown) => SyncEngine
-
-const isSyncEngineConstructor = (value: unknown): value is SyncEngineConstructor => {
-  return typeof value === "function"
-}
-
-const loadSyncEngine = (cliPath: string): SyncEngineConstructor => {
-  const bundleSource = readFileSync(cliPath, "utf8").replace(SHEBANG_LINE, "")
-  // `is` is the engine class's minified name in the bundle.
-  const exportingSource = bundleSource.replace(BUNDLE_ENTRY_CALL, "module.exports={Engine:is};")
-
-  if (exportingSource === bundleSource) {
-    throw new Error(`no closing x.parse() call in ${cliPath}`)
-  }
-
-  const bundleModule: { exports: { Engine?: unknown } } = { exports: {} }
-  // Simulates a CJS module scope (require, module, exports, __filename,
-  // __dirname). The source is the pinned vendor bundle, never user input.
-  const compileBundle = new Function(
-    "require",
-    "module",
-    "exports",
-    "__filename",
-    "__dirname",
-    exportingSource,
-  )
-  compileBundle(
-    createRequire(cliPath),
-    bundleModule,
-    bundleModule.exports,
-    cliPath,
-    dirname(cliPath),
-  )
-
-  const { Engine } = bundleModule.exports
-
-  if (!isSyncEngineConstructor(Engine)) {
-    throw new Error(`the bundle's engine class (is) is missing from ${cliPath}`)
-  }
-  return Engine
-}
-
 type Scenario = {
   label: string
   /** The value the CLI hands the engine (`bidirectional` when unset). */
@@ -160,6 +117,9 @@ type Scenario = {
   /** The local copy's contents, edited here since it synced from the listed
    *  version; absent when this device never downloaded the file. */
   localEdit?: string
+  /** True when this device synced the listed version and still records it,
+   *  but the file is gone from the vault folder. */
+  lostFromDisk?: boolean
   downloadFails: boolean
   /** The attachment types the filter allows; the file is a CSV. */
   fileTypes: string[]
@@ -204,6 +164,14 @@ const syncedTable = (): ServedVersion => {
     },
     contents,
   }
+}
+
+/** The synced version at the vault root. In mirror-remote the engine removes a
+ *  folder the server doesn't list, and the stand-in server lists none, so a
+ *  whole sync of Data/table.csv would download and remove it forever. */
+const syncedRootTable = (): ServedVersion => {
+  const { record, contents } = syncedTable()
+  return { record: { ...record, path: "table.csv" }, contents }
 }
 
 /** A newer version of Data/table.csv that another device uploaded. */
@@ -350,6 +318,52 @@ const SCENARIOS: Scenario[] = [
     downloadFails: false,
     fileTypes: ["unsupported"],
   },
+  // Why the queue step also takes a file that is recorded but missing from
+  // disk: the engine deletes it everywhere unless it is queued first.
+  {
+    label: "lost from disk, not queued",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, queued",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    queued: syncedTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, queued, download fails",
+    syncMode: "bidirectional",
+    listed: syncedTable,
+    queued: syncedTable,
+    lostFromDisk: true,
+    downloadFails: true,
+    fileTypes: ["unsupported"],
+  },
+  // Why the queue step skips lost files in these two modes: neither deletes
+  // one remotely.
+  {
+    label: "lost from disk, not queued, pull-only",
+    syncMode: "pull-only",
+    listed: syncedRootTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
+  {
+    label: "lost from disk, not queued, mirror-remote",
+    syncMode: "mirror-remote",
+    listed: syncedRootTable,
+    lostFromDisk: true,
+    downloadFails: false,
+    fileTypes: ["unsupported"],
+  },
 ]
 
 const runScenario = async ({
@@ -371,10 +385,15 @@ const runScenario = async ({
   // Scenarios run sequentially (the top-level loop awaits each), so global mutation is safe.
   process.env.HOME = scenarioRoot
   process.env.XDG_CONFIG_HOME = join(scenarioRoot, "config")
-  const SyncEngine = loadSyncEngine(cliPath)
+  const SyncEngine = loadSyncEngine<SyncEngine>(cliPath)
   const vaultPath = join(scenarioRoot, "vault")
-  mkdirSync(join(vaultPath, "Notes"), { recursive: true })
-  writeFileSync(join(vaultPath, "Notes", "kept.md"), "kept")
+  mkdirSync(vaultPath)
+  // A whole sync would upload this file, and the stand-in server never
+  // acknowledges an upload, so the engine would upload it forever.
+  if (!scenario.lostFromDisk) {
+    mkdirSync(join(vaultPath, "Notes"))
+    writeFileSync(join(vaultPath, "Notes", "kept.md"), "kept")
+  }
 
   const engine = new SyncEngine({
     config: {
@@ -407,6 +426,9 @@ const runScenario = async ({
   if (scenario.localEdit) {
     writeLocalEdit({ engine, vaultPath, listed, localEdit: scenario.localEdit })
   }
+  if (scenario.lostFromDisk) {
+    recordAsSynced({ engine, listed })
+  }
   // The "version" is the sync cursor — setting it to the newest uid tells
   // the engine it has already seen this point in the server's history.
   engine.stateStore.setVersion(Math.max(listed.record.uid, queued?.record.uid ?? 0))
@@ -430,11 +452,10 @@ const runScenario = async ({
   }
   engine.getServer = async () => fakeServer
 
-  // The engine lists the vault at startup so the deletion scan sees which
-  // files exist locally.
-  await engine.adapter.watch(engine.onChange.bind(engine))
   engine.ready = true
-  const outcome = await describeSyncOutcome(engine)
+  const outcome = scenario.lostFromDisk
+    ? await describeOutcome(() => engine.sync())
+    : await describeOutcome(() => runOnePass(engine))
   engine.adapter.stopWatch()
   // The next boot's queue step and refusal read this stored state, so a
   // download that logs success without recording the file would loop. Read
@@ -456,10 +477,16 @@ const runScenario = async ({
   }
 }
 
+/** Runs one `_sync()` pass. The engine lists the vault first, as its own
+ *  startup does, so the deletion scan sees which files exist locally. */
+const runOnePass = async (engine: SyncEngine): Promise<boolean> => {
+  await engine.adapter.watch(engine.onChange.bind(engine))
+  return engine._sync()
+}
+
 /** Writes an edited local copy of a file this device downloaded, with the
- *  local record the download left: synchash is the listed version's hash.
- *  The record's mtime differs from the file's, so the engine re-hashes the
- *  file as it would after an edit. */
+ *  local record the download left. The record's mtime differs from the
+ *  file's, so the engine re-hashes the file as it would after an edit. */
 const writeLocalEdit = ({
   engine,
   vaultPath,
@@ -471,9 +498,22 @@ const writeLocalEdit = ({
   listed: ServedVersion
   localEdit: string
 }): void => {
-  const { path, hash, size, ctime, mtime } = listed.record
+  const { path } = listed.record
   mkdirSync(dirname(join(vaultPath, path)), { recursive: true })
   writeFileSync(join(vaultPath, path), localEdit)
+  recordAsSynced({ engine, listed })
+}
+
+/** Writes the local record a download of the listed version leaves: synchash
+ *  is that version's hash. */
+const recordAsSynced = ({
+  engine,
+  listed,
+}: {
+  engine: SyncEngine
+  listed: ServedVersion
+}): void => {
+  const { path, hash, size, ctime, mtime } = listed.record
   const localRecord: LocalRecord = {
     path,
     previouspath: "",
@@ -507,9 +547,9 @@ const readStoredState = ({
   return { stillQueued: Boolean(queuedRow), recordedLocally: Boolean(localRow), synchash }
 }
 
-const describeSyncOutcome = async (engine: SyncEngine): Promise<string> => {
+const describeOutcome = async (run: () => Promise<unknown>): Promise<string> => {
   try {
-    return `returned ${String(await engine._sync())}`
+    return `returned ${String(await run())}`
   } catch (error) {
     return `threw: ${error instanceof Error ? error.message : String(error)}`
   }

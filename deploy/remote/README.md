@@ -496,7 +496,7 @@ policy), Docker daemon restart, or system reboot.
 npx vault-cortex@latest down   # set up with the CLI
 docker compose down            # Compose
 
-# Stop and delete all volumes (vault re-syncs on next start; index rebuilds; reconnect each MCP client):
+# Stop and delete all volumes (vault re-syncs on next start; index rebuilds; remove and re-add the server in each MCP client):
 docker rm -f vault-cortex && docker volume rm vault-cortex_vault_data \
   vault-cortex_mcp_data vault-cortex_obsidian_config                     # set up with the CLI, or docker run
 docker compose down -v                                                   # Compose
@@ -506,17 +506,27 @@ docker rm -f vault-cortex && docker volume rm vault-cortex_storage       # singl
 docker stop vault-cortex
 ```
 
-> **Never delete the vault volume, or the `vault` directory of a single
-> volume, while keeping the Sync setup** in `obsidian_config` or the `config`
-> directory. If you do, the container refuses to start, so the sync engine
-> can't push mass deletions to every connected device. Restore the vault, or
-> delete everything together to start fresh.
+> **Never delete only the vault.** The server's Sync setup, in the
+> `vault-cortex_obsidian_config` volume or the `config` directory of a single
+> volume, holds the record of the files it has synced. If you delete the vault
+> and keep the Sync setup, the container refuses to start, because two-way sync
+> could delete your notes from every connected device.
+>
+> - **To start fresh,** delete everything together with the commands above,
+>   then start the container. If you signed in on the `/setup` page,
+>   [sign in there again](#sign-in-to-obsidian-sync). The server then downloads
+>   the vault from Obsidian Sync.
+> - **To restore a backup,** restore the vault and the Sync setup from the
+>   same one. An older vault next to a newer Sync setup uploads old versions
+>   of your notes over newer ones, which you would then have to recover from
+>   Obsidian Sync's version history.
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
 ([`down`](../../cli/#down) · [`start`](../../cli/#start) in the CLI
-reference). Otherwise resume with `docker compose up -d` or
-`docker start vault-cortex`.
+reference). Otherwise, start again with `docker compose up -d`, or with the
+`docker run` command from [Setup](#setup). A container you only stopped
+resumes with `docker start vault-cortex`.
 
 ## Run more than one vault
 
@@ -616,9 +626,10 @@ first one's volumes. Fix it one of these ways:
   like a first start, and the old vault stays in Obsidian Sync. Deleting the
   volumes also deletes the server's record of signed-in clients, so remove
   and re-add the server in each MCP client. Deleting only `obsidian_config`
-  would upload the old vault's notes into the new one. On Render or Railway,
-  follow the **This install is set up to sync a different vault** entry
-  under Troubleshooting in the [Render](../render/#troubleshooting) or
+  would upload the old vault's notes, which are still in the vault volume, into
+  the new one. On Render or Railway, follow the **This install is set up to
+  sync a different vault** entry under Troubleshooting in the
+  [Render](../render/#troubleshooting) or
   [Railway](../railway/#troubleshooting) guide.
 - **You re-created the same vault in Obsidian**, the second log line ends
   with "which is no longer in your account", and the notes on the server are
@@ -706,6 +717,10 @@ In the other two modes nothing uploads, so a deleted note or file comes back:
 
 - under `SYNC_MODE=pull-only`, at the next restart;
 - under `SYNC_MODE=mirror-remote`, while the server runs, on Sync's next pass.
+
+A file you remove from the vault volume by hand while the container is stopped
+comes back from Obsidian Sync. To delete it for good, delete it in Obsidian, or
+through your AI agent under the default `SYNC_MODE=bidirectional`.
 
 ## Daily notes
 
@@ -839,13 +854,29 @@ pass `-e VAULT_NAME=...`) and re-create the container, because `docker start`
 keeps the old settings. The **Changed `.env`?** note under [Restart](#restart)
 gives the command for each setup method.
 
+**"The vault is empty but this device has previously synced" in
+`docker logs`, and the container stops.** The vault volume holds no files, and
+two-way sync could delete your notes from your other devices. The container
+stopped before anything was deleted from Obsidian Sync.
+
+- **The vault is on another volume:** mount the volume this install last
+  synced into, then re-create the container.
+- **The vault is gone:**
+  1. Delete the Sync setup with the command for your volumes:
+     - Three volumes: `docker rm -f vault-cortex && docker volume rm vault-cortex_obsidian_config`
+     - Single volume: the single-volume command under [Stop](#stop)
+  2. Start the container again as under [Stop](#stop). If you signed in on the
+     `/setup` page, [sign in there again](#sign-in-to-obsidian-sync). The server
+     then downloads the vault from Obsidian Sync.
+
 **"First sync failed with N file(s) still waiting to download" in
 `docker logs`, and the container stops.** The container stopped on purpose.
 Some files in your Obsidian Sync vault haven't downloaded to the server yet,
 and starting two-way sync without them would delete them from your other
 devices. This usually happens when many files need to download at once, such
-as right after you change `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or
-after an update adds a type to the `SYNC_FILE_TYPES` default.
+as right after you change `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, after
+a restore that left files out, or after an update adds a type to the
+`SYNC_FILE_TYPES` default.
 
 1. Wait for the restart policy to retry, or run `docker start vault-cortex`.
    If the failure was a dropped connection, the next start picks up where

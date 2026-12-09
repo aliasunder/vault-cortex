@@ -36,6 +36,7 @@ import {
   pathExistsInContainer,
   publishedPort,
   readContainerFile,
+  readQueuedPaths,
   readVolumeFile,
   runContainer,
   runSyncEngineOracle,
@@ -194,6 +195,9 @@ Delivered by the stubbed first sync. Links to [[Sync Log]].
 `
 
 const OWNERSHIP_LINE = "Ownership IDs changed"
+
+/** In init-first-sync's warning about synced files gone from the vault folder. */
+const LOST_FILES_TEXT = "are missing from the vault folder"
 
 /** The random suffix gives every boot its own name, even a second boot of one
  *  scenario in the same run (`--retry`). Without it, the retry would collide
@@ -569,6 +573,12 @@ describe("remote image boot — single-volume layout (STORAGE_ROOT=/persist)", (
       })
     })
 
+    it("queues no synced note as lost", async () => {
+      const queuedPaths = await readQueuedPaths({ name, configDir: "/persist/config" })
+      expect(queuedPaths).toEqual([])
+      expect(await containerLogs(name, restartedAt)).not.toContain(LOST_FILES_TEXT)
+    })
+
     it("still serves the synced note over MCP", async () => {
       expect(await readSyncedNoteOverMcp(port)).toBe(REMOTE_BOOT_NOTE)
     })
@@ -926,6 +936,12 @@ describe("remote image boot — notes deleted by hand while the container ran", 
     )
   })
 
+  it("leaves the deleted note unqueued, so it does not come back", async () => {
+    const queuedPaths = await readQueuedPaths({ name, configDir: "/home/obsidian/.config" })
+    expect(queuedPaths).toEqual([])
+    expect(await containerLogs(name, restartedAt)).not.toContain(LOST_FILES_TEXT)
+  })
+
   it("records no files once the deleted note's row is gone", async () => {
     const knownFiles = await countSyncStateFiles({
       name,
@@ -992,6 +1008,69 @@ describe("remote image boot — remote vault holding only synced .obsidian/ sett
       expect(logsSinceRestart).not.toContain(
         "The vault is empty but this device has previously synced.",
       )
+    })
+
+    it("queues no synced settings file as lost", async () => {
+      const queuedPaths = await readQueuedPaths({ name, configDir: "/home/obsidian/.config" })
+      expect(queuedPaths).toEqual([])
+      expect(await containerLogs(name, restartedAt)).not.toContain(LOST_FILES_TEXT)
+    })
+  })
+})
+
+describe("remote image boot — one synced note lost from the vault folder", () => {
+  // The vault still has content, so the empty-vault guard does not fire. The
+  // Sync client would read the missing note as deleted here and delete it on
+  // every device, so the next boot must queue it for download first.
+  const name = uniqueName("lost-note")
+  const env = {
+    ...BASE_ENV,
+    MEMORY_ENABLED: "false",
+    PUBLIC_URL: "http://localhost:8000",
+  }
+  let handle: ContainerHandle | undefined
+
+  beforeAll(async () => {
+    handle = await runContainer({
+      name,
+      image: IMAGE,
+      env,
+      volumes: [],
+      publishPort: true,
+    })
+    const port = await publishedPort(name)
+    await waitForHealthz({ name, port, deadlineMs: BOOT_DEADLINE_MS })
+    // The stub's continuous sync does not watch the vault, so the note's
+    // record stays, as it does when a file goes away while the real client is
+    // stopped.
+    await dockerOrThrow(["exec", name, "rm", "/vault/Sync Log.md"])
+    await dockerOrThrow(["restart", name])
+    const restartedPort = await publishedPort(name)
+    await waitForHealthz({ name, port: restartedPort, deadlineMs: BOOT_DEADLINE_MS })
+  })
+
+  afterAll(async () => {
+    await handle?.cleanup()
+  })
+
+  it("queues the note for download before the first sync and warns about it", async () => {
+    const queuedPaths = await readQueuedPaths({ name, configDir: "/home/obsidian/.config" })
+    expect(queuedPaths).toEqual(["Sync Log.md"])
+
+    // The first boot had no sync state yet, so it printed none of these lines.
+    const { stdout, stderr } = await containerLogStreams(name)
+    const isQueueStepLine = (line: string): boolean => /Queued|on purpose/.test(line)
+    expect({
+      stdout: stdout.split("\n").filter(isQueueStepLine),
+      stderr: stderr.split("\n").filter(isQueueStepLine),
+    }).toEqual({
+      stdout: [
+        "[obsidian-sync] Queued 1 file(s) or folder(s) in total that are not on this device.",
+      ],
+      stderr: [
+        "[obsidian-sync] WARNING: 1 synced file(s) or folder(s) are missing from the vault folder. Queued them to download again from Obsidian Sync.",
+        "[obsidian-sync] If you removed them on purpose, delete them in Obsidian or through an AI agent once the server is running.",
+      ],
     })
   })
 })
@@ -1378,7 +1457,7 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
   // Why the drop step runs only in pull-only: two-way sync rejects a queued
   // synced version and keeps the edit, and mirror-remote writes over it.
   it("keeps the edit in two-way sync and writes the queued synced version over it in mirror-remote", () => {
-    expect(scenarioResults.slice(12)).toEqual([
+    expect(scenarioResults.slice(12, 14)).toEqual([
       {
         label: "edited, synced version queued, bidirectional",
         outcome: "returned true",
@@ -1392,6 +1471,93 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
         label: "edited, synced version queued, mirror-remote",
         outcome: "returned true",
         events: editThenDownloadEvents,
+        stillQueued: false,
+        recordedLocally: true,
+        contents: "server text\n",
+        synchash: syncedHash,
+      },
+    ])
+  })
+
+  // Why init-first-sync queues a file that this device synced and then lost
+  // from the vault folder:
+  // - At startup the engine drops the record of a file its vault listing
+  //   lacks, and the deletion scan then deletes the file remotely.
+  // - A queued one is downloaded before that scan, so it comes back.
+  it("deletes a file lost from the vault folder remotely, or downloads it again when it is queued", () => {
+    expect(scenarioResults.slice(14, 16)).toEqual([
+      {
+        label: "lost from disk, not queued",
+        outcome: "returned undefined",
+        events: [
+          "Deleting remote file Data/table.csv",
+          'push Data/table.csv [null,false,true,0,0,"",null]',
+          "Fully synced",
+        ],
+        stillQueued: false,
+        recordedLocally: false,
+        contents: null,
+        synchash: null,
+      },
+      {
+        label: "lost from disk, queued",
+        outcome: "returned undefined",
+        events: [
+          "Downloading Data/table.csv",
+          "Downloaded Data/table.csv",
+          "Accepted Data/table.csv",
+          // The stand-in server lists no folders, so the engine adds this one.
+          "Uploading Data",
+          'push Data ["",true,false,0,0,"",null]',
+          "Fully synced",
+        ],
+        stillQueued: false,
+        recordedLocally: true,
+        contents: "server text\n",
+        synchash: syncedHash,
+      },
+    ])
+  })
+
+  // Why init-first-sync can retry, and then refuse two-way sync: the file's
+  // local record is already gone, so its queued entry is what still counts it.
+  it("stops before deleting anything when a lost file's queued download fails", () => {
+    expect(scenarioResults.slice(16, 17)).toEqual([
+      {
+        label: "lost from disk, queued, download fails",
+        outcome: "threw: Failed to download file, no data.",
+        events: ["Downloading Data/table.csv"],
+        stillQueued: true,
+        recordedLocally: false,
+        contents: null,
+        synchash: null,
+      },
+    ])
+  })
+
+  // Why init-first-sync queues a lost file only in two-way sync. Pull-only
+  // leaves it with no local record, so the next start queues it as a file this
+  // device never downloaded.
+  it("never deletes a lost file remotely in pull-only or mirror-remote, and restores it in mirror-remote", () => {
+    expect(scenarioResults.slice(17)).toEqual([
+      {
+        label: "lost from disk, not queued, pull-only",
+        outcome: "returned undefined",
+        events: ["Fully synced"],
+        stillQueued: false,
+        recordedLocally: false,
+        contents: null,
+        synchash: null,
+      },
+      {
+        label: "lost from disk, not queued, mirror-remote",
+        outcome: "returned undefined",
+        events: [
+          "Restoring table.csv",
+          "Downloading table.csv",
+          "Downloaded table.csv",
+          "Fully synced",
+        ],
         stillQueued: false,
         recordedLocally: true,
         contents: "server text\n",
@@ -1422,23 +1588,10 @@ describe("remote image boot — a file the device never downloaded", () => {
   })
 
   it("queues it for download before the first sync", async () => {
-    const pendingPaths = await dockerOrThrow([
-      "exec",
-      name,
-      "node",
-      "--no-warnings",
-      "-e",
-      `
-        const { DatabaseSync } = require("node:sqlite")
-        const db = new DatabaseSync(process.argv[1], { readOnly: true })
-        const rows = db.prepare("SELECT path FROM pending_files ORDER BY uid").all()
-        console.log(JSON.stringify(rows.map((row) => row.path)))
-      `,
-      "/home/obsidian/.config/obsidian-headless/sync/ci-vault-id/state.db",
-    ])
-    expect(JSON.parse(pendingPaths)).toEqual(["Archive/old.md"])
+    const queuedPaths = await readQueuedPaths({ name, configDir: "/home/obsidian/.config" })
+    expect(queuedPaths).toEqual(["Archive/old.md"])
     expect(await containerLogs(name)).toContain(
-      "[obsidian-sync] Queued 1 file(s) this device has not downloaded yet.",
+      "[obsidian-sync] Queued 1 file(s) or folder(s) in total that are not on this device.",
     )
   })
 
