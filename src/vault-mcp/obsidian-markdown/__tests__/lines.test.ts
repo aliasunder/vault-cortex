@@ -530,6 +530,14 @@ describe("advanceFence", () => {
     })
   })
 
+  it("opens no fence when a backtick fence's info string holds a backtick", () => {
+    expect(advanceFence("```a`b", null)).toEqual({
+      openFence: null,
+      isFenceDelimiter: false,
+      lineIsCode: false,
+    })
+  })
+
   it("opens a tilde fence whose info string holds a backtick", () => {
     expect(advanceFence("~~~ a`b", null)).toEqual({
       openFence: fence("~~~"),
