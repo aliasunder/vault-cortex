@@ -368,7 +368,8 @@ export const createMcpRouter = ({
       return
     }
     // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID, and never for a rejected initialize.
+    // assigned the session ID. An initialize it rejects before that admits no
+    // session; one it rejects after that is removed once handleRequest returns.
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => admitSession(newSessionId, transport),
@@ -421,6 +422,15 @@ export const createMcpRouter = ({
     const initializeRejected = !transport.sessionId || res.statusCode >= 400
 
     if (initializeRejected) {
+      // A rejection after the transport generated its session id comes after
+      // onsessioninitialized admitted the session. The error response carries
+      // no session id, so no client can use or close that session.
+      const admittedSessionId = transport.sessionId
+      const admittedSession = admittedSessionId ? sessions.get(admittedSessionId) : undefined
+
+      if (admittedSessionId && admittedSession) {
+        removeSession({ sessionId: admittedSessionId, session: admittedSession })
+      }
       logger.warn("mcp_response", {
         sessionId: transport.sessionId,
         clientIp,
