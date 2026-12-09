@@ -234,8 +234,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   design, its comments included
 - Letter-case guard: a second letter-case spelling of a note, file, memory
   file or folder name is refused. A case-only rename takes the new name once
-  the remote image's Sync client has dropped the old one; the local image
-  pauses 5 seconds
+  the remote image's Sync client has dropped the old one. The local image only
+  pauses 5 seconds, so a slower Obsidian app can still delete the note or file
+  on every device; Sync's version history keeps it
 - First-sync gate (remote image): the init chain runs Obsidian Sync to
   completion before the server starts, so in two-way sync memory bootstrap
   can never race an incoming sync (`pull-only` and `mirror-remote` never
