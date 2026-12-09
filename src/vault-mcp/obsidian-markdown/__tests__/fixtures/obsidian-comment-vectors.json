@@ -646,5 +646,17 @@
     "input": " - %% memo\n  - [ ] Later task\n",
     "headings": [],
     "taskLines": [2]
+  },
+  {
+    "label": "a checkbox behind a full-width space after an item comment and a blank line",
+    "input": "- %% notes\n\n　- [ ] Sample\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [4]
+  },
+  {
+    "label": "a checkbox behind a no-break space",
+    "input": " - [ ] Sample\n- [ ] Later task\n",
+    "headings": [],
+    "taskLines": [2]
   }
 ]

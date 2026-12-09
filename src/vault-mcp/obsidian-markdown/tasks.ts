@@ -100,7 +100,7 @@ export type ParsedTask = Readonly<{
  *  `1.` / `1)`), one or more spaces, and `[c]` with exactly one status
  *  character. Captures: [1] status character, [2] everything after the
  *  checkbox. Anchored and non-global — safe for .exec(). */
-const TASK_LINE_RE = /^[\s>]*(?:[-*+]|[0-9]+[.)]) +\[(.)\](.*)$/u
+const TASK_LINE_RE = /^[ \t>]*(?:[-*+]|[0-9]+[.)]) +\[(.)\](.*)$/u
 
 /** Matches ASCII spaces before a task body's content. */
 const LEADING_BODY_SPACES_RE = /^ +/
@@ -108,7 +108,7 @@ const LEADING_BODY_SPACES_RE = /^ +/
 /** Matches any list item — the same prefix and marker grammar as
  *  TASK_LINE_RE without the checkbox. A non-task item at a task's indent
  *  ends that task's list, so it must close the task's sub-task scope too. */
-const LIST_ITEM_RE = /^[\s>]*(?:[-*+]|[0-9]+[.)]) /u
+const LIST_ITEM_RE = /^[ \t>]*(?:[-*+]|[0-9]+[.)]) /u
 
 /** One character a block id allows, as a regex character class. Every
  *  block-id regex is built from it, so an id that passes validation is one
@@ -1551,7 +1551,7 @@ type TaskLineParts = {
 /** Same prefix grammar as TASK_LINE_RE, captured up to and including the
  *  checkbox — the two must stay in sync on what counts as the prefix. The
  *  spaces or tabs after the checkbox are captured too, so an edit keeps them. */
-const TASK_PREFIX_RE = /^([\s>]*(?:[-*+]|[0-9]+[.)]) +\[.\][ \t]*)/u
+const TASK_PREFIX_RE = /^([ \t>]*(?:[-*+]|[0-9]+[.)]) +\[.\][ \t]*)/u
 
 /** Matches line terminators excluded by TASK_LINE_RE's body capture. */
 const TASK_BODY_LINE_BREAK_RE = /[\r\n\u2028\u2029]/u

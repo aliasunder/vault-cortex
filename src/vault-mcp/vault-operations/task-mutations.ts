@@ -382,7 +382,7 @@ const findTaskBlockEnd = (lines: readonly string[], taskLineIndex: number): numb
 
 /** Matches everything before a line's list marker — blockquote markers and
  *  indentation — the same prefix class the task-line grammar accepts. */
-const LIST_ITEM_PREFIX_RE = /^[\s>]*/u
+const LIST_ITEM_PREFIX_RE = /^[ \t>]*/u
 
 const readListItemPrefix = (line: string): string => {
   const prefixMatch = LIST_ITEM_PREFIX_RE.exec(line)
