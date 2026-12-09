@@ -192,7 +192,7 @@ export type ClientIpResolver = (req: Pick<Request, "headers" | "ip">) => string
  * route, limiter and log line resolves a request the same way.
  *
  * `trustCdnClientIpHeader` reads the client IP from a `CDN-Client-IP` header
- * holding one address, before the Forwarded header and the socket peer. Any
+ * holding one address, before the Forwarded header and `req.ip`. Any
  * client can send this header, so it is only safe when a CDN that overwrites
  * it is the only way to reach the server.
  */
