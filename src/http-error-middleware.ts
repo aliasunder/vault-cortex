@@ -21,8 +21,9 @@ export const createErrorMiddleware = ({
       path: req.path,
     }
 
-    // Routes answer other client errors themselves, so exposed 4xx errors
-    // reaching this handler can use a short body error.
+    // Routes answer other client errors themselves, so a 4xx error that
+    // http-errors marks `expose` (a body-parser rejection) can get a short
+    // body error here.
     if (isHttpClientError(err)) {
       logger.warn("request_body_rejected", {
         ...requestContext,

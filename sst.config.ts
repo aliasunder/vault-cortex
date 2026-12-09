@@ -402,8 +402,10 @@ export default $config({
     const target = (path: string) =>
       originUrl ? `${originUrl}${path}` : $interpolate`http://${staticIp.ipAddress}:8000${path}`
 
-    // Service-token headers on every integration. `overwrite:` so a
-    // client-supplied copy of either header is replaced, never joined.
+    // Parameter mappings on every integration. The service-token headers use
+    // `overwrite:`, so a client-supplied copy of either header is replaced,
+    // never joined. gatewayDomain.requestParameters removes CDN-Client-IP
+    // while the custom domain requires no client certificate.
     const originAccessParameters: Record<string, $util.Input<string>> = originAccessClientId &&
     originAccessClientSecret
       ? {

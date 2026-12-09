@@ -139,12 +139,16 @@ export type VaultConfig = Readonly<{
    *
    *  Set via TRUST_FORWARDED_HOPS. */
   trustForwardedHops: number
-  /** When true, a `CDN-Client-IP` header holding exactly one IP address is
-   *  the client IP used for rate limiting and request logs; any other value
-   *  falls back to the Forwarded header and then req.ip (X-Forwarded-For at
-   *  TRUST_PROXY_HOPS). Any client
-   *  can send this header, so it is only safe when a CDN that overwrites it
-   *  is the only way to reach the server. Set via TRUST_CDN_CLIENT_IP_HEADER. */
+  /** Reads the client IP for rate limiting and request logs from a
+   *  `CDN-Client-IP` header holding exactly one IP address. Set via
+   *  TRUST_CDN_CLIENT_IP_HEADER.
+   *
+   *  - Use it where the proxy's Forwarded header names no client, as behind
+   *    an API Gateway that requires the CDN's client certificate.
+   *  - Any other header value falls back to the Forwarded header, then to
+   *    req.ip, which Express reads from X-Forwarded-For at TRUST_PROXY_HOPS.
+   *  - Any client can send this header, so it is only safe when a CDN that
+   *    overwrites it is the only way to reach the server. */
   trustCdnClientIpHeader: boolean
   memoryDir: string
   /** Sets the daily notes folder, taking precedence over

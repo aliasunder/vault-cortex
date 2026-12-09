@@ -71,7 +71,7 @@ const FORWARDED_FOR_CLIENT = /for="?([^";,]+)"?/i
  * `:port`. `ipv6` captures the address without its brackets; `ipv4` the
  * unbracketed form. A value with more than one colon and no brackets is
  * not a node (a bare IPv6 from a non-compliant proxy) and does not match.
- * The regex is the floor here: `URL.parse` keeps the brackets on an IPv6
+ * A regex is needed here because `URL.parse` keeps the brackets on an IPv6
  * hostname.
  */
 const FORWARDED_NODE = /^(?:\[(?<ipv6>[^\]]+)\]|(?<ipv4>[^:]+))(?::[^:]*)?$/
@@ -91,7 +91,7 @@ const forwardedNodeAddress = (forValue: string): string => {
 
 /**
  * The client's `for=` value in an RFC 7239 Forwarded header, counting
- * `hops` elements back from the end. The proxy that writes the header
+ * `hops` `for=` elements back from the end. The proxy that writes the header
  * appends its own peer last, so with one trusted proxy the client is the
  * last element; with a CDN in front of that proxy the last element is the
  * CDN and the client is the one before it:
@@ -160,12 +160,18 @@ export const extractClientIp = (
       if (clientIp) return clientIp
     }
   }
+  // req.ip is undefined only when the socket has no remote address, as after
+  // the client disconnects.
   return req.ip ?? "unknown"
 }
 
 /**
- * The `CDN-Client-IP` header's value when it is exactly one IP address. A
- * CDN that overwrites the header writes a bare address, so any other shape
+ * The `CDN-Client-IP` header's value when it is exactly one IP address.
+ * The name is this project's own. The operator's CDN rule writes it, and
+ * while API Gateway admits clients without the CDN's certificate,
+ * scripts/gateway-domain.ts has the gateway remove it.
+ *
+ * A CDN that overwrites the header writes a bare address, so any other shape
  * did not come from it, and none of it is trusted:
  *
  * - several header lines, or a comma-separated list

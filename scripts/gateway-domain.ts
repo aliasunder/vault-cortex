@@ -9,13 +9,17 @@
  * The header a CDN writes the visitor's address into, which the server trusts
  * when TRUST_CDN_CLIENT_IP_HEADER is true. Only the client-certificate
  * requirement keeps clients from sending it to the gateway themselves.
+ * src/auth.ts reads it under the same name.
  */
 const CDN_CLIENT_IP_HEADER = "CDN-Client-IP"
 
 /**
- * Removes every copy of the header. API Gateway reads an update that maps a
- * header to "" as deleting the mapping, so the value is the two-character
- * string '' that its own examples use.
+ * An API Gateway parameter mapping that removes every copy of the header from
+ * the request it forwards
+ * (https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-parameter-mapping.html).
+ * The mapping's value is unused, but an update that sets it to "" deletes the
+ * mapping, so the value is the two-character string '' from AWS's own
+ * examples.
  */
 const REMOVE_CDN_CLIENT_IP_HEADER = { [`remove:header.${CDN_CLIENT_IP_HEADER}`]: "''" }
 
@@ -92,6 +96,8 @@ export const resolveGatewayDomain = ({
     mutualTlsAuthentication: customDomainTruststoreUri
       ? { truststoreUri: customDomainTruststoreUri }
       : undefined,
+    // The check at the top closed the default hostname whenever a truststore
+    // is set, so every client then presents the CDN's certificate.
     requestParameters: customDomainTruststoreUri ? {} : REMOVE_CDN_CLIENT_IP_HEADER,
   }
 }
