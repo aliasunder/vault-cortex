@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { createClientIpResolver } from "../../src/auth.js"
 import { resolveGatewayDomain } from "../gateway-domain.js"
 import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
@@ -177,6 +178,31 @@ describe("resolveGatewayDomain", () => {
         "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — the default execute-api hostname would still accept clients without a certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI as well.",
       ),
     )
+  })
+
+  // The strip protects the server's header trust only while both name the
+  // same header: a rename on one side leaves a client's own copy trusted.
+  it("removes the header the server's client-IP resolver reads", () => {
+    const { requestParameters } = resolveGatewayDomain({
+      customDomain: undefined,
+      customDomainCertArn: undefined,
+      customDomainTruststoreUri: undefined,
+      disableExecuteApiEndpointSetting: undefined,
+    })
+    const removedHeaders = Object.keys(requestParameters).map((mappingKey) => {
+      return mappingKey.replace("remove:header.", "")
+    })
+    const resolveClientIp = createClientIpResolver({
+      trustForwardedHops: 0,
+      trustCdnClientIpHeader: true,
+    })
+
+    // Node delivers header names in lower case.
+    const headers = Object.fromEntries(
+      removedHeaders.map((headerName) => [headerName.toLowerCase(), "198.51.100.9"]),
+    )
+
+    expect(resolveClientIp({ headers, ip: "10.0.0.1" })).toBe("198.51.100.9")
   })
 })
 
