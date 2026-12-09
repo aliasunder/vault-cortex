@@ -394,6 +394,15 @@ const readListItemPrefix = (line: string): string => {
 
 const countQuoteMarkers = (line: string): number => readListItemPrefix(line).split(">").length - 1
 
+/** Columns a tab counts as when measuring a prefix. A tab reaches at most the
+ *  next multiple of four, so this never measures a prefix narrower than
+ *  Obsidian reads it. */
+const TAB_COLUMNS = 4
+
+const countPrefixColumns = (prefix: string): number => {
+  return prefix.replaceAll("\t", " ".repeat(TAB_COLUMNS)).length
+}
+
 /** Prefix for a new checklist item under a task: the first existing child's
  *  prefix, or the parent's prefix indented to where the parent's text starts,
  *  which is three spaces under `1. `. Carrying the prefix rather than
@@ -428,7 +437,8 @@ const subtaskIndentUnder = ({
   // as code or wrapped text, so a new item at that line's indent is not a task.
   const isChildIndentInItem =
     childPrefix !== null &&
-    childPrefix.length < parentPrefix.length + parentTextStart + OWN_BLOCK_INDENT
+    countPrefixColumns(childPrefix) <
+      countPrefixColumns(parentPrefix) + parentTextStart + OWN_BLOCK_INDENT
 
   if (isChildIndentInItem) return childPrefix
   return `${parentPrefix}${" ".repeat(parentTextStart)}`
