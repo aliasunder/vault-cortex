@@ -1000,8 +1000,8 @@ None of them stops a forged client IP unless direct access to the server is
 blocked. While the gateway admits clients without the CDN's certificate, it
 removes `CDN-Client-IP` from every request it forwards
 (`scripts/gateway-domain.ts`), so a `TRUST_CDN_CLIENT_IP_HEADER=true` set
-too early reads nothing a client wrote. The **Client-IP trust with ORIGIN_URL**
-callout under
+too early reads nothing a client wrote. The **Client-IP trust with
+ORIGIN_URL** callout under
 [Port 8000 Hardening in `DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional)
 gives each topology's values.
 
