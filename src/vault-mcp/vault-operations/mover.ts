@@ -1486,7 +1486,7 @@ const moveNoteOrFile = async (
           isLetterCaseRename && storedPaths.newStoredPath.names.join("/") === listedOldPath
 
         // lstat, so a broken symlink counts as taken. A letter-case rename would
-        // otherwise find it only after parking the source in .trash/.
+        // otherwise find it only after parking the source in .vault-cortex-tmp/.
         if (!destinationIsSource && (await lstatOrNull(newFullPath))) {
           throw new Error(`destination exists: "${newPath}"`)
         }

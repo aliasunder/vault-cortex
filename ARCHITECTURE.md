@@ -1422,8 +1422,8 @@ Docker hardening, and durability seatbelts above.
     Sync skips that folder, and emptying `.trash/` never reaches it. Other moves
     are refused meanwhile, because they would miss the links in a waiting note.
     - **The `:remote` image** reads the Sync client's own list of files.
-    - **The `:latest` image** can only wait 5 seconds. An Obsidian app that takes
-      longer to notice can still delete the note or file on every device;
+    - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
+      takes longer to notice can still delete the note or file on every device;
       Sync's version history is then the recovery path.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
