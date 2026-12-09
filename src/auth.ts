@@ -202,7 +202,7 @@ const extractClientIp = (
  * did not come from it, and none of it is trusted:
  *
  * - several header lines, or a comma-separated list
- * - a port suffix, brackets or surrounding spaces
+ * - a port suffix, an IPv6 zone suffix, brackets or surrounding spaces
  * - an empty value or text that is not an address
  */
 const cdnClientIp = (headers: Request["headers"]): string | undefined => {
@@ -211,6 +211,8 @@ const cdnClientIp = (headers: Request["headers"]): string | undefined => {
   if (typeof headerValue !== "string") return undefined
   // isIP returns 4 or 6 for an address and 0 for anything else.
   if (isIP(headerValue) === 0) return undefined
+  // isIP also accepts an IPv6 zone suffix ("fe80::1%eth0").
+  if (headerValue.includes("%")) return undefined
   return headerValue
 }
 
