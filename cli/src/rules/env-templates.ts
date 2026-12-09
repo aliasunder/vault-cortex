@@ -169,15 +169,19 @@ BIND_ADDRESS=127.0.0.1
 #     (Caddy, nginx, Cloudflare Tunnel)
 #   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of that proxy, and      1                 2                     the visitor (Forwarded)
-#     the CDN is the only way to reach it
+#   A CDN in front of AWS API Gateway,     1                 2                     the visitor (Forwarded)
+#     and the CDN is the only way to reach it
 #
 # When the Forwarded header is read (TRUST_FORWARDED_HOPS above 0), it wins
 # and TRUST_PROXY_HOPS is not consulted; TRUST_PROXY_HOPS is the fallback
-# when that header is ignored or absent. Only the counted proxies are
-# trusted, so faked headers from visitors are ignored while requests reach
-# the server through those proxies. Block direct access to the server's
-# port, or a visitor who connects directly chooses its own client IP.
+# when that header is ignored or absent. Each setting counts entries back
+# from the end of its header, and a visitor can add entries ahead of them,
+# so count only entries your own proxies write. A CDN counts toward
+# TRUST_FORWARDED_HOPS only when the proxy behind it copies the CDN's
+# X-Forwarded-For into Forwarded ahead of its own entry, as AWS API Gateway
+# does; behind any other proxy, use 1, which reads the CDN's address. Block
+# direct access to the server's port, or a visitor who connects directly
+# chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 
@@ -355,15 +359,19 @@ BIND_ADDRESS=
 #     (Caddy, nginx, Cloudflare Tunnel)
 #   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of that proxy, and      1                 2                     the visitor (Forwarded)
-#     the CDN is the only way to reach it
+#   A CDN in front of AWS API Gateway,     1                 2                     the visitor (Forwarded)
+#     and the CDN is the only way to reach it
 #
 # When the Forwarded header is read (TRUST_FORWARDED_HOPS above 0), it wins
 # and TRUST_PROXY_HOPS is not consulted; TRUST_PROXY_HOPS is the fallback
-# when that header is ignored or absent. Only the counted proxies are
-# trusted, so faked headers from visitors are ignored while requests reach
-# the server through those proxies. Block direct access to the server's
-# port, or a visitor who connects directly chooses its own client IP.
+# when that header is ignored or absent. Each setting counts entries back
+# from the end of its header, and a visitor can add entries ahead of them,
+# so count only entries your own proxies write. A CDN counts toward
+# TRUST_FORWARDED_HOPS only when the proxy behind it copies the CDN's
+# X-Forwarded-For into Forwarded ahead of its own entry, as AWS API Gateway
+# does; behind any other proxy, use 1, which reads the CDN's address. Block
+# direct access to the server's port, or a visitor who connects directly
+# chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 
