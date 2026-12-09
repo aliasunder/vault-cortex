@@ -994,9 +994,17 @@ proxy-trust config:
 - `TRUST_PROXY_HOPS` (default `0`) sets Express `trust proxy` — how many
   `X-Forwarded-For` hops feed `req.ip`, the bucket key whenever `Forwarded`
   isn't trusted.
-- Either count prevents forged client IPs only while every request arrives
-  through the counted proxies, so direct access to the server must be
-  blocked first. Which values each topology takes — an open port, a tunnel
+- `TRUST_CDN_CLIENT_IP_HEADER` (default `false`) makes the `CDN-Client-IP`
+  request header the client IP whenever it holds exactly one IP address; any
+  other value falls through to the two settings above. A gateway that
+  requires the CDN's client certificate (`CUSTOM_DOMAIN_TRUSTSTORE_URI`)
+  writes a `Forwarded` header with no visitor in it, so the CDN writes the
+  visitor into this header instead, replacing any copy a client sent. The SST
+  deploy removes the header from every gateway request while that certificate
+  is not required.
+- None of these settings prevents forged client IPs unless every request
+  arrives through the proxies or CDN they trust, so direct access to the
+  server must be blocked first. Which values each topology takes — an open port, a tunnel
   that admits any client, a tunnel locked to the gateway with
   `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED`, a CDN in front of the custom
   domain — is given by the **Client-IP trust with ORIGIN_URL** callout under
