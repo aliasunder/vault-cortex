@@ -36,6 +36,7 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
+  assertNoSecondSpellingAndCreateParents,
   isInsideProtectedFolderEntry,
   isProtectedPath,
   pruneEmptyParents,
@@ -58,6 +59,7 @@ import {
 } from "../../obsidian-markdown/frontmatter.js"
 import { mergePropertiesIntoBlock } from "../../obsidian-markdown/properties-block-edits.js"
 import { logger } from "../../../logger.js"
+import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 
 const {
   readNote,
@@ -180,6 +182,13 @@ const linkTargetExistsError = (params: { tmpPath: string; target: string }): Err
     path: params.tmpPath,
     dest: params.target,
   })
+}
+
+/** The refusal of a name that differs from an existing one only in letter case. */
+const secondSpellingError = (params: { newPath: string; existingPath: string }): Error => {
+  return new Error(
+    `EEXIST: a device that ignores letter case can't keep "${params.newPath}" apart from the existing "${params.existingPath}"; use that spelling, or a name that differs in more than letter case`,
+  )
 }
 
 /** A name one byte under the 255-byte name limit of APFS and ext4. */
@@ -1427,6 +1436,85 @@ describe("writeNote", () => {
         "body contains a control character (U+0000 at position 5) — control characters other than tab, LF, and CR are not allowed",
       ),
     )
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase).each([
+    { label: "without overwrite", overwrite: false },
+    { label: "with overwrite", overwrite: true },
+  ])("refuses a second spelling of an existing note $label", async ({ overwrite }) => {
+    await writeFile(join(vault, "Findings.md"), "first\n", "utf8")
+
+    await expect(
+      writeNote({ vaultPath: vault, path: "findings.md", body: "second\n", overwrite }, logger),
+    ).rejects.toThrow(secondSpellingError({ newPath: "findings.md", existingPath: "Findings.md" }))
+    expect(await readdir(vault)).toEqual(["Findings.md"])
+    expect(await readFile(join(vault, "Findings.md"), "utf8")).toBe("first\n")
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a note in a second spelling of a folder and creates no folder",
+    async () => {
+      await mkdir(join(vault, "Projects"))
+
+      await expect(
+        writeNote({ vaultPath: vault, path: "projects/Sub/plan.md", body: "plan\n" }, logger),
+      ).rejects.toThrow(secondSpellingError({ newPath: "projects", existingPath: "Projects" }))
+      expect(await readdir(vault)).toEqual(["Projects"])
+    },
+  )
+})
+
+describe("assertNoSecondSpellingAndCreateParents", () => {
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "creates one folder when two calls ask for two spellings at once",
+    async () => {
+      const outcomes = await Promise.allSettled([
+        assertNoSecondSpellingAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "Notes/a.md"),
+        }),
+        assertNoSecondSpellingAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "notes/b.md"),
+        }),
+      ])
+
+      expect(outcomes).toEqual([
+        { status: "fulfilled", value: undefined },
+        {
+          status: "rejected",
+          reason: secondSpellingError({ newPath: "notes", existingPath: "Notes" }),
+        },
+      ])
+      expect(await readdir(vault)).toEqual(["Notes"])
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "allows a second spelling of the sibling it is told to ignore",
+    async () => {
+      await writeFile(join(vault, "Plan.md"), "plan\n", "utf8")
+
+      await expect(
+        assertNoSecondSpellingAndCreateParents({
+          vaultPath: vault,
+          fullPath: join(vault, "plan.md"),
+          ignoredSiblingName: "Plan.md",
+        }),
+      ).resolves.toBeUndefined()
+    },
+  )
+
+  it("leaves a path whose names all exist alone", async () => {
+    await mkdir(join(vault, "Notes"))
+    await writeFile(join(vault, "Notes/plan.md"), "plan\n", "utf8")
+
+    await assertNoSecondSpellingAndCreateParents({
+      vaultPath: vault,
+      fullPath: join(vault, "Notes/plan.md"),
+    })
+
+    expect(await readdir(vault, { recursive: true })).toEqual(["Notes", "Notes/plan.md"])
   })
 })
 
@@ -3103,6 +3191,31 @@ describe("deleteNote — trash behavior", () => {
     })
   })
 
+  it("keeps the note in .trash/ when the disk reports a failure for a rename it carried out", async () => {
+    await writeFile(join(vault, "moved.md"), "the only copy", "utf8")
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    vi.mocked(rename).mockImplementationOnce(async (source, destination) => {
+      await actualFsPromises.rename(source, destination)
+      throw new Error("ENOENT: injected failure after the rename")
+    })
+
+    await expect(
+      deleteNote(
+        {
+          vaultPath: vault,
+          path: "moved.md",
+          protectedPaths: [],
+          pruneEmptyFolders: false,
+          trashOption: "local",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('cannot move to trash "moved.md"'))
+
+    expect(await readFile(join(vault, ".trash", "moved.md"), "utf8")).toBe("the only copy")
+  })
+
   it("logs the placeholder cleanup failure when both the rename and the cleanup fail", async () => {
     await writeFile(join(vault, "cleanupfail.md"), "keep me", "utf8")
     const warnSpy = vi.spyOn(logger, "warn")
@@ -3110,7 +3223,7 @@ describe("deleteNote — trash behavior", () => {
     vi.mocked(rename).mockImplementationOnce(async () => {
       throw new Error("EIO: injected rename failure")
     })
-    // The next rm call is the placeholder cleanup inside moveNoteToTrash
+    // The next rm call is the placeholder cleanup inside moveToTrash
     vi.mocked(rm).mockImplementationOnce(async () => {
       throw new Error("EPERM: injected cleanup failure")
     })
@@ -3130,8 +3243,8 @@ describe("deleteNote — trash behavior", () => {
 
     // The failed cleanup is visible in the logs, and the placeholder it could
     // not remove genuinely survives — proof the injected rm was the cleanup
-    expect(warnSpy).toHaveBeenCalledWith("failed to remove claim placeholder", {
-      path: ".trash/cleanupfail.md",
+    expect(warnSpy).toHaveBeenCalledWith("failed to remove reservation placeholder", {
+      path: join(vault, ".trash", "cleanupfail.md"),
       error: "[Error]: EPERM: injected cleanup failure",
     })
     expect(warnSpy).toHaveBeenCalledWith("failed to move to trash", {

@@ -253,6 +253,7 @@ Unlike a read that parses the block, such as `vault_read_note` with `properties_
 - **Canvas files:** links in text cards are rewritten like note links. A file card that opens the moved path gets its new path. Obsidian opens a file card by its exact path, so a card that names the path any other way is left as it is. An edited Canvas is saved in Obsidian's own `.canvas` layout
 - **Minimal rewrites:** a link is rewritten only when leaving it unchanged would break it, or would keep the old letter case after the file name changes. When a rename changes a file's extension, a link that wrote the extension gets the new one, and a link written without it stays that way as long as it still reaches the file
 - **Stored spellings:** a move refuses a source or a destination folder that isn't spelled as the filesystem lists it, because the rewritten links would carry the wrong spelling. Only the source's letter case may differ (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement))
+- **Letter case:** a move can change the letter case of a file name, but never that of a folder (see **Names that differ only in letter case** under [Data Integrity](#data-integrity))
 - **Markdown link spellings:** a rewritten markdown link replaces only its target, along with any spaces between the target and its heading, so its link text, heading and title stay as written. Its new destination must read back as the new path. A bare destination that cannot is written in angle brackets, and a link no spelling can carry (a name holding `#`) is left as it is
 
 ### Search
@@ -463,10 +464,9 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
-`vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in three ways:
+`vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in two ways:
 
 - **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, or to another filesystem).
-- **A move that changes only letter case is refused.** Obsidian Sync can delete the file everywhere after one, because a device that ignores letter case sees the old and new names as one file. `vault_move_note` still allows it, because its description offers that rename as a supported call.
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
@@ -1408,7 +1408,22 @@ Docker hardening, and durability seatbelts above.
     mutates no file.
   - **The source goes last.** The destination is written first by exclusive
     create and the source deleted last, so a failure at any step leaves both
-    copies rather than losing content.
+    copies rather than losing content. A rename that changes only letter case
+    is the exception (see **Names that differ only in letter case**).
+- **Names that differ only in letter case** (`vault-filesystem.ts`,
+  `letter-case-renamer.ts`): a Mac or a Windows PC holds `Spec.md` and `spec.md`
+  as one file. When a synced vault has both, even for an instant, Obsidian Sync
+  can delete the note on every device or replace its text.
+  - **The server refuses to create a second spelling** of a note, file or
+    folder.
+  - **A case-only rename takes the old name away first.** The note or file waits
+    in a folder in `.vault-cortex-tmp/` until Sync has noticed, and gets its old
+    name back when Sync does not. Sync skips that folder. Other moves are refused
+    meanwhile, because they would miss the links in a waiting note.
+    - **The `:remote` image** reads the Sync client's own list of files.
+    - **The `:latest` image** can only wait 5 seconds. An Obsidian app that
+      takes longer to notice can still delete the note or file on every device;
+      Sync's version history is then the recovery path.
 - **Content-hash gating** (`search-index.ts`): each chunk's SHA-256 is
   saved in the same transaction as its vector, so a crash can never mark a
   chunk as embedded while its vector is missing — the gating

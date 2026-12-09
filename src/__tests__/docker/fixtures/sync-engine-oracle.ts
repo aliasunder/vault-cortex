@@ -21,8 +21,12 @@
  * - the file's contents on disk, and the stored hash of the server version it
  *   last synced from (`synchash`), each null when absent.
  *
- * The remote-boot tests under "the image's Sync engine, run on the files
- * init-first-sync queues or drops" check every line exactly.
+ * With the path of the image's mover.js as a second argument, it instead runs
+ * the server's letter-case rename of a synced note while the engine watches the
+ * vault, and prints the order in which the engine pushes the rename.
+ *
+ * The two remote-image-boot.test.ts blocks named "the image's Sync engine, …"
+ * check every line exactly.
  *
  * Runs inside the `:remote` image (`node sync-engine-oracle.ts <cli.js>`),
  * so the engine under test is the exact one the image ships
@@ -35,10 +39,21 @@
  * nothing reaches Obsidian.
  */
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { setTimeout as sleep } from "node:timers/promises"
+import type { Logger } from "../../../logger.js"
 
 // A variable, because Node needs the `.ts` name here and TypeScript refuses it
 // in an import.
@@ -75,9 +90,21 @@ type LocalRecord = {
   synctime: number
 }
 
+/** What the server tells a device about a push, the device's own included. */
+type PushNotice = ServerRecord & { wasJustPushed: boolean }
+
 type FakeServer = {
   pull: (uid: number) => Promise<Uint8Array | null>
-  push: (path: string, ...details: unknown[]) => Promise<void>
+  push: (
+    path: string,
+    previousPath: string | null,
+    folder: boolean,
+    deleted: boolean,
+    ctime: number,
+    mtime: number,
+    hash: string,
+    contents: ArrayBuffer | null,
+  ) => Promise<void>
 }
 
 /** The engine members the scenarios read or replace. */
@@ -86,7 +113,12 @@ type SyncEngine = {
   getServer: () => Promise<FakeServer>
   onChange: (...change: unknown[]) => void
   _sync: () => Promise<boolean>
+  /** One whole sync, or, when the engine was built with `continuous: true`,
+   *  watches the vault and syncs until stopped. */
   sync: () => Promise<void>
+  /** True while a sync pass runs. */
+  syncing: boolean
+  handlePush: (notice: PushNotice) => void
   ready: boolean
   initial: boolean
   serverFiles: Record<string, ServerRecord>
@@ -555,16 +587,174 @@ const describeOutcome = async (run: () => Promise<unknown>): Promise<string> => 
   }
 }
 
-const cliPath = process.argv[2]
+/** The server module the letter-case scenario loads from the image. */
+type MoverModule = typeof import("../../../vault-mcp/vault-operations/mover.js")
+
+const silentLogger: Logger = {
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  child: () => silentLogger,
+}
+
+const RENAMED_NOTE_TEXT = "renamed note\n"
+
+/** Polls until the condition holds, for at most 20 seconds. */
+const waitUntil = async (params: {
+  condition: () => boolean
+  description: string
+}): Promise<void> => {
+  const deadline = performance.now() + 20_000
+
+  while (!params.condition()) {
+    if (performance.now() > deadline) throw new Error(`timed out: ${params.description}`)
+    await sleep(20)
+  }
+}
+
+/** Runs the engine as `sync --continuous` does, watching a vault that holds the
+ *  synced note Notes/Spec.md. Once the note is uploaded, `renameNote` renames it
+ *  to Notes/spec.md, and the result lists what the engine then pushed, in
+ *  order, and the vault's files. */
+const runRenameScenario = async (params: {
+  cliPath: string
+  label: string
+  renameNote: (vault: { vaultPath: string; stateDbPath: string }) => Promise<void>
+}): Promise<{ label: string; pushes: string[]; files: Record<string, string> }> => {
+  const scenarioRoot = mkdtempSync(join(tmpdir(), "sync-engine-oracle-"))
+  process.env.HOME = scenarioRoot
+  process.env.XDG_CONFIG_HOME = join(scenarioRoot, "config")
+  const SyncEngine = loadSyncEngine<SyncEngine>(params.cliPath)
+  const vaultPath = join(scenarioRoot, "vault")
+  const notesFolder = join(vaultPath, "Notes")
+  mkdirSync(notesFolder, { recursive: true })
+  writeFileSync(join(notesFolder, "Spec.md"), RENAMED_NOTE_TEXT)
+
+  const engine = new SyncEngine({
+    config: { vaultId: "oracle-vault", vaultPath, host: "sync.invalid" },
+    token: "fake-token",
+    continuous: true,
+    encryption: {},
+  })
+  engine.log = () => {}
+
+  const pushes: string[] = []
+  engine.getServer = async () => ({
+    pull: async () => null,
+    push: async (path, _previousPath, folder, deleted, ctime, mtime, hash) => {
+      pushes.push(`${deleted ? "delete" : "upload"} ${path}`)
+      // The real server tells the device about its own push, which is how the
+      // engine learns that the file is on the server
+      engine.handlePush({
+        path,
+        folder,
+        deleted,
+        ctime,
+        mtime,
+        hash,
+        size: RENAMED_NOTE_TEXT.length,
+        uid: pushes.length,
+        wasJustPushed: true,
+      })
+    },
+  })
+  engine.initial = false
+  engine.ready = true
+  void engine.sync()
+
+  await waitUntil({
+    condition: () => pushes.includes("upload Notes/Spec.md") && !engine.syncing,
+    description: "the first upload of Notes/Spec.md",
+  })
+  const pushesBeforeRename = pushes.length
+  await params.renameNote({ vaultPath, stateDbPath: engine.stateStore.db.name })
+  await waitUntil({
+    condition: () => {
+      const renamePushes = pushes.slice(pushesBeforeRename)
+      return (
+        renamePushes.includes("delete Notes/Spec.md") &&
+        renamePushes.includes("upload Notes/spec.md")
+      )
+    },
+    description: "the rename's deletion and upload",
+  })
+  engine.adapter.stopWatch()
+
+  const noteNames = readdirSync(notesFolder)
+  const files = Object.fromEntries(
+    noteNames.map((name) => [name, readFileSync(join(notesFolder, name), "utf8")]),
+  )
+  return { label: params.label, pushes: pushes.slice(pushesBeforeRename), files }
+}
+
+/** Runs the letter-case scenario twice and prints one JSON line per run: first
+ *  with the server's own rename, loaded from the image's built mover at
+ *  `moverPath`, then with the control that creates the new name first. */
+const runRenameScenarios = async (params: {
+  cliPath: string
+  moverPath: string
+}): Promise<void> => {
+  const { mover }: MoverModule = await import(params.moverPath)
+  /** The server's letter-case rename, as `vault_move_note` calls it on the
+   *  `:remote` image. */
+  const renameWithMover = async (vault: {
+    vaultPath: string
+    stateDbPath: string
+  }): Promise<void> => {
+    await mover.moveNote(
+      {
+        vaultPath: vault.vaultPath,
+        oldPath: "Notes/Spec.md",
+        newPath: "Notes/spec.md",
+        protectedPaths: [],
+        backlinkSources: [],
+        allNotePaths: ["Notes/Spec.md"],
+        allAssetPaths: [],
+        pruneEmptyFolders: false,
+        windowsBindMount: false,
+        syncClient: { kind: "in-container", stateDbPath: vault.stateDbPath },
+      },
+      silentLogger,
+    )
+  }
+  /** The order that makes a synced device lose the note. It runs as a control,
+   *  so the test fails if the scenario cannot tell the two orders apart. */
+  const createNewNameFirst = async ({ vaultPath }: { vaultPath: string }): Promise<void> => {
+    linkSync(join(vaultPath, "Notes/Spec.md"), join(vaultPath, "Notes/spec.md"))
+    unlinkSync(join(vaultPath, "Notes/Spec.md"))
+  }
+
+  const results = [
+    await runRenameScenario({
+      cliPath: params.cliPath,
+      label: "the server's letter-case rename",
+      renameNote: renameWithMover,
+    }),
+    await runRenameScenario({
+      cliPath: params.cliPath,
+      label: "new name first",
+      renameNote: createNewNameFirst,
+    }),
+  ]
+
+  for (const result of results) process.stdout.write(`${JSON.stringify(result)}\n`)
+}
+
+const [, , cliPath, moverPath] = process.argv
 
 if (!cliPath) {
-  throw new Error("usage: node sync-engine-oracle.ts <path to obsidian-headless cli.js>")
+  throw new Error("usage: node sync-engine-oracle.ts <obsidian-headless cli.js> [mover.js]")
 }
 
-for (const scenario of SCENARIOS) {
-  process.stdout.write(`${JSON.stringify(await runScenario({ cliPath, scenario }))}\n`)
+if (moverPath) {
+  await runRenameScenarios({ cliPath, moverPath })
+} else {
+  for (const scenario of SCENARIOS) {
+    process.stdout.write(`${JSON.stringify(await runScenario({ cliPath, scenario }))}\n`)
+  }
 }
 
-// The engine leaves timers running after `_sync()`, which would keep the
-// process alive for about a minute.
+// The engine leaves timers running after a sync, which would keep the process
+// alive for about a minute.
 process.exit(0)

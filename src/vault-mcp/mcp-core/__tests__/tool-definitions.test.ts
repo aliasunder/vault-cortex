@@ -3396,7 +3396,8 @@ describe("vault_move_note handler", () => {
     const moveSpy = vi.spyOn(mover, "moveNote").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 9 }])
-    const search = stubSearchIndex({ getBacklinks })
+    const deleteTrashEntry = vi.fn()
+    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
     // Windows mode and pruning are both off by default, so the test turns
     // them on to see the handler pass each setting through
     const moveCall = registerWithConfig(
@@ -3431,6 +3432,7 @@ describe("vault_move_note handler", () => {
         allAssetPaths: ["photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        syncClient: { kind: "unknown" },
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
@@ -3458,11 +3460,12 @@ describe("vault_move_file handler", () => {
     const moveSpy = vi.spyOn(mover, "moveFile").mockResolvedValueOnce(moveResult)
     onTestFinished(() => moveSpy.mockRestore())
     const getBacklinks = vi.fn().mockReturnValue([{ path: "Hub.md", title: "Hub", bytes: 15 }])
-    const search = stubSearchIndex({ getBacklinks })
-    // Windows mode and pruning are both off by default, so the test turns
-    // them on to see the handler pass each setting through
+    const deleteTrashEntry = vi.fn()
+    const search = stubSearchIndex({ getBacklinks, deleteTrashEntry })
+    // Windows mode, the container's Sync client and pruning are all off by
+    // default, so the test turns them on to see the handler pass each through
     const moveCall = registerWithConfig(
-      { WINDOWS_MODE: "true" },
+      { WINDOWS_MODE: "true", OBSIDIAN_SYNC: "true", SYNC_STATE_DB_PATH: "/sync/state.db" },
       { vaultPath: tempVault, search },
     ).find(([toolName]) => toolName === TOOL_NAMES.VAULT_MOVE_FILE)
 
@@ -3493,12 +3496,54 @@ describe("vault_move_file handler", () => {
         allAssetPaths: ["assets/photo.png"],
         pruneEmptyFolders: true,
         windowsBindMount: true,
+        syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
       },
       // The handler builds its request logger inside the call, so the test
       // cannot hold that object to compare
       expect.anything(),
     )
   })
+})
+
+describe("the move tools while another move runs", () => {
+  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+
+  // Each old_path has a "..", so a handler that checks the path as sent does not
+  // see that the rename changes only letter case
+  it.each([
+    { toolName: TOOL_NAMES.VAULT_MOVE_NOTE, oldPath: "Projects/../Plan.md", newPath: "plan.md" },
+    { toolName: TOOL_NAMES.VAULT_MOVE_FILE, oldPath: "assets/../Photo.png", newPath: "photo.png" },
+  ])(
+    "$toolName refuses a case-only rename before it reads the vault",
+    async ({ toolName, oldPath, newPath }) => {
+      const { promise: otherMove, resolve: resolveOtherMove } = Promise.withResolvers<string>()
+      const runningMove = mover.runUnlessLetterCaseRenameOverlaps(
+        { vaultPath: "/test-vault", oldPath: "Solo.md", newPath: "Renamed.md" },
+        () => otherMove,
+      )
+      onTestFinished(async () => {
+        resolveOtherMove("moved")
+        await runningMove
+      })
+      const getBacklinks = vi.fn().mockReturnValue([])
+      const search = stubSearchIndex({ getBacklinks, deleteTrashEntry: vi.fn() })
+      const moveCall = registerWithConfig({}, { search }).find(([name]) => name === toolName)
+
+      if (!moveCall) throw new Error(`${toolName} was not registered`)
+      const [, , moveHandler] = moveCall
+
+      const result = await moveHandler({ old_path: oldPath, new_path: newPath }, mockExtra)
+
+      expect(result).toEqual({
+        content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
+        isError: true,
+      })
+      // The vault is listed after this lookup. A list made before the refusal
+      // check could miss a note that a case-only rename has parked in
+      // .vault-cortex-tmp/.
+      expect(getBacklinks).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe("the link tools refuse a path that is neither a note nor a canvas", () => {
@@ -4218,8 +4263,31 @@ describe("DISABLED_TOOLS", () => {
       linePrefix: '- "cannot create memory folder',
     })
     expect(folderEntry).toBe(
-      '- "cannot create memory folder …" — a file sits where the memory folder belongs; ask the vault\'s owner to move it',
+      '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it',
     )
+  })
+
+  describe.each([
+    { toolName: TOOL_NAMES.VAULT_MOVE_NOTE },
+    { toolName: TOOL_NAMES.VAULT_MOVE_FILE },
+  ])("$toolName, on a case-only rename", ({ toolName }) => {
+    const findSyncErrorEntry = (env: Record<string, string>): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerWithConfig(env),
+        toolName,
+        linePrefix: '- "move aborted: Obsidian Sync has not noticed',
+      })
+    }
+
+    it("lists the Sync client's errors when the server runs one", () => {
+      expect(findSyncErrorEntry({ OBSIDIAN_SYNC: "true" })).toBe(
+        '- "move aborted: Obsidian Sync has not noticed …" / "move aborted: cannot read Obsidian Sync\'s record …" (a case-only rename) — nothing was renamed; the message says what to do.',
+      )
+    })
+
+    it("leaves them out when the server runs no Sync client", () => {
+      expect(findSyncErrorEntry({})).toBeUndefined()
+    })
   })
 
   const FENCED_BLOCK_WARNING =

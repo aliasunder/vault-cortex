@@ -84,7 +84,12 @@ export const readMoveInputs = async (
 ): Promise<
   Pick<
     MoveParams,
-    "protectedPaths" | "backlinkSources" | "allNotePaths" | "allAssetPaths" | "windowsBindMount"
+    | "protectedPaths"
+    | "backlinkSources"
+    | "allNotePaths"
+    | "allAssetPaths"
+    | "windowsBindMount"
+    | "syncClient"
   >
 > => {
   const { vaultPath, search, config, canonicalOldPath } = params
@@ -104,6 +109,9 @@ export const readMoveInputs = async (
     allNotePaths,
     allAssetPaths,
     windowsBindMount: config.windowsBindMount,
+    syncClient: config.obsidianSyncEnabled
+      ? { kind: "in-container", stateDbPath: config.syncStateDbPath }
+      : { kind: "unknown" },
   }
 }
 

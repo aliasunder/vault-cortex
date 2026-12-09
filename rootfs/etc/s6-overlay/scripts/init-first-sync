@@ -211,6 +211,14 @@ if ! SYNC_VAULT_ID=$(sync_config_field vaultId) || ! SYNC_MODE_IN_EFFECT=$(sync_
 fi
 ACTIVE_SYNC_STATE="$SYNC_STATE_ROOT/$SYNC_VAULT_ID/state.db"
 
+# The MCP server reads local_files in this store to see when the client has
+# noticed that a file left (letter-case-renamer.ts). s6-overlay hands every
+# file in this directory to the services as an environment variable, and takes
+# the value as it is, so it ends without a newline. The directory is
+# overridable only so the script tests can run this file under plain `sh`.
+CONTAINER_ENVIRONMENT_DIR="${CONTAINER_ENVIRONMENT_DIR:-/run/s6/container_environment}"
+printf '%s' "$ACTIVE_SYNC_STATE" > "$CONTAINER_ENVIRONMENT_DIR/SYNC_STATE_DB_PATH"
+
 # JavaScript that both store-writing steps run first, with `db` open. An
 # unrecognized table layout exits non-zero, so a Sync client upgrade cannot
 # turn either step into a silent no-op.

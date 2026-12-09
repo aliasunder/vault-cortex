@@ -35,6 +35,8 @@ import {
   buildMinimalPdf,
   buildZeroPagePdf,
 } from "../../vault-mcp/obsidian-markdown/__tests__/pdf-fixture.js"
+import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
+import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2817,26 +2819,6 @@ describe("vault_move_file error contracts", () => {
     await expect(readFile(join(serverVaultPath, newPath), "utf8")).rejects.toThrow("ENOENT")
   })
 
-  it("refuses to change only the letter case of a file's name", async () => {
-    const fileBefore = await readVaultFile("test-data.txt")
-
-    const result = await callTool({
-      client,
-      name: "vault_move_file",
-      args: { old_path: "test-data.txt", new_path: "Test-Data.txt" },
-    })
-
-    expect(result).toEqual(
-      toolErrorResult(
-        '[Error]: cannot change only the letter case of "test-data.txt": a synced device that ignores letter case can delete the file; move it to a different name first, wait a few seconds, then move it to "Test-Data.txt"',
-      ),
-    )
-    await expect(readVaultFile("test-data.txt")).resolves.toBe(fileBefore)
-    const rootNames = await readdir(serverVaultPath)
-    expect(rootNames).toContain("test-data.txt")
-    expect(rootNames).not.toContain("Test-Data.txt")
-  })
-
   it("refuses to carry a symlink with a relative target into another folder", async () => {
     const linkPath = join(serverVaultPath, "Scratch", "linked-data.txt")
     const destinationPath = join(serverVaultPath, "linked-data.txt")
@@ -3032,6 +3014,235 @@ describe("vault_move_file error contracts", () => {
     await expect(readVaultFile("Scratch/sealed/kept.txt")).resolves.toBe("kept\n")
     await expect(readVaultFile("Scratch/escaped.txt")).resolves.toBe("kept\n")
   })
+})
+
+// ── Names that differ only in letter case ────────────────────
+
+describe("letter-case error contracts", () => {
+  const toolErrorResult = (text: string): ToolResult => ({
+    content: [{ type: "text", text }],
+    isError: true,
+  })
+
+  /** Writes a note and a file into a new folder of a server's vault. Returns a
+   *  reader of what the folder then holds, by name. */
+  const plantCaseFolder = async (vaultPath: string) => {
+    const folderPath = join(vaultPath, "Cased")
+    await mkdir(folderPath)
+    onTestFinished(() => rm(folderPath, { recursive: true, force: true }))
+    await writeFile(join(folderPath, "Spec.md"), "the note\n")
+    await writeFile(join(folderPath, "Data.csv"), "the file\n")
+
+    const readFolder = async (): Promise<Record<string, string>> => {
+      const names = await readdir(folderPath)
+      const namedTexts = await Promise.all(
+        names.map(async (name) => [name, await readFile(join(folderPath, name), "utf8")] as const),
+      )
+      return Object.fromEntries(namedTexts)
+    }
+    return { folderPath, readFolder }
+  }
+
+  const PLANTED_FILES = { "Spec.md": "the note\n", "Data.csv": "the file\n" }
+
+  const CASE_ONLY_RENAMES = [
+    { name: "vault_move_note", kind: "note", oldPath: "Cased/Spec.md", newPath: "Cased/spec.md" },
+    { name: "vault_move_file", kind: "file", oldPath: "Cased/Data.csv", newPath: "Cased/data.csv" },
+  ]
+
+  it.each([
+    { name: "vault_move_note", oldPath: "Cased/Spec.md", newPath: "cased/Spec.md" },
+    { name: "vault_move_file", oldPath: "Cased/Data.csv", newPath: "cased/data.csv" },
+  ])("$name refuses to change a folder's letter case", async ({ name, oldPath, newPath }) => {
+    const { readFolder } = await plantCaseFolder(serverVaultPath)
+
+    const result = await callTool({
+      client,
+      name,
+      args: { old_path: oldPath, new_path: newPath },
+    })
+
+    expect(result).toEqual(
+      toolErrorResult(
+        '[Error]: cannot change only the letter case of the folder "Cased": a synced device that ignores letter case can\'t keep the two spellings apart; keep "Cased", or move to a folder with a different name',
+      ),
+    )
+    await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    const rootNames = await readdir(serverVaultPath)
+    expect(rootNames.filter((rootName) => rootName.toLowerCase() === "cased")).toEqual(["Cased"])
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase).each([
+    {
+      name: "vault_write_note",
+      args: { path: "Projects/Alpha.md", body: "second" },
+      newPath: "Projects/Alpha.md",
+      existingPath: "Projects/alpha.md",
+    },
+    {
+      name: "vault_write_file",
+      args: { path: "Test-Data.txt", content: "second" },
+      newPath: "Test-Data.txt",
+      existingPath: "test-data.txt",
+    },
+    {
+      name: "vault_update_memory",
+      args: { file: "preferences", section: "Notes", entry: "second" },
+      newPath: "About Me/preferences.md",
+      existingPath: "About Me/Preferences.md",
+    },
+  ])(
+    "$name refuses to create a second spelling of an existing name",
+    async ({ name, args, newPath, existingPath }) => {
+      onTestFinished(() => rm(join(serverVaultPath, newPath), { force: true }))
+
+      const result = await callTool({ client, name, args })
+
+      expect(result).toEqual(
+        toolErrorResult(
+          `[Error]: EEXIST: a device that ignores letter case can't keep "${newPath}" apart from the existing "${existingPath}"; use that spelling, or a name that differs in more than letter case`,
+        ),
+      )
+      await expect(lstat(join(serverVaultPath, newPath))).rejects.toThrow("ENOENT")
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "vault_update_memory refuses to create the memory folder beside another letter case of it",
+    async () => {
+      const memoryFolder = join(serverVaultPath, "About Me")
+      const respelledFolder = join(serverVaultPath, "About me")
+      await rename(memoryFolder, respelledFolder)
+      onTestFinished(() => rename(respelledFolder, memoryFolder))
+
+      const result = await callTool({
+        client,
+        name: "vault_update_memory",
+        args: { file: "Preferences", section: "Notes (newest first)", entry: "refused" },
+      })
+
+      expect(result).toEqual(
+        toolErrorResult(
+          '[Error]: cannot create memory folder "About Me": the vault already has "About me"',
+        ),
+      )
+      await expect(lstat(memoryFolder)).rejects.toThrow("ENOENT")
+    },
+  )
+
+  it.skipIf(runsAsRoot).each(CASE_ONLY_RENAMES)(
+    "$name aborts a case-only rename in a folder it cannot change",
+    async ({ name, kind, oldPath, newPath }) => {
+      const { folderPath, readFolder } = await plantCaseFolder(serverVaultPath)
+      await chmod(folderPath, 0o555)
+      onTestFinished(() => chmod(folderPath, 0o755))
+
+      const result = await callTool({
+        client,
+        name,
+        args: { old_path: oldPath, new_path: newPath },
+      })
+
+      expect(result).toEqual(
+        toolErrorResult(
+          `[Error]: move aborted: could not rename to "${newPath}", because the ${kind} could not be moved into .vault-cortex-tmp/ first. Nothing was written.`,
+        ),
+      )
+      await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    },
+  )
+
+  it("both move tools refuse a case-only rename when the Sync client's record cannot be read", async () => {
+    // The container's startup did not say where the record is
+    const server = await startServer(await freePort(), { OBSIDIAN_SYNC: "true" })
+    onTestFinished(() => server.cleanup())
+    const syncClient = await createTestClient(server.port)
+    onTestFinished(() => syncClient.close())
+    const { readFolder } = await plantCaseFolder(server.vaultPath)
+
+    for (const { name, oldPath, newPath } of CASE_ONLY_RENAMES) {
+      const result = await callTool({
+        client: syncClient,
+        name,
+        args: { old_path: oldPath, new_path: newPath },
+      })
+      expect(result).toEqual(
+        toolErrorResult(
+          `[Error]: move aborted: cannot read Obsidian Sync's record of the vault, which shows when a letter-case rename of "${oldPath}" is safe. Nothing was written. Ask the server's operator to restart the server.`,
+        ),
+      )
+    }
+    await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+  }, 30_000)
+
+  it("both move tools put the old name back when the Sync client never notices it left", async () => {
+    const { stateDbPath } = createSyncClientDb(CASE_ONLY_RENAMES.map(({ oldPath }) => oldPath))
+
+    const server = await startServer(await freePort(), {
+      OBSIDIAN_SYNC: "true",
+      SYNC_STATE_DB_PATH: stateDbPath,
+    })
+    onTestFinished(() => server.cleanup())
+    const syncClient = await createTestClient(server.port)
+    onTestFinished(() => syncClient.close())
+    const { readFolder } = await plantCaseFolder(server.vaultPath)
+
+    for (const { name, kind, oldPath, newPath } of CASE_ONLY_RENAMES) {
+      const result = await callTool({
+        client: syncClient,
+        name,
+        args: { old_path: oldPath, new_path: newPath },
+      })
+      expect(result).toEqual(
+        toolErrorResult(
+          `[Error]: move aborted: Obsidian Sync has not noticed that "${oldPath}" left, so the ${kind} is back under that name. Retry in a minute.`,
+        ),
+      )
+    }
+    await expect(readFolder()).resolves.toEqual(PLANTED_FILES)
+    // Each call waits 6 seconds for the client
+  }, 40_000)
+
+  it("refuses another move while a case-only rename waits, and the retry updates the renamed note", async () => {
+    const { folderPath } = await plantCaseFolder(serverVaultPath)
+    await writeFile(join(folderPath, "Spec.md"), "Links [[Cased/Data.csv]].\n")
+    const moveData = (): Promise<ToolResult> => {
+      return callTool({
+        client,
+        name: "vault_move_file",
+        args: { old_path: "Cased/Data.csv", new_path: "Cased/table.csv" },
+      })
+    }
+
+    const renaming = callTool({
+      client,
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/spec.md" },
+    })
+    await vi.waitFor(async () => {
+      expect(await readdir(folderPath)).toEqual(["Data.csv"])
+    }, SERVER_LOG_WAIT)
+    const refusedMove = await moveData()
+    const renamed = await renaming
+    const retriedMove = await moveData()
+
+    expect(refusedMove).toEqual(toolErrorResult("[Error]: concurrent write in progress"))
+    expect(JSON.parse(textContent(renamed))).toEqual({
+      moved_to: "Cased/spec.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(JSON.parse(textContent(retriedMove))).toEqual({
+      moved_to: "Cased/table.csv",
+      links_updated: 1,
+      updated_notes: ["Cased/spec.md"],
+      pruned_empty_folders: 0,
+    })
+    await expect(readFile(join(folderPath, "spec.md"), "utf8")).resolves.toBe(
+      "Links [[Cased/table.csv]].\n",
+    )
+  }, 30_000)
 })
 
 // ── Trash collisions ─────────────────────────────────────────

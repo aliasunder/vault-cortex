@@ -90,7 +90,7 @@ src/
   vault-mcp/
     server.ts, config.ts # Entry point and env-var loader, the only loose files here
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
-    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
+    vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
     mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
@@ -144,7 +144,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
   holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
-  `fileExists`), while anything that encodes _how the vault is written or guarded_
+  `statOrNull`), while anything that encodes _how the vault is written or guarded_
   — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
   stays in `vault-filesystem.ts`, even when it would work on any file, as an
   atomic write does.
@@ -681,8 +681,9 @@ The rest are the author's responsibility at write time.
 - Required inputs are enforced at every entry point: fail fast at
   boot/load, not only the friendliest launcher. Making an
   already-expected value mandatory is a bug fix, not a breaking change.
-  Breaking means a documented, supported call or read stops working;
-  accidental behaviour and undocumented wire fields can change.
+  Breaking means a documented, supported call or read stops working, outside
+  the exceptions [VERSIONING.md](./VERSIONING.md) lists; accidental behaviour
+  and undocumented wire fields can change.
 - A declared schema and the runtime say the same thing: never advertise
   a rejection the runtime doesn't perform. A stricter contract is a
   runtime change first, then the schema.
@@ -851,7 +852,11 @@ the description and each parameter's Zod `.describe()` text.
    - a file tool: also `assertNotMarkdownNote` on the stored names,
      lowercased unless the tool only reads;
    - a delete or move: also `isInsideProtectedFolderEntry` (the
-     `PROTECTED_PATHS` folders).
+     `PROTECTED_PATHS` folders);
+   - a write that can create a note, file or folder: last,
+     `assertNoSecondSpellingAndCreateParents` (`vault-filesystem.ts`), which
+     refuses a name that differs from an existing one only in letter case and
+     creates the parent folders in place of `mkdir`.
 4. **Tests** — unit tests for the data-layer function beside its module,
    handler tests in `mcp-core/__tests__/tool-definitions.test.ts`, and a
    happy-path case in `server-integration.test.ts` (see "Integration tests —
@@ -861,6 +866,11 @@ the description and each parameter's Zod `.describe()` text.
      (`stubLstatAliases` in
      `vault-operations/__tests__/helpers/stub-entry-identity.ts`) and asserts
      the refusal and that the operation never ran.
+   - For `assertNoSecondSpellingAndCreateParents`, in the same test file:
+     create one name, call the function with it in another letter case and
+     assert the refusal. Mark the test `it.skipIf(tempDiskIgnoresLetterCase)`
+     (`src/__tests__/helpers/temp-disk-ignores-letter-case.ts`), because a
+     Mac's disk opens both names as one.
 5. **Availability keying** — if the tool's description names other
    tools, use `whenToolEnabledText` so references disappear when their
    target is disabled.
@@ -1151,8 +1161,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 
 - `server-integration.test.ts` — happy paths + config gating (one
   server per config combo).
-- `server-error-contracts.test.ts` — error paths, default config only
-  (errors are config-independent).
+- `server-error-contracts.test.ts` — error paths, on the default config
+  unless only another setting raises the error.
 - `server-oauth-integration.test.ts` — OAuth flows: token rotation,
   client sweep, reuse detection, scope widening.
 - `test-harness.ts` — shared server lifecycle + client factory.

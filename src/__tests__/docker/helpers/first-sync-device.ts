@@ -29,8 +29,13 @@ const VAULT_ID = "first-sync-test-vault"
  *  so a failing first sync does not wait out its two pauses. */
 const COMMANDS_FOLDER = "/test-commands"
 
+/** Stands in for s6's container_environment folder, where init-first-sync writes
+ *  the Sync store's path for the server. Only the s6 init chain creates the
+ *  real one. */
+const CONTAINER_ENVIRONMENT_FOLDER = "/test-container-environment"
+
 const INSTALL_COMMANDS_SCRIPT = `
-  mkdir -p ${COMMANDS_FOLDER} ${SERVER_FOLDER}
+  mkdir -p ${COMMANDS_FOLDER} ${SERVER_FOLDER} ${CONTAINER_ENVIRONMENT_FOLDER}
 
   cat > ${COMMANDS_FOLDER}/ob <<'OB'
 #!/bin/sh
@@ -211,6 +216,7 @@ export const createFirstSyncDevice = async ({
     OB_CLI_PATH: OB_CLI_PATH_IN_IMAGE,
     OB_SERVER_FILE: SERVER_FILE,
     OB_SETTINGS_FILE: `${configDir}/obsidian-headless/sync/${VAULT_ID}/config.json`,
+    CONTAINER_ENVIRONMENT_DIR: CONTAINER_ENVIRONMENT_FOLDER,
   }
   const envArgs = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
   const defaultSettings = JSON.stringify({

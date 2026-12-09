@@ -22,7 +22,6 @@ import {
   readFileTextPrefix,
   readdirOrNull,
   realpathOrNull,
-  fileExists,
   lstatOrNull,
   statOrNull,
 } from "../fs.js"
@@ -394,34 +393,4 @@ describe("realpathOrNull", () => {
     const lockedDir = await makeUnreadableDir(dir)
     await expect(realpathOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
   })
-})
-
-describe("fileExists", () => {
-  it("returns true when the path exists", async () => {
-    const dir = await makeTempDir()
-    const path = join(dir, "note.md")
-    await writeFile(path, "x", "utf8")
-    expect(await fileExists(path)).toBe(true)
-  })
-
-  it("returns false when the path does not exist", async () => {
-    const dir = await makeTempDir()
-    expect(await fileExists(join(dir, "missing.md"))).toBe(false)
-  })
-
-  it("returns false when a parent of the path is a file", async () => {
-    const dir = await makeTempDir()
-    const filePath = join(dir, "note.md")
-    await writeFile(filePath, "x", "utf8")
-    expect(await fileExists(join(filePath, "child.md"))).toBe(false)
-  })
-
-  it.skipIf(runsAsRoot)(
-    "rethrows a permission error rather than reporting the path missing",
-    async () => {
-      const dir = await makeTempDir()
-      const lockedDir = await makeUnreadableDir(dir)
-      await expect(fileExists(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
-    },
-  )
 })

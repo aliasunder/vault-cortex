@@ -39,6 +39,7 @@ import {
   readQueuedPaths,
   readVolumeFile,
   runContainer,
+  runRenameOracle,
   runSyncEngineOracle,
   seedSyncSetup,
   seedSyncState,
@@ -270,6 +271,16 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
       vaultPath: "/vault",
       indexDbPath: "/data/index.db",
     })
+  })
+
+  it("publishes the path of the Sync client's record to container_environment", async () => {
+    const syncStateDbPath = await readContainerFile({
+      name,
+      path: "/run/s6/container_environment/SYNC_STATE_DB_PATH",
+    })
+    expect(syncStateDbPath).toBe(
+      "/home/obsidian/.config/obsidian-headless/sync/ci-vault-id/state.db",
+    )
   })
 
   it("does not publish LOG_DIR or XDG_CONFIG_HOME when STORAGE_ROOT is unset", async () => {
@@ -1562,6 +1573,32 @@ describe("the image's Sync engine, run on the files init-first-sync queues or dr
         recordedLocally: true,
         contents: "server text\n",
         synchash: syncedHash,
+      },
+    ])
+  })
+})
+
+describe("the image's Sync engine, run while a synced note changes letter case", () => {
+  // A device that ignores letter case holds both names as one file, so it
+  // keeps the note only when the old name's deletion arrives first. The second
+  // result is the control that shows the engine pushes the other order when
+  // the new name appears first.
+  it("pushes the old name's deletion before the new name's upload", async () => {
+    const renameResults = (await runRenameOracle(IMAGE))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+
+    expect(renameResults).toEqual([
+      {
+        label: "the server's letter-case rename",
+        pushes: ["delete Notes/Spec.md", "upload Notes/spec.md"],
+        files: { "spec.md": "renamed note\n" },
+      },
+      {
+        label: "new name first",
+        pushes: ["upload Notes/spec.md", "delete Notes/Spec.md"],
+        files: { "spec.md": "renamed note\n" },
       },
     ])
   })

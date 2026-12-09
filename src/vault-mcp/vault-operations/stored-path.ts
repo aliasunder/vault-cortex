@@ -3,14 +3,16 @@
  *  - The checks are readVisibleStoredPath's hidden check, memory-store's
  *    check of a memory file's stored name, isInsideProtectedFolderEntry and
  *    the file tools' note checks.
+ *  - findNewNameCollision judges the name a path would create instead.
  *  - Some mounts open one entry under several spellings, and only the folder
  *    listing holds the stored one.
  *  - Identities come from lstat, so a symlink is judged as the link itself
  *    and never by what it points at. */
 import { lstat, readdir } from "node:fs/promises"
 import { join, relative, resolve } from "node:path"
-import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { isHiddenName } from "../obsidian-markdown/vault-paths.js"
+import { isMissingPathError } from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 
 /** One entry's device and inode, read as bigints so no two compare equal by
@@ -138,6 +140,61 @@ export const readStoredPath = async (params: {
     identities.push(identity)
   }
   return { names: storedNames, identities }
+}
+
+/** A folder's names, or none when no folder is at the path. The write or move
+ *  then fails on that path with its own error. */
+const listNamesOrNone = async (folderPath: string): Promise<string[]> => {
+  try {
+    return await readdir(folderPath)
+  } catch (error) {
+    if (isMissingPathError(error)) return []
+    throw error
+  }
+}
+
+/** A path that would be created, and the existing one that a device ignoring
+ *  letter case cannot tell from it. Both start at the walk's root and end at
+ *  the colliding name. */
+export type NewNameCollision = Readonly<{ newPath: string; existingPath: string }>
+
+/** Compares the first name a path would create with its folder's other names.
+ *  - Everything below that name is new as well, so nothing there can collide.
+ *  - On a filesystem that ignores letter case, the new spelling opens the
+ *    existing entry. The walk then finds that entry, and there is no new name to
+ *    compare.
+ *  - `ignoredName` is a sibling to skip: the name a rename takes away. */
+export const findNewNameCollision = async (params: {
+  rootPath: string
+  storedPath: StoredPath
+  ignoredName?: string | undefined
+}): Promise<NewNameCollision | null> => {
+  const { names, identities } = params.storedPath
+  const existingNameCount = identities.length
+  const newName = names[existingNameCount]
+
+  if (!newName) return null
+
+  const existingFolderNames = names.slice(0, existingNameCount)
+  const foldedNewName = foldPathAsMacDisk(newName)
+  /** Whether a name in the folder is another spelling of the new name: equal to
+   *  it once letter case is folded, but neither the new name itself nor the
+   *  ignored one. */
+  const collidesWithNewName = (listedName: string): boolean => {
+    // newName itself can appear after the walk. The caller's own check for an
+    // existing file answers that.
+    const isOtherName = listedName !== newName && listedName !== params.ignoredName
+    return isOtherName && foldPathAsMacDisk(listedName) === foldedNewName
+  }
+  const folderPath = join(resolve(params.rootPath), ...existingFolderNames)
+  const listedNames = await listNamesOrNone(folderPath)
+  const collidingName = listedNames.find(collidesWithNewName)
+
+  if (!collidingName) return null
+  return {
+    newPath: [...existingFolderNames, newName].join("/"),
+    existingPath: [...existingFolderNames, collidingName].join("/"),
+  }
 }
 
 /** The refusal for a path that names a hidden entry, by its spelling

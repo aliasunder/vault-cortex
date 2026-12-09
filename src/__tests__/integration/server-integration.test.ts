@@ -15,7 +15,7 @@ import { DateTime } from "luxon"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import Database from "better-sqlite3"
-import { fileExists } from "../../utils/fs.js"
+import { statOrNull } from "../../utils/fs.js"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import {
   StreamableHTTPClientTransport,
@@ -35,6 +35,7 @@ import {
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
 import type { ToolResult } from "./test-harness.js"
+import { createSyncClientDb } from "../helpers/sync-client-db.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -1611,7 +1612,7 @@ describe("default config", () => {
       await expect(readFile(join(vaultPath, ".trash", canvasPath), "utf8")).resolves.toBe(
         '{"nodes":[],"edges":[]}',
       )
-      await expect(fileExists(join(vaultPath, "Disposable"))).resolves.toBe(false)
+      await expect(statOrNull(join(vaultPath, "Disposable"))).resolves.toBeNull()
     })
 
     it("vault_move_file — renames a written canvas into a subfolder and rewrites the note that links it", async () => {
@@ -2578,8 +2579,8 @@ describe("trash retention over real HTTP", () => {
     expect(deleteResult.isError).not.toBe(true)
     expect(textContent(deleteResult)).toBe("Deleted Scratch/sync-blocked-trash.md")
     await expect(
-      fileExists(join(server.vaultPath, "Scratch", "sync-blocked-trash.md")),
-    ).resolves.toBe(false)
+      statOrNull(join(server.vaultPath, "Scratch", "sync-blocked-trash.md")),
+    ).resolves.toBeNull()
   }, 30_000)
 
   it("a Deleted files setting changed between two deletes is followed without a restart", async () => {
@@ -2623,10 +2624,84 @@ describe("trash retention over real HTTP", () => {
     await expect(
       readFile(join(server.vaultPath, ".trash", "Scratch", "after-switch.md"), "utf8"),
     ).resolves.toBe("kept forever\n")
-    await expect(fileExists(join(server.vaultPath, "Scratch", "after-switch.md"))).resolves.toBe(
-      false,
-    )
+    await expect(
+      statOrNull(join(server.vaultPath, "Scratch", "after-switch.md")),
+    ).resolves.toBeNull()
     expect(readTrashEntryRows(server.dataDir)).toEqual([])
+  }, 30_000)
+})
+
+// ── Renames that change only letter case ───────────────────────
+
+describe("case-only renames", () => {
+  it("vault_move_note respells a note and the links to it", async () => {
+    const server = await startServer(await freePort())
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    for (const { path, body } of [
+      { path: "Cased/Spec.md", body: "The spec." },
+      { path: "Cased/Hub.md", body: "See [[Spec]] and [the spec](Spec.md)." },
+    ]) {
+      await callTool({ client, name: "vault_write_note", args: { path, body } })
+    }
+
+    const renamed = await callTool({
+      client,
+      name: "vault_move_note",
+      args: { old_path: "Cased/Spec.md", new_path: "Cased/spec.md" },
+    })
+
+    expect(JSON.parse(textContent(renamed))).toEqual({
+      moved_to: "Cased/spec.md",
+      links_updated: 2,
+      updated_notes: ["Cased/Hub.md"],
+      pruned_empty_folders: 0,
+    })
+    const folderPath = join(server.vaultPath, "Cased")
+    expect((await readdir(folderPath)).toSorted()).toEqual(["Hub.md", "spec.md"])
+    await expect(readFile(join(folderPath, "spec.md"), "utf8")).resolves.toBe("The spec.\n")
+    await expect(readFile(join(folderPath, "Hub.md"), "utf8")).resolves.toBe(
+      "See [[spec]] and [the spec](spec.md).\n",
+    )
+  }, 30_000)
+
+  it("vault_move_file creates the new spelling once the Sync client has dropped the old one", async () => {
+    const { stateDbPath, dropPath } = createSyncClientDb(["Cased/Data.CSV"])
+    const server = await startServer(await freePort(), {
+      OBSIDIAN_SYNC: "true",
+      SYNC_STATE_DB_PATH: stateDbPath,
+    })
+    onTestFinished(() => server.cleanup())
+    const client = await createTestClient(server.port)
+    onTestFinished(() => client.close())
+    await callTool({
+      client,
+      name: "vault_write_file",
+      args: { path: "Cased/Data.CSV", content: "the file" },
+    })
+    const folderPath = join(server.vaultPath, "Cased")
+
+    const renaming = callTool({
+      client,
+      name: "vault_move_file",
+      args: { old_path: "Cased/Data.CSV", new_path: "Cased/data.csv" },
+    })
+    // Neither spelling is there while the client still lists the old one
+    await vi.waitFor(async () => {
+      expect(await readdir(folderPath)).toEqual([])
+    }, SPAWNED_SERVER_WAIT)
+    dropPath("Cased/Data.CSV")
+    const renamed = await renaming
+
+    expect(JSON.parse(textContent(renamed))).toEqual({
+      moved_to: "Cased/data.csv",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readdir(folderPath)).toEqual(["data.csv"])
+    await expect(readFile(join(folderPath, "data.csv"), "utf8")).resolves.toBe("the file")
   }, 30_000)
 })
 

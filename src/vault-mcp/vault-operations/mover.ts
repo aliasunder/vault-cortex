@@ -24,20 +24,15 @@
  *       writes + delete original. Each attempt runs under a multi-file lock;
  *       the lock releases and reacquires when verification widens the source
  *       set. A moved note is rewritten on the way (its own relative links
- *       shift); a moved file is never decoded, so its bytes are unchanged. */
+ *       shift); a moved file is never decoded, so its bytes are unchanged. A
+ *       rename that changes only letter case goes through
+ *       letter-case-renamer.ts.
+ *    6. Overlap check (runUnlessLetterCaseRenameOverlaps) — a caller lists the
+ *       vault and moves inside it, because moveNote and moveFile do not check
+ *       for a running letter-case rename themselves. */
 
-import {
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readlink,
-  rename,
-  stat,
-  symlink,
-  unlink,
-} from "node:fs/promises"
-import { dirname, posix } from "node:path"
+import { link, lstat, readFile, readlink, stat, symlink, unlink } from "node:fs/promises"
+import { posix } from "node:path"
 import {
   joinNoteKeepingBlock,
   parseNoteSkippingUnreadableBlock,
@@ -57,14 +52,12 @@ import {
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
   carriedMode,
+  assertNoSecondSpellingAndCreateParents,
   pruneEmptyParents,
 } from "./vault-filesystem.js"
-import {
-  isSameEntry,
-  readIdentityOrNull,
-  readStoredPath,
-  readVisibleStoredPath,
-} from "./stored-path.js"
+import { letterCaseRenamer } from "./letter-case-renamer.js"
+import type { SyncClient } from "./letter-case-renamer.js"
+import { isSameEntry, readIdentityOrNull, readVisibleStoredPath } from "./stored-path.js"
 import type { StoredPath } from "./stored-path.js"
 import { links } from "../obsidian-markdown/links.js"
 import { classifyLines } from "../obsidian-markdown/lines.js"
@@ -73,10 +66,10 @@ import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import { applyTextEdits, type TextEdit } from "../../utils/apply-text-edits.js"
 import { replaceAllInBatches } from "../../utils/batched-text.js"
 import { withExclusiveMultiFileLock } from "../../utils/file-write-lock.js"
-import { caseFoldPath } from "../../utils/case-fold-path.js"
+import { caseFoldPath, foldPathAsMacDisk } from "../../utils/case-fold-path.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { describeError } from "../../utils/describe-error.js"
-import { fileExists, statOrNull } from "../../utils/fs.js"
+import { lstatOrNull, readFileOrNull, statOrNull } from "../../utils/fs.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import type { Logger } from "../../logger.js"
@@ -736,36 +729,6 @@ const listedSpellingForAliasedPath = async (params: {
   return namesSameEntry ? listedSpelling : params.path
 }
 
-/** True when two spellings open one directory entry, which only a
- *  case-insensitive filesystem does for a case-variant pair. Both the lstat
- *  identity and the stored pathname must agree:
- *  - identity alone would admit two hard links to one file, which share device
- *    and inode but are two listed names, so renaming one onto the other would
- *    leave both;
- *  - lstat, not stat, so a symlink and its target are two entries. */
-const namesSameEntryOnDisk = async (params: {
-  vaultPath: string
-  pathA: string
-  pathB: string
-}): Promise<boolean> => {
-  const fullPathA = resolveSafePath(params.vaultPath, params.pathA)
-  const fullPathB = resolveSafePath(params.vaultPath, params.pathB)
-  const [identityA, identityB] = await Promise.all([
-    readIdentityOrNull(fullPathA),
-    readIdentityOrNull(fullPathB),
-  ])
-  const sharesIdentity =
-    identityA !== null && identityB !== null && isSameEntry(identityA, identityB)
-
-  if (!sharesIdentity) return false
-
-  const [storedA, storedB] = await Promise.all([
-    readStoredPath({ rootPath: params.vaultPath, fullPath: fullPathA }),
-    readStoredPath({ rootPath: params.vaultPath, fullPath: fullPathB }),
-  ])
-  return storedA.names.join("/") === storedB.names.join("/")
-}
-
 /** Refuses a move whose source or destination opens a hidden entry or one
  *  inside a protected folder, judged by the entries the paths open, and
  *  returns both stored paths for the checks that follow. moveNoteOrFile runs
@@ -948,99 +911,112 @@ const placeFileBytes = async (
   )
 }
 
-/** Puts the moved note or file at its destination.
- *  - A case-only rename, which only a note move can be, because moveFile
- *    refuses one: both spellings name one entry, so rename changes the
- *    casing atomically and a note's rewritten content (when any links changed)
- *    overwrites in place. The exclusive write would collide with the source,
- *    so this branch replaces it.
- *  - Every other move: an exclusive write of a note's content, or
- *    placeFileBytes for a file, so a destination that appeared since the
- *    destination check inside the lock is never replaced.
+/** What both commits take. */
+type CommitParams = {
+  vaultPath: string
+  oldFullPath: string
+  newFullPath: string
+  oldPath: string
+  newPath: string
+  moved: MovedContent
+  hardLinksSupported: boolean
+}
+
+/** Puts the moved note or file at a destination that is not a letter-case
+ *  rename of its source.
+ *  - A note's content is written exclusively and a file goes through
+ *    placeFileBytes, so a destination that appeared since the destination check
+ *    inside the lock is never replaced.
  *  - On a Windows-drive bind mount, the exclusive write reserves the
  *    destination's name and then renames the staged file over it, so a
  *    writer outside the server that replaces the reservation in between is
  *    overwritten.
- *  Throws the move's own errors; nothing is written when it throws before the
- *  rename or the exclusive write lands. */
-const commitDestination = async (
-  params: {
-    oldFullPath: string
-    newFullPath: string
-    oldPath: string
-    newPath: string
-    moved: MovedContent
-    isCaseOnlyRename: boolean
-    hardLinksSupported: boolean
-  },
-  logger: Logger,
-): Promise<void> => {
-  const {
-    oldFullPath,
-    newFullPath,
-    oldPath,
-    newPath,
-    moved,
-    isCaseOnlyRename,
-    hardLinksSupported,
-  } = params
-  await mkdir(dirname(newFullPath), { recursive: true })
+ *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
+ *  the move's own errors, or the error of the spelling check and folder creation
+ *  that run first. No note or file is written when it throws. */
+const commitDestination = async (params: CommitParams, logger: Logger): Promise<number> => {
+  const { vaultPath, oldFullPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } =
+    params
+  await assertNoSecondSpellingAndCreateParents({ vaultPath, fullPath: newFullPath })
 
-  if (!isCaseOnlyRename) {
-    try {
-      if (moved.kind === "file") {
-        await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
-      } else {
-        // The note is written as new content rather than linked, so its mode
-        // has to be carried over.
-        const sourceStats = await stat(oldFullPath)
-        await atomicWriteFileExclusive(
-          {
-            filePath: newFullPath,
-            content: moved.content,
-            hardLinksSupported,
-            ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
-          },
-          logger,
-        )
-      }
-    } catch (error) {
-      if (isErrnoException(error, "EEXIST")) {
-        throw new Error(`destination exists: "${newPath}"`, {
-          cause: error,
-        })
-      }
-      logger.error(
-        `${moved.kind} move aborted: could not write the ${moved.kind} to its new path`,
-        {
-          from: oldPath,
-          to: newPath,
-          error: describeError(error),
-        },
-      )
-      throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
+  try {
+    if (moved.kind === "file") {
+      await placeFileBytes({ oldFullPath, newFullPath, hardLinksSupported }, logger)
+      return 0
+    }
+
+    // The note is written as new content rather than linked, so its mode has to
+    // be carried over.
+    const sourceStats = await stat(oldFullPath)
+    await atomicWriteFileExclusive(
+      {
+        filePath: newFullPath,
+        content: moved.content,
+        hardLinksSupported,
+        ...movedModeOption({ sourceMode: sourceStats.mode, hardLinksSupported }),
+      },
+      logger,
+    )
+    return moved.linksRewritten
+  } catch (error) {
+    if (isErrnoException(error, "EEXIST")) {
+      throw new Error(`destination exists: "${newPath}"`, {
         cause: error,
       })
     }
-    return
-  }
-
-  try {
-    await rename(oldFullPath, newFullPath)
-  } catch (error) {
-    logger.error(`${moved.kind} move aborted: could not rename the ${moved.kind}'s casing`, {
+    logger.error(`${moved.kind} move aborted: could not write the ${moved.kind} to its new path`, {
       from: oldPath,
       to: newPath,
       error: describeError(error),
     })
-    throw new Error(`move aborted: could not rename to "${newPath}". Nothing was written.`, {
+    throw new Error(`move aborted: could not write to "${newPath}". Nothing was written.`, {
       cause: error,
     })
   }
+}
 
-  if (moved.kind === "file" || moved.linksRewritten === 0) return
+/** Gives the moved note or file its new letter case, then saves a note's own
+ *  rewritten links over it. The old name is gone when this returns. Returns how
+ *  many of the note's own links it rewrote. */
+const commitLetterCaseRename = async (
+  params: CommitParams &
+    Pick<MoveParams, "syncClient"> & {
+      rewriteMovedNote: (rawContent: string) => ReturnType<typeof rewriteNoteContent>
+    },
+  logger: Logger,
+): Promise<number> => {
+  const { vaultPath, newFullPath, oldPath, newPath, moved, hardLinksSupported } = params
+
+  // The old name is the one sibling the new name may collide with, because the
+  // rename takes it away.
+  await assertNoSecondSpellingAndCreateParents({
+    vaultPath,
+    fullPath: newFullPath,
+    ignoredSiblingName: posix.basename(oldPath),
+  })
+  await letterCaseRenamer.renameLetterCase(
+    {
+      vaultPath,
+      oldPath,
+      newPath,
+      kind: moved.kind,
+      hardLinksSupported,
+      syncClient: params.syncClient,
+    },
+    logger,
+  )
+
+  if (moved.kind === "file" || moved.linksRewritten === 0) return 0
+
+  // The note is read again, because the planned text can be old by now. Another
+  // program can save the note before it is parked, and on a Docker Desktop mount
+  // a save at the new spelling can reach the parked note (letter-case-renamer.ts).
   try {
-    await atomicWriteFile({ filePath: newFullPath, content: moved.content }, logger)
+    const rewrite = params.rewriteMovedNote(await readFile(newFullPath, "utf8"))
+
+    if (!rewrite) return 0
+    await atomicWriteFile({ filePath: newFullPath, content: rewrite.content }, logger)
+    return rewrite.linksRewritten
   } catch (error) {
     logger.error("note move failed while rewriting the renamed note's links", {
       from: oldPath,
@@ -1256,6 +1232,34 @@ const discoverBacklinksFromFilesystem = async (
   return scanResults.filter((sourcePath) => sourcePath !== null)
 }
 
+/** Also true for two Unicode forms of one name and for "Maße" and "Masse",
+ *  because a Mac's disk holds each pair as one file too. */
+const differOnlyInLetterCase = (params: { oldPath: string; newPath: string }): boolean => {
+  return foldPathAsMacDisk(params.oldPath) === foldPathAsMacDisk(params.newPath)
+}
+
+/** Refuses a letter-case rename that changes a folder's name. The caller has
+ *  checked that the whole paths differ only in letter case. Two folders
+ *  that differ only in letter case are one folder on a device that ignores it,
+ *  so the server and that device keep uploading and deleting each other's
+ *  copies. This holds whether or not the other folder exists already. */
+const assertKeepsFolderLetterCase = (params: { oldPath: string; newPath: string }): void => {
+  const oldFolder = posix.dirname(params.oldPath)
+
+  if (oldFolder === posix.dirname(params.newPath)) return
+  throw new Error(
+    `cannot change only the letter case of the folder "${oldFolder}": a synced device that ignores letter case can't keep the two spellings apart; keep "${oldFolder}", or move to a folder with a different name`,
+  )
+}
+
+/** A backlink source with its links rewritten, ready to save. */
+type PlannedRewrite = {
+  source: string
+  fullPath: string
+  content: string
+  linksRewritten: number
+}
+
 /** The inputs both move wrappers take. */
 export type MoveParams = {
   vaultPath: string
@@ -1273,6 +1277,8 @@ export type MoveParams = {
   /** Windows-drive bind mount — write the destination via rename, not a hard
    *  link (unsupported across the Docker Desktop ↔ WSL2 bridge). */
   windowsBindMount: boolean
+  /** How a letter-case rename learns that Obsidian Sync saw the old name leave. */
+  syncClient: SyncClient
 }
 
 /** Moves a note or a file and rewrites every link across the vault that
@@ -1284,7 +1290,8 @@ export type MoveParams = {
  *    2. Preflight — reads all files and computes rewrites, aborting on any
  *       failure before touching the vault.
  *    3. Commit — writes the destination, updates backlink sources, deletes
- *       the original last (so a failure never loses data).
+ *       the original last (so a failure never loses data). A letter-case
+ *       rename takes the original away first (letter-case-renamer.ts).
  *
  *  The lock covers every affected file (moved path, destination, backlink
  *  sources); the move rejects fail-fast when any of them already has a write
@@ -1313,9 +1320,9 @@ const moveNoteOrFile = async (
     vaultPath,
     notePath: params.oldPath,
   })
-  // The destination doesn't exist yet, so the file listing holds no other
-  // spelling of it. This canonical form is final, unlike the source's, which
-  // listedOldPath below replaces with the spelling the moved kind's list has.
+  // The destination is the name the caller chose, so this canonical form is
+  // final. The source's is not: listedOldPath below replaces it with the
+  // spelling the moved kind's list has.
   const newPath = resolveVaultRelativePath({
     vaultPath,
     notePath: params.newPath,
@@ -1331,21 +1338,6 @@ const moveNoteOrFile = async (
     throw new Error(`cannot move into protected path "${newPath}"`)
   }
 
-  // A note's case-variant pair may name one entry on a case-insensitive
-  // filesystem. The move is then a case-only rename (Obsidian supports it),
-  // and the commit renames in place instead of write-then-delete, because the
-  // destination check would see the source and the trailing unlink would
-  // delete the renamed file. Only this rare branch awaits before the lock;
-  // ordinary moves keep the synchronous path to acquisition.
-  const namesDifferOnlyByCase = caseFoldPath(canonicalOldPath) === caseFoldPath(newPath)
-  const isCaseOnlyRename =
-    namesDifferOnlyByCase &&
-    (await namesSameEntryOnDisk({
-      vaultPath,
-      pathA: canonicalOldPath,
-      pathB: newPath,
-    }))
-
   // The name checks above use the canonical spelling. File operations, and
   // the entry check inside the lock, open the source by the spelling the
   // moved kind's list has for it.
@@ -1360,6 +1352,14 @@ const moveNoteOrFile = async (
         path: canonicalOldPath,
         listedPaths: movedKindPaths,
       })
+
+  // The caller wrote the source in another letter case, and it is already
+  // stored under the name asked for.
+  if (listedOldPath === newPath) throw new Error("source and destination are the same path")
+
+  const isLetterCaseRename = differOnlyInLetterCase({ oldPath: listedOldPath, newPath })
+
+  if (isLetterCaseRename) assertKeepsFolderLetterCase({ oldPath: listedOldPath, newPath })
 
   const oldFullPath = resolveStoredPath(vaultPath, listedOldPath)
   const newFullPath = resolveSafePath(vaultPath, newPath)
@@ -1478,9 +1478,16 @@ const moveNoteOrFile = async (
         if (movedKind === "file") {
           await assertSymlinkKeepsItsTarget({ oldFullPath, oldPath: listedOldPath, newPath })
         }
-        // A case-only rename's destination is the source itself, so the
-        // collision check does not apply.
-        if (!isCaseOnlyRename && (await fileExists(newFullPath))) {
+
+        // True where the new spelling opens the source itself, as on a Mac's
+        // disk. Two hard links to one file are two stored names, so a link at
+        // the new spelling still counts as an existing destination.
+        const destinationIsSource =
+          isLetterCaseRename && storedPaths.newStoredPath.names.join("/") === listedOldPath
+
+        // lstat, so a broken symlink counts as taken. A letter-case rename would
+        // otherwise find it only after parking the source in .vault-cortex-tmp/.
+        if (!destinationIsSource && (await lstatOrNull(newFullPath))) {
           throw new Error(`destination exists: "${newPath}"`)
         }
 
@@ -1541,16 +1548,23 @@ const moveNoteOrFile = async (
 
         // ── Preflight: read every file and compute its rewrite, mutating nothing. ──
 
+        /** Rewrites the moved note's own links for its new path. A letter-case
+         *  rename runs it again on the text it reads after its wait, so an
+         *  edit made during the wait is kept. */
+        const rewriteMovedNote = (rawContent: string): ReturnType<typeof rewriteNoteContent> => {
+          return rewriteNoteContent(
+            rawContent,
+            rewriteLinkForSource({ before: listedOldPath, after: newPath }),
+          )
+        }
+
         // Rewrite the moved note's self-links and source-relative links so they still
         // resolve from the new folder. A read failure aborts before any write.
         // A moved file is never decoded, so its content is not planned.
         const planMovedNote = async (): Promise<MovedContent> => {
           try {
             const rawContent = await readFile(oldFullPath, "utf8")
-            const rewrite = rewriteNoteContent(
-              rawContent,
-              rewriteLinkForSource({ before: listedOldPath, after: newPath }),
-            )
+            const rewrite = rewriteMovedNote(rawContent)
             return {
               kind: "note",
               content: rewrite?.content ?? rawContent,
@@ -1566,24 +1580,16 @@ const moveNoteOrFile = async (
           }
         }
         const moved: MovedContent = movedKind === "note" ? await planMovedNote() : { kind: "file" }
-        const movedLinksRewritten = moved.kind === "note" ? moved.linksRewritten : 0
 
         const plannedRewrites = (
           await mapWithConcurrency({
             items: backlinkSources,
             concurrency: REWRITE_CONCURRENCY,
-            mapper: async ({ source, fullPath }) => {
+            mapper: async ({ source, fullPath }): Promise<PlannedRewrite | null> => {
               try {
                 const rawContent = await readFile(fullPath, "utf8")
                 const rewrite = rewriteBacklinkSource({ source, rawContent })
-                return rewrite === null
-                  ? null
-                  : {
-                      source,
-                      fullPath,
-                      content: rewrite.content,
-                      linksRewritten: rewrite.linksRewritten,
-                    }
+                return rewrite && { source, fullPath, ...rewrite }
               } catch (error) {
                 logger.error(`${movedKind} move aborted: could not read/plan a backlink source`, {
                   source,
@@ -1597,35 +1603,58 @@ const moveNoteOrFile = async (
           })
         ).filter((planned) => planned !== null)
 
-        // ── Commit: all reads succeeded — write destination, update sources, delete original last. ──
+        // ── Commit: all reads succeeded, so the vault changes from here on. ──
 
-        await commitDestination(
-          {
-            oldFullPath,
-            newFullPath,
-            oldPath: listedOldPath,
-            newPath,
-            moved,
-            isCaseOnlyRename,
-            hardLinksSupported: !params.windowsBindMount,
-          },
-          logger,
-        )
+        const commitParams: CommitParams = {
+          vaultPath,
+          oldFullPath,
+          newFullPath,
+          oldPath: listedOldPath,
+          newPath,
+          moved,
+          hardLinksSupported: !params.windowsBindMount,
+        }
+
+        const movedLinksRewritten = isLetterCaseRename
+          ? await commitLetterCaseRename(
+              { ...commitParams, syncClient: params.syncClient, rewriteMovedNote },
+              logger,
+            )
+          : await commitDestination(commitParams, logger)
+
+        /** The rewrite of a source's text as it is now. A letter-case rename
+         *  waits for seconds, and Obsidian or its Sync client can save the
+         *  source meanwhile, because the locks stop only the server's writes.
+         *  Returns null for a source that is gone or has no link left to
+         *  change, because saving the planned text would undo that. */
+        const planFromCurrentText = async (
+          planned: PlannedRewrite,
+        ): Promise<PlannedRewrite | null> => {
+          const rawContent = await readFileOrNull(planned.fullPath)
+
+          if (rawContent === null) return null
+          const rewrite = rewriteBacklinkSource({ source: planned.source, rawContent })
+          return rewrite && { ...planned, ...rewrite }
+        }
 
         // Mutable so a mid-commit failure can report how far the writes got.
         // Other writes may still be in flight when one fails, so the count it
         // reports is a lower bound.
         let sourcesWritten = 0
-        await mapWithConcurrency({
+        const rewritesOrNull = await mapWithConcurrency({
           items: plannedRewrites,
           concurrency: REWRITE_CONCURRENCY,
           mapper: async (planned) => {
             try {
+              const rewrite = isLetterCaseRename ? await planFromCurrentText(planned) : planned
+
+              if (!rewrite) return null
               await atomicWriteFile(
-                { filePath: planned.fullPath, content: planned.content },
+                { filePath: rewrite.fullPath, content: rewrite.content },
                 logger,
               )
               sourcesWritten += 1
+              return rewrite
             } catch (error) {
               logger.error(`${movedKind} move failed while writing a backlink source`, {
                 source: planned.source,
@@ -1636,11 +1665,11 @@ const moveNoteOrFile = async (
                 error: describeError(error),
               })
               // Neither kind of move can simply be re-run:
-              // - a case-only rename already renamed the entry, so a re-run
-              //   fails not-found on the old spelling;
+              // - a letter-case rename already renamed the entry, so a re-run
+              //   has nothing left to rename;
               // - an ordinary move already wrote newPath, so a re-run fails
               //   "destination exists" until that copy is deleted.
-              const partialStateRemediation = isCaseOnlyRename
+              const partialStateRemediation = isLetterCaseRename
                 ? `The ${movedKind} was already renamed to "${newPath}"; update the remaining links directly.`
                 : `Original not deleted — delete "${newPath}", then re-run to finish.`
               throw new Error(
@@ -1650,22 +1679,24 @@ const moveNoteOrFile = async (
             }
           },
         })
-        const backlinkLinksRewritten = plannedRewrites
-          .map((planned) => planned.linksRewritten)
+        const writtenRewrites = rewritesOrNull.filter((rewrite) => rewrite !== null)
+        const backlinkLinksRewritten = writtenRewrites
+          .map((rewrite) => rewrite.linksRewritten)
           .reduce((sum, count) => sum + count, 0)
         const linksUpdated = movedLinksRewritten + backlinkLinksRewritten
 
         // Delete the original last — if this fails, both copies exist but no
-        // data is lost. A case-only rename has no second copy — old and new
-        // are one file, and unlinking the old spelling would delete it.
-        if (!isCaseOnlyRename) {
+        // data is lost. A letter-case rename already took the old name away,
+        // and on a disk that ignores letter case the old spelling opens the
+        // renamed entry.
+        if (!isLetterCaseRename) {
           try {
             await unlink(oldFullPath)
           } catch (error) {
             logger.error(`${movedKind} move failed while deleting the original ${movedKind}`, {
               from: listedOldPath,
               to: newPath,
-              sourcesUpdated: plannedRewrites.length,
+              sourcesUpdated: writtenRewrites.length,
               linksUpdated,
               error: describeError(error),
             })
@@ -1686,7 +1717,7 @@ const moveNoteOrFile = async (
           from: listedOldPath,
           to: newPath,
           linksUpdated,
-          sourcesUpdated: plannedRewrites.length,
+          sourcesUpdated: writtenRewrites.length,
           prunedFolderCount,
         })
 
@@ -1695,7 +1726,7 @@ const moveNoteOrFile = async (
           result: {
             moved_to: newPath,
             links_updated: linksUpdated,
-            updated_notes: plannedRewrites.map((planned) => planned.source).toSorted(),
+            updated_notes: writtenRewrites.map((rewrite) => rewrite.source).toSorted(),
             pruned_empty_folders: prunedFolderCount,
           },
         }
@@ -1723,36 +1754,6 @@ const moveNote = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   return moveNoteOrFile({ ...params, movedKind: "note" }, logger)
 }
 
-/** Refuses a file move that changes only letter case, because Obsidian Sync can
- *  delete the file.
- *  - Sync's client uploads a new name at once and reports a removed one only
- *    after re-checking it, so other devices get the new name while they still
- *    hold the old one. An in-place rename looks the same to it.
- *  - A device that ignores letter case writes the new file into the old one.
- *    The old name's deletion removes it there, and the device reports the new
- *    name as deleted, so Sync removes the file everywhere.
- *  - A file name can change through a different name once the first move has
- *    synced, because every device then gets the old name's deletion before
- *    the new name.
- *  - A folder's letter case has to stay, because two folders that differ only
- *    in letter case collide on such a device.
- *  - A note is not refused: its tool documents this rename as a supported
- *    call. */
-const assertMoveChangesMoreThanCase = (params: { oldPath: string; newPath: string }): void => {
-  const { oldPath, newPath } = params
-  const changesOnlyCase = oldPath !== newPath && caseFoldPath(oldPath) === caseFoldPath(newPath)
-
-  if (!changesOnlyCase) return
-  const oldFolder = posix.dirname(oldPath)
-  const remedy =
-    oldFolder === posix.dirname(newPath)
-      ? `move it to a different name first, wait a few seconds, then move it to "${newPath}"`
-      : `keep the folder's letter case, "${oldFolder}"`
-  throw new Error(
-    `cannot change only the letter case of "${oldPath}": a synced device that ignores letter case can delete the file; ${remedy}`,
-  )
-}
-
 /** Moves a non-markdown file; a path naming a note is refused. The checks
  *  read the canonical paths, the ones the move acts on, and ignore letter
  *  case, as deleteAsset and writeAssetContent do: "owned.md\" canonicalizes
@@ -1770,7 +1771,6 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   assertNotMarkdownNote({ resolvedPath: canonicalOldPath.toLowerCase(), path: oldPath })
   assertNotMarkdownNote({ resolvedPath: canonicalNewPath.toLowerCase(), path: newPath })
   assertNewNameNotSavedAsNote({ createdPath: canonicalNewPath, path: newPath })
-  assertMoveChangesMoreThanCase({ oldPath: canonicalOldPath, newPath: canonicalNewPath })
 
   const assertOldStoredPath = (oldStoredPath: StoredPath): void => {
     assertNotMarkdownNote({
@@ -1781,7 +1781,39 @@ const moveFile = async (params: MoveParams, logger: Logger): Promise<MoveResult>
   return moveNoteOrFile({ ...params, movedKind: "file", assertOldStoredPath }, logger)
 }
 
+/** The moves running now, each from before it lists the vault to its last save. */
+const runningMoves = new Set<{ vaultPath: string; isLetterCaseRename: boolean }>()
+
+/** Runs a whole move, its listing of the vault included, unless it would overlap a
+ *  letter-case rename in the same vault. Both paths are canonical.
+ *  - Such a rename takes its note or file out of the vault for seconds
+ *    (letter-case-renamer.ts). A move that lists and scans the vault meanwhile
+ *    would miss it, and leave the links in a missed note or Canvas broken.
+ *  - The later call is refused, as it is when a file lock is taken.
+ *  - Ordinary moves can overlap, because nothing is missing while they run. */
+const runUnlessLetterCaseRenameOverlaps = async <T>(
+  params: { vaultPath: string; oldPath: string; newPath: string },
+  listVaultAndMove: () => Promise<T>,
+): Promise<T> => {
+  const { vaultPath } = params
+  const isLetterCaseRename = differOnlyInLetterCase(params)
+  const overlapsLetterCaseRename = [...runningMoves].some((running) => {
+    return running.vaultPath === vaultPath && (running.isLetterCaseRename || isLetterCaseRename)
+  })
+
+  if (overlapsLetterCaseRename) throw new Error("concurrent write in progress")
+
+  const move = { vaultPath, isLetterCaseRename }
+  runningMoves.add(move)
+  try {
+    return await listVaultAndMove()
+  } finally {
+    runningMoves.delete(move)
+  }
+}
+
 export const mover = {
   moveNote,
   moveFile,
+  runUnlessLetterCaseRenameOverlaps,
 }

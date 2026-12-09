@@ -79,9 +79,11 @@ export const OPENING_BLOCK_ERROR_ENTRY =
   '- "the note would open with a properties block …" — a note without properties would start with --- lines around text that can\'t be properties; the error says how to avoid it'
 
 /** The Errors entry of every tool that reads or writes a vault file, for a
- *  raw filesystem error. The message is Node's with the path made
- *  vault-relative, plus the remedy sentence the tool boundary appends
- *  (coded-error-remedy.ts), so the entry names no remedy itself. */
+ *  filesystem error. The message carries its remedy, so the entry names none:
+ *  - Node's own message has its path made vault-relative and a remedy sentence
+ *    appended (coded-error-remedy.ts).
+ *  - A refusal the server words in the same form, such as a second spelling of a
+ *    name, states its remedy itself. */
 export const FILESYSTEM_ERROR_ENTRY =
   '- "ENAMETOOLONG: …" or another filesystem error — the message says what to do'
 
@@ -153,6 +155,18 @@ export const describeProtectedPaths = (params: {
     "; vault_get_daily_note's path shows the folder in use",
   )
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
+}
+
+/** The Errors entry of both move tools for a new_path that respells a folder. */
+export const FOLDER_LETTER_CASE_ERROR_ENTRY =
+  '- "cannot change only the letter case of the folder …" — the message says what to do.'
+
+/** The move tools' Errors entry for a case-only rename that Obsidian Sync's own
+ *  state stops, starting with a line break because it joins a list mid-way. It is
+ *  "" on a server that runs no Sync client, which never raises these. */
+export const describeLetterCaseSyncErrorEntry = (config: VaultConfig): string => {
+  if (!config.obsidianSyncEnabled) return ""
+  return `\n- "move aborted: Obsidian Sync has not noticed …" / "move aborted: cannot read Obsidian Sync's record …" (a case-only rename) — nothing was renamed; the message says what to do.`
 }
 
 /** The Errors entry for an unreadable daily-notes.json, starting with a line

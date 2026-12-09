@@ -794,4 +794,19 @@ describe("loadConfig", () => {
       expect(config.obsidianSyncEnabled).toBe(false)
     })
   })
+
+  describe("syncStateDbPath", () => {
+    it.each([
+      { label: "unset", env: EMPTY_ENV },
+      { label: "empty", env: { SYNC_STATE_DB_PATH: "" } },
+    ])("is undefined when SYNC_STATE_DB_PATH is $label", ({ env }) => {
+      expect(loadConfig(env).syncStateDbPath).toBeUndefined()
+    })
+
+    it("is the path SYNC_STATE_DB_PATH names", () => {
+      expect(loadConfig({ SYNC_STATE_DB_PATH: "/config/state.db" }).syncStateDbPath).toBe(
+        "/config/state.db",
+      )
+    })
+  })
 })

@@ -31,9 +31,12 @@ import { vaultFs, atomicWriteFile } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
-import { fileExists, statOrNull } from "../../../utils/fs.js"
+import { statOrNull } from "../../../utils/fs.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
+import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
 import { stubLstatAliases, stubZeroInodes } from "./helpers/stub-entry-identity.js"
+import { stubRenameWait } from "./helpers/stub-rename-wait.js"
+import type { MoveParams } from "../mover.js"
 import type { Logger } from "../../../logger.js"
 
 // The modules are spy-wrapped so single tests can shape the aliased-path
@@ -42,8 +45,24 @@ import type { Logger } from "../../../logger.js"
 vi.mock("../../../utils/fs.js", { spy: true })
 vi.mock("node:fs/promises", { spy: true })
 vi.mock("../vault-filesystem.js", { spy: true })
+// helpers/stub-rename-wait.ts stubs the wait of a letter-case rename
+vi.mock("node:timers/promises", { spy: true })
 
 const PROTECTED = ["About Me", "Daily Notes"] as const
+
+/** What the tool layer hands the mover on the local image, where no Sync client
+ *  shares the container. Only a letter-case rename reads it, and
+ *  letter-case-renamer.test.ts covers the other image. */
+const LOCAL_IMAGE_INPUTS: Pick<MoveParams, "syncClient"> = {
+  syncClient: { kind: "unknown" },
+}
+
+/** The refusal of a move that changes only the letter case of a folder's name. */
+const folderLetterCaseError = (folder: string): Error => {
+  return new Error(
+    `cannot change only the letter case of the folder "${folder}": a synced device that ignores letter case can't keep the two spellings apart; keep "${folder}", or move to a folder with a different name`,
+  )
+}
 
 /** U+FEFF, which a Windows editor can write at the start of a UTF-8 file. */
 const BYTE_ORDER_MARK = "\uFEFF"
@@ -125,6 +144,7 @@ const setupVault = () => {
         allAssetPaths: await vaultFs.listAssets({ vaultPath: vault }, logger),
         pruneEmptyFolders: params.pruneEmptyFolders ?? false,
         windowsBindMount: params.windowsBindMount ?? false,
+        ...LOCAL_IMAGE_INPUTS,
       },
       logger,
     )
@@ -148,6 +168,7 @@ const setupVault = () => {
         allAssetPaths: await vaultFs.listAssets({ vaultPath: vault }, logger),
         pruneEmptyFolders: params.pruneEmptyFolders ?? false,
         windowsBindMount: params.windowsBindMount ?? false,
+        ...LOCAL_IMAGE_INPUTS,
       },
       logger,
     )
@@ -3169,30 +3190,41 @@ describe("moveNote — guards", () => {
     expect(await readNote("Hub.md")).toBe("Links [[done]].\n")
   })
 
-  it("does not substitute a case-variant sibling that is a different file", async () => {
-    // Simulates a case-sensitive vault holding two case-distinct files where
-    // the requested one is absent from the supplied path list — the identity
-    // read reports a real but different entry for the input. The
-    // reconciliation must decline, because matching by folded name alone
-    // would move and unlink the sibling, the wrong user-visible note.
-    const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
-    await writeFixture("Projects/todo.md", "sibling content\n")
-    await writeFixture("Hub.md", "Links [[todo]].\n")
-    stubLstatAliases(new Map([[join(vault, "projects/todo.md"), join(vault, "Hub.md")]]))
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "does not substitute a case-variant sibling that is a different file",
+    async () => {
+      // The requested note is absent from the supplied path list, and the
+      // identity read reports a real but different entry for it. The
+      // reconciliation must decline, because matching by folded name alone
+      // would move and unlink the sibling, the wrong user-visible note.
+      const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
+      await writeFixture("Projects/todo.md", "sibling content\n")
+      await writeFixture("Hub.md", "Links [[todo]].\n")
+      stubLstatAliases(new Map([[join(vault, "projects/todo.md"), join(vault, "Hub.md")]]))
 
-    await expect(
-      moveNote({ oldPath: "projects/todo.md", newPath: "Archive/done.md" }),
-    ).rejects.toThrow(new Error('note not found: "projects/todo.md"'))
-    expect(await readNote("Projects/todo.md")).toBe("sibling content\n")
-    expect(await noteExists("Archive/done.md")).toBe(false)
-  })
+      await expect(
+        moveNote({ oldPath: "projects/todo.md", newPath: "Archive/done.md" }),
+      ).rejects.toThrow(new Error('note not found: "projects/todo.md"'))
+      expect(await readNote("Projects/todo.md")).toBe("sibling content\n")
+      expect(await noteExists("Archive/done.md")).toBe(false)
+    },
+  )
 
-  /** Redirects the identity read for the lowercase spelling to the real file,
-   *  as a case-insensitive mount would, putting the move on the case-only
-   *  rename branch on every host. The folder lists only "Foo.md", so both
-   *  spellings walk to that one stored name. */
-  const forceCaseOnlyRenameDetection = (vault: string): void => {
+  /** Prepares a letter-case rename of "Foo.md" to "foo.md" on any host: the wait
+   *  returns at once, and both spellings open one entry, as on a mount that
+   *  ignores letter case. The folder lists only "Foo.md", so both spellings walk
+   *  to that one stored name. */
+  const stubLetterCaseRename = (vault: string): void => {
+    stubRenameWait()
     stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+  }
+
+  /** Saves new text over "Foo.md" while a letter-case rename has it parked in
+   *  its own folder in .vault-cortex-tmp/. On a Docker Desktop mount, another
+   *  program's save at the new spelling can land there. */
+  const writeParkedFoo = async (vault: string, content: string): Promise<void> => {
+    const [parkingFolder = "none"] = await readdir(join(vault, ".vault-cortex-tmp"))
+    await writeFile(join(vault, ".vault-cortex-tmp", parkingFolder, "Foo.md"), content, "utf8")
   }
 
   /** The real stats of a file with inode 0, as some mounts report for every file. */
@@ -3229,45 +3261,29 @@ describe("moveNote — guards", () => {
     expect(await noteExists("Archive/done.md")).toBe(false)
   })
 
-  it("refuses a case-only rename onto a distinct note on a mount that reports inode 0", async () => {
-    // A case-sensitive mount can hold "Foo.md" and a different "foo.md"; with
-    // inode 0 on both, only the names tell them apart, so the move must check
-    // the destination instead of renaming over it. "Other.md" stands in for
-    // the distinct "foo.md", which a case-insensitive host cannot hold.
-    const { vault, writeFixture, moveNote, readNote } = setupVault()
-    await writeFixture("Foo.md", "# Foo\n")
-    await writeFixture("Other.md", "# Other\n")
-    const destinationFullPath = join(vault, "foo.md")
-    vi.mocked(statOrNull).mockImplementation((path) => {
-      return statWithZeroInode(path === destinationFullPath ? join(vault, "Other.md") : path)
-    })
-    const actualFs =
-      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
-    vi.mocked(fileExists).mockImplementation((path) => {
-      if (path === destinationFullPath) return Promise.resolve(true)
-      return actualFs.fileExists(path)
-    })
-    onTestFinished(() => {
-      vi.mocked(statOrNull).mockRestore()
-      vi.mocked(fileExists).mockRestore()
-    })
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a letter-case rename onto a distinct note on a mount that reports inode 0",
+    async () => {
+      // With inode 0 on both notes, only the names tell them apart, so the move
+      // must check the destination instead of renaming over it.
+      const { writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Foo.md", "# Foo\n")
+      await writeFixture("foo.md", "# Other\n")
+      stubZeroInodes()
 
-    await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
-      new Error('destination exists: "foo.md"'),
-    )
-    expect(await readNote("Foo.md")).toBe("# Foo\n")
-    expect(await readNote("Other.md")).toBe("# Other\n")
-  })
+      await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+        new Error('destination exists: "foo.md"'),
+      )
+      expect(await readNote("Foo.md")).toBe("# Foo\n")
+      expect(await readNote("foo.md")).toBe("# Other\n")
+    },
+  )
 
-  it("performs a case-only rename and rewrites links to the new casing", async () => {
-    // The stat probe reports the same inode for both spellings, as a
-    // case-insensitive filesystem would; on a case-sensitive filesystem the
-    // real rename behaves as an ordinary move, so the assertions hold on
-    // both hosts.
+  it("renames letter case and rewrites links to the new casing", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "Self [[Foo]].\n")
     await writeFixture("Hub.md", "Links [[Foo]].\n")
-    forceCaseOnlyRenameDetection(vault)
+    stubLetterCaseRename(vault)
 
     const result = await moveNote({
       oldPath: "Foo.md",
@@ -3281,15 +3297,222 @@ describe("moveNote — guards", () => {
       updated_notes: ["Hub.md"],
       pruned_empty_folders: 0,
     })
+    // The listing shows the stored spelling; on a disk that ignores letter case
+    // a read of "foo.md" would also open an unrenamed "Foo.md"
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "Hub.md", "foo.md"])
+    expect(await readdir(join(vault, ".vault-cortex-tmp"))).toEqual([])
     expect(await readNote("foo.md")).toBe("Self [[foo]].\n")
     expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
   })
 
-  it("leaves a link already in the new casing alone on a case-only rename", async () => {
+  it("keeps an edit the renamed note gets during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    // The self-link makes the rename save the note's text again
+    await writeFixture("Foo.md", "Self [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeParkedFoo(vault, "Self [[Foo]] and [[Foo]], edited.\n"))
+
+    const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
+
+    expect(await readNote("foo.md")).toBe("Self [[foo]] and [[foo]], edited.\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 2,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("keeps the renamed note's text when its own link is removed during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "Self [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeParkedFoo(vault, "Links nothing.\n"))
+
+    const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
+
+    expect(await readNote("foo.md")).toBe("Links nothing.\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("keeps an edit a linking note gets during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Hub.md", "Links [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeFixture("Hub.md", "Links [[Foo]] and [[Foo]] again.\n"))
+
+    const result = await moveNote({
+      oldPath: "Foo.md",
+      newPath: "foo.md",
+      backlinkSources: ["Hub.md"],
+    })
+
+    expect(await readNote("Hub.md")).toBe("Links [[foo]] and [[foo]] again.\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("leaves a linking note deleted during the wait of a letter-case rename deleted", async () => {
+    const { vault, writeFixture, moveNote, noteExists, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Gone.md", "Links [[Foo]].\n")
+    await writeFixture("Hub.md", "Links [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => rm(join(vault, "Gone.md"), { force: true }))
+
+    const result = await moveNote({
+      oldPath: "Foo.md",
+      newPath: "foo.md",
+      backlinkSources: ["Gone.md", "Hub.md"],
+    })
+
+    expect(await noteExists("Gone.md")).toBe(false)
+    expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it("keeps a linking note's text when its link is removed during the wait of a letter-case rename", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    await writeFixture("Edited.md", "Links [[Foo]].\n")
+    await writeFixture("Hub.md", "Links [[Foo]].\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+    stubRenameWait(() => writeFixture("Edited.md", "Links nothing.\n"))
+
+    const result = await moveNote({
+      oldPath: "Foo.md",
+      newPath: "foo.md",
+      backlinkSources: ["Edited.md", "Hub.md"],
+    })
+
+    expect(await readNote("Edited.md")).toBe("Links nothing.\n")
+    expect(await readNote("Hub.md")).toBe("Links [[foo]].\n")
+    expect(result).toEqual({
+      moved_to: "foo.md",
+      links_updated: 1,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a letter-case rename beside a third spelling before anything moves",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Foo.md", "# Foo\n")
+      await writeFixture("FOO.md", "# Other\n")
+      stubRenameWait()
+
+      await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+        new Error(
+          'EEXIST: a device that ignores letter case can\'t keep "foo.md" apart from the existing "FOO.md"; use that spelling, or a name that differs in more than letter case',
+        ),
+      )
+      expect((await readdir(vault)).toSorted()).toEqual(["FOO.md", "Foo.md"])
+      expect(await readNote("Foo.md")).toBe("# Foo\n")
+      expect(await readNote("FOO.md")).toBe("# Other\n")
+    },
+  )
+
+  it("moves a note between folders whose names differ in a dotless i", async () => {
+    // A Mac's disk keeps "ı" and "i" apart, so this is not a letter-case rename
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Sınır/Plan.md", "# Plan\n")
+
+    const result = await moveNote({ oldPath: "Sınır/Plan.md", newPath: "Sinir/Plan.md" })
+
+    expect(result).toEqual({
+      moved_to: "Sinir/Plan.md",
+      links_updated: 0,
+      updated_notes: [],
+      pruned_empty_folders: 0,
+    })
+    expect(await readdir(join(vault, "Sınır"))).toEqual([])
+    expect(await readNote("Sinir/Plan.md")).toBe("# Plan\n")
+  })
+
+  it("refuses to change the letter case of a folder's name and moves nothing", async () => {
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
+    await writeFixture("Inbox/Foo.md", "# Foo\n")
+
+    await expect(moveNote({ oldPath: "Inbox/Foo.md", newPath: "inbox/Foo.md" })).rejects.toThrow(
+      folderLetterCaseError("Inbox"),
+    )
+    expect(await readdir(vault)).toEqual(["Inbox"])
+    expect(await readNote("Inbox/Foo.md")).toBe("# Foo\n")
+  })
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a move between two spellings of one folder when both exist",
+    async () => {
+      const { vault, writeFixture, moveNote } = setupVault()
+      await writeFixture("Inbox/Foo.md", "# Foo\n")
+      await writeFixture("inbox/Bar.md", "# Bar\n")
+
+      await expect(moveNote({ oldPath: "Inbox/Foo.md", newPath: "inbox/Foo.md" })).rejects.toThrow(
+        folderLetterCaseError("Inbox"),
+      )
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
+        "Inbox",
+        "Inbox/Foo.md",
+        "inbox",
+        "inbox/Bar.md",
+      ])
+    },
+  )
+
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a destination that is a second spelling of another note",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Draft.md", "# Draft\n")
+      await writeFixture("Notes/Plan.md", "# Plan\n")
+
+      await expect(moveNote({ oldPath: "Draft.md", newPath: "Notes/plan.md" })).rejects.toThrow(
+        new Error(
+          'EEXIST: a device that ignores letter case can\'t keep "Notes/plan.md" apart from the existing "Notes/Plan.md"; use that spelling, or a name that differs in more than letter case',
+        ),
+      )
+      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
+        "Draft.md",
+        "Notes",
+        "Notes/Plan.md",
+      ])
+      expect(await readNote("Draft.md")).toBe("# Draft\n")
+    },
+  )
+
+  it("refuses a rename to the name the note is already stored under", async () => {
+    const { vault, writeFixture, moveNote } = setupVault()
+    await writeFixture("Foo.md", "# Foo\n")
+    stubLstatAliases(new Map([[join(vault, "foo.md"), join(vault, "Foo.md")]]))
+
+    await expect(moveNote({ oldPath: "foo.md", newPath: "Foo.md" })).rejects.toThrow(
+      new Error("source and destination are the same path"),
+    )
+    expect(await readdir(vault)).toEqual(["Foo.md"])
+  })
+
+  it("leaves a link already in the new casing alone on a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
     await writeFixture("Hub.md", "Old [[Foo]], new [[foo]].\n")
-    forceCaseOnlyRenameDetection(vault)
+    stubLetterCaseRename(vault)
 
     const result = await moveNote({
       oldPath: "Foo.md",
@@ -3309,7 +3532,7 @@ describe("moveNote — guards", () => {
     expect(await readNote("Hub.md")).toBe("Old [[foo]], new [[foo]].\n")
   })
 
-  it("points a Canvas file card and text card at the new casing on a case-only rename", async () => {
+  it("points a Canvas file card and text card at the new casing on a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "# Foo\n")
     await writeFixture(
@@ -3319,7 +3542,7 @@ describe("moveNote — guards", () => {
         '{"id":"t1","type":"text","text":"See [[Foo]]","x":500,"y":0,"width":250,"height":60}',
       ]),
     )
-    forceCaseOnlyRenameDetection(vault)
+    stubLetterCaseRename(vault)
 
     const result = await moveNote({
       oldPath: "Foo.md",
@@ -3341,13 +3564,12 @@ describe("moveNote — guards", () => {
     })
   })
 
-  it("moves between case-variant names when the filesystem treats them as distinct files", async (testContext) => {
-    // Runs only where the filesystem is case-sensitive — the pair are then
-    // two real paths, the same-file probe declines, and the move proceeds as
-    // an ordinary move.
-    const { writeFixture, moveNote, noteExists, readNote } = setupVault()
+  it("renames letter case on the host's own disk", async () => {
+    // Nothing but the wait is stubbed, so CI runs this on a disk that keeps the
+    // two spellings apart and a Mac runs it on one that does not.
+    const { vault, writeFixture, moveNote, readNote } = setupVault()
     await writeFixture("Foo.md", "content\n")
-    if (await noteExists("foo.md")) testContext.skip()
+    stubRenameWait()
 
     const result = await moveNote({ oldPath: "Foo.md", newPath: "foo.md" })
 
@@ -3357,7 +3579,7 @@ describe("moveNote — guards", () => {
       updated_notes: [],
       pruned_empty_folders: 0,
     })
-    expect(await noteExists("Foo.md")).toBe(false)
+    expect((await readdir(vault)).toSorted()).toEqual([".vault-cortex-tmp", "foo.md"])
     expect(await readNote("foo.md")).toBe("content\n")
   })
 
@@ -3377,6 +3599,22 @@ describe("moveNote — guards", () => {
     expect((await lstat(join(vault, "foo.md"))).isSymbolicLink()).toBe(true)
   })
 
+  it.skipIf(tempDiskIgnoresLetterCase)(
+    "refuses a letter-case rename onto a broken symlink and leaves the note in place",
+    async () => {
+      const { vault, writeFixture, moveNote, readNote } = setupVault()
+      await writeFixture("Foo.md", "content\n")
+      await symlink("missing.md", join(vault, "foo.md"))
+      stubRenameWait()
+
+      await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
+        new Error('destination exists: "foo.md"'),
+      )
+      expect((await readdir(vault)).toSorted()).toEqual(["Foo.md", "foo.md"])
+      expect(await readNote("Foo.md")).toBe("content\n")
+    },
+  )
+
   it("refuses to rename a hard-linked note onto its case-variant twin", async (testContext) => {
     const { vault, writeFixture, moveNote, readNote, noteExists } = setupVault()
     await writeFixture("Foo.md", "content\n")
@@ -3393,34 +3631,11 @@ describe("moveNote — guards", () => {
     expect(await readNote("foo.md")).toBe("content\n")
   })
 
-  it("aborts a case-only rename when the filesystem rename fails", async () => {
-    const { vault, writeFixture, moveNote, readNote } = setupVault()
-    await writeFixture("Foo.md", "content\n")
-    forceCaseOnlyRenameDetection(vault)
-
-    const oldFullPath = join(vault, "Foo.md")
-    const newFullPath = join(vault, "foo.md")
-    vi.mocked(rename).mockImplementation(async (source, destination) => {
-      if (source === oldFullPath && destination === newFullPath) {
-        throw new Error("EACCES: permission denied")
-      }
-      const actualFsPromises =
-        await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
-      return actualFsPromises.rename(source, destination)
-    })
-    onTestFinished(() => vi.mocked(rename).mockRestore())
-
-    await expect(moveNote({ oldPath: "Foo.md", newPath: "foo.md" })).rejects.toThrow(
-      new Error('move aborted: could not rename to "foo.md". Nothing was written.'),
-    )
-    expect(await readNote("Foo.md")).toBe("content\n")
-  })
-
   it("reports the renamed-but-stale-links state when the post-rename write fails", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     // The self-link makes the post-rename content write happen.
     await writeFixture("Foo.md", "Self [[Foo]].\n")
-    forceCaseOnlyRenameDetection(vault)
+    stubLetterCaseRename(vault)
 
     const newFullPath = join(vault, "foo.md")
     vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
@@ -3443,12 +3658,12 @@ describe("moveNote — guards", () => {
     expect(await readNote("foo.md")).toBe("Self [[Foo]].\n")
   })
 
-  it("names the already-renamed state when a backlink write fails after a case-only rename", async () => {
+  it("names the already-renamed state when a backlink write fails after a letter-case rename", async () => {
     const { vault, writeFixture, moveNote, readNote } = setupVault()
     // No self-link, so the only atomicWriteFile call is the backlink source.
     await writeFixture("Foo.md", "content\n")
     await writeFixture("Hub.md", "Links [[Foo]].\n")
-    forceCaseOnlyRenameDetection(vault)
+    stubLetterCaseRename(vault)
 
     const hubFullPath = join(vault, "Hub.md")
     vi.mocked(atomicWriteFile).mockImplementation(async (writeParams, writeLogger) => {
@@ -4268,6 +4483,7 @@ describe("moveNote — concurrent write locking", () => {
         allAssetPaths: params.allAssetPaths ?? [],
         pruneEmptyFolders: false,
         windowsBindMount: false,
+        ...LOCAL_IMAGE_INPUTS,
       },
       params.logger,
     )
@@ -4720,6 +4936,7 @@ describe("moveNote — filesystem backlink verification", () => {
         allAssetPaths: [],
         pruneEmptyFolders: false,
         windowsBindMount: false,
+        ...LOCAL_IMAGE_INPUTS,
       },
       logger,
     )
@@ -4871,6 +5088,7 @@ const runPaddedMoveInChild = (paddedSide: "old path" | "new path"): string => {
           allAssetPaths: [],
           pruneEmptyFolders: false,
           windowsBindMount: false,
+          syncClient: { kind: "unknown" },
         }, logger);
         process.stdout.write("not refused");
       } catch (error) {
@@ -5614,82 +5832,44 @@ describe("moveFile — a rename that changes the extension", () => {
 })
 
 describe("moveFile — letter case", () => {
-  const letterCaseRefusal = (params: { oldPath: string; remedy: string }): Error => {
-    return new Error(
-      `cannot change only the letter case of "${params.oldPath}": a synced device that ignores letter case can delete the file; ${params.remedy}`,
-    )
-  }
-
   it.each([
-    {
-      label: "the file name",
-      newPath: "Assets/photo.png",
-      remedy:
-        'move it to a different name first, wait a few seconds, then move it to "Assets/photo.png"',
-    },
-    {
-      label: "a folder name",
-      newPath: "assets/Photo.PNG",
-      remedy: 'keep the folder\'s letter case, "Assets"',
-    },
-    {
-      label: "both names",
-      newPath: "assets/photo.png",
-      remedy: 'keep the folder\'s letter case, "Assets"',
-    },
-  ])(
-    "refuses to change only the letter case of $label and moves nothing",
-    async ({ newPath, remedy }) => {
-      const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile } = setupVault()
-      await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-      await writeFixture("Hub.md", "![[Assets/Photo.PNG]]\n")
-
-      await expect(
-        moveFile({ oldPath: "Assets/Photo.PNG", newPath, backlinkSources: ["Hub.md"] }),
-      ).rejects.toThrow(letterCaseRefusal({ oldPath: "Assets/Photo.PNG", remedy }))
-      expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
-        "Assets",
-        "Assets/Photo.PNG",
-        "Hub.md",
-      ])
-      expect(await readBytes("Assets/Photo.PNG")).toEqual(BINARY_BYTES)
-      expect(await readNote("Hub.md")).toBe("![[Assets/Photo.PNG]]\n")
-    },
-  )
-
-  it("refuses the rename on a mount that opens both spellings as one file", async () => {
-    const { vault, writeBytes, moveFile } = setupVault()
+    { label: "a folder name", newPath: "assets/Photo.PNG" },
+    { label: "a folder name and the file name", newPath: "assets/photo.png" },
+  ])("refuses to change only the letter case of $label and moves nothing", async ({ newPath }) => {
+    const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile } = setupVault()
     await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
-    stubLstatAliases(new Map([[join(vault, "Assets/photo.png"), join(vault, "Assets/Photo.PNG")]]))
+    await writeFixture("Hub.md", "![[Assets/Photo.PNG]]\n")
 
     await expect(
-      moveFile({ oldPath: "Assets/Photo.PNG", newPath: "Assets/photo.png" }),
-    ).rejects.toThrow(
-      letterCaseRefusal({
-        oldPath: "Assets/Photo.PNG",
-        remedy:
-          'move it to a different name first, wait a few seconds, then move it to "Assets/photo.png"',
-      }),
-    )
-    expect(await readdir(join(vault, "Assets"))).toEqual(["Photo.PNG"])
+      moveFile({ oldPath: "Assets/Photo.PNG", newPath, backlinkSources: ["Hub.md"] }),
+    ).rejects.toThrow(folderLetterCaseError("Assets"))
+    expect((await readdir(vault, { recursive: true })).toSorted()).toEqual([
+      "Assets",
+      "Assets/Photo.PNG",
+      "Hub.md",
+    ])
+    expect(await readBytes("Assets/Photo.PNG")).toEqual(BINARY_BYTES)
+    expect(await readNote("Hub.md")).toBe("![[Assets/Photo.PNG]]\n")
   })
 
-  it("changes the letter case in the two moves the refusal names", async () => {
+  it("changes the letter case of a file name and rewrites links to it", async () => {
     const { vault, writeBytes, writeFixture, readBytes, readNote, moveFile } = setupVault()
     await writeBytes("Assets/Photo.PNG", BINARY_BYTES)
     await writeFixture("Hub.md", "![[Photo.PNG]] and [p](Assets/Photo.PNG)\n")
+    stubRenameWait()
 
-    await moveFile({
+    const result = await moveFile({
       oldPath: "Assets/Photo.PNG",
-      newPath: "Assets/photo-renaming.png",
-      backlinkSources: ["Hub.md"],
-    })
-    await moveFile({
-      oldPath: "Assets/photo-renaming.png",
       newPath: "Assets/photo.png",
       backlinkSources: ["Hub.md"],
     })
 
+    expect(result).toEqual({
+      moved_to: "Assets/photo.png",
+      links_updated: 2,
+      updated_notes: ["Hub.md"],
+      pruned_empty_folders: 0,
+    })
     expect(await readdir(join(vault, "Assets"))).toEqual(["photo.png"])
     expect(await readBytes("Assets/photo.png")).toEqual(BINARY_BYTES)
     expect(await readNote("Hub.md")).toBe("![[photo.png]] and [p](Assets/photo.png)\n")
@@ -5970,6 +6150,7 @@ describe("moveFile — refusals", () => {
         allAssetPaths,
         pruneEmptyFolders: false,
         windowsBindMount: false,
+        ...LOCAL_IMAGE_INPUTS,
       },
       logger,
     )
@@ -6124,8 +6305,8 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
-  it("removes whatever sits at the destination when the rename over the reservation fails", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+  it("keeps another writer's file when the rename over the reservation fails", async () => {
+    const { vault, writeBytes, readBytes, moveFile, readNote } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
     const destinationFullPath = join(vault, "pictures/photo.png")
     await stubWriterAfterReservation(destinationFullPath)
@@ -6149,8 +6330,96 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
-    expect(await noteExists("pictures/photo.png")).toBe(false)
+    expect(await readNote("pictures/photo.png")).toBe("intruder")
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+  })
+})
+
+describe("runUnlessLetterCaseRenameOverlaps", () => {
+  const LETTER_CASE_RENAME = { vaultPath: "/vault", oldPath: "Beta.md", newPath: "beta.md" }
+  const ORDINARY_MOVE = { vaultPath: "/vault", oldPath: "Solo.md", newPath: "Renamed.md" }
+
+  /** Starts a move that stays running until `finish` is called. */
+  const startMove = (paths: typeof ORDINARY_MOVE) => {
+    const { promise: moveResult, resolve: resolveMove } = Promise.withResolvers<string>()
+    const move = mover.runUnlessLetterCaseRenameOverlaps(paths, () => moveResult)
+    const finish = (): void => resolveMove("moved")
+    // The running moves are shared by the whole file, so a failed assertion must
+    // not leave this one running
+    onTestFinished(finish)
+    return { move, finish }
+  }
+
+  it.each([
+    {
+      label: "a move during a letter-case rename",
+      running: LETTER_CASE_RENAME,
+      later: ORDINARY_MOVE,
+    },
+    {
+      label: "a letter-case rename during a move",
+      running: ORDINARY_MOVE,
+      later: LETTER_CASE_RENAME,
+    },
+    {
+      label: "a second letter-case rename",
+      running: LETTER_CASE_RENAME,
+      later: { vaultPath: "/vault", oldPath: "Gamma.md", newPath: "gamma.md" },
+    },
+    {
+      // A Mac's disk holds both names as one file, so the rename waits like one
+      // that changes only letter case
+      label: "a rename of ß to ss during a move",
+      running: ORDINARY_MOVE,
+      later: { vaultPath: "/vault", oldPath: "Maße.md", newPath: "Masse.md" },
+    },
+  ])("refuses $label, then runs it once the first has ended", async ({ running, later }) => {
+    const { move, finish } = startMove(running)
+    const laterMove = vi.fn(async () => "moved later")
+
+    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).rejects.toThrow(
+      new Error("concurrent write in progress"),
+    )
+    expect(laterMove).not.toHaveBeenCalled()
+
+    finish()
+    await expect(move).resolves.toBe("moved")
+    await expect(mover.runUnlessLetterCaseRenameOverlaps(later, laterMove)).resolves.toBe(
+      "moved later",
+    )
+  })
+
+  it.each([
+    {
+      label: "two ordinary moves",
+      running: ORDINARY_MOVE,
+      later: { vaultPath: "/vault", oldPath: "Gamma.md", newPath: "Delta.md" },
+    },
+    {
+      label: "a move in another vault",
+      running: LETTER_CASE_RENAME,
+      later: { ...ORDINARY_MOVE, vaultPath: "/other" },
+    },
+  ])("lets $label overlap", async ({ running, later }) => {
+    const { move, finish } = startMove(running)
+
+    await expect(
+      mover.runUnlessLetterCaseRenameOverlaps(later, async () => "moved meanwhile"),
+    ).resolves.toBe("moved meanwhile")
+
+    finish()
+    await expect(move).resolves.toBe("moved")
+  })
+
+  it("lets other moves run after a letter-case rename fails", async () => {
+    const failedRename = mover.runUnlessLetterCaseRenameOverlaps(LETTER_CASE_RENAME, async () => {
+      throw new Error("the rename failed")
+    })
+    await expect(failedRename).rejects.toThrow(new Error("the rename failed"))
+
+    await expect(
+      mover.runUnlessLetterCaseRenameOverlaps(ORDINARY_MOVE, async () => "moved"),
+    ).resolves.toBe("moved")
   })
 })
 

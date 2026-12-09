@@ -6,7 +6,7 @@ import { join } from "node:path"
 // Pass-through spies, so a test can stub the identity and listing reads the
 // walk makes (helpers/stub-entry-identity.ts)
 vi.mock("node:fs/promises", { spy: true })
-import { readStoredPath, readVisibleStoredPath } from "../stored-path.js"
+import { findNewNameCollision, readStoredPath, readVisibleStoredPath } from "../stored-path.js"
 import type { EntryIdentity } from "../stored-path.js"
 import { runsAsRoot } from "../../../__tests__/runs-as-root.js"
 import {
@@ -32,6 +32,17 @@ const createVault = async (files: Readonly<Record<string, string>>): Promise<str
 const readIdentity = async (fullPath: string): Promise<EntryIdentity> => {
   const stats = await lstat(fullPath, { bigint: true })
   return { dev: stats.dev, ino: stats.ino }
+}
+
+/** The error Node raises when a permission check refuses `syscall`. */
+const permissionDenied = (params: { syscall: string; path: string }): Error => {
+  const { syscall, path } = params
+  return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
+    errno: -13,
+    code: "EACCES",
+    syscall,
+    path,
+  })
 }
 
 describe("readStoredPath", () => {
@@ -271,6 +282,119 @@ describe("readVisibleStoredPath", () => {
   })
 })
 
+// Each test hands over a walk that found the new name missing, so it also runs
+// on a disk that would open the other spelling.
+describe("findNewNameCollision", () => {
+  it("finds the existing file a new file name collides with", async () => {
+    const vault = await createVault({ "Notes/Findings.md": "findings" })
+    const storedPath = {
+      names: ["Notes", "findings.md"],
+      identities: [await readIdentity(join(vault, "Notes"))],
+    }
+
+    expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
+      newPath: "Notes/findings.md",
+      existingPath: "Notes/Findings.md",
+    })
+  })
+
+  it("reports the colliding folder, not the path below it", async () => {
+    const vault = await createVault({ "Assets/photo.png": "photo" })
+    const storedPath = { names: ["assets", "2026", "photo.png"], identities: [] }
+
+    expect(await findNewNameCollision({ rootPath: vault, storedPath })).toEqual({
+      newPath: "assets",
+      existingPath: "Assets",
+    })
+  })
+
+  it("finds nothing beside names that differ in more than letter case", async () => {
+    const vault = await createVault({ "Plan.md": "plan", "Sınır.md": "border" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: { names: ["Sinir.md"], identities: [] },
+      }),
+    ).toBeNull()
+  })
+
+  it("finds nothing when every name in the path exists", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+    stubFolderListing({ folderPath: vault, listedNames: ["plan.md", "Plan.md"] })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: {
+          names: ["Plan.md"],
+          identities: [await readIdentity(join(vault, "Plan.md"))],
+        },
+      }),
+    ).toBeNull()
+  })
+
+  it("skips the ignored name", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+    const storedPath = { names: ["plan.md"], identities: [] }
+
+    expect(
+      await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
+    ).toBeNull()
+  })
+
+  it("finds a third spelling beside the ignored name", async () => {
+    const vault = await createVault({})
+    const storedPath = { names: ["plan.md"], identities: [] }
+    stubFolderListing({ folderPath: vault, listedNames: ["Plan.md", "PLAN.md"] })
+
+    expect(
+      await findNewNameCollision({ rootPath: vault, storedPath, ignoredName: "Plan.md" }),
+    ).toEqual({ newPath: "plan.md", existingPath: "PLAN.md" })
+  })
+
+  it("finds nothing when the new name itself appeared after the walk", async () => {
+    const vault = await createVault({ "plan.md": "plan" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: { names: ["plan.md"], identities: [] },
+      }),
+    ).toBeNull()
+  })
+
+  it.skipIf(runsAsRoot)("fails closed when the new name's folder cannot be listed", async () => {
+    const vault = await createVault({ "Locked/Plan.md": "plan" })
+    const lockedFolder = join(vault, "Locked")
+    const storedPath = {
+      names: ["Locked", "plan.md"],
+      identities: [await readIdentity(lockedFolder)],
+    }
+    onTestFinished(() => chmod(lockedFolder, 0o755))
+    // Write and search permission alone, so a file could still be created there
+    await chmod(lockedFolder, 0o300)
+
+    await expect(findNewNameCollision({ rootPath: vault, storedPath })).rejects.toThrow(
+      permissionDenied({ syscall: "scandir", path: lockedFolder }),
+    )
+  })
+
+  it("finds nothing below a file, so the write fails with its own error", async () => {
+    const vault = await createVault({ "Plan.md": "plan" })
+
+    expect(
+      await findNewNameCollision({
+        rootPath: vault,
+        storedPath: {
+          names: ["Plan.md", "note.md"],
+          identities: [await readIdentity(join(vault, "Plan.md"))],
+        },
+      }),
+    ).toBeNull()
+  })
+})
+
 // A walk that cannot read an entry must refuse the path. Returning the
 // spelling as sent would let the hidden, protected and note checks judge a
 // name that may open another entry.
@@ -287,17 +411,6 @@ describe("readStoredPath when the filesystem refuses a read", () => {
     onTestFinished(() => chmod(lockedFolder, 0o755))
     await chmod(lockedFolder, mode)
     return { vault, lockedFolder, notePath: join(lockedFolder, "note.md") }
-  }
-
-  /** The error Node raises when a permission check refuses `syscall`. */
-  const permissionDenied = (params: { syscall: string; path: string }): Error => {
-    const { syscall, path } = params
-    return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
-      errno: -13,
-      code: "EACCES",
-      syscall,
-      path,
-    })
   }
 
   it.skipIf(runsAsRoot)("fails closed when an entry's identity cannot be read", async () => {

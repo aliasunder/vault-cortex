@@ -497,10 +497,10 @@ lines for each input.
 ### Upgrading obsidian-headless
 
 The Sync CLI's [documentation](https://obsidian.md/help/sync/headless)
-covers usage, not internals, so the `:remote` init chain depends on
-behaviour observed in the pinned `cli.js`. Treat every bump
-of `obsidian-headless/package.json` as a potential regression and
-re-verify each contract against the new source before merging:
+covers usage, not internals, so the `:remote` init chain and the server's
+letter-case renames depend on behaviour observed in the pinned `cli.js`.
+Treat every bump of `obsidian-headless/package.json` as a potential
+regression and re-verify each contract against the new source before merging:
 
 - Verbs and flags the scripts call: `login`, `sync-config` (including
   `--mode` and `--json`), `sync`, `sync --continuous`,
@@ -533,13 +533,22 @@ re-verify each contract against the new source before merging:
 - Files delivered by `sync --continuous` are recorded in that same
   table as they arrive, and a file deleted locally has its row removed at
   once. The stub's `sync-record` and `sync-forget` verbs mirror the two.
+- A rename that changes only letter case (`letter-case-renamer.ts`) waits for
+  that row's removal. The remote-boot oracle (`fixtures/sync-engine-oracle.ts`)
+  runs the rename against the engine. It does not cover these three, so
+  re-check them by hand:
+  1. The engine removes a file's row and its own in-memory entry for the file
+     in one step.
+  2. The table's `path` is in Unicode NFC form, with U+00A0 and U+202F
+     replaced by plain spaces.
+  3. The database is in WAL mode, so the server can read it during a write.
 - `init-first-sync` queues every file the engine knows about but this
   device does not hold, so that each one downloads before the engine's
   deletion scan. The script's header lists the steps of a sync in order and
   explains why. Two remote-boot tests run the image's own engine: the oracle
-  (`fixtures/sync-engine-oracle.ts`) takes it through those steps, and
-  `first-sync-with-engine.test.ts` runs the script and the engine together.
-  They do not cover these three, so re-check them by hand in the new `cli.js`:
+  takes it through those steps, and `first-sync-with-engine.test.ts` runs the
+  script and the engine together. They do not cover these three, so re-check
+  them by hand in the new `cli.js`:
   1. `sync --continuous` backs off a failed download and still runs the scan.
   2. Skipping a superseded queued entry deletes every queued row for that
      path (`DELETE FROM pending_files WHERE path = ?`).
