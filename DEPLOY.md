@@ -827,12 +827,14 @@ A custom domain (e.g. `mcp.example.com`) replaces the gateway's auto-generated `
 
 **2. Deploy with the domain configured.** Set `CUSTOM_DOMAIN` and `CUSTOM_DOMAIN_CERT_ARN` together in `~/.config/vault-cortex/.env` (repo secrets for CI deploys), then run `npm run deploy` and `npm run lightsail:up`.
 
-**3. Point DNS at the gateway:** create a CNAME from the domain to the gateway's target hostname, which this command prints, and check that `https://mcp.example.com/healthz` answers:
+**3. Point DNS at the gateway:** create a CNAME from the domain to the gateway's target hostname, which this command prints:
 
 ```bash
 aws apigatewayv2 get-domain-name --domain-name mcp.example.com \
   --query 'DomainNameConfigurations[0].ApiGatewayDomainName' --output text
 ```
+
+Then check that `https://mcp.example.com/healthz` answers.
 
 **4. Move clients to the custom domain.** `PUBLIC_URL` now follows the custom domain unless you pin it, so a client still on the `execute-api` URL is rejected on its next request until it reconnects on the custom domain and consents once. To stage the cutover, pin `PUBLIC_URL` to the `execute-api` URL (a repo secret, or `~/.config/vault-cortex/.env` for a laptop deploy) until the CNAME resolves, then clear it and redeploy (`npm run deploy` and `npm run lightsail:up` for a laptop deploy).
 
