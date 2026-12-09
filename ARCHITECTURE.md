@@ -984,9 +984,9 @@ client keyed by its /56; the setup page's own 5-per-minute limiter keys the
 same way. Three settings, read in this order, supply that IP:
 
 - `TRUST_CDN_CLIENT_IP_HEADER`: the `CDN-Client-IP` header, which a rule on
-  the CDN writes over any client's copy, because a gateway that requires the
-  CDN's client certificate writes `Forwarded` with no `for=` element, and a
-  Cloudflare Tunnel between the gateway and the instance rewrites
+  the CDN writes over any copy a client sent. It exists because a gateway
+  that requires the CDN's client certificate writes `Forwarded` with no
+  `for=` element, and a Cloudflare Tunnel behind it rewrites
   `X-Forwarded-For` and `CF-Connecting-IP` with the gateway's address.
 - `TRUST_FORWARDED_HOPS`: the trailing `for=` elements of the
   [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header that
@@ -998,17 +998,18 @@ same way. Three settings, read in this order, supply that IP:
 
 None of them stops a forged client IP unless direct access to the server is
 blocked. While the gateway admits clients without the CDN's certificate, it
-also removes `CDN-Client-IP` from every request
-(`scripts/gateway-domain.ts`). The **Client-IP trust with ORIGIN_URL**
+removes `CDN-Client-IP` from every request it forwards
+(`scripts/gateway-domain.ts`), so a `TRUST_CDN_CLIENT_IP_HEADER=true` set
+too early reads nothing a client wrote. The **Client-IP trust with ORIGIN_URL**
 callout under
 [Port 8000 Hardening in `DEPLOY.md`](./DEPLOY.md#port-8000-hardening-optional)
 gives each topology's values.
 
-The limiters' key generator, `ipKeyGenerator` over the client IP that
-`createClientIpResolver` (`src/auth.ts`) resolves, replaces
-express-rate-limit's default one, so the library's proxy-header checks,
-which live in that default, do not fire behind the reverse proxy; its other
-validators still run. A tripped limiter
+Each limiter keys on `ipKeyGenerator` of the client IP that
+`createClientIpResolver` (`src/auth.ts`) resolves, in place of
+express-rate-limit's default key generator, so the library's proxy-header
+checks, which live in that default, do not fire behind the reverse proxy;
+its other validators still run. A tripped limiter
 emits an `oauth_rate_limited` warn log with the client IP and endpoint path
 before returning the 429.
 
