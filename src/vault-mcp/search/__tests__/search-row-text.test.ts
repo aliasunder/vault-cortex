@@ -126,7 +126,7 @@ describe("splitDeepTextParts", () => {
       expectedPartBytes: [102_400, 24_400],
     },
   ])("$label", ({ lineBytes, expectedPartBytes }) => {
-    // The search row holds no line break, so the first part starts at its end
+    // The search row holds no line or word break, so the first part starts at its end
     const text = `${"a".repeat(searchRowBytes)}${"b".repeat(lineBytes)}\n${"c".repeat(50_000)}`
 
     expect(byteLengths(splitDeepTextParts(text))).toEqual(expectedPartBytes)

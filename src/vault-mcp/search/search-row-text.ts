@@ -145,7 +145,7 @@ export const fileTextToIndexedText = (params: {
  *    deep in a file as much room as one near its start. */
 const DEEP_PART_MAX_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
-/** A part ends at a line break only when one falls in its last quarter, so a part is never
+/** A part ends at a line or word break only when one falls in its last quarter, so a part is never
  *  shorter than three quarters of the maximum and a file cannot produce many tiny parts. */
 const PART_BOUNDARY_SEARCH_BYTES = DEEP_PART_MAX_BYTES / 4
 
