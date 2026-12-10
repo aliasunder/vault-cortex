@@ -351,15 +351,16 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 - Entries reconcile by content-hash identity, not position — a newest-first
   append re-embeds exactly one entry
 
-**Query pipeline** (the constants in `memory-recall.ts` carry the measurements):
+**Query pipeline** (the constants in `memory-recall.ts` carry the measurements
+behind these numbers):
 
 1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF;
    with `file`, both come from that file only
-2. **Cut** — the cross-encoder scores at most the first 200 candidates, since
-   each pair costs tens of milliseconds on the main thread; lexical hits always
-   stay, vector-only ones above an adaptive floor
+2. **Cut** — the cross-encoder scores a window of at most the first 200
+   candidates, since each pair costs tens of milliseconds on the main thread;
+   lexical hits always stay, vector-only ones above an adaptive floor
 3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
-   without vectors, any-term matching before an empty result
+   without vectors, and any-term matching when the result would be empty
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
