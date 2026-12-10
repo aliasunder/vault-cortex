@@ -1343,8 +1343,10 @@ export const createSearchIndex = (
     sourcePath: string
     scheduledVersion: symbol | undefined
   }): boolean => {
-    if (!params.scheduledVersion) return false
-    return sourceVersions.get(params.sourcePath) === params.scheduledVersion
+    const { sourcePath, scheduledVersion } = params
+
+    if (!scheduledVersion) return false
+    return sourceVersions.get(sourcePath) === scheduledVersion
   }
 
   // ── Vector prepared statements (conditional on embedder) ──────
@@ -2997,10 +2999,12 @@ export const createSearchIndex = (
     let filledFiles = 0
 
     for (const file of params.largeTextFiles) {
-      const scheduledVersion = params.searchRowVersions.get(file.relativePath)
-      const searchRow = { sourcePath: file.relativePath, scheduledVersion }
+      const scheduledSearchRow = {
+        sourcePath: file.relativePath,
+        scheduledVersion: params.searchRowVersions.get(file.relativePath),
+      }
 
-      if (!isScheduledVersionCurrent(searchRow)) continue
+      if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
 
       const fileText = await readDeepPartFileText({ vaultPath: params.vaultPath, file }, logger)
 
@@ -3009,7 +3013,7 @@ export const createSearchIndex = (
       await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
 
       // No await separates this check from the write, so a newer watcher write keeps its parts
-      if (!isScheduledVersionCurrent(searchRow)) continue
+      if (!isScheduledVersionCurrent(scheduledSearchRow)) continue
 
       try {
         writeDeepParts({ filePath: file.relativePath, indexedText: fileText })
@@ -3534,7 +3538,12 @@ export const createSearchIndex = (
       const updatedPaths: string[] = []
 
       for (const note of indexedNoteSources) {
-        if (sourceVersions.get(note.relativePath) !== note.sourceVersion) {
+        const scheduledNoteRow = {
+          sourcePath: note.relativePath,
+          scheduledVersion: note.sourceVersion,
+        }
+
+        if (!isScheduledVersionCurrent(scheduledNoteRow)) {
           noteResults.push("superseded")
           continue
         }
@@ -3564,7 +3573,7 @@ export const createSearchIndex = (
 
         // Checked again after the parse, with no await before the write, so a
         // write or removal during the parse wins
-        if (sourceVersions.get(note.relativePath) !== note.sourceVersion) {
+        if (!isScheduledVersionCurrent(scheduledNoteRow)) {
           noteResults.push("superseded")
           continue
         }
@@ -3666,18 +3675,18 @@ export const createSearchIndex = (
 
       for (const file of pdfsAwaitingText) {
         // The check runs again after each await
-        const fileNameRow = {
+        const scheduledFileNameRow = {
           sourcePath: file.relativePath,
           scheduledVersion: pdfFileNameRowVersions.get(file.relativePath),
         }
 
-        if (!isScheduledVersionCurrent(fileNameRow)) continue
+        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
 
         const extraction = await extractPdfTextForIndex(file)
 
         // No await separates this check from the removals below, so a newer watcher write
         // keeps its own chunks and vectors.
-        if (!isScheduledVersionCurrent(fileNameRow)) continue
+        if (!isScheduledVersionCurrent(scheduledFileNameRow)) continue
 
         switch (extraction.status) {
           // Only shutdown's cancellation gets past the check above, because the watcher replaces
