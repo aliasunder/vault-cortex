@@ -658,12 +658,14 @@ export const createOAuthProvider = ({
    *  revocation after the user re-consents), and — via the revoked_clients
    *  cutoff — every access token minted before revokedAt. One transaction:
    *  a partial write would leave refresh rows deleted with access tokens
-   *  still valid, the exact state this control exists to prevent. */
+   *  still valid, the exact state this control exists to prevent. Returns
+   *  how many live refresh rows it deleted. */
   const revokeClientGrant = db.transaction(
-    ({ ownerClientId, revokedAt }: { ownerClientId: string; revokedAt: number }): void => {
-      deleteClientRefreshTokensStmt.run(ownerClientId)
+    ({ ownerClientId, revokedAt }: { ownerClientId: string; revokedAt: number }): number => {
+      const { changes: revokedRefreshTokenCount } = deleteClientRefreshTokensStmt.run(ownerClientId)
       deleteClientConsumedTokensStmt.run(ownerClientId)
       insertRevokedClientStmt.run(ownerClientId, revokedAt)
+      return revokedRefreshTokenCount
     },
   )
 
@@ -789,11 +791,19 @@ export const createOAuthProvider = ({
 
       if (approverChanged) {
         purgeExpiredRevocations()
-        revokeClientGrant({
+        const revokedRefreshTokenCount = revokeClientGrant({
           ownerClientId: params.clientId,
           revokedAt: DateTime.now().toUnixInteger(),
         })
-        oauthLogger.info("oauth_earlier_approval_revoked", { clientId: params.clientId })
+
+        // A grant a boot revocation already ended leaves a cleared row but no
+        // refresh tokens, so re-adding that member revokes nothing to log.
+        if (revokedRefreshTokenCount > 0) {
+          oauthLogger.info("oauth_earlier_approval_revoked", {
+            clientId: params.clientId,
+            revokedRefreshTokenCount,
+          })
+        }
       }
       saveRefreshTokenAndMarkSignedIn(refreshToken)
       store.recordApproval(params.clientId, approval)

@@ -3276,9 +3276,29 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_earlier_approval_revoked",
-        data: { component: "oauth", clientId: "test-client" },
+        data: { component: "oauth", clientId: "test-client", revokedRefreshTokenCount: 1 },
       },
     ])
+  })
+
+  it("logs no earlier-approval revocation when a member removed at boot is added back and signs in", async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn(firstBoot, client, aliceMemberApproval)
+    bootProvider({ dbPath, memberSecrets: [] })
+    const logs: LogCall[] = []
+    const thirdBoot = bootProvider({
+      dbPath,
+      memberSecrets: [ALICE],
+      logger: recordingLogger(logs),
+    })
+
+    const refreshToken = await signIn(thirdBoot, client, aliceMemberApproval)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
   })
 
   it("revokes a client's earlier grant when a member approves a client MCP_AUTH_TOKEN approved", async () => {
