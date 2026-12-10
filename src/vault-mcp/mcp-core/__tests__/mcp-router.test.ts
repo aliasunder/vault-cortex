@@ -1209,6 +1209,40 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     expect(mockedLogger.info).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { label: "a non-JSON Content-Type", contentType: "text/plain" },
+    {
+      label: "a Content-Type express.json does not read as JSON",
+      contentType: "application/json ",
+    },
+  ])(
+    "refuses a request on a session whose body was not parsed as JSON ($label)",
+    async ({ contentType }) => {
+      const harness = await setupHarness()
+      const { sessionId, transport } = await createSession(harness)
+      vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders, "content-type": contentType, "mcp-session-id": sessionId },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      })
+
+      expect({ status: response.status, body: await response.json() }).toEqual({
+        status: 415,
+        body: {
+          jsonrpc: "2.0",
+          error: {
+            code: -32000,
+            message: "Unsupported Media Type: Content-Type must be application/json",
+          },
+          id: null,
+        },
+      })
+      expect(transport.handleRequest).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it("checks the token again once the body has arrived, so a token revoked meanwhile runs nothing", async () => {
     // Accepts the token while the body is unread, then refuses it, as when
     // the token is revoked while a slow body arrives.
