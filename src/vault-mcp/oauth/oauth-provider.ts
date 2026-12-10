@@ -117,13 +117,11 @@ type OAuthProviderOptions = {
   logger: Logger
 }
 
-// Every stored HMAC starts with this prefix: refresh-token keys and
-// named-token fingerprints. Only refresh rows depend on it, because raw
-// refresh tokens are bare hex, so the prefix tells a keyed refresh row from
-// one written by a version that stored tokens in plaintext, including rows
-// written after a rollback to such a version. A fingerprint is only compared
-// whole, so for it the prefix is a label.
-const HMAC_KEY_PREFIX = "hmac-sha256:"
+// Every stored refresh-token key starts with this prefix. Raw tokens
+// are bare hex, so the prefix is what tells a keyed row from one written
+// by a version that stored tokens in plaintext — including rows written
+// after a rollback to such a version.
+const REFRESH_TOKEN_KEY_PREFIX = "hmac-sha256:"
 // Prepended to the token before hashing. JWTs are signed with HMAC-SHA256
 // under the same key (see jwt.ts), and the label keeps the two uses apart:
 // no refresh-token storage key is ever computed over a JWT's signing input.
@@ -281,7 +279,7 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
   // through the consent page.
   const { changes: clearedPlaintextTokenCount } = db
     .prepare("DELETE FROM refresh_tokens WHERE token NOT LIKE ?")
-    .run(`${HMAC_KEY_PREFIX}%`)
+    .run(`${REFRESH_TOKEN_KEY_PREFIX}%`)
 
   if (clearedPlaintextTokenCount > 0) {
     logger.info("oauth_refresh_tokens_cleared", {
@@ -534,7 +532,7 @@ export const createOAuthProvider = ({
     const digest = createHmac("sha256", authToken)
       .update(REFRESH_TOKEN_KEY_LABEL + token)
       .digest("hex")
-    return HMAC_KEY_PREFIX + digest
+    return REFRESH_TOKEN_KEY_PREFIX + digest
   }
 
   /** What a client row stores for an approval with a named entry. The secret
@@ -545,7 +543,7 @@ export const createOAuthProvider = ({
     const digest = createHmac("sha256", authToken)
       .update(NAMED_TOKEN_KEY_LABEL + secret)
       .digest("hex")
-    return { name, secretFingerprint: HMAC_KEY_PREFIX + digest }
+    return { name, secretFingerprint: digest }
   }
 
   const insertRefreshTokenStmt = db.prepare<

@@ -3041,9 +3041,7 @@ describe("OAuth named consent tokens", () => {
   // Mirrors the provider's fingerprint derivation, so tests read the stored
   // value without importing production as its own oracle.
   const namedApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
-    return (
-      "hmac-sha256:" + createHmac("sha256", authToken).update(`named-token:${secret}`).digest("hex")
-    )
+    return createHmac("sha256", authToken).update(`named-token:${secret}`).digest("hex")
   }
 
   type StoredApproval = {
