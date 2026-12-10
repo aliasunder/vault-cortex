@@ -281,8 +281,8 @@ export const createMcpRouter = ({
     keyGenerator: (req: Request) => {
       return ipKeyGenerator(resolveClientIp(req))
     },
-    // No RateLimit headers: the limiter runs only for a short token, so a
-    // header on every answer would tell a visitor the token is short.
+    // The limiter runs only while MCP_AUTH_TOKEN is short, so a RateLimit
+    // header on each answer would tell any visitor that the token is short.
     standardHeaders: false,
     legacyHeaders: false,
     handler: (req: Request, res: Response) => {
@@ -299,9 +299,10 @@ export const createMcpRouter = ({
 
   const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
   // The token is checked twice: before the body parser, so a caller who is
-  // not signed in never makes the server read a 5 MB body, and again once the
-  // body has arrived, because a body can take minutes to arrive and a token
-  // revoked meanwhile must not run the call.
+  // not signed in never makes the server read a body of up to
+  // MCP_JSON_BODY_LIMIT, and again once the body has arrived, because a body
+  // can take minutes to arrive and a token revoked meanwhile must not run the
+  // call.
   const bearerAuthAroundJsonParser = [bearerAuth, parseMcpJson, bearerAuth]
 
   /** Starts a session for an initialize request with no session ID, and answers it. */

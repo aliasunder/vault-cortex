@@ -979,11 +979,11 @@ token and every refresh carry the same authority as the static token.
   revocation exists for their client.
 - **Revoked tokens** — revoked access tokens are tracked in SQLite; a revoked
   refresh token is simply deleted. Grant-level revocations (from reuse
-  detection, a member's removal, or a code from a different approver) insert
-  a per-client cutoff that rejects tokens minted strictly before the
-  revocation time. A revoked JWT outlives its revocation by at
-  most the access-token lifetime, so rows older than that are purged at boot
-  and before each new revocation.
+  detection, a member's removal, or a code approved with a different secret)
+  insert a per-client cutoff that rejects tokens minted strictly before the
+  revocation time. A revoked JWT outlives its revocation by at most the
+  access-token lifetime, so rows older than that are purged at boot and before
+  each new revocation.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never

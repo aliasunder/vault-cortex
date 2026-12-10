@@ -875,9 +875,9 @@ const movedModeOption = (params: {
  *    mounted without WINDOWS_MODE), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
- *    already there. An EXDEV copy takes the source's mode through
- *    movedModeOption, so a private file (0600) is never readable by others at
- *    its new name. */
+ *    already there. A copy made while hard links are on (EXDEV, or a disk
+ *    that refuses them) takes the source's mode through movedModeOption, so a
+ *    private file (0600) is never readable by others at its new name. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -898,8 +898,9 @@ const placeFileBytes = async (
       await link(oldFullPath, newFullPath)
       return
     } catch (error) {
-      // Another filesystem, or a disk without hard links mounted without
-      // WINDOWS_MODE: the copy below saves without a link from the source.
+      // On another filesystem (EXDEV), or on a disk without hard links mounted
+      // without WINDOWS_MODE, the copy below places the bytes without a link
+      // from the source.
       const linkUnavailable = isErrnoException(error, "EXDEV") || isHardLinkRefusal(error)
 
       if (!linkUnavailable) throw error

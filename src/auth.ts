@@ -2,8 +2,8 @@
  *  - Both apply constant-time comparison and the token binding (iss and aud).
  *  - Only the Lambda authorizer parses the bearer header; Express takes the
  *    bearer from the MCP SDK's bearer middleware.
- *  - Only the Express side removes the whitespace a token typed on the
- *    consent page loses. */
+ *  - Only the Express side removes the whitespace a token picks up when it is
+ *    pasted into the consent page. */
 
 import { timingSafeEqual } from "node:crypto"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"

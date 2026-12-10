@@ -162,11 +162,11 @@ export type MemberSecret = Readonly<{ name: string; secret: string }>
 
 const MEMBER_SECRETS_ERROR_PREFIX = 'env-var: "MEMBER_SECRETS"'
 
-/** Matches a character that shows nothing: a control or format character
- *  (zero-width, bidi), or a line or paragraph separator. One in a name is
- *  invisible in Obsidian's Properties pane and in a terminal, and cannot be
- *  typed into a property search or a log search; renaming the entry later
- *  signs the member out. */
+/** Matches a control or format character (zero-width, bidi) or a line or
+ *  paragraph separator. The class also covers the zero-width joiners U+200C
+ *  and U+200D that some scripts and emoji use. A name holding one is refused
+ *  at boot with a clear message, because two names that render the same
+ *  would read as one person in the logs. */
 const INVISIBLE_CHARACTER_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 
 /** Parses one `name:secret` entry, split at its first colon so a secret may
@@ -213,8 +213,9 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
  * Parses MEMBER_SECRETS, comma-separated `name:secret` entries. A blank value
  * is an empty list. Besides each entry's own checks, it refuses:
  * - a name listed twice, since the name is the identity a sign-in records;
- * - a secret equal to `authToken` or to another entry's, which would give one
- *   secret two identities;
+ * - a secret equal to another entry's, or to `authToken` once its whitespace
+ *   is removed as the consent page removes it from a typed token, which would
+ *   give one secret two identities;
  * - any entry while `authToken` is shorter than MIN_UNGUESSABLE_TOKEN_LENGTH.
  *   Each member holds access tokens signed with `authToken`, and a short
  *   `authToken` could be guessed offline from any of them.

@@ -10,8 +10,9 @@
  *   rotating the token ends every session and the DB holds no usable token
  * - Pending consent requests and the codes an approval issues; redeeming a
  *   code approved with a member secret records the member's name on the
- *   client row, and the grants of a member secret no longer listed are revoked
- *   at boot
+ *   client row, a code approved with a different secret first revokes the
+ *   client's earlier grant, and the grants of a member secret no longer listed
+ *   are revoked at boot
  */
 
 import Database from "better-sqlite3"
@@ -678,7 +679,7 @@ export const createOAuthProvider = ({
    *  cutoff — every access token minted before revokedAt. One transaction:
    *  a partial write would leave refresh rows deleted with access tokens
    *  still valid, the exact state this control exists to prevent. Returns
-   *  how many live refresh rows it deleted. */
+   *  how many refresh rows it deleted. */
   const revokeClientGrant = db.transaction(
     ({ ownerClientId, revokedAt }: { ownerClientId: string; revokedAt: number }): number => {
       const { changes: revokedRefreshTokenCount } = deleteClientRefreshTokensStmt.run(ownerClientId)
@@ -801,8 +802,9 @@ export const createOAuthProvider = ({
           revokedAt: DateTime.now().toUnixInteger(),
         })
 
-        // A grant a boot revocation already ended leaves a cleared row but no
-        // refresh tokens, so re-adding that member revokes nothing to log.
+        // When a boot already revoked this grant, the row's approval is
+        // cleared and its refresh tokens are gone, so the member's next
+        // approval revokes nothing and nothing is logged.
         if (revokedRefreshTokenCount > 0) {
           oauthLogger.info("oauth_earlier_approval_revoked", {
             clientId: params.clientId,
@@ -1036,8 +1038,9 @@ export const createOAuthProvider = ({
         scopes,
         approval: stored.approval,
       })
-      // Minted after the save, which may revoke the client's earlier grant:
-      // a token minted first could fall a second before that cutoff.
+      // Minted after the save, because the save may revoke the client's
+      // earlier grant, and that cutoff rejects every token issued in an
+      // earlier second; a token minted first could carry that earlier second.
       const accessToken = issueAccessToken(stored.clientId, scopes)
 
       oauthLogger.info("oauth_code_exchanged", {
