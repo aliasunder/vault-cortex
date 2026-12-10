@@ -9,11 +9,13 @@ import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/s
 import { safeEqual, tokenBindingForServer, type ClientIpResolver } from "../../auth.js"
 import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
-import { VAULT_SCOPE, type OAuthProvider } from "./oauth-provider.js"
+import { VAULT_SCOPE, type ConsentApproval, type OAuthProvider } from "./oauth-provider.js"
 import type { Logger } from "../../logger.js"
+import type { NamedConsentToken } from "../config.js"
 
 type OAuthRoutesOptions = {
   authToken: string
+  namedConsentTokens: ReadonlyArray<NamedConsentToken>
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
@@ -25,8 +27,20 @@ type OAuthRoutesOptions = {
 // cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
+/** The consent log fields that name who approved: the entry's name for a
+ *  named token, none for MCP_AUTH_TOKEN. */
+const approvalLogFields = (approval: ConsentApproval): { approvedBy?: string } => {
+  switch (approval.kind) {
+    case "owner":
+      return {}
+    case "named":
+      return { approvedBy: approval.namedConsentToken.name }
+  }
+}
+
 export const createOAuthRoutes = ({
   authToken,
+  namedConsentTokens,
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
@@ -36,6 +50,20 @@ export const createOAuthRoutes = ({
   const routeLogger = logger.child({ component: "oauth-routes" })
   const { provider, getPendingRequest, approveRequest, deletePendingRequest } = oauthProvider
   const router = Router()
+
+  /** Which token a consent submission is: MCP_AUTH_TOKEN, checked first, or
+   *  one MCP_AUTH_TOKENS entry. An empty submission matches neither. */
+  const matchConsentToken = (submittedToken: string): ConsentApproval | undefined => {
+    if (!submittedToken) return undefined
+    if (safeEqual(submittedToken, authToken)) return { kind: "owner" }
+
+    const namedConsentToken = namedConsentTokens.find(({ secret }) => {
+      return safeEqual(submittedToken, secret)
+    })
+
+    if (!namedConsentToken) return undefined
+    return { kind: "named", namedConsentToken }
+  }
 
   // 5 req/min per client IP on each flow endpoint (/authorize, /token,
   // /register, /revoke, /oauth/decide — each mounts its own limiter), far
@@ -224,13 +252,14 @@ export const createOAuthRoutes = ({
       // terminal: a 64-character token wraps across lines in a narrow
       // terminal, and selecting it captures the wrap as an embedded
       // newline (plus possible leading/trailing spaces). A valid
-      // MCP_AUTH_TOKEN never contains whitespace, so stripping all of it is
-      // safe and keeps the consent flow forgiving. parseBearer() trims only
-      // the ends of a bearer header, which carries no line wrap.
+      // MCP_AUTH_TOKEN never contains whitespace, and the server refuses to
+      // start with an MCP_AUTH_TOKENS secret that does, so stripping all of
+      // it is safe and keeps the consent flow forgiving. parseBearer() trims
+      // only the ends of a bearer header, which carries no line wrap.
       const submittedToken = token.replace(/\s+/g, "")
-      const hasValidToken = Boolean(submittedToken) && safeEqual(submittedToken, authToken)
+      const approval = matchConsentToken(submittedToken)
 
-      if (!hasValidToken) {
+      if (!approval) {
         consentLogger.warn("oauth_consent_bad_token")
         res.type("html").send(
           renderConsentPage({
@@ -238,14 +267,16 @@ export const createOAuthRoutes = ({
             clientId,
             redirectUri: pendingRequest.params.redirectUri,
             requestId,
+            namedTokensAccepted: namedConsentTokens.length > 0,
             error: "Invalid token. Please try again.",
           }),
         )
         return
       }
 
-      const code = approveRequest(requestId, consentLogger)
-      consentLogger.info("oauth_consent_completed")
+      const approvalLogger = consentLogger.child(approvalLogFields(approval))
+      const code = approveRequest(requestId, approvalLogger, approval)
+      approvalLogger.info("oauth_consent_completed")
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
       redirectUrl.searchParams.set("code", code)
       if (pendingRequest.params.state) {

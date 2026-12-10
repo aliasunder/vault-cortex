@@ -60,16 +60,18 @@ const parseDailyNotesFolder = (folder: string): string => {
 
 /** Splits a comma-separated env value into its entries.
  *  Trims each entry; empty entries (from trailing commas) are filtered out. */
-const splitCommaSeparatedValues = (raw: string): string[] =>
-  raw
+const splitCommaSeparatedValues = (raw: string): string[] => {
+  return raw
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0)
+}
 
 /** Parses a comma-separated env value as vault folder names, rejecting
  *  absolute paths and path traversal. */
-const parseVaultFolderList = (raw: string): string[] =>
-  splitCommaSeparatedValues(raw).map((folder) => vaultFolderName.parse(folder))
+const parseVaultFolderList = (raw: string): string[] => {
+  return splitCommaSeparatedValues(raw).map((folder) => vaultFolderName.parse(folder))
+}
 
 /** Validates a DAILY_NOTES_FORMAT value by probe-rendering a fixed date.
  *  Structural checks only — structurally unsafe results (traversal,
@@ -144,6 +146,102 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
     queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
     passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
   }
+}
+
+// 32 hex characters carry 128 bits, past guessing. Every documented install
+// path generates 256 random bits: 64 hex characters, or 44 in base64.
+export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
+
+/** One person's entry in MCP_AUTH_TOKENS: the label the server records for
+ *  their sign-ins, and the secret that approves their consent. */
+export type NamedConsentToken = Readonly<{ name: string; secret: string }>
+
+const NAMED_TOKENS_SETTING = 'env-var: "MCP_AUTH_TOKENS"'
+
+/** Matches a control character, which would break the log lines and note
+ *  properties a name is written into. */
+const CONTROL_CHARACTER_RE = /\p{Cc}/u
+
+/** Matches the whitespace the consent page removes from a submitted token, so
+ *  a secret holding any could never match. */
+const WHITESPACE_RE = /\s/
+
+/** Parses one `name:secret` entry, split at its first colon so a secret may
+ *  hold colons. `position` counts from 1 and names the entry in a refusal,
+ *  which never quotes a secret. */
+const parseNamedConsentTokenEntry = (entry: string, position: number): NamedConsentToken => {
+  const separatorIndex = entry.indexOf(":")
+
+  if (separatorIndex === -1) {
+    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} must be in the form name:secret`)
+  }
+
+  const name = entry.slice(0, separatorIndex).trim()
+  const secret = entry.slice(separatorIndex + 1).trim()
+
+  if (!name) {
+    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} has an empty name`)
+  }
+  if (CONTROL_CHARACTER_RE.test(name)) {
+    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} has a control character in its name`)
+  }
+  if (!secret) {
+    throw new Error(`${NAMED_TOKENS_SETTING} entry "${name}" has an empty secret`)
+  }
+  if (WHITESPACE_RE.test(secret)) {
+    throw new Error(
+      `${NAMED_TOKENS_SETTING} entry "${name}" has whitespace in its secret, which the consent page removes from a typed token`,
+    )
+  }
+  if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+    throw new Error(
+      `${NAMED_TOKENS_SETTING} entry "${name}" has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+    )
+  }
+  return { name, secret }
+}
+
+/**
+ * Parses MCP_AUTH_TOKENS, comma-separated `name:secret` entries. A blank value
+ * is an empty list. Besides each entry's own checks, it refuses:
+ * - a name listed twice, since the name is the identity a sign-in records;
+ * - a secret equal to `authToken` or to another entry's, which would give one
+ *   secret two identities.
+ */
+export const parseNamedConsentTokens = (
+  raw: string,
+  authToken: string,
+): ReadonlyArray<NamedConsentToken> => {
+  const entries = splitCommaSeparatedValues(raw)
+  const namedConsentTokens = entries.map((entry, index) =>
+    parseNamedConsentTokenEntry(entry, index + 1),
+  )
+
+  for (const [index, namedConsentToken] of namedConsentTokens.entries()) {
+    const { name, secret } = namedConsentToken
+    const earlierTokens = namedConsentTokens.slice(0, index)
+    const tokenWithSameSecret = earlierTokens.find((earlier) => earlier.secret === secret)
+
+    if (secret === authToken) {
+      throw new Error(
+        `${NAMED_TOKENS_SETTING} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
+      )
+    }
+    if (earlierTokens.some((earlier) => earlier.name === name)) {
+      throw new Error(`${NAMED_TOKENS_SETTING} lists the name "${name}" twice`)
+    }
+    if (tokenWithSameSecret) {
+      throw new Error(
+        `${NAMED_TOKENS_SETTING} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
+      )
+    }
+  }
+  return namedConsentTokens
+}
+
+/** Reads AUTHOR_PROPERTY; a blank or unset value turns the author default off. */
+const parseAuthorProperty = (raw: string | undefined): string | undefined => {
+  return raw?.trim() || undefined
 }
 
 // ── Config type ────────────────────────────────────────────────
@@ -266,6 +364,10 @@ export type VaultConfig = Readonly<{
    *  trash setting are swept — Obsidian's own trash entries are never
    *  touched. */
   trashRetentionDays: number | null
+  /** The property vault_write_note sets to the session's MCP_AUTH_TOKENS name
+   *  when it creates a note whose call left the property out; undefined turns
+   *  the default off. Set via AUTHOR_PROPERTY. */
+  authorProperty: string | undefined
 }>
 
 // ── Loader ─────────────────────────────────────────────────────
@@ -417,5 +519,6 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     trashRetentionDays,
     obsidianSyncEnabled,
     syncStateDbPath,
+    authorProperty: parseAuthorProperty(env.AUTHOR_PROPERTY),
   })
 }

@@ -2394,6 +2394,52 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
+// ── MCP_AUTH_TOKENS + AUTHOR_PROPERTY (36 tools, no gating) ──
+
+describe("MCP_AUTH_TOKENS and AUTHOR_PROPERTY", () => {
+  // One server for the combo, booted once and shared by its tests.
+  let client: Client
+  let cleanup: (() => Promise<void>) | undefined
+  let vaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), {
+      // A fake fixture, long enough to pass the length check.
+      MCP_AUTH_TOKENS: `alice:${"alice".repeat(8)}`,
+      AUTHOR_PROPERTY: "author",
+    })
+    cleanup = server.cleanup
+    vaultPath = server.vaultPath
+    client = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (client) await client.close()
+    } finally {
+      if (cleanup) await cleanup()
+    }
+  })
+
+  it("lists the default config's 36 tools, since neither setting gates a tool", async () => {
+    const names = await toolNames(client)
+    expect(names).toHaveLength(36)
+  })
+
+  it("adds no author to a note the static bearer's session creates", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/static-bearer.md", body: "Body\n", properties: { title: "Static" } },
+    })
+
+    expect(textContent(result)).toBe("Wrote Scratch/static-bearer.md")
+    expect(await readFile(join(vaultPath, "Scratch/static-bearer.md"), "utf8")).toBe(
+      "---\ntitle: Static\n---\nBody\n",
+    )
+  })
+})
+
 // ── MEMORY_ENABLED=false (31 tools, 2 prompts) ───────────────
 
 describe("MEMORY_ENABLED=false", () => {

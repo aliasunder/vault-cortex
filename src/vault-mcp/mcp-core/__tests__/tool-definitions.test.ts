@@ -79,6 +79,7 @@ beforeEach(() => {
     search: stubSearchIndex(),
     logger,
     config: loadConfig({}),
+    approvedBy: undefined,
   })
   calls = mockServer.registerTool.mock.calls as RegisterToolCall[]
 })
@@ -86,7 +87,12 @@ beforeEach(() => {
 /** The registerTool calls a server makes under the config this env produces. */
 const registerWithConfig = (
   env: Record<string, string>,
-  context: { vaultPath?: string; search?: SearchIndex; logger?: Logger } = {},
+  context: {
+    vaultPath?: string
+    search?: SearchIndex
+    logger?: Logger
+    approvedBy?: string | undefined
+  } = {},
 ): RegisterToolCall[] => {
   const server = { registerTool: vi.fn() }
   registerTools({
@@ -96,6 +102,7 @@ const registerWithConfig = (
     search: context.search ?? stubSearchIndex(),
     logger: context.logger ?? logger,
     config: loadConfig(env),
+    approvedBy: context.approvedBy,
   })
   return server.registerTool.mock.calls as RegisterToolCall[]
 }
@@ -985,6 +992,7 @@ describe("vault_read_note line paging", () => {
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const readCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE)
@@ -1241,6 +1249,7 @@ describe("vault_update_memory handler", () => {
       search: stubSearchIndex(),
       logger,
       config: loadConfig(configEnv),
+      approvedBy: undefined,
     })
     const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const updateMemoryCall = registeredCalls.find(
@@ -1347,6 +1356,7 @@ describe("vault_patch_note handler", () => {
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const patchCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_PATCH_NOTE)
@@ -1469,6 +1479,7 @@ describe("vault_read_note outline mode", () => {
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const readCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE)
@@ -1995,6 +2006,7 @@ describe("vault_memory_recall handler", () => {
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const memoryCalls = memoryMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = memoryCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_MEMORY_RECALL)
@@ -2075,6 +2087,7 @@ describe("vault_search handler", () => {
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const searchCalls = searchMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = searchCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_SEARCH)
@@ -2620,6 +2633,7 @@ describe("vault_list_tasks handler", () => {
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const taskCalls = taskMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = taskCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_LIST_TASKS)
@@ -2779,6 +2793,7 @@ describe("file tool handlers", () => {
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
     const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const handlerFor = (name: string): ((args: unknown) => Promise<HandlerResult>) => {
@@ -4930,6 +4945,7 @@ describe("flag-combination matrix", () => {
         search: stubSearchIndex(),
         logger,
         config,
+        approvedBy: undefined,
       })
       const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
       const registeredNames = registeredCalls.map(([toolName]) => toolName)
@@ -4962,5 +4978,88 @@ describe("foreground tracking", () => {
       ],
       isError: true,
     })
+  })
+})
+
+describe("vault_write_note author property", () => {
+  /** vault_write_note's Behavior section under the config this env produces. */
+  const writeNoteBehaviorSection = (env: Record<string, string>): string | undefined => {
+    const writeNoteCall = registerWithConfig(env).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
+    )
+    const sections = writeNoteCall?.[1].description?.split("\n\n")
+    return sections?.find((section) => section.startsWith("Behavior:"))
+  }
+
+  const BEHAVIOR_WITHOUT_AUTHOR = `Behavior:
+- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties leaves the properties block as it is.
+- A new note leaves out keys set to null.`
+
+  it("describes no author default when AUTHOR_PROPERTY is unset", () => {
+    expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)
+  })
+
+  it("describes the author default, naming the property, when AUTHOR_PROPERTY is set", () => {
+    expect(writeNoteBehaviorSection({ AUTHOR_PROPERTY: "author" })).toBe(
+      `${BEHAVIOR_WITHOUT_AUTHOR}
+- When this session's sign-in was approved with a named token, a new note's "author" property is set to that token's name unless properties includes "author" (null leaves it out); an overwrite never sets it.`,
+    )
+  })
+
+  /** Calls vault_write_note once and returns the spy on the data-layer write. */
+  const callWriteNote = async (params: {
+    env: Record<string, string>
+    approvedBy: string | undefined
+  }) => {
+    const writeNoteSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValue(undefined)
+    onTestFinished(() => writeNoteSpy.mockRestore())
+    const registeredCalls = registerWithConfig(params.env, { approvedBy: params.approvedBy })
+    const writeNoteCall = registeredCalls.find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
+    )
+
+    if (!writeNoteCall) throw new Error("vault_write_note was not registered")
+    const [, , handler] = writeNoteCall
+    await handler(
+      { path: "New.md", body: "Body", overwrite: false },
+      { requestId: "test-1", sessionId: "session-1" },
+    )
+    return writeNoteSpy
+  }
+
+  it.each([
+    {
+      label: "the property and the session's name when both are set",
+      env: { AUTHOR_PROPERTY: "author" },
+      approvedBy: "alice",
+      newNoteProperties: { author: "alice" },
+    },
+    {
+      label: "no default when the session has no name",
+      env: { AUTHOR_PROPERTY: "author" },
+      approvedBy: undefined,
+      newNoteProperties: undefined,
+    },
+    {
+      label: "no default when AUTHOR_PROPERTY is unset",
+      env: {},
+      approvedBy: "alice",
+      newNoteProperties: undefined,
+    },
+  ])("passes $label", async ({ env, approvedBy, newNoteProperties }) => {
+    const writeNoteSpy = await callWriteNote({ env, approvedBy })
+
+    expect(writeNoteSpy).toHaveBeenCalledExactlyOnceWith(
+      {
+        vaultPath: "/test-vault",
+        path: "New.md",
+        body: "Body",
+        properties: undefined,
+        newNoteProperties,
+        overwrite: false,
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
   })
 })

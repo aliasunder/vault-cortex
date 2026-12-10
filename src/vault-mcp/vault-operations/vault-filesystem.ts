@@ -854,13 +854,37 @@ const readNoteProperties = async (
   return parseNote(content).data
 }
 
-/** Creates a note. Rejects if the file already exists unless overwrite is set. */
+/** The properties a write merges in: the caller's, followed by each default a
+ *  new note takes whose key the caller left out. A key the caller sends wins
+ *  with any value, null included. Writing over an existing note takes no
+ *  defaults. */
+const propertiesToWrite = (params: {
+  existing: string | null
+  properties: Record<string, unknown> | undefined
+  newNoteProperties: Record<string, unknown> | undefined
+}): Record<string, unknown> | undefined => {
+  const { existing, properties, newNoteProperties } = params
+
+  if (existing !== null || !newNoteProperties) return properties
+
+  const callerProperties = properties ?? {}
+  const defaultsLeftOut = Object.entries(newNoteProperties).filter(([key]) => {
+    return !Object.hasOwn(callerProperties, key)
+  })
+  return { ...callerProperties, ...Object.fromEntries(defaultsLeftOut) }
+}
+
+/** Refuses an existing file unless overwrite is set. `newNoteProperties`
+ *  apply only when no file stood at the path when the write read it under
+ *  this server's lock; another writer, such as Obsidian Sync, can still create
+ *  the note before the rename. */
 const writeNote = async (
   params: {
     vaultPath: string
     path: string
     body: string
     properties?: Record<string, unknown> | undefined
+    newNoteProperties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
   },
   logger: Logger,
@@ -888,7 +912,12 @@ const writeNote = async (
         throw new Error(`cannot write note "${params.path}": that path is not a file`)
       }
     }
-    const serialized = serializeNote(existing, params.body, params.properties)
+    const properties = propertiesToWrite({
+      existing,
+      properties: params.properties,
+      newNoteProperties: params.newNoteProperties,
+    })
+    const serialized = serializeNote(existing, params.body, properties)
     await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
     logger.info("wrote note", {
       path: params.path,

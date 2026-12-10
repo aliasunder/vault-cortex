@@ -83,11 +83,14 @@ const comboFromFlippedAxes = (flippedAxes: readonly SurfaceAxis[]): SurfaceCombo
  *  - obsidian-sync: OBSIDIAN_SYNC changes only the text of the two delete and
  *    two move tools (vault-crud-tools.ts and asset-tools.ts), so one combo pins
  *    it; crossing it with the axes would double the baseline without adding a
- *    rendered state. */
+ *    rendered state.
+ *  - author-property: AUTHOR_PROPERTY adds one Behavior bullet to
+ *    vault_write_note and changes no other text, for the same reason. */
 export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
   ...axisSubsets.map(comboFromFlippedAxes),
   { name: "disabled-tools", env: { DISABLED_TOOLS: "vault_patch_note,vault_list_tasks" } },
   { name: "obsidian-sync", env: { OBSIDIAN_SYNC: "true" } },
+  { name: "author-property", env: { AUTHOR_PROPERTY: "author" } },
 ]
 
 const noop = (): void => {}
@@ -154,6 +157,8 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
     }),
     logger: silentLogger,
     config,
+    // A session's name changes what a tool call does, never the text it lists.
+    approvedBy: undefined,
   }
   registerTools(registrationContext)
   registerPrompts(registrationContext)
@@ -233,17 +238,18 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the two largest tool lists:
+ *  hold the three largest tool lists:
  *  - default registers every tool.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
+ *  - author-property adds vault_write_note's author bullet to default.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these two, so its total is smaller than a checked total. Its average per
+ *  of these three, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
- *  drops five small tools), so the allowance bounds the two checked lists, not
+ *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */
-export const SIZE_CAPPED_COMBO_NAMES = ["default", "embedding-off"] as const
+export const SIZE_CAPPED_COMBO_NAMES = ["default", "embedding-off", "author-property"] as const
 
 /** Byte-exact committed form: pre-serialized so vitest writes the file
  *  verbatim (the snapshot directory is prettier-ignored to keep it that way). */

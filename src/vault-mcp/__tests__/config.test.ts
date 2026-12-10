@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { EnvVarError } from "env-var"
-import { loadConfig } from "../config.js"
+import { loadConfig, parseNamedConsentTokens } from "../config.js"
 import { logger } from "../../logger.js"
 
 const EMPTY_ENV: Record<string, string | undefined> = {}
@@ -994,5 +994,116 @@ describe("loadConfig", () => {
         "/config/state.db",
       )
     })
+  })
+})
+
+describe("AUTHOR_PROPERTY", () => {
+  it.each([
+    { label: "unset", env: EMPTY_ENV },
+    { label: "blank", env: { AUTHOR_PROPERTY: "  " } },
+  ])("leaves the author default off when $label", ({ env }) => {
+    expect(loadConfig(env).authorProperty).toBeUndefined()
+  })
+
+  it("reads the property name, trimmed", () => {
+    expect(loadConfig({ AUTHOR_PROPERTY: " author " }).authorProperty).toBe("author")
+  })
+})
+
+describe("parseNamedConsentTokens", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const OWNER_TOKEN = "owner".repeat(8)
+  const ALICE_SECRET = "alice".repeat(8)
+  const BOB_SECRET = "bob".repeat(12)
+
+  it.each([
+    { label: "unset", raw: "" },
+    { label: "blank", raw: "  " },
+    { label: "only commas", raw: " , ," },
+  ])("is an empty list when $label", ({ raw }) => {
+    expect(parseNamedConsentTokens(raw, OWNER_TOKEN)).toEqual([])
+  })
+
+  it("reads each name:secret entry, trimming entries and both halves", () => {
+    expect(
+      parseNamedConsentTokens(` alice : ${ALICE_SECRET} ,bob:${BOB_SECRET},`, OWNER_TOKEN),
+    ).toEqual([
+      { name: "alice", secret: ALICE_SECRET },
+      { name: "bob", secret: BOB_SECRET },
+    ])
+  })
+
+  it("splits an entry at its first colon, so a secret keeps its colons", () => {
+    const secretWithColons = `${ALICE_SECRET}:part:two`
+
+    expect(parseNamedConsentTokens(`alice:${secretWithColons}`, OWNER_TOKEN)).toEqual([
+      { name: "alice", secret: secretWithColons },
+    ])
+  })
+
+  it("refuses an entry with no colon, naming its position and not its text", () => {
+    expect(() =>
+      parseNamedConsentTokens(`alice:${ALICE_SECRET},${BOB_SECRET}`, OWNER_TOKEN),
+    ).toThrow(new Error('env-var: "MCP_AUTH_TOKENS" entry 2 must be in the form name:secret'))
+  })
+
+  it("refuses an empty name", () => {
+    expect(() => parseNamedConsentTokens(` :${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry 1 has an empty name'),
+    )
+  })
+
+  it("refuses an empty secret", () => {
+    expect(() => parseNamedConsentTokens("alice: ", OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has an empty secret'),
+    )
+  })
+
+  it("refuses a name holding a control character", () => {
+    expect(() => parseNamedConsentTokens(`al\u0007ice:${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry 1 has a control character in its name'),
+    )
+  })
+
+  it("refuses whitespace inside a secret, which the consent page would strip", () => {
+    expect(() => parseNamedConsentTokens(`alice:alice alice ${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+      new Error(
+        'env-var: "MCP_AUTH_TOKENS" entry "alice" has whitespace in its secret, which the consent page removes from a typed token',
+      ),
+    )
+  })
+
+  it("refuses a secret shorter than 32 characters", () => {
+    expect(() => parseNamedConsentTokens(`alice:${"a".repeat(31)}`, OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has a secret shorter than 32 characters'),
+    )
+  })
+
+  it("accepts a secret of exactly 32 characters", () => {
+    const secret = "a".repeat(32)
+
+    expect(parseNamedConsentTokens(`alice:${secret}`, OWNER_TOKEN)).toEqual([
+      { name: "alice", secret },
+    ])
+  })
+
+  it("refuses a name listed twice", () => {
+    expect(() =>
+      parseNamedConsentTokens(`alice:${ALICE_SECRET},alice:${BOB_SECRET}`, OWNER_TOKEN),
+    ).toThrow(new Error('env-var: "MCP_AUTH_TOKENS" lists the name "alice" twice'))
+  })
+
+  it("refuses a secret equal to MCP_AUTH_TOKEN", () => {
+    expect(() => parseNamedConsentTokens(`alice:${OWNER_TOKEN}`, OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
+    )
+  })
+
+  it("refuses two entries sharing a secret", () => {
+    expect(() =>
+      parseNamedConsentTokens(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`, OWNER_TOKEN),
+    ).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entries "alice" and "bob" have the same secret'),
+    )
   })
 })

@@ -165,6 +165,7 @@ const setupHarness = async (
     authMiddleware?: express.RequestHandler
     config?: ReturnType<typeof loadConfig>
     failedAuthLimiterEnabled?: boolean
+    resolveApprovedBy?: (clientId: string) => string | undefined
   } = {},
 ): Promise<Harness> => {
   const transportInstances: TransportMock[] = []
@@ -203,6 +204,7 @@ const setupHarness = async (
       pdfExtractor: unusedPdfExtractor,
       search,
       provider,
+      resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: config.trustForwardedHops,
@@ -707,6 +709,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         pdfExtractor: unusedPdfExtractor,
         logger: sessionLoggerResult.value,
         config: DEFAULT_CONFIG,
+        approvedBy: undefined,
       })
     })
 
@@ -773,6 +776,109 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           clientIp: FORWARDED_IP,
         },
       ])
+    })
+
+    describe("the name that approved the client", () => {
+      /** Stands in for requireBearerAuth, which sets req.auth from the
+       *  verified token before the route runs. */
+      const authenticateAs = (clientId: string): express.RequestHandler => {
+        return (req, _res, next) => {
+          req.auth = { token: "test-token", clientId, scopes: ["vault"], expiresAt: 4102444800 }
+          next()
+        }
+      }
+
+      const resolveAliceOnly = (clientId: string): string | undefined => {
+        return clientId === "alice-client" ? "alice" : undefined
+      }
+
+      /** The lines the session logger writes for one tool call, parsed. The
+       *  logger is the object logger.child returned, which only its result
+       *  log holds. */
+      const emitToolCallLine = (): unknown[] => {
+        const sessionLoggerResult = mockedLogger.child.mock.results[0]
+
+        if (!sessionLoggerResult) {
+          throw new Error("logger.child was never called")
+        }
+        const writtenChunks: string[] = []
+        const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+          writtenChunks.push(String(chunk))
+          return true
+        })
+        onTestFinished(() => stdoutSpy.mockRestore())
+        sessionLoggerResult.value.info("tool_call")
+        stdoutSpy.mockRestore()
+        return writtenChunks.map((chunk) => JSON.parse(chunk))
+      }
+
+      it("puts the name on every session log line and in the tool registration", async () => {
+        const resolveApprovedBy = vi.fn(resolveAliceOnly)
+        const { sessionId } = await setupInitializedSession({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+
+        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
+        const [toolRegistration] = requireFirstCall(vi.mocked(registerTools), "registerTools")
+        expect(toolRegistration.approvedBy).toBe("alice")
+        expect(emitToolCallLine()).toEqual([
+          {
+            timestamp: expect.any(String),
+            level: "info",
+            name: "vault-cortex",
+            message: "tool_call",
+            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            sessionId,
+            clientIp: FORWARDED_IP,
+            approvedBy: "alice",
+          },
+        ])
+      })
+
+      it("resolves the name once per session, not on follow-up requests", async () => {
+        const resolveApprovedBy = vi.fn(resolveAliceOnly)
+        const harness = await setupHarness({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+        const { sessionId } = await createSession(harness)
+        vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+        const response = await fetch(harness.url(), {
+          method: "POST",
+          headers: { ...baseHeaders, "mcp-session-id": sessionId },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+        })
+        await response.arrayBuffer()
+
+        expect(response.status).toBe(202)
+        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
+      })
+
+      it("leaves the name out of the log lines when the client has none", async () => {
+        const { sessionId } = await setupInitializedSession({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("static"),
+          resolveApprovedBy: resolveAliceOnly,
+        })
+
+        const [toolRegistration] = requireFirstCall(vi.mocked(registerTools), "registerTools")
+        expect(toolRegistration.approvedBy).toBeUndefined()
+        expect(emitToolCallLine()).toEqual([
+          {
+            timestamp: expect.any(String),
+            level: "info",
+            name: "vault-cortex",
+            message: "tool_call",
+            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            sessionId,
+            clientIp: FORWARDED_IP,
+          },
+        ])
+      })
     })
 
     it("logs the 'session created' response with the status the transport sent", async () => {

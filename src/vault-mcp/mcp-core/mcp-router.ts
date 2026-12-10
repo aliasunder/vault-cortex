@@ -28,6 +28,9 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   provider: OAuthServerProvider
+  /** The MCP_AUTH_TOKENS name that approved a client's consent, or undefined
+   *  for MCP_AUTH_TOKEN and the static bearer. */
+  resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
   serverUrl: URL
@@ -156,6 +159,7 @@ export const createMcpRouter = ({
   search,
   pdfExtractor,
   provider,
+  resolveApprovedBy,
   config,
   resolveClientIp,
   serverUrl,
@@ -389,11 +393,17 @@ export const createMcpRouter = ({
       { instructions },
     )
 
+    // Resolved once: the session keeps the identity of the client that
+    // initialized it. bearerAuth has already set req.auth, whose clientId is
+    // "static" for the raw bearer, which no client row matches.
+    const clientId = req.auth?.clientId
+    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
     const sessionLogger = logger.child({
-      // Lazy: the transport generates its session id while handling the
-      // initialize request — after this child is created. Resolved per-emit.
+      // Read on each emit, because the transport generates its session id
+      // while handling the initialize request, after this child is created.
       sessionId: () => transport.sessionId,
       clientIp,
+      ...(approvedBy ? { approvedBy } : {}),
     })
     registerTools({
       server,
@@ -402,6 +412,7 @@ export const createMcpRouter = ({
       pdfExtractor,
       logger: sessionLogger,
       config,
+      approvedBy,
     })
     registerPrompts({
       server,

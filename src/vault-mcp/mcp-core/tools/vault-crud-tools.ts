@@ -34,6 +34,7 @@ import {
   NOTE_END_BLANK_LINES_SENTENCE,
   RETRY_REREAD_CLAUSE,
   WHITESPACE_ONLY_LINE_CLAUSE,
+  describeAuthorPropertyBehavior,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -77,6 +78,18 @@ const describeDisplacedLeadingContent = ({
   return `${nestedSentence} To add a section above the first heading without pulling existing content into it, use operation "insert_before" with heading "${firstHeading.text}" (H${firstHeading.level}).`
 }
 
+/** The properties vault_write_note gives a note it creates: the session's
+ *  MCP_AUTH_TOKENS name under AUTHOR_PROPERTY, when both are set. */
+const authorPropertyDefault = (params: {
+  authorProperty: string | undefined
+  approvedBy: string | undefined
+}): Record<string, string> | undefined => {
+  const { authorProperty, approvedBy } = params
+
+  if (!authorProperty || !approvedBy) return undefined
+  return { [authorProperty]: approvedBy }
+}
+
 export const registerVaultCrudTools = ({
   registerTool,
   isToolEnabled,
@@ -88,6 +101,7 @@ export const registerVaultCrudTools = ({
   search,
   logger: sessionLogger,
   config,
+  approvedBy,
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 }: ToolRegistrationContext): void => {
   // The read, edit, and delete tools' not-found remedies name vault_list_notes or
@@ -440,6 +454,10 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     .filter(Boolean)
     .map((line) => `\n${line}`)
     .join("")
+  const newNoteProperties = authorPropertyDefault({
+    authorProperty: config.authorProperty,
+    approvedBy,
+  })
 
   registerTool(
     TOOL_NAMES.VAULT_WRITE_NOTE,
@@ -454,7 +472,7 @@ When to use: Creating a new note, or replacing a whole note's body.${writeNoteAl
 
 Behavior:
 - Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties leaves the properties block as it is.
-- A new note leaves out keys set to null.
+- A new note leaves out keys set to null.${describeAuthorPropertyBehavior(config)}
 
 Errors:
 - "note already exists" — set overwrite: true to replace it
@@ -505,7 +523,12 @@ Returns: "Wrote <path>".`,
       })
       return safeHandler(
         reqLogger,
-        () => vaultFs.writeNote({ vaultPath, path, body, properties, overwrite }, reqLogger),
+        () => {
+          return vaultFs.writeNote(
+            { vaultPath, path, body, properties, newNoteProperties, overwrite },
+            reqLogger,
+          )
+        },
         () => {
           reqLogger.info("tool_result", { outcome: "written" })
           return `Wrote ${path}`

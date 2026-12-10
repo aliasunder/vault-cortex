@@ -104,6 +104,7 @@ export const registerTools = (params: {
   pdfExtractor: PdfExtractor
   logger: Logger
   config: VaultConfig
+  approvedBy: string | undefined
 }): void => {
   const enabledToolNames = computeEnabledToolNames(params.config)
   const availability = createToolAvailability(enabledToolNames)
@@ -123,6 +124,7 @@ export const registerTools = (params: {
     pdfExtractor: params.pdfExtractor,
     logger: params.logger,
     config: params.config,
+    approvedBy: params.approvedBy,
   }
 
   const groupHasEnabledTools = (group: ToolGroup): boolean => {

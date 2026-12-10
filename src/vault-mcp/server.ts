@@ -19,7 +19,13 @@ import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
 import { createMcpRouter } from "./mcp-core/mcp-router.js"
 import { renderSetupPage } from "./setup/setup-page.js"
-import { loadConfig, type VaultConfig } from "./config.js"
+import {
+  loadConfig,
+  MIN_UNGUESSABLE_TOKEN_LENGTH,
+  parseNamedConsentTokens,
+  type NamedConsentToken,
+  type VaultConfig,
+} from "./config.js"
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "../auth.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
@@ -116,9 +122,14 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 /** Matches `*`, `?`, or `[`, which the `:remote` init scripts' `find -path` reads as wildcards. */
 const GLOB_CHARS = /[*?[]/
 
-// 32 hex characters carry 128 bits, past guessing. Every documented install
-// path generates 256 random bits: 64 hex characters, or 44 in base64.
-const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
+/** The `config loaded` fields for the settings that let several people share
+ *  the server. The count stands in for the list, whose entries hold secrets. */
+const sharingSettingsLogFields = (
+  namedConsentTokens: ReadonlyArray<NamedConsentToken>,
+  authorProperty: string | undefined,
+): { namedTokenCount: number; authorProperty: string } => {
+  return { namedTokenCount: namedConsentTokens.length, authorProperty: authorProperty ?? "none" }
+}
 
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
@@ -127,6 +138,10 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
+  const namedConsentTokens = parseNamedConsentTokens(
+    env.get("MCP_AUTH_TOKENS").default("").asString(),
+    authToken,
+  )
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {
@@ -184,6 +199,7 @@ export const startServer = async (): Promise<void> => {
     trustForwardedHops: config.trustForwardedHops,
     trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
+    ...sharingSettingsLogFields(namedConsentTokens, config.authorProperty),
   })
 
   const { embedder, reranker } = await createSearchModels(
@@ -262,6 +278,7 @@ export const startServer = async (): Promise<void> => {
 
     const oauthProvider = createOAuthProvider({
       authToken,
+      namedConsentTokens,
       dbPath: oauthDbPath,
       serverUrl,
       logger,
@@ -304,6 +321,7 @@ export const startServer = async (): Promise<void> => {
     app.use(
       createOAuthRoutes({
         authToken,
+        namedConsentTokens,
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
@@ -331,6 +349,7 @@ export const startServer = async (): Promise<void> => {
         pdfExtractor,
         serverUrl,
         provider: oauthProvider.provider,
+        resolveApprovedBy: oauthProvider.resolveApprovedBy,
         config,
         resolveClientIp,
         failedAuthLimiterEnabled,

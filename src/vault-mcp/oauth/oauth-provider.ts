@@ -8,7 +8,9 @@
  * - SQLite persistence for refresh tokens + clients (survives restarts);
  *   refresh tokens are stored keyed by an HMAC under MCP_AUTH_TOKEN, so
  *   rotating the token ends every session and the DB holds no usable token
- * - Consent page gated by the server's auth token
+ * - Pending consent requests and the codes an approval issues; an approval
+ *   with an MCP_AUTH_TOKENS entry records the entry's name on the client row,
+ *   and the grants of an entry no longer listed are revoked at boot
  */
 
 import Database from "better-sqlite3"
@@ -38,6 +40,7 @@ import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../au
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
 import { renderConsentPage } from "./consent-page.js"
 import type { Logger } from "../../logger.js"
+import type { NamedConsentToken } from "../config.js"
 
 // 6 hours
 const ACCESS_TOKEN_TTL_S = 6 * 60 * 60
@@ -90,8 +93,19 @@ type StoredAuthCode = {
   expiresAt: DateTime
 }
 
+/** Which token approved a consent: MCP_AUTH_TOKEN, or one person's
+ *  MCP_AUTH_TOKENS entry. */
+export type ConsentApproval =
+  { kind: "owner" } | { kind: "named"; namedConsentToken: NamedConsentToken }
+
+/** What a client row records about a consent approved with a named entry:
+ *  the entry's name, and a keyed fingerprint of its secret, so a secret
+ *  replaced under the same name no longer matches. */
+type NamedApproval = { name: string; key: string }
+
 type OAuthProviderOptions = {
   authToken: string
+  namedConsentTokens: ReadonlyArray<NamedConsentToken>
   dbPath: string
   /** The deployment's public URL. Its issuer and MCP resource URI are
    *  stamped on every access token as `iss` and `aud`, and a client's
@@ -100,15 +114,19 @@ type OAuthProviderOptions = {
   logger: Logger
 }
 
-// Every stored refresh-token key starts with this prefix. Raw tokens
-// are bare hex, so the prefix is what tells a keyed row from one written
-// by a version that stored tokens in plaintext — including rows written
-// after a rollback to such a version.
-const REFRESH_TOKEN_KEY_PREFIX = "hmac-sha256:"
+// Every stored HMAC starts with this prefix: refresh-token keys and
+// named-token fingerprints. Raw refresh tokens are bare hex, so the prefix is
+// what tells a keyed refresh row from one written by a version that stored
+// tokens in plaintext — including rows written after a rollback to such a
+// version.
+const HMAC_KEY_PREFIX = "hmac-sha256:"
 // Prepended to the token before hashing. JWTs are signed with HMAC-SHA256
 // under the same key (see jwt.ts), and the label keeps the two uses apart:
 // no refresh-token storage key is ever computed over a JWT's signing input.
 const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
+// Prepended to an MCP_AUTH_TOKENS secret before hashing, for the same reason:
+// a fingerprint never equals a refresh-token key or a JWT signature.
+const NAMED_TOKEN_KEY_LABEL = "named-token:"
 
 // A registration older than this that never signed in is swept. A client
 // has signed in once the server has saved a refresh token for it.
@@ -160,6 +178,26 @@ const addSignedInAtColumnAndMarkExistingClients = (db: Database.Database, logger
   }
 }
 
+/** Adds clients.approved_by and clients.approved_key to a database created
+ *  before they existed. Existing rows keep NULL in both, which is what an
+ *  approval with MCP_AUTH_TOKEN writes. */
+const addApprovalColumns = (db: Database.Database): void => {
+  // Both columns commit together. If one committed alone, the next boot would
+  // find it and skip adding the other.
+  const addColumns = db.transaction((): void => {
+    const hasApprovedBy = db
+      .prepare("SELECT 1 FROM pragma_table_info('clients') WHERE name = 'approved_by'")
+      .get()
+
+    // A database created by initDb's CREATE TABLE already has both columns.
+    if (hasApprovedBy) return
+    db.exec("ALTER TABLE clients ADD COLUMN approved_by TEXT")
+    db.exec("ALTER TABLE clients ADD COLUMN approved_key TEXT")
+  })
+
+  addColumns()
+}
+
 const initDb = (dbPath: string, logger: Logger): Database.Database => {
   const db = new Database(dbPath)
   db.pragma("journal_mode = WAL") // concurrent reads during writes
@@ -167,7 +205,9 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
     CREATE TABLE IF NOT EXISTS clients (
       client_id TEXT PRIMARY KEY,
       data TEXT NOT NULL,
-      signed_in_at INTEGER
+      signed_in_at INTEGER,
+      approved_by TEXT,
+      approved_key TEXT
     );
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,
@@ -204,6 +244,7 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
   }
 
   addSignedInAtColumnAndMarkExistingClients(db, logger)
+  addApprovalColumns(db)
 
   // A registration that never signed in and whose JSON SQLite's parser
   // refuses (nested past 1,000 levels) would stop the index build below,
@@ -236,7 +277,7 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
   // through the consent page.
   const { changes: clearedPlaintextTokenCount } = db
     .prepare("DELETE FROM refresh_tokens WHERE token NOT LIKE ?")
-    .run(`${REFRESH_TOKEN_KEY_PREFIX}%`)
+    .run(`${HMAC_KEY_PREFIX}%`)
 
   if (clearedPlaintextTokenCount > 0) {
     logger.info("oauth_refresh_tokens_cleared", {
@@ -253,6 +294,15 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
   private readonly markSignedInStmt: Database.Statement<[number, string]>
   private readonly deleteNeverSignedInClientsStmt: Database.Statement<[number]>
   private readonly jsonValidStmt: Database.Statement<[string], { valid: number }>
+  private readonly recordApprovalStmt: Database.Statement<[string | null, string | null, string]>
+  private readonly selectApprovedByStmt: Database.Statement<
+    [string],
+    { approved_by: string | null }
+  >
+  private readonly selectNamedApprovalsStmt: Database.Statement<
+    [],
+    { client_id: string; approved_by: string; approved_key: string }
+  >
 
   constructor(
     db: Database.Database,
@@ -261,6 +311,13 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     this.selectClientStmt = db.prepare("SELECT data FROM clients WHERE client_id = ?")
     this.insertClientStmt = db.prepare("INSERT INTO clients (client_id, data) VALUES (?, ?)")
     this.markSignedInStmt = db.prepare("UPDATE clients SET signed_in_at = ? WHERE client_id = ?")
+    this.recordApprovalStmt = db.prepare(
+      "UPDATE clients SET approved_by = ?, approved_key = ? WHERE client_id = ?",
+    )
+    this.selectApprovedByStmt = db.prepare("SELECT approved_by FROM clients WHERE client_id = ?")
+    this.selectNamedApprovalsStmt = db.prepare(
+      "SELECT client_id, approved_by, approved_key FROM clients WHERE approved_by IS NOT NULL AND approved_key IS NOT NULL",
+    )
     this.deleteNeverSignedInClientsStmt = db.prepare(`
       DELETE FROM clients
       WHERE ${NEVER_SIGNED_IN_CONDITION}
@@ -296,6 +353,24 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
    *  reads only whether signed_in_at is set. */
   markSignedIn(clientId: string): void {
     this.markSignedInStmt.run(DateTime.now().toUnixInteger(), clientId)
+  }
+
+  /** Records which named entry approved the client's latest consent; null
+   *  clears it, for an approval with MCP_AUTH_TOKEN or a revoked grant. */
+  recordApproval(clientId: string, approval: NamedApproval | null): void {
+    this.recordApprovalStmt.run(approval?.name ?? null, approval?.key ?? null, clientId)
+  }
+
+  /** The name of the entry that approved the client's latest consent, or
+   *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. */
+  getApprovedBy(clientId: string): string | undefined {
+    return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
+  }
+
+  listNamedApprovals(): ReadonlyArray<{ clientId: string } & NamedApproval> {
+    return this.selectNamedApprovalsStmt.all().map((row) => {
+      return { clientId: row.client_id, name: row.approved_by, key: row.approved_key }
+    })
   }
 
   getClient(clientId: string): OAuthClientInformationFull | undefined {
@@ -376,12 +451,16 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
 export type OAuthProvider = {
   provider: OAuthServerProvider
   getPendingRequest: (requestId: string, logger: Logger) => PendingAuthRequest | undefined
-  approveRequest: (requestId: string, logger: Logger) => string
+  approveRequest: (requestId: string, logger: Logger, approval: ConsentApproval) => string
   deletePendingRequest: (requestId: string) => void
+  /** The MCP_AUTH_TOKENS name that approved the client's consent, or
+   *  undefined for MCP_AUTH_TOKEN and the static bearer. */
+  resolveApprovedBy: (clientId: string) => string | undefined
 }
 
 export const createOAuthProvider = ({
   authToken,
+  namedConsentTokens,
   dbPath,
   serverUrl,
   logger,
@@ -391,9 +470,10 @@ export const createOAuthProvider = ({
   const store = new SqliteClientsStore(db, oauthLogger)
   const pendingRequests = new Map<string, StoredPendingRequest>()
 
-  // Only a consent approved with MCP_AUTH_TOKEN adds a code, so this Map
-  // grows only with the owner's own unredeemed sign-ins. Unlike
-  // pendingRequests, it needs no purge of expired entries.
+  // Only a consent approved with MCP_AUTH_TOKEN or an MCP_AUTH_TOKENS secret
+  // adds a code, so this Map grows only with unredeemed sign-ins by people
+  // the operator gave a token. Unlike pendingRequests, it needs no purge of
+  // expired entries.
   const authCodes = new Map<string, StoredAuthCode>()
   const { issuer, audience } = tokenBindingForServer(serverUrl)
 
@@ -439,7 +519,17 @@ export const createOAuthProvider = ({
     const digest = createHmac("sha256", authToken)
       .update(REFRESH_TOKEN_KEY_LABEL + token)
       .digest("hex")
-    return REFRESH_TOKEN_KEY_PREFIX + digest
+    return HMAC_KEY_PREFIX + digest
+  }
+
+  /** What a client row stores for an approval with a named entry. The secret
+   *  is kept as an HMAC under the auth token, so the database never holds it,
+   *  and rotating MCP_AUTH_TOKEN changes every fingerprint. */
+  const toNamedApproval = ({ name, secret }: NamedConsentToken): NamedApproval => {
+    const digest = createHmac("sha256", authToken)
+      .update(NAMED_TOKEN_KEY_LABEL + secret)
+      .digest("hex")
+    return { name, key: HMAC_KEY_PREFIX + digest }
   }
 
   const insertRefreshTokenStmt = db.prepare<
@@ -541,6 +631,41 @@ export const createOAuthProvider = ({
       insertRevokedClientStmt.run(ownerClientId, revokedAt)
     },
   )
+
+  /** Revokes the grant and clears the approval in one transaction, so a boot
+   *  that revoked it finds nothing left to revoke on the next start. */
+  const revokeNamedGrant = db.transaction((clientId: string, revokedAt: number): void => {
+    revokeClientGrant({ ownerClientId: clientId, revokedAt })
+    store.recordApproval(clientId, null)
+  })
+
+  /** Revokes the grant of every client whose consent was approved with an
+   *  entry MCP_AUTH_TOKENS no longer lists: a removed name, or a name whose
+   *  secret changed. Runs once per boot, before any route is mounted. */
+  const revokeGrantsOfRemovedNamedTokens = (): void => {
+    const currentApprovals = namedConsentTokens.map(toNamedApproval)
+    const isStillListed = (approval: NamedApproval): boolean => {
+      return currentApprovals.some(
+        ({ name, key }) => name === approval.name && key === approval.key,
+      )
+    }
+    const removedApprovals = store
+      .listNamedApprovals()
+      .filter((approval) => !isStillListed(approval))
+
+    if (removedApprovals.length === 0) return
+    const revokedAt = DateTime.now().toUnixInteger()
+
+    for (const { clientId } of removedApprovals) {
+      revokeNamedGrant(clientId, revokedAt)
+    }
+
+    oauthLogger.info("oauth_named_grants_revoked", {
+      names: [...new Set(removedApprovals.map(({ name }) => name))],
+      revokedClientCount: removedApprovals.length,
+    })
+  }
+  revokeGrantsOfRemovedNamedTokens()
 
   const issueAccessToken = (clientId: string, scopes: string[]): string => {
     const issuedAt = DateTime.now()
@@ -731,6 +856,7 @@ export const createOAuthProvider = ({
           clientId: client.client_id,
           redirectUri: params.redirectUri,
           requestId,
+          namedTokensAccepted: namedConsentTokens.length > 0,
         }),
       )
     },
@@ -1011,7 +1137,22 @@ export const createOAuthProvider = ({
     return { ...heldRequest, client }
   }
 
-  const approveRequest = (requestId: string, reqLogger: Logger): string => {
+  const toStoredApproval = (approval: ConsentApproval): NamedApproval | null => {
+    switch (approval.kind) {
+      case "owner":
+        return null
+      case "named":
+        return toNamedApproval(approval.namedConsentToken)
+    }
+  }
+
+  /** Records on the client row who approved the consent, then issues the
+   *  code, so a code never exists for an approval the row does not show. */
+  const approveRequest = (
+    requestId: string,
+    reqLogger: Logger,
+    approval: ConsentApproval,
+  ): string => {
     const pending = getPendingRequest(requestId, reqLogger)
 
     // The consent route looked the request up earlier in the same synchronous
@@ -1024,6 +1165,7 @@ export const createOAuthProvider = ({
       throw new Error("No pending request")
     }
     pendingRequests.delete(requestId)
+    store.recordApproval(pending.client.client_id, toStoredApproval(approval))
 
     const code = randomBytes(32).toString("hex")
     authCodes.set(code, {
@@ -1039,5 +1181,11 @@ export const createOAuthProvider = ({
     pendingRequests.delete(requestId)
   }
 
-  return { provider, getPendingRequest, approveRequest, deletePendingRequest }
+  return {
+    provider,
+    getPendingRequest,
+    approveRequest,
+    deletePendingRequest,
+    resolveApprovedBy: (clientId) => store.getApprovedBy(clientId),
+  }
 }

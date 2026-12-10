@@ -15,7 +15,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { signJwt } from "../../../jwt.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { OAuthProvider } from "../oauth-provider.js"
+import type { ConsentApproval, OAuthProvider } from "../oauth-provider.js"
 import type {
   OAuthClientInformationFull,
   OAuthTokens,
@@ -59,6 +59,9 @@ const TEST_AUDIENCE = "http://localhost:8000/mcp"
 
 /** Matches the request_id hidden input in rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
+
+// An approval with MCP_AUTH_TOKEN, which records no name on the client row.
+const OWNER_APPROVAL = { kind: "owner" } as const
 
 // Mirrors the provider's storage-key derivation so tests can seed and
 // inspect rows without importing production as its own oracle.
@@ -149,7 +152,7 @@ const issueTokens = async (
   client: OAuthClientInformationFull,
 ): Promise<OAuthTokens> => {
   const requestId = await startAuthFlow(oauth, client)
-  const code = oauth.approveRequest(requestId, logger)
+  const code = oauth.approveRequest(requestId, logger, OWNER_APPROVAL)
   return exchangeAuthorizationCode(oauth, client, code)
 }
 
@@ -231,6 +234,7 @@ describe("OAuth client authentication metadata", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -311,6 +315,7 @@ describe("OAuth refresh token sliding expiry", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -461,7 +466,13 @@ describe("OAuth refresh token schema migration", () => {
     `)
     oldDb.close()
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const db = new Database(dbPath)
     onTestFinished(() => {
@@ -501,7 +512,13 @@ describe("OAuth refresh token schema migration", () => {
       )
     oldDb.close()
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const db = new Database(dbPath)
     onTestFinished(() => {
@@ -512,7 +529,13 @@ describe("OAuth refresh token schema migration", () => {
 
   it("clears raw refresh tokens written after a rollback beside keyed rows it keeps", async () => {
     const { dbPath } = await createMigrationTest()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = new Database(dbPath)
     onTestFinished(() => {
       db.close()
@@ -536,6 +559,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -573,6 +597,7 @@ describe("OAuth refresh token schema migration", () => {
     const testLogger = recordingLogger(logs)
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -588,7 +613,13 @@ describe("OAuth refresh token schema migration", () => {
 
   it("keeps keyed refresh tokens when the provider is re-opened", async () => {
     const { dbPath } = await createMigrationTest()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = new Database(dbPath)
     onTestFinished(() => {
       db.close()
@@ -604,6 +635,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -623,6 +655,7 @@ describe("verifyAccessToken", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -789,6 +822,7 @@ const setupAuditTest = async (
   const testLogger = recordingLogger(logs)
   const oauth = createOAuthProvider({
     serverUrl,
+    namedConsentTokens: [],
     authToken: AUTH_TOKEN,
     dbPath,
     logger: testLogger,
@@ -852,7 +886,11 @@ describe("OAuth audit logging", () => {
   it("logs oauth_code_exchanged on successful authorization code exchange", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger.child({ clientId: client.client_id }))
+    const code = oauth.approveRequest(
+      requestId,
+      testLogger.child({ clientId: client.client_id }),
+      OWNER_APPROVAL,
+    )
     logs.length = 0
 
     await exchangeAuthorizationCode(oauth, client, code)
@@ -892,7 +930,7 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     logs.length = 0
 
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
@@ -1044,7 +1082,7 @@ describe("OAuth audit logging", () => {
       clientId: client.client_id,
     })
 
-    oauth.approveRequest(requestId, consentLogger)
+    oauth.approveRequest(requestId, consentLogger, OWNER_APPROVAL)
 
     const event = logs.find((log) => log.message === "oauth_consent_approved")
 
@@ -1064,7 +1102,7 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth } = await setupAuditTest()
     const reqLogger = testLogger.child({ requestId: "nonexistent" })
 
-    expect(() => oauth.approveRequest("nonexistent", reqLogger)).toThrow(
+    expect(() => oauth.approveRequest("nonexistent", reqLogger, OWNER_APPROVAL)).toThrow(
       new Error("No pending request"),
     )
 
@@ -1120,7 +1158,7 @@ describe("OAuth authorization code client binding", () => {
     const { testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
       new InvalidGrantError("Authorization code expired or invalid"),
     )
@@ -1281,7 +1319,7 @@ describe("OAuth pending consent request expiry", () => {
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([{ level: "info", message: "oauth_request_expired", data: {} }])
     // Expiry deletes the request, so a later approval finds nothing.
-    expect(() => oauth.approveRequest(requestId, testLogger)).toThrow(
+    expect(() => oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)).toThrow(
       new Error("No pending request"),
     )
   })
@@ -1293,7 +1331,7 @@ describe("OAuth pending consent request expiry", () => {
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
 
-    expect(() => oauth.approveRequest(requestId, testLogger)).toThrow(
+    expect(() => oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)).toThrow(
       new Error("No pending request"),
     )
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
@@ -1879,7 +1917,7 @@ describe("OAuth resource parameter (RFC 8707)", () => {
   it("rejects a code exchange for another server and leaves the code redeemable", async () => {
     const { oauth, testLogger, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
 
     await expect(
       oauth.provider.exchangeAuthorizationCode(
@@ -1961,7 +1999,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -1982,7 +2020,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -1996,7 +2034,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2009,7 +2047,7 @@ describe("OAuth vault scope", () => {
     const started = logs.find((log) => log.message === "oauth_authorize_started")
     expect(started?.data.scopes).toBe("vault")
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -2036,7 +2074,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2053,6 +2091,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2080,6 +2119,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const secondToken = await issuedRefreshToken(oauth, client)
     const rotated = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: OTHER_AUTH_TOKEN,
       dbPath,
       logger,
@@ -2141,6 +2181,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2162,6 +2203,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2198,6 +2240,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2344,6 +2387,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const testLogger = recordingLogger(logs)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -2454,7 +2498,13 @@ const createDbWithoutSignedInAt = (dbPath: string): Database.Database => {
 describe("OAuth client sign-in stamp", () => {
   const createStampTest = async (): Promise<{ oauth: OAuthProvider; db: Database.Database }> => {
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     return { oauth, db: openDb(dbPath) }
   }
 
@@ -2495,6 +2545,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2520,7 +2571,13 @@ describe("OAuth client sign-in stamp", () => {
     const oldDb = createDbWithoutSignedInAt(dbPath)
     seedClientIssuedAt(oldDb, "present-at-upgrade", SIX_DAYS_AGO)
     oldDb.close()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = openDb(dbPath)
     // Young enough that the second boot's sweep keeps it
     seedClientIssuedAt(db, "registered-after-upgrade", fiftyNineMinutesAgo())
@@ -2528,6 +2585,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2552,7 +2610,13 @@ describe("OAuth client sign-in stamp", () => {
     oldDb.close()
 
     const bootOnBlockedStamp = (): void => {
-      createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+      createOAuthProvider({
+        ...TEST_URLS,
+        namedConsentTokens: [],
+        authToken: AUTH_TOKEN,
+        dbPath,
+        logger,
+      })
     }
 
     expect(bootOnBlockedStamp).toThrow(
@@ -2565,7 +2629,13 @@ describe("OAuth client sign-in stamp", () => {
     expect(columns.map((column) => column.name)).toEqual(["client_id", "data"])
 
     db.exec("DROP TRIGGER block_stamp")
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     expect(signInStates(db)).toEqual({ "present-at-upgrade": true })
   })
@@ -2586,7 +2656,13 @@ describe("OAuth never-signed-in client sweep", () => {
     const dbPath = await createOAuthDbPath()
     // A first boot creates the schema so clients can be seeded before the
     // boot under test.
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     return { dbPath, logs: [] }
   }
 
@@ -2597,6 +2673,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2618,6 +2695,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2638,7 +2716,13 @@ describe("OAuth never-signed-in client sweep", () => {
     // The same boot must sweep this one, which proves the sweep ran.
     seedClientIssuedAt(db, "old-never-signed-in", sixtyOneMinutesAgo())
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     expect(registeredClientIds(db)).toEqual(["signed-in-without-tokens"])
   })
@@ -2648,6 +2732,7 @@ describe("OAuth never-signed-in client sweep", () => {
     const db = openDb(dbPath)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2699,7 +2784,13 @@ describe("OAuth never-signed-in client sweep", () => {
         prepareSpy.mockRestore()
       })
 
-      createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+      createOAuthProvider({
+        ...TEST_URLS,
+        namedConsentTokens: [],
+        authToken: AUTH_TOKEN,
+        dbPath,
+        logger,
+      })
 
       const preparedSql = prepareSpy.mock.calls.map(([sql]) => sql.replace(/\s+/g, " ").trim())
       prepareSpy.mockRestore()
@@ -2747,6 +2838,7 @@ describe("OAuth registrations SQLite cannot read", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2773,7 +2865,13 @@ describe("OAuth registrations SQLite cannot read", () => {
 
   it("stores a registration whose jwks nests 999 arrays deep", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const registered = await registerClient(oauth, {
       redirect_uris: ["https://example.com/cb"],
@@ -2802,6 +2900,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2835,6 +2934,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2862,7 +2962,13 @@ const storedDataBytes = (db: Database.Database, clientId: string): number => {
  *  each byte added to the name adds one stored byte. */
 const storedBytesWithEmptyName = async (): Promise<number> => {
   const dbPath = await createOAuthDbPath()
-  const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+  const oauth = createOAuthProvider({
+    ...TEST_URLS,
+    namedConsentTokens: [],
+    authToken: AUTH_TOKEN,
+    dbPath,
+    logger,
+  })
   const registered = await registerClient(oauth, {
     client_name: "",
     redirect_uris: [SIZE_TEST_REDIRECT_URI],
@@ -2874,7 +2980,13 @@ describe("OAuth registration stored-size cap", () => {
   it("stores a registration whose stored JSON is exactly 9,216 bytes", async () => {
     const emptyNameBytes = await storedBytesWithEmptyName()
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const registered = await registerClient(oauth, {
       client_name: "n".repeat(9216 - emptyNameBytes),
@@ -2892,6 +3004,7 @@ describe("OAuth registration stored-size cap", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      namedConsentTokens: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2915,6 +3028,320 @@ describe("OAuth registration stored-size cap", () => {
         level: "warn",
         message: "oauth_client_registration_refused",
         data: { component: "oauth", reason: "too_large", storedBytes: 9217 },
+      },
+    ])
+  })
+})
+
+describe("OAuth named consent tokens", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const ALICE = { name: "alice", secret: "alice".repeat(8) }
+  const BOB = { name: "bob", secret: "bob".repeat(12) }
+
+  // Mirrors the provider's fingerprint derivation, so tests read the stored
+  // value without importing production as its own oracle.
+  const namedApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
+    return (
+      "hmac-sha256:" + createHmac("sha256", authToken).update(`named-token:${secret}`).digest("hex")
+    )
+  }
+
+  type StoredApproval = {
+    client_id: string
+    approved_by: string | null
+    approved_key: string | null
+  }
+
+  const storedApprovals = (db: Database.Database): StoredApproval[] => {
+    return db
+      .prepare<[], StoredApproval>(
+        "SELECT client_id, approved_by, approved_key FROM clients ORDER BY client_id",
+      )
+      .all()
+  }
+
+  const bootProvider = (params: {
+    dbPath: string
+    namedConsentTokens: ReadonlyArray<{ name: string; secret: string }>
+    authToken?: string
+    logger?: Logger
+  }): OAuthProvider => {
+    return createOAuthProvider({
+      ...TEST_URLS,
+      namedConsentTokens: params.namedConsentTokens,
+      authToken: params.authToken ?? AUTH_TOKEN,
+      dbPath: params.dbPath,
+      logger: params.logger ?? logger,
+    })
+  }
+
+  /** Runs consent with the given approval, then the code exchange, and
+   *  returns the refresh token. */
+  const signIn = async (
+    oauth: OAuthProvider,
+    client: OAuthClientInformationFull,
+    approval: ConsentApproval,
+  ): Promise<string> => {
+    const requestId = await startAuthFlow(oauth, client)
+    const code = oauth.approveRequest(requestId, logger, approval)
+    const tokens = await exchangeAuthorizationCode(oauth, client, code)
+
+    if (!tokens.refresh_token) throw new Error("no refresh token issued")
+    return tokens.refresh_token
+  }
+
+  /** An access token for the client, minted one second before now, so a
+   *  revocation at boot falls strictly after it. */
+  const accessTokenMintedBeforeBoot = (clientId: string, authToken = AUTH_TOKEN): string => {
+    const now = DateTime.now()
+    return signJwt(
+      {
+        sub: clientId,
+        scope: "vault",
+        iat: now.toUnixInteger() - 1,
+        exp: now.plus({ hours: 1 }).toUnixInteger(),
+        iss: TEST_ISSUER,
+        aud: TEST_AUDIENCE,
+      },
+      authToken,
+    )
+  }
+
+  const namedAliceApproval: ConsentApproval = { kind: "named", namedConsentToken: ALICE }
+  const namedBobApproval: ConsentApproval = { kind: "named", namedConsentToken: BOB }
+
+  it("adds empty approval columns to a database created before them", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oldDb = createDbWithoutSignedInAt(dbPath)
+    seedClientIssuedAt(oldDb, "present-at-upgrade", SIX_DAYS_AGO)
+    oldDb.close()
+
+    bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+
+    const db = openDb(dbPath)
+    const columns = db
+      .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('clients')")
+      .all()
+    expect(columns.map((column) => column.name)).toEqual([
+      "client_id",
+      "data",
+      "signed_in_at",
+      "approved_by",
+      "approved_key",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "present-at-upgrade", approved_by: null, approved_key: null },
+    ])
+  })
+
+  it("records the entry's name and a keyed fingerprint of its secret on a named approval", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+
+    await signIn(oauth, client, namedAliceApproval)
+
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: namedApprovalKey(ALICE.secret),
+      },
+    ])
+  })
+
+  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier named approval", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn(oauth, client, namedAliceApproval)
+
+    await signIn(oauth, client, OWNER_APPROVAL)
+
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "test-client", approved_by: null, approved_key: null },
+    ])
+  })
+
+  it("resolves the approving name for a named client and none for any other", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const db = openDb(dbPath)
+    await signIn(oauth, seedClient(db, "alice-client"), namedAliceApproval)
+    await signIn(oauth, seedClient(db, "owner-client"), OWNER_APPROVAL)
+
+    expect({
+      alice: oauth.resolveApprovedBy("alice-client"),
+      owner: oauth.resolveApprovedBy("owner-client"),
+      staticBearer: oauth.resolveApprovedBy("static"),
+    }).toEqual({ alice: "alice", owner: undefined, staticBearer: undefined })
+  })
+
+  /** Signs in three clients (alice's, bob's and the owner's) on a first boot
+   *  that lists both names, and mints each an access token from before the
+   *  next boot. */
+  const signInThreeClients = async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const refreshTokens = {
+      alice: await signIn(firstBoot, seedClient(db, "alice-client"), namedAliceApproval),
+      bob: await signIn(firstBoot, seedClient(db, "bob-client"), namedBobApproval),
+      owner: await signIn(firstBoot, seedClient(db, "owner-client"), OWNER_APPROVAL),
+    }
+    const accessTokens = {
+      alice: accessTokenMintedBeforeBoot("alice-client"),
+      bob: accessTokenMintedBeforeBoot("bob-client"),
+      owner: accessTokenMintedBeforeBoot("owner-client"),
+    }
+    return { dbPath, db, refreshTokens, accessTokens }
+  }
+
+  it("revokes a removed name's grants at boot and keeps everyone else's", async () => {
+    const { dbPath, db, refreshTokens, accessTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    const secondBoot = bootProvider({
+      dbPath,
+      namedConsentTokens: [BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    await expect(verifyAccessToken(secondBoot, accessTokens.alice)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+    const keptClientIds = await Promise.all([
+      verifyAccessToken(secondBoot, accessTokens.bob),
+      verifyAccessToken(secondBoot, accessTokens.owner),
+    ])
+    expect(keptClientIds.map((authInfo) => authInfo.clientId)).toEqual([
+      "bob-client",
+      "owner-client",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: "bob", approved_key: namedApprovalKey(BOB.secret) },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_named_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  it("revokes nothing more on a later boot with the same list", async () => {
+    const { dbPath, db } = await signInThreeClients()
+    bootProvider({ dbPath, namedConsentTokens: [BOB] })
+    const approvalsAfterRevocation = storedApprovals(db)
+    const revokedClientsAfterRevocation = storedRevokedClients(db)
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, namedConsentTokens: [BOB], logger: recordingLogger(logs) })
+
+    expect(storedApprovals(db)).toEqual(approvalsAfterRevocation)
+    expect(storedRevokedClients(db)).toEqual(revokedClientsAfterRevocation)
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([])
+  })
+
+  it("revokes nothing when every approving entry is still listed", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB], logger: recordingLogger(logs) })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokens.alice, refreshTokens.bob, refreshTokens.owner]
+        .map((token) => refreshTokenKey(token))
+        .toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([])
+  })
+
+  it("revokes a name's grants when its secret changed", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+    const replacedAlice = { name: "alice", secret: "replaced".repeat(5) }
+
+    bootProvider({
+      dbPath,
+      namedConsentTokens: [replacedAlice, BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual(["alice-client"])
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_named_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  /** Matches the token input's placeholder, capturing its text. */
+  const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
+
+  it.each([
+    { label: "no named tokens", namedConsentTokens: [], placeholder: "Enter your MCP_AUTH_TOKEN" },
+    { label: "a named token", namedConsentTokens: [ALICE], placeholder: "Enter your token" },
+  ])(
+    "asks for the token the consent page accepts when the list holds $label",
+    async ({ namedConsentTokens, placeholder }) => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider({ dbPath, namedConsentTokens })
+      const client = seedClient(openDb(dbPath))
+      const { response, getHtml } = createMockResponse()
+
+      await oauth.provider.authorize(
+        client,
+        { codeChallenge: "test-challenge", redirectUri: "https://example.com/cb", scopes: [] },
+        response,
+      )
+
+      expect(TOKEN_PLACEHOLDER_PATTERN.exec(getHtml())?.[1]).toBe(placeholder)
+    },
+  )
+
+  it("revokes every named grant when MCP_AUTH_TOKEN changes", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    bootProvider({
+      dbPath,
+      namedConsentTokens: [ALICE, BOB],
+      authToken: OTHER_AUTH_TOKEN,
+      logger: recordingLogger(logs),
+    })
+
+    // The owner's row stays, unreachable under the new key, as after any
+    // rotation; the named clients' rows are deleted by the revocation.
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshTokens.owner)])
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
+      "alice-client",
+      "bob-client",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: null, approved_key: null },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_named_grants_revoked",
+        data: { component: "oauth", names: ["alice", "bob"], revokedClientCount: 2 },
       },
     ])
   })

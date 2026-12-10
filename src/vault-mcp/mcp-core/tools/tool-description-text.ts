@@ -157,6 +157,17 @@ export const describeProtectedPaths = (params: {
   return `${config.memoryDir}/ and the daily notes folder (${DEFAULT_DAILY_NOTES_FOLDER}/ by default${dailyNotePathClause}; not protected when Obsidian's Daily Notes folder setting is the vault root or blank)`
 }
 
+/** vault_write_note's Behavior bullet for AUTHOR_PROPERTY, starting with a
+ *  line break because it joins a list mid-way; "" when the setting is off.
+ *  Every session on the server gets the same text, so it holds for a session
+ *  with a name and one without. */
+export const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
+  if (!config.authorProperty) return ""
+
+  const quotedProperty = JSON.stringify(config.authorProperty)
+  return `\n- When this session's sign-in was approved with a named token, a new note's ${quotedProperty} property is set to that token's name unless properties includes ${quotedProperty} (null leaves it out); an overwrite never sets it.`
+}
+
 /** The Errors entry of both move tools for a new_path that respells a folder. */
 export const FOLDER_LETTER_CASE_ERROR_ENTRY =
   '- "cannot change only the letter case of the folder …" — the message says what to do.'

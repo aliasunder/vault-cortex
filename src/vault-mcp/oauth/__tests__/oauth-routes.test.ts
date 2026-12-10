@@ -124,11 +124,13 @@ describe("OAuth consent token submission", () => {
     oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -319,6 +321,170 @@ describe("OAuth consent token submission", () => {
   })
 })
 
+describe("OAuth named consent token submission", () => {
+  // A fake fixture, long enough to pass the length check.
+  const ALICE = { name: "alice", secret: "alice".repeat(8) }
+  /** Matches the token input's placeholder, capturing its text. */
+  const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
+
+  // One listening server per test, started and closed around it, as in the
+  // file's other suites.
+  let dir: string
+  let logs: LogCall[]
+  let oauth: OAuthProvider
+  let server: Server
+  let baseUrl: string
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "oauth-named-routes-"))
+    logs = []
+    const testLogger = recordingLogger(logs)
+    oauth = createOAuthProvider({
+      ...TEST_URLS,
+      authToken: AUTH_TOKEN,
+      namedConsentTokens: [ALICE],
+      dbPath: join(dir, "oauth.db"),
+      logger: testLogger,
+    })
+    const router = createOAuthRoutes({
+      authToken: AUTH_TOKEN,
+      namedConsentTokens: [ALICE],
+      serverUrl: new URL("http://localhost:8000"),
+      oauthProvider: oauth,
+      serviceDocumentationUrl: "https://example.com",
+      resolveClientIp: createClientIpResolver({
+        trustForwardedHops: 0,
+        trustCdnClientIpHeader: false,
+      }),
+      logger: testLogger,
+    })
+    const app = express()
+    app.use(router)
+    server = await new Promise<Server>((resolve) => {
+      const listening = app.listen(0, () => resolve(listening))
+    })
+    baseUrl = `http://localhost:${getListeningPort(server)}`
+  })
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  const submitToken = async (requestId: string, token: string) => {
+    return fetch(`${baseUrl}/oauth/decide`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ request_id: requestId, token, action: "approve" }),
+      redirect: "manual",
+    })
+  }
+
+  /** The consent log lines, by message, with the data each carried. */
+  const consentLogLines = () => {
+    return logs
+      .filter((log) => log.message.startsWith("oauth_consent_"))
+      .map(({ message, data }) => ({ message, data }))
+  }
+
+  const approvedCodeFrom = (response: Response): string | null => {
+    const location = response.headers.get("location")
+    return location ? new URL(location).searchParams.get("code") : null
+  }
+
+  it("approves a listed secret, records its name and puts the name on the consent lines", async () => {
+    const { requestId, clientId } = await startAuthorization({
+      oauth,
+      baseUrl,
+      clientName: "Alice's Client",
+    })
+    logs.length = 0
+
+    const response = await submitToken(requestId, ALICE.secret)
+
+    expect(response.status).toBe(302)
+    expect(approvedCodeFrom(response)).toMatch(/^[a-f0-9]{64}$/)
+    expect(oauth.resolveApprovedBy(clientId)).toBe("alice")
+    const consentLineData = {
+      component: "oauth-routes",
+      clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+      requestId,
+      clientId,
+      approvedBy: "alice",
+    }
+    expect(consentLogLines()).toEqual([
+      { message: "oauth_consent_approved", data: consentLineData },
+      { message: "oauth_consent_completed", data: consentLineData },
+    ])
+  })
+
+  it("approves a listed secret wrapped across lines by a terminal", async () => {
+    const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Wrap" })
+
+    const response = await submitToken(
+      requestId,
+      `  ${ALICE.secret.slice(0, 20)}\n${ALICE.secret.slice(20)}\n`,
+    )
+
+    expect(response.status).toBe(302)
+    expect(oauth.resolveApprovedBy(clientId)).toBe("alice")
+  })
+
+  it("refuses a secret one character off with the page a wrong owner token gets", async () => {
+    const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Near" })
+    logs.length = 0
+    const nearMiss = `${ALICE.secret.slice(0, -1)}x`
+
+    const response = await submitToken(requestId, nearMiss)
+    const html = await response.text()
+
+    expect(response.status).toBe(200)
+    expect({
+      error: /<div class="error">([^<]*)<\/div>/.exec(html)?.[1],
+      values: [...html.matchAll(/<div class="value">([^<]*)<\/div>/g)].map((match) => match[1]),
+      requestId: REQUEST_ID_PATTERN.exec(html)?.[1],
+      placeholder: TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1],
+    }).toEqual({
+      error: "Invalid token. Please try again.",
+      values: ["Near", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
+      requestId,
+      placeholder: "Enter your token",
+    })
+    expect(oauth.resolveApprovedBy(clientId)).toBeUndefined()
+    expect(consentLogLines()).toEqual([
+      {
+        message: "oauth_consent_bad_token",
+        data: {
+          component: "oauth-routes",
+          clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+          requestId,
+          clientId,
+        },
+      },
+    ])
+  })
+
+  it("approves MCP_AUTH_TOKEN with no name recorded or logged", async () => {
+    const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
+    logs.length = 0
+
+    const response = await submitToken(requestId, AUTH_TOKEN)
+
+    expect(response.status).toBe(302)
+    expect(oauth.resolveApprovedBy(clientId)).toBeUndefined()
+    const consentLineData = {
+      component: "oauth-routes",
+      clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+      requestId,
+      clientId,
+    }
+    expect(consentLogLines()).toEqual([
+      { message: "oauth_consent_approved", data: consentLineData },
+      { message: "oauth_consent_completed", data: consentLineData },
+    ])
+  })
+})
+
 describe("OAuth consent body validation", () => {
   let dir: string
   let server: Server
@@ -329,11 +495,13 @@ describe("OAuth consent body validation", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -456,11 +624,13 @@ describe("OAuth consent audit logging", () => {
     oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -654,11 +824,13 @@ describe("OAuth endpoint rate limiting", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -987,11 +1159,13 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1103,11 +1277,13 @@ describe("OAuth registration body cap", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1200,11 +1376,13 @@ describe("OAuth protected resource metadata", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1356,11 +1534,13 @@ describe("OAuth refresh over HTTP", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
+      namedConsentTokens: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
