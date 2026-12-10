@@ -6,14 +6,13 @@ Project conventions for AI-assisted development on vault-cortex — for Claude C
 
 Remote MCP server exposing an Obsidian vault over HTTPS. One two-target
 Dockerfile builds the `ghcr.io/aliasunder/vault-cortex` image: `local`
-(`:latest`, the default stage) is tini plus the MCP server, and `remote`
-(`:remote`) adds s6-overlay supervising obsidian-sync beside it (service
-definitions in `rootfs/`). Both processes run as UID 1000 (`PUID`/`PGID`
-adjust it). The reference deployment (Lightsail, API Gateway, a Lambda
-authorizer, SST v4), the search pipeline and the memory layer are described
-in [ARCHITECTURE.md](./ARCHITECTURE.md). The image's Debian base
-(`node:24-trixie-slim`) is fixed by the glibc versions its native packages
-need; the `Dockerfile` comments give them.
+(`:latest`) is tini plus the MCP server, and `remote` (`:remote`) adds
+s6-overlay supervising obsidian-sync beside it (services in `rootfs/`).
+Both processes run as UID 1000 (`PUID`/`PGID` adjust it). The image's Debian
+base (`node:24-trixie-slim`) is fixed by the glibc versions its native
+packages need; the `Dockerfile` comments give them. The reference deployment
+(Lightsail, API Gateway, a Lambda authorizer, SST v4), the search pipeline
+and the memory layer are described in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 All solutions must be portable — they can't rely on one-off manual fixes,
 hardcoded paths, or user-specific configuration. If it works only on
@@ -222,9 +221,10 @@ and gating is derived once rather than re-decided per call site:
   both need goes in `utils/` when it is generic, and otherwise at the
   `mcp-core/` root, where `tool-availability.ts` sits.
 
-Before editing these lint rules, read the comments in `eslint.config.ts`
-(block merging, specifier matching), and confirm any new rule fires on a
-deliberately added violation.
+Before editing these lint rules, read the comments in `eslint.config.ts` on
+how an overlapping block replaces a rule's options and how import patterns
+match the specifier, and confirm any new rule fires on a deliberately added
+violation.
 
 **`utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two
@@ -1502,7 +1502,7 @@ By file:
 - `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed. Reviewers judge a snapshot diff against its Covered and Not covered lists, so a surface missing from them is a surface nobody guards
 - `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. After a release that changes tools, prompts, the `server.json` description or the `package.json` keywords, the maintainer runs `npm run publish:lobehub`, which regenerates it and publishes the LobeHub listing.
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. After a release that changes tools, prompts, the `server.json` description or the `package.json` keywords, the maintainer runs `npm run publish:lobehub` to regenerate and publish it.
 
 **Env var update checklist** — when adding, removing, or changing an
 env var that the server reads (defined in `config.ts`, `server.ts`,
