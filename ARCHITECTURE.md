@@ -890,7 +890,7 @@ sequenceDiagram
 
     C->>E: GET /authorize (opens browser, code_challenge)
     E-->>C: Consent page HTML
-    Note over C: User enters MCP_AUTH_TOKEN
+    Note over C: User enters MCP_AUTH_TOKEN<br/>or their MCP_AUTH_TOKENS secret
     C->>E: POST /oauth/decide (token + approve)
     E-->>C: 302 redirect with auth code
 
@@ -969,9 +969,10 @@ token and every refresh carry the same authority as the static token.
 
 - **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
   drops any code not yet redeemed. A code is redeemable only by the client
-  it was issued to. Only a consent approved with the server's auth token
-  creates a code, so codes cannot pile up from unauthenticated requests; no
-  sweep runs, and expired codes stay until a restart.
+  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or an
+  `MCP_AUTH_TOKENS` secret creates a code, so codes cannot pile up from
+  unauthenticated requests; no sweep runs, and expired codes stay until a
+  restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
   checks per-token revocation and the client's grant-revocation cutoff
   (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
@@ -1052,8 +1053,9 @@ is stored:
   answers an unknown one in the browser, where the client never sees the
   error, with a page that tells the user how to clear the sign-in saved in
   the client app
-- Signing a client in requires entering `MCP_AUTH_TOKEN` on the consent
-  page, so only the owner adds rows that stay
+- Signing a client in requires entering `MCP_AUTH_TOKEN` or an
+  `MCP_AUTH_TOKENS` secret on the consent page, so only people the operator
+  gave a token add rows that stay
 - The per-IP `/register` rate limit bounds how fast rows that never sign in
   can appear, the sweep bounds how long they stay, and a request body cap of
   8 KB (`REGISTRATION_BODY_LIMIT_BYTES`) plus a stored-size cap of 9 KB
@@ -1075,6 +1077,30 @@ OAuth session:
 - the Lambda authorizer answers each client's old token with a **403**,
   which clients don't treat as a sign-in prompt, so each client goes back
   through the consent page once you reconnect it.
+
+**Named consent tokens (`MCP_AUTH_TOKENS`)** are extra secrets that approve
+the consent page only, so a server shared by several people can tell them
+apart. `MCP_AUTH_TOKEN` keeps every other role (the raw bearer, the JWT
+signing key, the refresh-token HMAC key), so the Lambda authorizer never sees
+a named secret.
+
+- `/oauth/decide` compares the submission with `MCP_AUTH_TOKEN` first, then
+  each entry, with `safeEqual`.
+- An approval with an entry stores the entry's name and an HMAC of its secret
+  under `MCP_AUTH_TOKEN` on the client's row (`approved_by`, `approved_key`),
+  never in the registration JSON the SDK reads; an approval with
+  `MCP_AUTH_TOKEN` clears both.
+- At boot, before any route mounts, each row whose name and fingerprint match
+  no listed entry has its grant revoked as reuse detection revokes one, and
+  its columns cleared, in one transaction. Removing, renaming or re-keying an
+  entry, or rotating `MCP_AUTH_TOKEN`, therefore ends that person's sign-ins
+  at the next start.
+- The JWT carries no name. `/mcp` resolves the initializing request's
+  `clientId` to its name once per session; the session logger carries it as
+  `approvedBy`, and `vault_write_note` sets `AUTHOR_PROPERTY` to it on a note
+  it creates. "Creates" means the server's own read under its write lock found
+  no file, so Obsidian Sync can still write the path before the rename, as
+  for any write.
 
 ### Optional hardening + customization
 

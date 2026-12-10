@@ -100,6 +100,10 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
       TRUST_CDN_CLIENT_IP_HEADER: ${TRUST_CDN_CLIENT_IP_HEADER:-false}
+      # Sign-in tokens for other people sharing the vault, and the property their
+      # name fills on the notes they create (see .env.example). Empty is off.
+      MCP_AUTH_TOKENS: ${MCP_AUTH_TOKENS:-}
+      AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: ${LOG_DIR:-/data/logs}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-90}

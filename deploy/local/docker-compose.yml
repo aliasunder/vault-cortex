@@ -28,6 +28,10 @@ services:
       INDEX_DB_PATH: /data/index.db
       MCP_AUTH_TOKEN: "${MCP_AUTH_TOKEN:?Set MCP_AUTH_TOKEN in .env — see .env.example}"
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8000}
+      # Sign-in tokens for other people who share this vault, and the property
+      # their name fills on the notes they create (see .env.example). Empty is off.
+      MCP_AUTH_TOKENS: ${MCP_AUTH_TOKENS:-}
+      AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server; set TRUST_PROXY_HOPS=1
       # when a proxy or tunnel sits in front.

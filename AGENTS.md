@@ -401,7 +401,9 @@ log would produce N lines during a vault rebuild (one per note), it's
 - Never log PII, credentials, tokens, or secrets — not in messages,
   not in structured fields, not in tests (fake fixtures only). Log
   identifiers (`sessionId`), never identity payloads such as an account
-  email or name.
+  email or name. The `MCP_AUTH_TOKENS` entry name (`approvedBy`) is the
+  exception: a label the operator chose for these log lines, which the
+  deploy guides say appears there.
 - Pass field values as they are: the logger caps every string it logs.
 - Redact by destructuring the sensitive keys out:
   `const { password, token, ...safe } = payload`. Keep the payload typed

@@ -3,7 +3,7 @@
 Run Vault Cortex on your machine against a local Obsidian vault. No cloud, no
 Obsidian Sync — just Docker and a folder of `.md` files.
 
-**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [Setup](#setup) · [Connect](#connect-your-mcp-client) · [Verify](#verify) · [Monitoring](#monitoring) · [Updating](#updating) · [Restart](#restart) · [Stop](#stop) · [More than one vault](#run-more-than-one-vault) · [Windows](#windows-docker-desktop) · [Memory](#memory) · [File Tools](#file-tools) · [Read-only](#read-only-mode) · [Deleting](#deleting-notes-and-files) · [Daily Notes](#daily-notes) · [Config](#configuration) · [Other languages](#search-in-another-language) · [Sharing](#sharing-a-vault-with-several-people) · [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -443,6 +443,8 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                    |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                  |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                               |
+| `MCP_AUTH_TOKENS`           | none                                          | Sign-in secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the sign-in page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, or a secret shorter than 32 characters                                       |
+| `AUTHOR_PROPERTY`           | none                                          | Property set to the person's name when someone signed in with an `MCP_AUTH_TOKENS` secret creates a note and leaves the property out                                                                                                                                                                                                                                                 |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                     |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                           |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                    |
@@ -505,6 +507,50 @@ another language, you can set one trained on that language or on many:
 In languages written without spaces between words, such as Japanese, Chinese
 and Thai, keyword search finds only whole phrases and semantic search reads
 only the start of a long note, whichever model you set.
+
+## Sharing a vault with several people
+
+Several people can use one server, each with their own AI account. Give each
+person their own secret in place of `MCP_AUTH_TOKEN`: the server then knows
+who approved each connection, and removing one person signs no one else out.
+
+To add a person:
+
+1. Make a secret: `openssl rand -hex 32`.
+2. Add `name:secret` to `MCP_AUTH_TOKENS` in your `.env`, with a comma between
+   people. `AUTHOR_PROPERTY` is optional:
+
+   ```bash
+   MCP_AUTH_TOKENS=alex:<alex's secret>,sam:<sam's secret>
+   AUTHOR_PROPERTY=author
+   ```
+
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says; a plain `docker restart` keeps the old settings.
+4. Send the person their secret. They connect as
+   [Connect your MCP client](#connect-your-mcp-client) says and type their secret on
+   the sign-in page in place of `MCP_AUTH_TOKEN`.
+
+To remove a person, delete their entry and apply the edit the same way. Their
+connections stop working, and everyone else stays signed in. Renaming an entry
+or replacing its secret ends that person's sign-ins too, so they sign in again
+with the new secret. The [server logs](#verify) show an
+`oauth_named_grants_revoked` line with their name, and the `config loaded`
+line counts the entries as `namedTokenCount`.
+
+What the names do and don't do:
+
+- Every person has full access to the vault, as with `MCP_AUTH_TOKEN`.
+- The name appears on the server's log lines for that person's connection, so
+  pick a label you are happy to see there.
+- With `AUTHOR_PROPERTY` set, a note the person's agent creates gets that
+  property set to their name, unless the agent sets it itself. Notes they
+  overwrite, and notes created through a connection approved with
+  `MCP_AUTH_TOKEN`, are left as they are. Don't use `tags`, which Obsidian
+  reads as the note's tags.
+- The name belongs to the app connection the person approved, so each person
+  connects from their own account.
+- `MCP_AUTH_TOKEN` still approves the sign-in page and works as a bearer token.
 
 ## Troubleshooting
 

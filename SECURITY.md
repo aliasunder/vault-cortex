@@ -118,7 +118,9 @@ mechanism-level detail.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
-  so a copy of it holds no usable credential.
+  so a copy of it holds no usable credential. It also holds the
+  `MCP_AUTH_TOKENS` name that approved each client, beside an HMAC of that
+  entry's secret, never the secret itself.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -155,6 +157,12 @@ These effects are by design:
   version history is the recovery path.
 - A move also rewrites links to the moved note or file in other notes and
   canvases, those in protected folders included.
+- A client approved with an `MCP_AUTH_TOKENS` secret has the same access as
+  one approved with `MCP_AUTH_TOKEN`: named secrets tell sign-ins apart, they
+  do not narrow them. A named secret approves the consent page only and is
+  never accepted as a bearer token. The entry's name appears on the server's
+  log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
+  the agent can override, not verified authorship.
 
 ### Read-only mode
 
@@ -420,7 +428,8 @@ error:
   `CDN-Client-IP` is the only way to reach the server
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
-  guesses of `MCP_AUTH_TOKEN`
+  guesses of `MCP_AUTH_TOKEN` and of every `MCP_AUTH_TOKENS` secret, which
+  the server refuses to start with under 32 characters
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -539,11 +548,13 @@ server's own auth tokens) are handled:
   new value. npm and GHCR publishing hold no long-lived credential — npm
   releases use Trusted Publishing and GHCR the workflow's built-in
   token. A deployment rotates the server's own tokens (`MCP_AUTH_TOKEN`,
-  `OBSIDIAN_AUTH_TOKEN`) by swapping the env value and re-creating the
-  service so the new value is read — `docker compose up -d` with
-  Compose, or the CLI's `restart` command, which re-creates the
-  container (a plain `docker restart` keeps the old value). Any
-  suspected exposure triggers immediate rotation.
+  an `MCP_AUTH_TOKENS` entry, `OBSIDIAN_AUTH_TOKEN`) by swapping the env
+  value and re-creating the service so the new value is read —
+  `docker compose up -d` with Compose, or the CLI's `restart` command,
+  which re-creates the container (a plain `docker restart` keeps the old
+  value). A removed or changed `MCP_AUTH_TOKENS` entry revokes that
+  person's sign-ins at that start. Any suspected exposure triggers
+  immediate rotation.
 - **The CLI's `.env`** — the `npx vault-cortex` CLI writes `.env` as a
   new file, then renames it into place, so a `.env` that is a link
   becomes a regular file. On macOS and Linux, the CLI also:
