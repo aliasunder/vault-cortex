@@ -1,5 +1,5 @@
-// Memory recall: finds the dated memory entries that answer a query, by keyword and by
-// meaning, and returns them oldest first. It is the evidence set behind vault_memory_recall.
+// Finds the dated memory entries that answer a query, by keyword and by meaning, and returns
+// them oldest first as the evidence set behind vault_memory_recall.
 
 import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
@@ -19,13 +19,14 @@ import type {
 /** The vector leg keeps this many candidates per recall.
  *  - An entry outside a topic's 100 nearest that shares no query word is effectively
  *    unrelated, and the cross-encoder cannot rescue an entry it never scores.
- *  - memoryVectorSearch fetches twice this many, which sqlite-vec scans in about 1ms at
+ *  - readMemoryVectorRows fetches twice this many, which sqlite-vec scans in about 1ms at
  *    memory-layer scale. */
 const MEMORY_VECTOR_CANDIDATE_LIMIT = 100
 
-/** Once this many candidates are admitted, keyword hits included, no further vector-only
- *  candidate is admitted; keyword hits always are. A vector-only candidate therefore never
- *  sits past this position, so MEMORY_RERANK_WINDOW always covers it. */
+/** memoryRecall builds the candidate list in fused order. It adds a vector-only candidate only
+ *  while the list holds fewer than this many candidates, keyword hits included, and it always
+ *  adds a keyword hit. So no vector-only candidate sits past this position, and
+ *  MEMORY_RERANK_WINDOW covers every one. */
 const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
 
 /** The cross-encoder scores at most this many admitted candidates per recall, in fused order;
@@ -36,9 +37,10 @@ const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
  *    scored and the relevance floor sees the same candidates whatever the window cuts. */
 const MEMORY_RERANK_WINDOW = 200
 
-/** The relevance of a keyword hit past MEMORY_RERANK_WINDOW: below every probability, so it is
- *  selected only after every scored entry, and the stable sort keeps such hits in fused order.
- *  A finite value, because two -Infinity values subtract to NaN in the sort comparator. */
+/** A keyword hit past MEMORY_RERANK_WINDOW gets this relevance, which is below every
+ *  probability, so it is selected only after every scored entry, and buildMemoryRecallResult
+ *  keeps such hits in their fused order. It is finite, because two -Infinity values subtract to
+ *  NaN in the sort comparator. */
 const UNSCORED_RELEVANCE = -1
 
 /** Hard lower bound on the adaptive relevance floor — sigmoid(-6.9).
@@ -53,7 +55,7 @@ const MEMORY_RECALL_SANITY_FLOOR = 0.001
  *  the absolute cut that already works for strong-signal queries. */
 const MEMORY_RECALL_MAX_FLOOR = 0.05
 
-/** Relative margin: keep an entry scoring at least this fraction of the
+/** Keeps an entry scoring at least this fraction of the
  *  best vector-only probability. 0.1 (10%) tracks the empirical cluster
  *  gap: on "how I like agents to communicate with me", genuine entries
  *  score 0.03–0.30 while irrelevant content scores < 0.001 — a 10:1
@@ -74,7 +76,7 @@ const MEMORY_RECALL_DISTANCE_MARGIN = 0.15
  *  any realistic evolution arc. */
 const DEFAULT_MEMORY_RECALL_LIMIT = 50
 
-/** One recall candidate: the hydrated row, how it was found, and its scores.
+/** A recall candidate holds its hydrated row, how it was found, and its scores.
  *  Entries with matchesAllTerms survive every cut — a lexical match on a short entry is
  *  near-proof of relevance (the cross-encoder can't know a distinctive term
  *  like a project name is what the query is about). */
@@ -83,6 +85,8 @@ type MemoryRecallCandidate = {
   /** True when this candidate came from the strict all-terms AND query;
    *  false for any-term rescue hits that bypass relevance cuts. */
   matchesAllTerms: boolean
+  /** The RRF score after fusion, or the negated keyword-rank position on the keyword-only and
+   *  rescue paths; a higher value ranks first either way. */
   fusedScore: number
   distance: number | undefined
 }
@@ -114,7 +118,8 @@ const readMemoryVectorRows = (
   logger: Logger,
 ): MemoryEntryVectorHitRow[] => {
   // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
-  // the slice below sort by (file, entry_index). A tie that runs past row k keeps scan order.
+  // the slice below sort by (file, entry_index), the ORDER BY of both KNN statements in
+  // search-index.ts. A tie that runs past row k keeps scan order.
   const overFetchedK = MEMORY_VECTOR_CANDIDATE_LIMIT * 2
 
   try {
@@ -131,11 +136,12 @@ const readMemoryVectorRows = (
   }
 }
 
-/** Relaxed lexical leg for the zero-result exits: any-term (OR) FTS over the
- *  entry index, bm25-ordered best-first. Rescue rows carry matchesAllTerms: false — an
- *  any-term hit on a ubiquitous token ("on") is not an anchor and never earns
- *  the always-survive guarantee; these candidates bypass the relevance cuts
- *  only because they are the last resort before an empty result. */
+/** Runs an any-term (OR) keyword query over the entry index, best bm25 match first.
+ *  - memoryRecall runs it only where the result would otherwise be empty: without vectors when
+ *    no entry matches every query word, and after a rerank cut that kept nothing.
+ *  - Its rows carry matchesAllTerms: false, because a hit on one common word ("on") is no
+ *    evidence of relevance. They bypass the relevance cuts only as the last resort before an
+ *    empty result. */
 const anyTermLexicalCandidates = (
   memory: NonNullable<SearchQueryContext["memory"]>,
   params: { query: string; matchesFileFilter: (row: MemoryEntryRow) => boolean },
@@ -146,8 +152,6 @@ const anyTermLexicalCandidates = (
     .map((row, bm25Position) => ({
       row,
       matchesAllTerms: false,
-      // The rescue path sorts by fusedScore, highest first, so the negated
-      // position keeps the bm25 order.
       fusedScore: -bm25Position,
       distance: undefined,
     }))
@@ -192,8 +196,9 @@ const tryRerankMemoryCandidates = async (
   relevance: (candidate: MemoryRecallCandidate) => number
 } | null> => {
   const scoredCandidates = params.candidates.slice(0, MEMORY_RERANK_WINDOW)
-  // Only keyword hits can sit past the window (MEMORY_VECTOR_ONLY_ADMISSION_LIMIT), and a
-  // keyword hit survives the cut whatever its score.
+  // Only keyword hits sit past the window while it is at least
+  // MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, and a keyword hit survives the cut whatever its score;
+  // the filter drops any vector-only candidate a smaller window would leave unscored.
   const unscoredKeywordHits = params.candidates
     .slice(MEMORY_RERANK_WINDOW)
     .filter((candidate) => candidate.matchesAllTerms)
@@ -221,12 +226,7 @@ const tryRerankMemoryCandidates = async (
     return probabilityByCandidate.get(candidate) ?? UNSCORED_RELEVANCE
   }
 
-  // Adaptive floor: FTS hits always survive (lexical match = strong
-  // evidence), so the floor only governs vector-only candidates. Find
-  // the best score among those, then scale it down — entries scoring at
-  // least 10% of the best are relevant enough to keep. Clamp the result
-  // between 0.001 (block noise) and 0.05 (don't exceed what already
-  // works for strong queries).
+  // Keyword hits survive whatever their score, so only vector-only candidates set the floor.
   const vectorOnlyCandidates = scoredCandidates.filter((candidate) => !candidate.matchesAllTerms)
   // The window holds at most MEMORY_RERANK_WINDOW candidates, so spreading them into
   // Math.max stays far below the stack limit.
@@ -288,7 +288,8 @@ const memoryEntryRowToWireEntry = (row: MemoryEntryRow): MemoryRecallEntry => ({
  *  sorts the survivors chronologically. Selection is relevance-based but
  *  output is chronological — truncation must drop the LEAST-RELEVANT
  *  entries, never a date end: cutting oldest silently destroys arc origins,
- *  cutting newest destroys current state, and both do it invisibly. */
+ *  cutting newest destroys current state, and both do it invisibly. Candidates of equal
+ *  relevance keep their input order. */
 const buildMemoryRecallResult = ({
   keptCandidates,
   relevance,
@@ -321,7 +322,7 @@ const buildMemoryRecallResult = ({
  * Entry-granular hybrid recall over the memory layer — the evidence set
  * behind vault_memory_recall.
  *
- * Pipeline: lexical (FTS5) + vector (KNN) → RRF fusion → rerank or
+ * The pipeline runs lexical (FTS5) + vector (KNN) → RRF fusion → rerank or
  * distance-margin cut → chronological output. Lexical hits always survive
  * the cut; the cross-encoder scores at most MEMORY_RERANK_WINDOW candidates,
  * and lexical hits past it are kept unscored, below every scored entry.
@@ -380,7 +381,8 @@ export const memoryRecall = async (
     })
   }
 
-  // No vectors available — keep every lexical match, FTS-rank ordered. When
+  // Without vector candidates (no embedder, a failed vector search, or no embedded entries in
+  // scope), keep every lexical match, FTS-rank ordered. When
   // the all-terms leg is empty, degrade to any-term matching before returning
   // empty. (A single-token query re-runs identically and still finds nothing
   // — one redundant FTS query on an already-empty path.)
@@ -429,12 +431,8 @@ export const memoryRecall = async (
   const distancesByKey = new Map(vectorRows.map((row) => [memoryEntryFusionKey(row), row.distance]))
   const ftsKeys = new Set(ftsRows.map((row) => memoryEntryFusionKey(row)))
 
-  /**
-   * - Lexical hits count toward MEMORY_VECTOR_ONLY_ADMISSION_LIMIT because their scores
-   *   select the final limit-capped entries, even though they bypass relevance rejection.
-   * - Once that many candidates are admitted, omit only lower-fused vector-only candidates;
-   *   dropping lexical hits would lose matches on distinctive names.
-   */
+  // Past the admission limit, only vector-only candidates are skipped, because skipping a keyword
+  // hit would lose a match on a distinctive name.
   const candidates: MemoryRecallCandidate[] = []
   for (const { identifier: entryKey, score } of fusedScores) {
     const row = rowsByKey.get(entryKey)
@@ -451,8 +449,8 @@ export const memoryRecall = async (
     })
   }
 
-  // Primary cut: cross-encoder relevance floor (keeps drifted-vocabulary
-  // arc origins that cosine distance would lose).
+  // The cross-encoder's relevance floor is the primary cut, because it keeps drifted-vocabulary
+  // arc origins that cosine distance would lose.
   const rerankOutcome = context.reranker
     ? await tryRerankMemoryCandidates(
         { reranker: context.reranker, query: params.query, candidates },
@@ -461,11 +459,11 @@ export const memoryRecall = async (
     : null
 
   if (rerankOutcome) {
-    // Zero-anchor hole: an empty keep-set implies the all-terms lexical leg
-    // was empty (a lexical hit always survives the cut) and the cross-encoder
-    // rejected every vector candidate — typical of meta-phrased queries
-    // ("opinions on testing"). Degrade to any-term keyword matching rather
-    // than returning nothing; an empty rescue keeps today's exact empty shape.
+    // An empty keep-set gets an any-term rescue:
+    //  - It means no entry matched every query word, since such a match always survives the
+    //    cut, and the cross-encoder rejected every vector candidate, as happens on meta-phrased
+    //    queries ("opinions on testing").
+    //  - When the any-term query finds nothing too, the empty reranked result is returned.
     const rescueCandidates =
       rerankOutcome.kept.length === 0
         ? anyTermLexicalCandidates(memory, { query: params.query, matchesFileFilter })
@@ -495,6 +493,8 @@ export const memoryRecall = async (
 
   // Without a rerank outcome, the cut keeps lexical hits and vector hits within the distance
   // margin. At most MEMORY_VECTOR_CANDIDATE_LIMIT distances exist, so the Math.min spread is safe.
+  // This cut never comes back empty, so it needs no any-term rescue. The nearest vector row ranks
+  // at the top of the fused order, so it is always admitted, and its own distance is in the margin.
   const keepableDistance = Math.min(...distancesByKey.values()) + MEMORY_RECALL_DISTANCE_MARGIN
   const marginCutCandidates = candidates.filter((candidate) => {
     return (

@@ -110,8 +110,9 @@ export type SearchQueryContext = {
   }
   readonly reranker: Reranker | undefined
   /** Ranking tuning for hybridSearch — undefined means the shipped
-   *  defaults in hybrid-search.ts. Set by the search-eval harness to
-   *  measure candidate values against the judgment set. */
+   *  defaults in hybrid-search.ts. Set by the search eval
+   *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
+   *  values against the judgment set. */
   readonly ranking?: RankingTuning | undefined
   readonly selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   /** Null when no memory dir is configured. Both KNN statements are null

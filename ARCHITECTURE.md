@@ -357,17 +357,17 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
    (`MEMORY_VECTOR_CANDIDATE_LIMIT`), fuse by RRF. With `file`, lexical matches
    are filtered to that file, and the vector candidates are drawn from that
    file's entries only. A vector-only candidate is admitted only among the
-   first 120 (`MEMORY_VECTOR_ONLY_ADMISSION_LIMIT`)
+   first 120 in fused order (`MEMORY_VECTOR_ONLY_ADMISSION_LIMIT`)
 2. **Cut** — the cross-encoder scores the candidates and an adaptive floor
    decides which stay; the constants in `memory-recall.ts` carry the
    measurements behind them:
-   - The floor is 10% of the best score (`MEMORY_RECALL_RELATIVE_RATIO`),
+   - The floor is 10% of the best vector-only score (`MEMORY_RECALL_RELATIVE_RATIO`),
      clamped between a 0.001 sanity floor (`MEMORY_RECALL_SANITY_FLOOR`) and a
      0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`). Lexical hits always survive it
    - The cross-encoder scores at most the first 200 candidates
      (`MEMORY_RERANK_WINDOW`), since each pair costs tens of milliseconds on the
-     main thread; lexical hits past it are kept unscored and rank after every
-     scored entry
+     main thread; step 1's limit keeps every vector-only candidate inside it,
+     and lexical hits past it are kept unscored and rank after every scored entry
 3. **Fallbacks** — degrades to a distance-margin cut without the reranker, and
    lexical-only without vectors. An empty result retries with any-term (OR)
    keyword matching (stopwords dropped) before giving up
@@ -788,7 +788,7 @@ flowchart TD
 | Module                                          | Responsibility                                                                                                                                                                                                                                                         |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
-| `search-queries.ts`                             | Every other read query (search, tags, properties, tasks, links, orphans, vault stats), the query context, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                                        |
+| `search-queries.ts`                             | Every read query except hybrid search and memory recall (search, tags, properties, tasks, links, orphans, vault stats), the query context, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                       |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
 | `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |

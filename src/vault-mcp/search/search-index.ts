@@ -410,8 +410,8 @@ export type MemoryRecallEntry = {
 }
 
 /** memoryRecall response: entries is the limit-capped evidence set in
- *  ascending date order; total counts every entry that survived the
- *  relevance cut, so truncated = total > entries.length tells the client the
+ *  ascending date order; total counts every entry the recall kept before the
+ *  limit, so truncated = total > entries.length tells the client the
  *  set is incomplete (the least-relevant matches were dropped — never a date
  *  range). */
 export type MemoryRecallResult = {
