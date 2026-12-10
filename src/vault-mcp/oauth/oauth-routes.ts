@@ -272,8 +272,10 @@ export const createOAuthRoutes = ({
       const approvalLogger = consentLogger.child({ approvedBy: approvingMemberName(approval) })
       const code = approveRequest({ requestId, approval }, approvalLogger)
       approvalLogger.info("oauth_consent_completed")
+
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
       redirectUrl.searchParams.set("code", code)
+
       if (pendingRequest.params.state) {
         redirectUrl.searchParams.set("state", pendingRequest.params.state)
       }

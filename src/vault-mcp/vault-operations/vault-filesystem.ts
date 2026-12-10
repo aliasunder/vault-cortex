@@ -883,10 +883,11 @@ const propertiesToWrite = (params: {
   return { ...callerProperties, ...Object.fromEntries(defaultsLeftOut) }
 }
 
-/** Refuses an existing file unless overwrite is set. `newNoteProperties`
- *  apply only when no file stood at the path when the write read it under
- *  this server's lock; another writer, such as Obsidian Sync, can still create
- *  the note before atomicWriteFile renames its temp file over the path. */
+/** Refuses an existing file unless overwrite is set.
+ *  - `newNoteProperties` apply only when no file stood at the path when the
+ *    write read it under this server's lock.
+ *  - Another writer, such as Obsidian Sync, can still create the note after
+ *    that read; atomicWriteFile's rename then replaces it. */
 const writeNote = async (
   params: {
     vaultPath: string
@@ -911,6 +912,7 @@ const writeNote = async (
     if (existing !== null && !params.overwrite) {
       throw new Error(`note already exists: "${params.path}"`)
     }
+
     // readFileOrNull reads a folder at the path as no file. The write below
     // renames over the path, which would replace a symlink that points at a
     // folder, so the write stops when the path leads to anything but a file.
@@ -921,6 +923,7 @@ const writeNote = async (
         throw new Error(`cannot write note "${params.path}": that path is not a file`)
       }
     }
+
     const properties = propertiesToWrite({
       isNewNote: existing === null,
       body: params.body,

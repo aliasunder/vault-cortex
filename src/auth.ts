@@ -4,8 +4,8 @@
  *    bearer from the MCP SDK's bearer middleware.
  *  - Only the Express side removes the whitespace a token picks up when it is
  *    pasted into the consent page.
- *  - It also holds headerAsString, which the Express server's router and
- *    error handler use to read one value of a header Express may repeat. */
+ *  - The module also holds headerAsString, which the Express server's router
+ *    and error handler use to read one value of a header Express may repeat. */
 
 import { timingSafeEqual } from "node:crypto"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
