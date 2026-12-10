@@ -66,7 +66,7 @@ vi.mock("../../../utils/fit-image-to-byte-budget.js", () => ({
   fitImageToByteBudget: vi.fn(),
 }))
 
-import { saveNewFileExclusive, vaultFs } from "../vault-filesystem.js"
+import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { fitImageToByteBudget } from "../../../utils/fit-image-to-byte-budget.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
@@ -1246,7 +1246,7 @@ describe("buildAssetListing", () => {
 
 const actualVaultFilesystem =
   await vi.importActual<typeof import("../vault-filesystem.js")>("../vault-filesystem.js")
-const mockedSaveNewFileExclusive = vi.mocked(saveNewFileExclusive)
+const mockedAtomicWriteFileExclusive = vi.mocked(atomicWriteFileExclusive)
 const actualFs =
   await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
 const mockedReadFileBytePrefixOrNull = vi.mocked(readFileBytePrefixOrNull)
@@ -1362,9 +1362,9 @@ describe("writeAssetContent — creating", () => {
       const vaultPath = await makeTempVault()
       const filePath = join(vaultPath, "plan.canvas")
       // Stands in for Obsidian Sync writing the same path between the check and the save
-      mockedSaveNewFileExclusive.mockImplementationOnce(async (params, saveLogger) => {
+      mockedAtomicWriteFileExclusive.mockImplementationOnce(async (params, saveLogger) => {
         await writeFile(filePath, "from sync", "utf8")
-        return actualVaultFilesystem.saveNewFileExclusive(params, saveLogger)
+        return actualVaultFilesystem.atomicWriteFileExclusive(params, saveLogger)
       })
 
       await expect(
@@ -1376,14 +1376,9 @@ describe("writeAssetContent — creating", () => {
       expect(await readFile(filePath, "utf8")).toBe("from sync")
       expect(await readdir(vaultPath)).toEqual(["plan.canvas"])
       // The save turns hard links off exactly on a Windows bind mount
-      expect(mockedSaveNewFileExclusive).toHaveBeenCalledTimes(1)
-      expect(mockedSaveNewFileExclusive).toHaveBeenCalledWith(
-        {
-          filePath,
-          content: "{}",
-          hardLinksSupported,
-          existsMessage: 'file already exists: "plan.canvas"',
-        },
+      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledTimes(1)
+      expect(mockedAtomicWriteFileExclusive).toHaveBeenCalledWith(
+        { filePath, content: "{}", hardLinksSupported },
         logger,
       )
     },

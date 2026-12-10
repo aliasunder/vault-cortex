@@ -4551,10 +4551,7 @@ describe("moveNote — concurrent write locking", () => {
     })
 
     await expect(
-      vaultFs.writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "Bar.md", body: "squatter" },
-        logger,
-      ),
+      vaultFs.writeNote({ vaultPath: vault, path: "Bar.md", body: "squatter" }, logger),
     ).rejects.toThrow(new Error("concurrent write in progress"))
 
     await movePromise
@@ -4666,12 +4663,11 @@ describe("moveNote — concurrent write locking", () => {
     // Every path the move locked (old path, destination, backlink source)
     // accepts writes again.
     await vaultFs.writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "Foo.md", body: "recreated after move" },
+      { vaultPath: vault, path: "Foo.md", body: "recreated after move" },
       logger,
     )
     await vaultFs.writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "Hub.md",
         body: "rewritten after move",
@@ -4681,7 +4677,6 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "Bar.md",
         body: "updated after move",
@@ -4714,7 +4709,6 @@ describe("moveNote — concurrent write locking", () => {
     // source) accepts writes again.
     await vaultFs.writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "Foo.md",
         body: "written after failed move",
@@ -4724,7 +4718,6 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "Bar.md",
         body: "destination writable",
@@ -4734,7 +4727,6 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "Hub.md",
         body: "also writable",
@@ -5324,8 +5316,8 @@ describe("moveFile — the moved file's bytes", () => {
   it("copies the bytes unchanged on a Windows-drive bind mount, where a hard link is unavailable", async () => {
     const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    // Every hard link fails, as across the Docker Desktop bridge; Windows
-    // mode keeps the move off the link route entirely.
+    // Every hard link fails, as across the Docker Desktop bridge, so the move
+    // succeeds only when Windows mode keeps it off the link route.
     vi.mocked(link).mockImplementation(async () => {
       throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
     })
@@ -5337,26 +5329,6 @@ describe("moveFile — the moved file's bytes", () => {
       windowsBindMount: true,
     })
 
-    expect(vi.mocked(link)).not.toHaveBeenCalled()
-    expect(await noteExists("assets/photo.png")).toBe(false)
-    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
-  })
-
-  it("copies the bytes unchanged on a disk without hard links mounted without Windows mode", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
-    await writeBytes("assets/photo.png", BINARY_BYTES)
-    // Every hard link fails with EPERM, as Linux's link does on FAT.
-    vi.mocked(link).mockImplementation(async () => {
-      throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
-    })
-    onTestFinished(() => vi.mocked(link).mockRestore())
-
-    await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
-
-    expect(vi.mocked(link)).toHaveBeenCalledWith(
-      join(vault, "assets/photo.png"),
-      join(vault, "pictures/photo.png"),
-    )
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })

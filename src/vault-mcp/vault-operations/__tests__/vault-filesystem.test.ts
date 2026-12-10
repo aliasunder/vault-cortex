@@ -12,7 +12,6 @@ import {
   utimes,
   rename,
   symlink,
-  link,
 } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import {
@@ -823,13 +822,7 @@ describe("a backslash in a caller's path", () => {
     await writeNestedNoteAndDecoy()
 
     await writeNote(
-      {
-        windowsBindMount: false,
-        vaultPath: vault,
-        path: "Projects\\Plan.md",
-        body: "rewritten",
-        overwrite: true,
-      },
+      { vaultPath: vault, path: "Projects\\Plan.md", body: "rewritten", overwrite: true },
       logger,
     )
 
@@ -1001,10 +994,7 @@ describe("over-long paths", () => {
 
   it("writeNote refuses a path of 4,096 bytes and writes nothing", async () => {
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: oneByteTooLongPath, body: "body" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: oneByteTooLongPath, body: "body" }, logger),
     ).rejects.toThrow(pathTooLongError(oneByteTooLongPath))
     expect(await readdir(vault)).toEqual([])
   })
@@ -1057,10 +1047,7 @@ describe("paths holding a NUL character", () => {
 
   it("writeNote refuses a path holding a NUL and writes nothing", async () => {
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "Bad\u0000Name.md", body: "body" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "Bad\u0000Name.md", body: "body" }, logger),
     ).rejects.toThrow(pathHasNulError("Bad\u0000Name.md"))
     expect(await readdir(vault)).toEqual([])
   })
@@ -1119,7 +1106,7 @@ describe("over-long paths within a child deadline", () => {
     () => {
       const output = runVaultCallInChild({
         pathShape: "combining marks",
-        vaultCall: `vaultFs.writeNote({ windowsBindMount: false, vaultPath, path, body: "x" }, logger)`,
+        vaultCall: `vaultFs.writeNote({ vaultPath, path, body: "x" }, logger)`,
       })
 
       expect(output).toBe("refused")
@@ -1132,7 +1119,7 @@ describe("over-long paths within a child deadline", () => {
     () => {
       const output = runVaultCallInChild({
         pathShape: "padded",
-        vaultCall: `vaultFs.writeNote({ windowsBindMount: false, vaultPath, path, body: "x" }, logger)`,
+        vaultCall: `vaultFs.writeNote({ vaultPath, path, body: "x" }, logger)`,
       })
 
       expect(output).toBe("refused")
@@ -1194,10 +1181,7 @@ describe("markdown path requirement", () => {
 
   it("writeNote rejects a path without the .md extension", async () => {
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "Projects/Plan", body: "x" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "Projects/Plan", body: "x" }, logger),
     ).rejects.toThrow(new Error('path must end in ".md" (received "Projects/Plan")'))
   })
 
@@ -1269,13 +1253,7 @@ describe("writeNote new-note properties", () => {
 
   it("adds a new-note property when it creates a note", async () => {
     await writeNote(
-      {
-        windowsBindMount: false,
-        vaultPath: vault,
-        path: "made.md",
-        body: "Body\n",
-        newNoteProperties: AUTHOR_DEFAULT,
-      },
+      { vaultPath: vault, path: "made.md", body: "Body\n", newNoteProperties: AUTHOR_DEFAULT },
       logger,
     )
 
@@ -1285,7 +1263,6 @@ describe("writeNote new-note properties", () => {
   it("places a new-note property after the properties the call gives", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "made.md",
         body: "Body\n",
@@ -1304,13 +1281,7 @@ describe("writeNote new-note properties", () => {
     const bodyWithBlock = "---\ntitle: Plan\ntags: [project]\n---\n# Plan\n"
 
     await writeNote(
-      {
-        windowsBindMount: false,
-        vaultPath: vault,
-        path: "made.md",
-        body: bodyWithBlock,
-        newNoteProperties: AUTHOR_DEFAULT,
-      },
+      { vaultPath: vault, path: "made.md", body: bodyWithBlock, newNoteProperties: AUTHOR_DEFAULT },
       logger,
     )
 
@@ -1320,7 +1291,6 @@ describe("writeNote new-note properties", () => {
   it("keeps the call's own value for that property", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "made.md",
         body: "Body\n",
@@ -1336,7 +1306,6 @@ describe("writeNote new-note properties", () => {
   it("adds a new-note property when overwrite is set but no note stands at the path", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "made.md",
         body: "Body\n",
@@ -1352,7 +1321,6 @@ describe("writeNote new-note properties", () => {
   it("leaves the property out when the call sets it to null", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "made.md",
         body: "Body\n",
@@ -1370,7 +1338,6 @@ describe("writeNote new-note properties", () => {
 
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "kept.md",
         body: "new body\n",
@@ -1388,7 +1355,6 @@ describe("writeNote new-note properties", () => {
 
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "kept.md",
         body: "new body\n",
@@ -1408,10 +1374,7 @@ describe("writeNote new-note properties", () => {
 describe("writeNote", () => {
   it("creates a note whose body opens with Multi Column plugin syntax", async () => {
     const pluginBody = "--- start-multi-column: ExampleRegion1\ncolumn text\n--- end-multi-column\n"
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "snippet.md", body: pluginBody },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "snippet.md", body: pluginBody }, logger)
     const written = await readFile(join(vault, "snippet.md"), "utf8")
     expect(written).toBe(pluginBody)
   })
@@ -1419,7 +1382,6 @@ describe("writeNote", () => {
   it("creates a new file with frontmatter", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "new.md",
         body: "# New\n",
@@ -1432,19 +1394,13 @@ describe("writeNote", () => {
   })
 
   it("creates a new file without frontmatter", async () => {
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "bare.md", body: "Just body\n" },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "bare.md", body: "Just body\n" }, logger)
     const content = await readFile(join(vault, "bare.md"), "utf8")
     expect(content).toBe("Just body\n")
   })
 
   it("creates parent directories", async () => {
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "deep/nested/note.md", body: "body\n" },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "deep/nested/note.md", body: "body\n" }, logger)
     const content = await readFile(join(vault, "deep/nested/note.md"), "utf8")
     expect(content).toBe("body\n")
   })
@@ -1457,7 +1413,6 @@ describe("writeNote", () => {
     )
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "existing.md",
         body: "new body\n",
@@ -1475,7 +1430,6 @@ describe("writeNote", () => {
     await writeFile(join(vault, "merge.md"), "---\ntitle: Keep\ntags: [a]\n---\nbody\n", "utf8")
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "merge.md",
         body: "body\n",
@@ -1496,7 +1450,6 @@ describe("writeNote", () => {
     )
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "merge.md",
         body: "new body\n",
@@ -1512,7 +1465,6 @@ describe("writeNote", () => {
   it("does not serialize null properties when creating a new file", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "fresh.md",
         body: "body\n",
@@ -1527,15 +1479,7 @@ describe("writeNote", () => {
   it("rejects when the file already exists and overwrite is not set", async () => {
     await writeFile(join(vault, "guarded.md"), "---\ntitle: Keep\n---\nold body\n", "utf8")
     await expect(
-      writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "guarded.md",
-          body: "clobber attempt\n",
-        },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "guarded.md", body: "clobber attempt\n" }, logger),
     ).rejects.toThrow(new Error('note already exists: "guarded.md"'))
     const content = await readFile(join(vault, "guarded.md"), "utf8")
     expect(content).toBe("---\ntitle: Keep\n---\nold body\n")
@@ -1546,7 +1490,6 @@ describe("writeNote", () => {
     await expect(
       writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "explicit.md",
           body: "clobber\n",
@@ -1558,101 +1501,6 @@ describe("writeNote", () => {
   })
 
   it.each([
-    { label: "a create with hard links", overwrite: false, windowsBindMount: false },
-    { label: "a create on a Windows bind mount", overwrite: false, windowsBindMount: true },
-    { label: "an overwrite of a path that was missing", overwrite: true, windowsBindMount: false },
-  ])(
-    "never replaces a note that appears after the existence check ($label)",
-    async ({ overwrite, windowsBindMount }) => {
-      const notePath = join(vault, "plan.md")
-      // Stands in for Obsidian Sync writing the same path between the check
-      // and the save: the save's first write is its staged temp file.
-      vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
-        await writeFile(notePath, "from sync\n", "utf8")
-        return writeFile(...args)
-      })
-
-      await expect(
-        writeNote(
-          { windowsBindMount, vaultPath: vault, path: "plan.md", body: "new\n", overwrite },
-          logger,
-        ),
-      ).rejects.toThrow(new Error('note already exists: "plan.md"'))
-      expect(await readFile(notePath, "utf8")).toBe("from sync\n")
-      expect(await readdir(vault)).toEqual(["plan.md"])
-    },
-  )
-
-  /** The error Linux's `link` gives on a disk without hard links (FAT, exFAT). */
-  const hardLinkRefusal = (): NodeJS.ErrnoException => {
-    return Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" })
-  }
-
-  it.each([
-    { label: "EPERM, as Linux reports a disk without hard links", code: "EPERM" },
-    { label: "ENOTSUP", code: "ENOTSUP" },
-  ])("creates a note by rename when the disk refuses hard links with $label", async ({ code }) => {
-    const warnSpy = vi.spyOn(logger, "warn")
-    onTestFinished(() => warnSpy.mockRestore())
-    vi.mocked(link).mockRejectedValueOnce(
-      Object.assign(new Error(`${code}: hard links unsupported, link`), { code }),
-    )
-
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
-      logger,
-    )
-
-    expect(vi.mocked(link)).toHaveBeenCalledTimes(1)
-    expect(await readFile(join(vault, "plan.md"), "utf8")).toBe("new\n")
-    expect(await readdir(vault)).toEqual(["plan.md"])
-    expect(warnSpy).toHaveBeenCalledTimes(1)
-    expect(warnSpy).toHaveBeenCalledWith(
-      "hard link refused, saving by rename; set WINDOWS_MODE=true on a disk without hard links",
-      {
-        path: join(vault, "plan.md"),
-        error: `[Error]: ${code}: hard links unsupported, link`,
-      },
-    )
-  })
-
-  it("still refuses a note that appears after the check when the disk refuses hard links", async () => {
-    const notePath = join(vault, "plan.md")
-    vi.mocked(link).mockRejectedValueOnce(hardLinkRefusal())
-    // Stands in for Obsidian Sync writing the same path between the check
-    // and the save: the save's first write is its staged temp file.
-    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
-      await writeFile(notePath, "from sync\n", "utf8")
-      return writeFile(...args)
-    })
-
-    await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
-        logger,
-      ),
-    ).rejects.toThrow(new Error('note already exists: "plan.md"'))
-    expect(vi.mocked(link)).toHaveBeenCalledTimes(1)
-    expect(await readFile(notePath, "utf8")).toBe("from sync\n")
-    expect(await readdir(vault)).toEqual(["plan.md"])
-  })
-
-  it("throws a hard-link failure that is not a missing feature", async () => {
-    const accessError = Object.assign(new Error("EACCES: permission denied, link"), {
-      code: "EACCES",
-    })
-    vi.mocked(link).mockRejectedValueOnce(accessError)
-
-    await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
-        logger,
-      ),
-    ).rejects.toThrow(accessError)
-    expect(await readdir(vault)).toEqual([])
-  })
-
-  it.each([
     { label: "without overwrite", overwrite: false },
     { label: "with overwrite", overwrite: true },
   ])("leaves a symlink to a folder in place $label", async ({ overwrite }) => {
@@ -1661,39 +1509,7 @@ describe("writeNote", () => {
     await symlink(join(vault, "linked-folder"), linkPath)
 
     await expect(
-      writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "Projects.md",
-          body: "# Notes\n",
-          overwrite,
-        },
-        logger,
-      ),
-    ).rejects.toThrow(new Error('cannot write note "Projects.md": that path is not a file'))
-    const linkStats = await lstat(linkPath)
-    expect(linkStats.isSymbolicLink()).toBe(true)
-  })
-
-  it.each([
-    { label: "without overwrite", overwrite: false },
-    { label: "with overwrite", overwrite: true },
-  ])("refuses a broken symlink at the note path $label", async ({ overwrite }) => {
-    const linkPath = join(vault, "Projects.md")
-    await symlink(join(vault, "missing-target.md"), linkPath)
-
-    await expect(
-      writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "Projects.md",
-          body: "# Notes\n",
-          overwrite,
-        },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "Projects.md", body: "# Notes\n", overwrite }, logger),
     ).rejects.toThrow(new Error('cannot write note "Projects.md": that path is not a file'))
     const linkStats = await lstat(linkPath)
     expect(linkStats.isSymbolicLink()).toBe(true)
@@ -1702,10 +1518,7 @@ describe("writeNote", () => {
   it("rejects a folder at the note path with a vault-relative message", async () => {
     await mkdir(join(vault, "Archive.md"))
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "Archive.md", body: "# Notes\n" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "Archive.md", body: "# Notes\n" }, logger),
     ).rejects.toThrow(new Error('cannot write note "Archive.md": that path is not a file'))
   })
 
@@ -1713,7 +1526,6 @@ describe("writeNote", () => {
     await writeFile(join(vault, "replace.md"), "---\ntitle: Old\n---\nold body\n", "utf8")
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "replace.md",
         body: "new body\n",
@@ -1728,7 +1540,6 @@ describe("writeNote", () => {
   it("creates a new file when overwrite is set but the file does not exist", async () => {
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "fresh-overwrite.md",
         body: "created\n",
@@ -1742,10 +1553,7 @@ describe("writeNote", () => {
 
   it("rejects body containing a control character", async () => {
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: "bad.md", body: "hello\x00world" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "bad.md", body: "hello\x00world" }, logger),
     ).rejects.toThrow(
       new Error(
         "body contains a control character (U+0000 at position 5) — control characters other than tab, LF, and CR are not allowed",
@@ -1760,16 +1568,7 @@ describe("writeNote", () => {
     await writeFile(join(vault, "Findings.md"), "first\n", "utf8")
 
     await expect(
-      writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "findings.md",
-          body: "second\n",
-          overwrite,
-        },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "findings.md", body: "second\n", overwrite }, logger),
     ).rejects.toThrow(secondSpellingError({ newPath: "findings.md", existingPath: "Findings.md" }))
     expect(await readdir(vault)).toEqual(["Findings.md"])
     expect(await readFile(join(vault, "Findings.md"), "utf8")).toBe("first\n")
@@ -1781,15 +1580,7 @@ describe("writeNote", () => {
       await mkdir(join(vault, "Projects"))
 
       await expect(
-        writeNote(
-          {
-            windowsBindMount: false,
-            vaultPath: vault,
-            path: "projects/Sub/plan.md",
-            body: "plan\n",
-          },
-          logger,
-        ),
+        writeNote({ vaultPath: vault, path: "projects/Sub/plan.md", body: "plan\n" }, logger),
       ).rejects.toThrow(secondSpellingError({ newPath: "projects", existingPath: "Projects" }))
       expect(await readdir(vault)).toEqual(["Projects"])
     },
@@ -4189,7 +3980,6 @@ describe("writes that keep the properties block", () => {
 
     await writeNote(
       {
-        windowsBindMount: false,
         vaultPath: vault,
         path: "kept.md",
         body: "new body\n",
@@ -4212,13 +4002,7 @@ describe("writes that keep the properties block", () => {
     await writeFile(join(vault, "kept.md"), `${block}body\n`, "utf8")
 
     await writeNote(
-      {
-        windowsBindMount: false,
-        vaultPath: vault,
-        path: "kept.md",
-        body: "new body\n",
-        overwrite: true,
-      },
+      { vaultPath: vault, path: "kept.md", body: "new body\n", overwrite: true },
       logger,
     )
 
@@ -4254,7 +4038,6 @@ describe("writes refuse a properties block they cannot merge into", () => {
       const refusal = await captureRejection(
         writeNote(
           {
-            windowsBindMount: false,
             vaultPath: vault,
             path: "kept.md",
             body: "new body\n",
@@ -4280,7 +4063,6 @@ describe("writes refuse a properties block they cannot merge into", () => {
     const refusal = await captureRejection(
       writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "plain.md",
           body: "---\nJust a paragraph.\n---\n",
@@ -4304,13 +4086,7 @@ describe("writes refuse a properties block they cannot merge into", () => {
 
     await expect(
       writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "broken.md",
-          body: "new body\n",
-          overwrite: false,
-        },
+        { vaultPath: vault, path: "broken.md", body: "new body\n", overwrite: false },
         logger,
       ),
     ).rejects.toThrow(new Error('note already exists: "broken.md"'))
@@ -4489,10 +4265,7 @@ describe("write size logging", () => {
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
     onTestFinished(() => infoSpy.mockRestore())
 
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "n.md", body: "hello\n" },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "n.md", body: "hello\n" }, logger)
     const written = await readFile(join(vault, "n.md"), "utf8")
 
     expect(infoSpy).toHaveBeenCalledWith("wrote note", {
@@ -4508,10 +4281,7 @@ describe("write size logging", () => {
     const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {})
     onTestFinished(() => infoSpy.mockRestore())
 
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "e.md", body: "new\n", overwrite: true },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "e.md", body: "new\n", overwrite: true }, logger)
     const written = await readFile(join(vault, "e.md"), "utf8")
 
     expect(infoSpy).toHaveBeenCalledWith("wrote note", {
@@ -5056,7 +4826,6 @@ describe("concurrent writes (exclusive lock)", () => {
     const [first, second] = await Promise.allSettled([
       vaultFs.writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "race.md",
           body: "Body.",
@@ -5067,7 +4836,6 @@ describe("concurrent writes (exclusive lock)", () => {
       ),
       vaultFs.writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "race.md",
           body: "Body.",
@@ -5162,7 +4930,6 @@ describe("concurrent writes (exclusive lock)", () => {
     const [write, del] = await Promise.allSettled([
       writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "contested.md",
           body: "updated",
@@ -5204,7 +4971,6 @@ describe("concurrent writes (exclusive lock)", () => {
       ),
       writeNote(
         {
-          windowsBindMount: false,
           vaultPath: vault,
           path: "vanishing.md",
           body: "resurrected?",
@@ -5238,10 +5004,7 @@ describe("concurrent writes (exclusive lock)", () => {
     // overwriting a note the delete never touched.
     await expect(readFile(join(vault, "reborn.md"), "utf8")).rejects.toThrow(/ENOENT/)
 
-    await writeNote(
-      { windowsBindMount: false, vaultPath: vault, path: "reborn.md", body: "second life" },
-      logger,
-    )
+    await writeNote({ vaultPath: vault, path: "reborn.md", body: "second life" }, logger)
     expect(parseNote(await readFile(join(vault, "reborn.md"), "utf8")).content).toBe(
       "second life\n",
     )
@@ -5431,10 +5194,7 @@ describe("hidden paths", () => {
 
   it("writeNote rejects a hidden path and creates nothing on disk", async () => {
     await expect(
-      writeNote(
-        { windowsBindMount: false, vaultPath: vault, path: ".secret/new.md", body: "# New\n" },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: ".secret/new.md", body: "# New\n" }, logger),
     ).rejects.toThrow(
       new Error('hidden path blocked: ".secret/new.md" targets a hidden file or folder'),
     )
@@ -5444,9 +5204,9 @@ describe("hidden paths", () => {
   it("writeNote rejects a folder whose first visible character is a dot and creates nothing on disk", async () => {
     const path = `${String.fromCodePoint(0xfeff)}.probe/new.md`
 
-    await expect(
-      writeNote({ windowsBindMount: false, vaultPath: vault, path, body: "# New\n" }, logger),
-    ).rejects.toThrow(new Error(`hidden path blocked: "${path}" targets a hidden file or folder`))
+    await expect(writeNote({ vaultPath: vault, path, body: "# New\n" }, logger)).rejects.toThrow(
+      new Error(`hidden path blocked: "${path}" targets a hidden file or folder`),
+    )
     expect(await readdir(vault)).toEqual([])
   })
 
@@ -5637,15 +5397,7 @@ describe("guards on the entry a path opens", () => {
     const entriesBefore = await readdir(vault)
 
     await expect(
-      writeNote(
-        {
-          windowsBindMount: false,
-          vaultPath: vault,
-          path: "alias-of-trash/new.md",
-          body: "# New\n",
-        },
-        logger,
-      ),
+      writeNote({ vaultPath: vault, path: "alias-of-trash/new.md", body: "# New\n" }, logger),
     ).rejects.toThrow(hiddenAliasError("alias-of-trash/new.md"))
     expect(await readdir(vault)).toEqual(entriesBefore)
   })

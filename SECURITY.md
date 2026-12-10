@@ -188,10 +188,10 @@ These effects are by design:
 ### TOCTOU race prevention
 
 - `atomicWriteFileExclusive()` creates the destination with `link()` on
-  POSIX, so there is no check-then-write window. Where hard links are missing
-  (under `WINDOWS_MODE`, or on a disk such as FAT that refuses them), it
-  reserves the path with an `O_EXCL` create and renames the staged file over
-  it, so a file that lands between the reserve and the rename is replaced
+  POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
+  a Windows-drive bind mount has no hard links, it reserves the path with an
+  `O_EXCL` create and renames the staged file over it, so a file that lands
+  between the reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between

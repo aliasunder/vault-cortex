@@ -5,7 +5,7 @@ import {
   atomicWriteFile,
   assertNewNameNotSavedAsNote,
   assertNotMarkdownNote,
-  saveNewFileExclusive,
+  atomicWriteFileExclusive,
   assertNoSecondSpellingAndCreateParents,
   filterVaultPathsByGlob,
   resolveSafePath,
@@ -32,6 +32,7 @@ import {
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { withExclusiveFileLock } from "../../utils/file-write-lock.js"
 import { lstatOrNull, readFileBytePrefixOrNull, statOrNull } from "../../utils/fs.js"
+import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { fitImageToByteBudget } from "../../utils/fit-image-to-byte-budget.js"
 import type { FittedImage } from "../../utils/fit-image-to-byte-budget.js"
 import { toForwardSlashes } from "../obsidian-markdown/vault-paths.js"
@@ -446,6 +447,30 @@ const notAFileMessage = (path: string): string => {
   return `cannot write file "${path}": that path is not a file`
 }
 
+/** Saves a file that must be new. The save is exclusive, so a file that
+ *  appeared since the existence check (Obsidian Sync delivering the same path)
+ *  is never replaced on a filesystem with hard links. */
+const saveNewFile = async (
+  params: { fullPath: string; path: string; content: string; hardLinksSupported: boolean },
+  logger: Logger,
+): Promise<void> => {
+  try {
+    await atomicWriteFileExclusive(
+      {
+        filePath: params.fullPath,
+        content: params.content,
+        hardLinksSupported: params.hardLinksSupported,
+      },
+      logger,
+    )
+  } catch (error) {
+    if (isErrnoException(error, "EEXIST")) {
+      throw new Error(fileExistsMessage(params.path), { cause: error })
+    }
+    throw error
+  }
+}
+
 /** Refuses a write judged by the names the path's entries are stored under,
  *  as writeAssetContent judges the path's spelling before the lock: a note, an
  *  image or a PDF, or content that would break the stored file's format. Also
@@ -546,13 +571,8 @@ const writeAssetContent = async (
       // The path was missing at the stat, so the save is exclusive even with
       // overwrite. A file that appears after the stat was never checked, and
       // the exclusive save refuses to replace it.
-      await saveNewFileExclusive(
-        {
-          filePath: fullPath,
-          content,
-          hardLinksSupported: !params.windowsBindMount,
-          existsMessage: fileExistsMessage(path),
-        },
+      await saveNewFile(
+        { fullPath, path, content, hardLinksSupported: !params.windowsBindMount },
         logger,
       )
     }

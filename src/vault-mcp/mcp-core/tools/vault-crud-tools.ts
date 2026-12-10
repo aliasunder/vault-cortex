@@ -538,15 +538,7 @@ Returns: "Wrote <path>".`,
         reqLogger,
         () => {
           return vaultFs.writeNote(
-            {
-              vaultPath,
-              path,
-              body,
-              properties,
-              newNoteProperties,
-              overwrite,
-              windowsBindMount: config.windowsBindMount,
-            },
+            { vaultPath, path, body, properties, newNoteProperties, overwrite },
             reqLogger,
           )
         },

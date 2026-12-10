@@ -76,7 +76,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; where hard links are missing, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
@@ -460,13 +460,13 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 1. **By path:** a note path is refused in any letter case, because a macOS or Windows bind mount opens `Plan.MD` as the note `Plan.md`; the image and PDF kinds are refused because text input cannot produce them.
 2. **By content, before any file access:** control characters other than tab and line breaks are refused, as `vault_write_note` does, and so is syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that is not a JSON Canvas object, a `.json` file that is not valid JSON, or a `.base` file that is not a YAML mapping.
 3. **Inside the fail-fast write lock:** the names the path's entries are stored under are judged first (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). The hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). Missing parent folders are then created, and an existing file without `overwrite` is refused, as is a folder or a broken symlink at the path. With `overwrite`, an existing file the read side's item 5 treats as binary, under the name sent or its stored name, is refused too.
-4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Where hard links are missing (see [Data Integrity](#data-integrity)), the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
+4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Under `WINDOWS_MODE` the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
 `vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in two ways:
 
-- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, to another filesystem, or on a disk without hard links).
+- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, or to another filesystem).
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
@@ -1376,14 +1376,11 @@ Docker hardening, and durability seatbelts above.
 - **Exclusive atomic creates** (`vault-filesystem.ts`, and `mover.ts` for a
   moved file): uses `link()` for POSIX no-clobber semantics — fails
   atomically with `EEXIST` if the target already exists, closing the TOCTOU
-  race on a move's destination and on a new note or file from
-  `vault_write_note` or `vault_write_file`.
-  Where hard links are missing, it reserves the target with a `'wx'`
-  create, then renames the staged temp file over that empty placeholder, so
-  only a newly created file can be seen empty, for an instant. That happens
-  under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard links,
-  and wherever `link()` reports that the disk has none (FAT without
-  `WINDOWS_MODE`).
+  race on a move's destination and on a new file from `vault_write_file`.
+  Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
+  links, it reserves the target with a `'wx'` create, then renames the
+  staged temp file over that empty placeholder, so only a newly created
+  file can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
