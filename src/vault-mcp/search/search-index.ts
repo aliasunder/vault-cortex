@@ -30,7 +30,7 @@ import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-e
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { statOrNull } from "../../utils/fs.js"
+import { readFileTextPrefix, statOrNull } from "../../utils/fs.js"
 import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -815,15 +815,11 @@ const readDeepPartFileText = async (
   logger: Logger,
 ): Promise<string | null> => {
   try {
-    const fileSearchText = await readFileSearchText({
-      absolutePath: join(params.vaultPath, params.file.relativePath),
-      fileBytes: params.file.sizeBytes,
-      searchRowReader: "text",
-      maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
+    // The read readFileSearchText's text reader makes, to the keyword limit
+    return await readFileTextPrefix({
+      path: join(params.vaultPath, params.file.relativePath),
+      maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
     })
-
-    if (fileSearchText.status === "name-only") return null
-    return fileSearchText.text
   } catch (error) {
     logger.warn("deep part pass could not read a file", {
       path: params.file.relativePath,
@@ -2951,19 +2947,19 @@ export const createSearchIndex = (
     }
   }
 
-  /** Writes a file's deep parts from its text, in one transaction. Returns false when the file
-   *  has no search row any more, so there is nothing to attach parts to. */
-  const writeDeepParts = (params: { filePath: string; indexedText: string }): boolean => {
-    return db.transaction(() => {
+  /** Writes a file's deep parts from its text, in one transaction. Throws when the file has no
+   *  search row: fillDeepParts checks the row's source version first, and every removal of a row
+   *  also removes its version. */
+  const writeDeepParts = (params: { filePath: string; indexedText: string }): void => {
+    db.transaction(() => {
       const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
 
-      if (!searchRow) return false
+      if (!searchRow) throw new Error("the file has no search row to attach deep parts to")
       replaceDeepParts({
         fileRowid: searchRow.rowid,
         filePath: params.filePath,
         indexedText: params.indexedText,
       })
-      return true
     })()
   }
 
@@ -3005,7 +3001,8 @@ export const createSearchIndex = (
       if (!searchRowIsCurrent()) continue
 
       try {
-        if (writeDeepParts({ filePath: file.relativePath, indexedText: fileText })) filledFiles++
+        writeDeepParts({ filePath: file.relativePath, indexedText: fileText })
+        filledFiles++
       } catch (error) {
         logger.warn("deep part pass could not write a file's parts", {
           path: file.relativePath,
