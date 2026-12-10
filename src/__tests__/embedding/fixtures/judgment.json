@@ -28,6 +28,12 @@
       "query": "who is Sparrow",
       "expected_any": ["People/Avery Quinn.md"],
       "max_rank": 2
+    },
+    {
+      "id": "deep-file-ticket",
+      "class": "recall",
+      "query": "OBS-4417 declination motor stall",
+      "expected_any": ["Observatory/mount-tickets.csv"]
     }
   ]
 }

@@ -13,7 +13,7 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
-import { createSearchIndex, isHtmlOrScriptTooLargeToRead } from "../search-index.js"
+import { createSearchIndex } from "../search-index.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
@@ -12659,40 +12659,6 @@ describe("canvas file content and links", () => {
       ).toEqual([{ path: "logs/server.log", kind: "file", extension: ".log", title: "server" }])
     })
 
-    it("truncates content exceeding MAX_INDEXED_CONTENT_BYTES", async () => {
-      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
-        fileToolsEnabled: true,
-      })
-      // Unique phrase at the start (within 100KB cap), filler to push past
-      // the cap, then a different unique phrase at the end (beyond 100KB).
-      // Truncation means the start phrase is searchable but the end is not.
-      const startPhrase = "alphanumeric beginning marker"
-      const filler = "x ".repeat(55_000) // ~110KB of filler
-      const endPhrase = "zyxwvut ending marker"
-      const largeContent = `${startPhrase}\n${filler}\n${endPhrase}`
-      fileIndex.upsertNonMdFile("data/big.csv", largeContent.length)
-      fileIndex.upsertFileContent(
-        {
-          filePath: "data/big.csv",
-          rawContent: largeContent,
-          fileStat: testStat(largeContent.length),
-        },
-        logger,
-      )
-      // Content before the cap IS searchable
-      const { results: foundResults } = await fileIndex.hybridSearch(
-        { query: "alphanumeric beginning marker" },
-        logger,
-      )
-      expect(foundResults.map((foundResult) => foundResult.path)).toEqual(["data/big.csv"])
-      // Content beyond the cap is NOT searchable — proves truncation
-      const { results: truncatedResults } = await fileIndex.hybridSearch(
-        { query: "zyxwvut ending marker" },
-        logger,
-      )
-      expect(truncatedResults).toEqual([])
-    })
-
     it("removeFileContent clears non-canvas file content from FTS", async () => {
       const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
         fileToolsEnabled: true,
@@ -13619,16 +13585,20 @@ describe("files indexed by name only", () => {
 })
 
 describe("text formats in a rebuild", () => {
-  it("reads only the first 100 KiB of a text file, all the text search keeps", async () => {
-    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
-    onTestFinished(() => rm(vaultDir, { recursive: true }))
+  /** A log whose opening word sits in its search row, its middle word 3 MiB in, and its closing
+   *  word past 4 MiB. */
+  const writeLargeLog = async (vaultDir: string, middleWord: string): Promise<string> => {
     const logPath = join(vaultDir, "prefixread.log")
-    // The opening word sits inside the first 100 KiB and the closing word past it
-    await writeFile(logPath, `openingtopaz\n${"x ".repeat(60_000)}\nclosingtopaz\n`)
-    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
-      fileToolsEnabled: true,
-    })
-    await fileIndex.rebuildFromVault(
+    const filler = "x ".repeat(1_572_864)
+    await writeFile(
+      logPath,
+      `openingtopaz\n${filler}\n${middleWord}\n${filler.slice(0, 1_048_576)}\nclosingtopaz\n`,
+    )
+    return logPath
+  }
+
+  const rebuildTextVault = async (fileIndex: SearchIndex, vaultDir: string) => {
+    return await fileIndex.rebuildFromVault(
       {
         vaultPath: vaultDir,
         bodyTagParser: inProcessBodyTagParser,
@@ -13637,16 +13607,249 @@ describe("text formats in a rebuild", () => {
       },
       logger,
     )
+  }
+
+  it("reads a text file's search row in the rebuild and its first 4 MiB in the deep-part pass", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    const logPath = await writeLargeLog(vaultDir, "middletopaz")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    await rebuilt.deepPartPass
 
     expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(fileIndex, "closingtopaz")).toEqual([])
-    expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledWith({
+    expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(readFileTextPrefix)).toHaveBeenNthCalledWith(1, {
       path: logPath,
       maxBytes: 102_400,
+    })
+    expect(vi.mocked(readFileTextPrefix)).toHaveBeenNthCalledWith(2, {
+      path: logPath,
+      maxBytes: 4_194_304,
     })
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath)
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath, expect.anything())
+  })
+
+  it("leaves a file's deep parts to a watcher write that replaced its search row first", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    await writeLargeLog(vaultDir, "staletopaz")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    // The watcher's write lands while the pass reads the file from disk
+    const newText = `${"x ".repeat(60_000)}\nfreshtopaz\n`
+    fileIndex.upsertFileContent(
+      { filePath: "prefixread.log", rawContent: newText, fileStat: testStat(2000, newText.length) },
+      logger,
+    )
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => {
+      infoSpy.mockRestore()
+    })
+    await rebuilt.deepPartPass
+
+    expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "staletopaz")).toEqual([])
+    // The pass reached the file and wrote none of its parts
+    expect(infoSpy).toHaveBeenCalledWith("deep part pass complete", {
+      scheduledFiles: 1,
+      filledFiles: 0,
+      durationMs: expect.any(Number),
+    })
+  })
+
+  it("does not read a file whose search row a watcher write replaced while the pass read an earlier file", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    // Each file is larger than its 100 KiB search row, so the pass schedules both
+    const filler = "x ".repeat(60_000)
+    const fileNames = ["first.log", "second.log"]
+    for (const fileName of fileNames) {
+      await writeFile(join(vaultDir, fileName), filler)
+    }
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    // The pass reads each file's first 4 MiB; the first read waits until the test releases it
+    const deepReadPaths: string[] = []
+    const firstDeepRead = Promise.withResolvers<string>()
+    const releaseFirstDeepRead = Promise.withResolvers<undefined>()
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
+      if (params.maxBytes !== 4_194_304) return actualFs.readFileTextPrefix(params)
+
+      deepReadPaths.push(params.path)
+      if (deepReadPaths.length === 1) {
+        firstDeepRead.resolve(params.path)
+        await releaseFirstDeepRead.promise
+      }
+      return actualFs.readFileTextPrefix(params)
+    })
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => {
+      releaseFirstDeepRead.resolve(undefined)
+      prefixReadSpy.mockRestore()
+      infoSpy.mockRestore()
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const firstReadPath = await firstDeepRead.promise
+    const [laterFileName = ""] = fileNames.filter(
+      (fileName) => join(vaultDir, fileName) !== firstReadPath,
+    )
+    // The watcher's write of the later file lands while the pass reads the earlier one
+    const newText = "rewritten freshtopaz\n"
+    fileIndex.upsertFileContent(
+      { filePath: laterFileName, rawContent: newText, fileStat: testStat(2000, newText.length) },
+      logger,
+    )
+    releaseFirstDeepRead.resolve(undefined)
+    await rebuilt.deepPartPass
+
+    expect(deepReadPaths).toEqual([firstReadPath])
+    expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual([laterFileName])
+    expect(infoSpy).toHaveBeenCalledWith("deep part pass complete", {
+      scheduledFiles: 2,
+      filledFiles: 1,
+      durationMs: expect.any(Number),
+    })
+  })
+
+  it("keeps a file's search row and logs a warning when the deep-part pass cannot read it", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    await writeLargeLog(vaultDir, "middletopaz")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation((params) => {
+      if (params.maxBytes === 4_194_304) return Promise.reject(new Error("controlled read failure"))
+      return actualFs.readFileTextPrefix(params)
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      prefixReadSpy.mockRestore()
+      warnSpy.mockRestore()
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    await rebuilt.deepPartPass
+
+    expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("deep part pass could not read a file", {
+      path: "prefixread.log",
+      error: "[Error]: controlled read failure",
+    })
+  })
+
+  it("keeps a file's search row and logs a warning when the deep-part pass cannot write its parts", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    await writeLargeLog(vaultDir, "middletopaz")
+    const partInsert = installStatementPoison("INSERT INTO file_content_deep_fts")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => {
+      warnSpy.mockRestore()
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    partInsert.arm()
+    await rebuilt.deepPartPass
+
+    expect(await hybridSearchPaths(fileIndex, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      "deep part pass could not write a file's parts",
+      {
+        path: "prefixread.log",
+        error: `[Error]: ${partInsert.message}`,
+      },
+    )
+  })
+
+  it("writes a file's deep parts only after a running tool call returns", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    await writeLargeLog(vaultDir, "middletopaz")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    const deepPartRead = Promise.withResolvers<undefined>()
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
+      const textPrefix = await actualFs.readFileTextPrefix(params)
+
+      if (params.maxBytes === 4_194_304) deepPartRead.resolve(undefined)
+      return textPrefix
+    })
+    onTestFinished(() => {
+      prefixReadSpy.mockRestore()
+    })
+    const call = Promise.withResolvers<undefined>()
+    const trackedCall = fileIndex.trackForegroundWork(() => call.promise)
+    onTestFinished(async () => {
+      call.resolve(undefined)
+      await trackedCall
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    await deepPartRead.promise
+    await letQueuedWorkRun()
+
+    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual([])
+
+    call.resolve(undefined)
+    await trackedCall
+    await rebuilt.deepPartPass
+
+    expect(await hybridSearchPaths(fileIndex, "middletopaz")).toEqual(["prefixread.log"])
+  })
+
+  it("drops the deep parts of a file deleted from the vault when the index is rebuilt", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    const indexDir = await mkdtemp(join(tmpdir(), "text-formats-index-"))
+    onTestFinished(() => rm(indexDir, { recursive: true, force: true }))
+    const logPath = await writeLargeLog(vaultDir, "middletopaz")
+    const dbPath = join(indexDir, "index.db")
+    const fileIndex = createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
+    const inspect = new Database(dbPath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const deepPartPaths = (): string[] => {
+      return inspect
+        .prepare<[], { path: string }>("SELECT DISTINCT path FROM file_content_deep_fts")
+        .all()
+        .map((deepPart) => deepPart.path)
+    }
+    const firstRebuild = await rebuildTextVault(fileIndex, vaultDir)
+    await firstRebuild.deepPartPass
+    expect(deepPartPaths()).toEqual(["prefixread.log"])
+
+    await rm(logPath)
+    const secondRebuild = await rebuildTextVault(fileIndex, vaultDir)
+    await secondRebuild.deepPartPass
+
+    expect(deepPartPaths()).toEqual([])
   })
 })
 
@@ -13674,45 +13877,6 @@ describe("getSearchRowReader", () => {
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
 
     expect(search.getSearchRowReader(filePath)).toBe(expected)
-  })
-})
-
-describe("isHtmlOrScriptTooLargeToRead", () => {
-  const limitBytes = 16 * 1024 * 1024
-
-  it.each([
-    {
-      label: "reads a script of exactly 16 MiB",
-      filePath: "big.py",
-      fileBytes: limitBytes,
-      expected: false,
-    },
-    {
-      label: "skips a script one byte over 16 MiB",
-      filePath: "big.py",
-      fileBytes: limitBytes + 1,
-      expected: true,
-    },
-    {
-      label: "reads a page of exactly 16 MiB",
-      filePath: "big.html",
-      fileBytes: limitBytes,
-      expected: false,
-    },
-    {
-      label: "skips a page one byte over 16 MiB",
-      filePath: "big.html",
-      fileBytes: limitBytes + 1,
-      expected: true,
-    },
-    {
-      label: "never skips a text file, which is read by its first bytes",
-      filePath: "big.log",
-      fileBytes: limitBytes + 1,
-      expected: false,
-    },
-  ])("$label", ({ filePath, fileBytes, expected }) => {
-    expect(isHtmlOrScriptTooLargeToRead({ filePath, fileBytes })).toBe(expected)
   })
 })
 
@@ -15595,9 +15759,9 @@ describe("body tags", () => {
 
     expect(closedParser.parse).toHaveBeenCalledTimes(1)
     expect(pathsTaggedIn(rebuildIndex, "a")).toEqual([])
-    // The rebuild's own line, the stop line and the PDF pass's summary, so no body-tag
-    // "complete" line.
-    expect(rebuildLogger.info).toHaveBeenCalledTimes(3)
+    // The rebuild's own line, the stop line and the PDF and deep-part passes' summaries, so no
+    // body-tag "complete" line.
+    expect(rebuildLogger.info).toHaveBeenCalledTimes(4)
     expect(rebuildLogger.info).toHaveBeenCalledWith("rebuilt index", {
       count: 2,
       totalBytes: 14,
@@ -16049,5 +16213,217 @@ describe("stored vectors when the embedding settings change", () => {
       "About Me/Me.md",
       "shopping.txt",
     ])
+  })
+})
+
+describe("deep parts: a file's text past its search row", () => {
+  /** ASCII filler of exactly the given number of bytes, with no word a test searches for. */
+  const filler = (bytes: number): string => "x ".repeat(bytes / 2)
+
+  const createFileIndex = (): SearchIndex => {
+    return createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+  }
+
+  const upsertTextFile = (fileIndex: SearchIndex, filePath: string, text: string): void => {
+    fileIndex.upsertNonMdFile(filePath, text.length)
+    fileIndex.upsertFileContent(
+      { filePath, rawContent: text, fileStat: testStat(1000, text.length) },
+      logger,
+    )
+  }
+
+  it("finds a phrase past the search row as well as one inside it", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(
+      fileIndex,
+      "data/big.csv",
+      `alphanumeric beginning marker\n${filler(110_000)}\nzyxwvut ending marker\n`,
+    )
+
+    expect(await hybridSearchPaths(fileIndex, "alphanumeric beginning marker")).toEqual([
+      "data/big.csv",
+    ])
+    expect(await hybridSearchPaths(fileIndex, "zyxwvut ending marker")).toEqual(["data/big.csv"])
+  })
+
+  it("finds an HTML page's visible text past its search row", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(
+      fileIndex,
+      "page.html",
+      `<html><body><p>${filler(150_000)}</p><p>htmldeepword</p></body></html>`,
+    )
+
+    expect(await hybridSearchPaths(fileIndex, "htmldeepword")).toEqual(["page.html"])
+  })
+
+  it("keeps the search row, the text embeddings come from, to the file's first 100 KiB", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "deep-parts-"))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const dbPath = join(dir, "index.db")
+    const fileIndex = createSearchIndex(dbPath, undefined, undefined, { fileToolsEnabled: true })
+    const text = `first line\n${filler(300_000)}\n`
+    upsertTextFile(fileIndex, "data/big.csv", text)
+
+    const inspect = new Database(dbPath)
+    onTestFinished(() => {
+      inspect.close()
+    })
+    const searchRow = inspect
+      .prepare<[string], { content: string }>("SELECT content FROM file_content WHERE path = ?")
+      .get("data/big.csv")
+
+    expect(searchRow?.content).toBe(text.slice(0, 102_400))
+  })
+
+  it("searches deep parts only when no file's search row matches the query", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "row.csv", `sharedtoken\n${filler(90_000)}\n`)
+    upsertTextFile(fileIndex, "deep.csv", `${filler(110_000)}\nsharedtoken\ndeeponlytoken\n`)
+    expect(await hybridSearchPaths(fileIndex, "deeponlytoken")).toEqual(["deep.csv"])
+
+    expect(await hybridSearchPaths(fileIndex, "sharedtoken")).toEqual(["row.csv"])
+  })
+
+  it("returns a file once, with its search row's snippet, when its search row and a deep part both match", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(
+      fileIndex,
+      "dual.csv",
+      `dualword opening line\n${filler(150_000)}\ndualword deep line\n`,
+    )
+
+    const { results } = await fileIndex.hybridSearch({ query: "dualword" }, logger)
+
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "dual.csv", snippet: `dualword opening line\n${"x ".repeat(26)}x...` },
+    ])
+  })
+
+  it("counts files, not deep parts, toward the search's candidate window", async () => {
+    const fileIndex = createFileIndex()
+    // Each of multi.csv's seven parts holds the word 50 times, so all seven outrank single.csv's
+    // one part, and a limit of 2 keeps six candidates per search leg
+    const densePart = `${"multiword ".repeat(50)}\n${filler(80_000)}\n`
+    upsertTextFile(fileIndex, "multi.csv", `${filler(102_400)}\n${densePart.repeat(7)}`)
+    upsertTextFile(fileIndex, "single.csv", `${filler(150_000)}\nmultiword\n${filler(50_000)}`)
+
+    const { results } = await fileIndex.hybridSearch({ query: "multiword", limit: 2 }, logger)
+
+    expect(results.map((result) => result.path)).toEqual(["multi.csv", "single.csv"])
+  })
+
+  it("returns the snippet of a file's best-ranked deep part, not its first matching part", async () => {
+    const fileIndex = createFileIndex()
+    // The first deep part mentions the word once; a later part holds it 50 times
+    upsertTextFile(
+      fileIndex,
+      "best.csv",
+      `${filler(102_400)}\nbestword lone mention\n${filler(150_000)}\n${"bestword ".repeat(50)}\n`,
+    )
+
+    const { results } = await fileIndex.hybridSearch({ query: "bestword" }, logger)
+
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      {
+        path: "best.csv",
+        snippet: `...${Array.from({ length: 30 }, () => "bestword").join(" ")}...`,
+      },
+    ])
+  })
+
+  it("finds a deep match only when the query's words fall within 30 words of each other", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(
+      fileIndex,
+      "near.csv",
+      `${filler(150_000)}\nalphaword ${"word ".repeat(30)}betaword\ngammaword ${"word ".repeat(31)}deltaword\n`,
+    )
+
+    expect(await hybridSearchPaths(fileIndex, "alphaword betaword")).toEqual(["near.csv"])
+    expect(await hybridSearchPaths(fileIndex, "gammaword deltaword")).toEqual([])
+  })
+
+  it("finds a phrase whose words are adjacent only in a deep part", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "phrase.csv", `red zero blue\n${filler(150_000)}\nred blue\n`)
+
+    expect(await hybridSearchPaths(fileIndex, '"red blue"')).toEqual(["phrase.csv"])
+  })
+
+  it("applies the folder filter to deep matches", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "a/one.csv", `${filler(150_000)}\nfolderword\n`)
+    upsertTextFile(fileIndex, "b/two.csv", `${filler(150_000)}\nfolderword\n`)
+
+    const { results } = await fileIndex.hybridSearch(
+      { query: "folderword", filters: { folder: "a" } },
+      logger,
+    )
+
+    expect(results.map((result) => result.path)).toEqual(["a/one.csv"])
+  })
+
+  it("removes a file's deep parts with the file and keeps its neighbour's", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "one.csv", `${filler(150_000)}\noneword\n`)
+    upsertTextFile(fileIndex, "two.csv", `${filler(150_000)}\ntwoword\n`)
+    expect(await hybridSearchPaths(fileIndex, "oneword")).toEqual(["one.csv"])
+
+    fileIndex.removeFileContent({ filePath: "one.csv" }, logger)
+
+    expect(await hybridSearchPaths(fileIndex, "oneword")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "twoword")).toEqual(["two.csv"])
+  })
+
+  it("drops the deep parts a file no longer has when it shrinks", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "shrink.csv", `${filler(700_000)}\nshrinkword\n${filler(200_000)}`)
+    expect(await hybridSearchPaths(fileIndex, "shrinkword")).toEqual(["shrink.csv"])
+
+    upsertTextFile(fileIndex, "shrink.csv", `${filler(150_000)}\nnewword\n`)
+
+    expect(await hybridSearchPaths(fileIndex, "shrinkword")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "newword")).toEqual(["shrink.csv"])
+  })
+
+  it("drops every deep part when a file shrinks to fit in its search row", async () => {
+    const fileIndex = createFileIndex()
+    upsertTextFile(fileIndex, "shrink.csv", `${filler(150_000)}\nshrinkword\n`)
+    expect(await hybridSearchPaths(fileIndex, "shrinkword")).toEqual(["shrink.csv"])
+
+    upsertTextFile(fileIndex, "shrink.csv", "newword\n")
+
+    expect(await hybridSearchPaths(fileIndex, "shrinkword")).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "newword")).toEqual(["shrink.csv"])
+  })
+
+  it("snips only the deep part it returns, so a file's search costs about the same at 2 parts and at 40", async () => {
+    /** Median main-thread CPU milliseconds of five searches after one warm-up. */
+    const medianSearchCpuMs = async (fileIndex: SearchIndex): Promise<number> => {
+      const cpuSamples: number[] = []
+      await fileIndex.hybridSearch({ query: "flatword" }, logger)
+      for (let round = 0; round < 5; round += 1) {
+        const start = process.threadCpuUsage()
+        await fileIndex.hybridSearch({ query: "flatword" }, logger)
+        const { user, system } = process.threadCpuUsage(start)
+        cpuSamples.push((user + system) / 1000)
+      }
+      return cpuSamples.toSorted((first, second) => first - second)[2] ?? Number.NaN
+    }
+    // A part full of the searched word makes snippet() on it cost several milliseconds
+    const matchingPart = `${"flatword ".repeat(2_000)}\n${filler(82_000)}\n`
+    const buildIndexWithParts = (partCount: number): SearchIndex => {
+      const fileIndex = createFileIndex()
+      upsertTextFile(fileIndex, "flat.csv", `${filler(102_400)}\n${matchingPart.repeat(partCount)}`)
+      return fileIndex
+    }
+
+    const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2))
+    const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40))
+
+    // Snipping every matched part costs about 20 times more at 40 parts than at 2; the bound
+    // leaves room for a loaded machine
+    expect(fortyPartMs).toBeLessThanOrEqual(Math.max(TIMING_FLOOR_MS, twoPartMs) * 8)
   })
 })

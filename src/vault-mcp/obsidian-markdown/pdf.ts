@@ -6,9 +6,12 @@ import { createPdfDocumentProxy } from "./pdf-engine.js"
 // Page cap for index extraction. It binds only when this many pages stay under the byte cap
 // (sparse or image-heavy pages), so index time stays bounded for any page count.
 export const MAX_INDEXED_PDF_PAGES = 500
-// Byte cap for index extraction, measured on the markdown text. It equals the search index's cap
-// on a file's text (MAX_INDEXED_CONTENT_BYTES in search-index.ts), because reading past what the
-// index keeps is wasted work; a test pins the two together.
+// Byte cap for index extraction, measured on the markdown text. A test pins it to a file's search
+// row (MAX_SEARCH_ROW_TEXT_BYTES in search-row-text.ts):
+// - at that size a PDF has no deep parts;
+// - extractPdfIndexText renders every page read again after each page, so a cap near the 4 MiB
+//   other text files keep would run text-heavy PDFs into the extraction deadline, and a PDF that
+//   misses the deadline is found by its name only.
 export const MAX_INDEXED_PDF_BYTES = 102_400
 
 /** pdfjs refuses a Node Buffer, so it gets a plain view over the same bytes; the byte range
@@ -29,6 +32,8 @@ const structuredPageItems = (content: PageTextContent): StructuredTextItem[] => 
     // vertical unit vector, and (e, f) is the text's origin.
     const [, , verticalBasisX, verticalBasisY, xCoordinate, yCoordinate] = textItem.transform
     const direction = textItem.dir
+    // pdfjs types dir as a string but sets only these three values (createBidiText), so this
+    // check narrows the type and never fails on pdfjs output
     const isKnownDirection = direction === "ltr" || direction === "rtl" || direction === "ttb"
 
     if (!isKnownDirection) throw new Error("PDF text has an invalid direction")
@@ -547,9 +552,9 @@ const webLinkUrls = (
 
 /** Reads pages in order until the markdown rendition reaches MAX_INDEXED_PDF_BYTES or the page
  *  count reaches MAX_INDEXED_PDF_PAGES. The returned text can run past the byte cap by the last
- *  page read; the caller cuts it. Every page read so far is rendered again after each page, so
- *  the work grows with the square of the pages read; the byte cap stops a text-heavy PDF after a
- *  few pages, and the page cap bounds a sparse one. */
+ *  page read; the extraction child (pdf-extraction-child.ts) cuts it to the cap. Every page read
+ *  so far is rendered again after each page, so the work grows with the square of the pages read;
+ *  the byte cap stops a text-heavy PDF after a few pages, and the page cap bounds a sparse one. */
 export const extractPdfIndexText = async (pdfData: Uint8Array): Promise<PdfTextResult> => {
   const proxy = await createPdfDocumentProxy(pdfData)
   try {
