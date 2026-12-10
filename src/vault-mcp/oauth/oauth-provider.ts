@@ -505,7 +505,10 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
 export type OAuthProvider = {
   provider: OAuthServerProvider
   getPendingRequest: (requestId: string, logger: Logger) => PendingAuthRequest | undefined
-  approveRequest: (requestId: string, logger: Logger, approval: ConsentApproval) => string
+  approveRequest: (
+    params: { requestId: string; approval: ConsentApproval },
+    logger: Logger,
+  ) => string
   deletePendingRequest: (requestId: string) => void
   /** The name of the member who approved the client's consent, or
    *  undefined for MCP_AUTH_TOKEN and the static bearer. */
@@ -1267,9 +1270,8 @@ export const createOAuthProvider = ({
    *  the client row, so only a consent the client itself redeems (it holds the
    *  redirect target and the PKCE verifier) changes the name its sessions carry. */
   const approveRequest = (
-    requestId: string,
+    { requestId, approval }: { requestId: string; approval: ConsentApproval },
     reqLogger: Logger,
-    approval: ConsentApproval,
   ): string => {
     const pending = getPendingRequest(requestId, reqLogger)
 

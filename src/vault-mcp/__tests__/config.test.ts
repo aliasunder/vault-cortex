@@ -1015,46 +1015,48 @@ describe("parseMemberSecrets", () => {
   const OWNER_TOKEN = "owner".repeat(8)
   const ALICE_SECRET = "alice".repeat(8)
   const BOB_SECRET = "bob".repeat(12)
+  const parseWithOwnerToken = (memberSecretsSetting: string | undefined) => {
+    return parseMemberSecrets({ memberSecretsSetting, authToken: OWNER_TOKEN })
+  }
 
   it.each([
-    { label: "unset", raw: "" },
-    { label: "blank", raw: "  " },
-    { label: "only commas", raw: " , ," },
-  ])("is an empty list when $label", ({ raw }) => {
-    expect(parseMemberSecrets(raw, OWNER_TOKEN)).toEqual([])
+    { label: "unset", memberSecretsSetting: undefined },
+    { label: "empty, as compose passes an unset setting", memberSecretsSetting: "" },
+    { label: "blank", memberSecretsSetting: "  " },
+    { label: "only commas", memberSecretsSetting: " , ," },
+  ])("is an empty list when $label", ({ memberSecretsSetting }) => {
+    expect(parseWithOwnerToken(memberSecretsSetting)).toEqual([])
   })
 
   it("reads each name:secret entry, trimming entries and both halves", () => {
-    expect(parseMemberSecrets(` alice : ${ALICE_SECRET} ,bob:${BOB_SECRET},`, OWNER_TOKEN)).toEqual(
-      [
-        { name: "alice", secret: ALICE_SECRET },
-        { name: "bob", secret: BOB_SECRET },
-      ],
-    )
+    expect(parseWithOwnerToken(` alice : ${ALICE_SECRET} ,bob:${BOB_SECRET},`)).toEqual([
+      { name: "alice", secret: ALICE_SECRET },
+      { name: "bob", secret: BOB_SECRET },
+    ])
   })
 
   it("splits an entry at its first colon, so a secret keeps its colons", () => {
     const secretWithColons = `${ALICE_SECRET}:part:two`
 
-    expect(parseMemberSecrets(`alice:${secretWithColons}`, OWNER_TOKEN)).toEqual([
+    expect(parseWithOwnerToken(`alice:${secretWithColons}`)).toEqual([
       { name: "alice", secret: secretWithColons },
     ])
   })
 
   it("refuses an entry with no colon, naming its position and not its text", () => {
-    expect(() => parseMemberSecrets(`alice:${ALICE_SECRET},${BOB_SECRET}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},${BOB_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 2 must be in the form name:secret'),
     )
   })
 
   it("refuses an empty name", () => {
-    expect(() => parseMemberSecrets(` :${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(` :${ALICE_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 1 has an empty name'),
     )
   })
 
   it("refuses an empty secret", () => {
-    expect(() => parseMemberSecrets("alice: ", OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken("alice: ")).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 1 has an empty secret'),
     )
   })
@@ -1066,13 +1068,13 @@ describe("parseMemberSecrets", () => {
     { label: "a line separator", name: "al\u2028ice" },
     { label: "a paragraph separator", name: "al\u2029ice" },
   ])("refuses a name holding $label", ({ name }) => {
-    expect(() => parseMemberSecrets(`${name}:${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(`${name}:${ALICE_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 1 has an invisible character in its name'),
     )
   })
 
   it("refuses whitespace inside a secret, which the consent page would strip", () => {
-    expect(() => parseMemberSecrets(`alice:alice alice ${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(`alice:alice alice ${ALICE_SECRET}`)).toThrow(
       new Error(
         'env-var: "MEMBER_SECRETS" entry 1 has whitespace in its secret, which the consent page removes from a typed token',
       ),
@@ -1080,15 +1082,13 @@ describe("parseMemberSecrets", () => {
   })
 
   it("refuses a secret shorter than 32 characters", () => {
-    expect(() => parseMemberSecrets(`alice:${"a".repeat(31)}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(`alice:${"a".repeat(31)}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 1 has a secret shorter than 32 characters'),
     )
   })
 
   it("refuses an entry written secret first without quoting the secret", () => {
-    expect(() =>
-      parseMemberSecrets(`bob:${BOB_SECRET},${ALICE_SECRET}:alice`, OWNER_TOKEN),
-    ).toThrow(
+    expect(() => parseWithOwnerToken(`bob:${BOB_SECRET},${ALICE_SECRET}:alice`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry 2 has a secret shorter than 32 characters'),
     )
   })
@@ -1096,25 +1096,30 @@ describe("parseMemberSecrets", () => {
   it("accepts a secret of exactly 32 characters", () => {
     const secret = "a".repeat(32)
 
-    expect(parseMemberSecrets(`alice:${secret}`, OWNER_TOKEN)).toEqual([{ name: "alice", secret }])
+    expect(parseWithOwnerToken(`alice:${secret}`)).toEqual([{ name: "alice", secret }])
   })
 
   it("refuses a name listed twice", () => {
-    expect(() =>
-      parseMemberSecrets(`alice:${ALICE_SECRET},alice:${BOB_SECRET}`, OWNER_TOKEN),
-    ).toThrow(new Error('env-var: "MEMBER_SECRETS" lists the name "alice" twice'))
+    expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},alice:${BOB_SECRET}`)).toThrow(
+      new Error('env-var: "MEMBER_SECRETS" lists the name "alice" twice'),
+    )
   })
 
   it("refuses a secret equal to MCP_AUTH_TOKEN with its whitespace removed, as the consent page types it", () => {
     const ownerTokenWithSpace = `${OWNER_TOKEN.slice(0, 20)} ${OWNER_TOKEN.slice(20)}`
 
-    expect(() => parseMemberSecrets(`alice:${OWNER_TOKEN}`, ownerTokenWithSpace)).toThrow(
+    expect(() => {
+      parseMemberSecrets({
+        memberSecretsSetting: `alice:${OWNER_TOKEN}`,
+        authToken: ownerTokenWithSpace,
+      })
+    }).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
     )
   })
 
   it("refuses a secret equal to MCP_AUTH_TOKEN", () => {
-    expect(() => parseMemberSecrets(`alice:${OWNER_TOKEN}`, OWNER_TOKEN)).toThrow(
+    expect(() => parseWithOwnerToken(`alice:${OWNER_TOKEN}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
     )
   })
@@ -1122,24 +1127,32 @@ describe("parseMemberSecrets", () => {
   it("refuses entries while MCP_AUTH_TOKEN is shorter than 32 characters", () => {
     const shortOwnerToken = "o".repeat(31)
 
-    expect(() => parseMemberSecrets(`alice:${ALICE_SECRET}`, shortOwnerToken)).toThrow(
+    expect(() => {
+      parseMemberSecrets({
+        memberSecretsSetting: `alice:${ALICE_SECRET}`,
+        authToken: shortOwnerToken,
+      })
+    }).toThrow(
       new Error('env-var: "MEMBER_SECRETS" needs an MCP_AUTH_TOKEN of at least 32 characters'),
     )
   })
 
   it("accepts a 32-character MCP_AUTH_TOKEN with entries", () => {
-    expect(parseMemberSecrets(`alice:${ALICE_SECRET}`, "o".repeat(32))).toEqual([
-      { name: "alice", secret: ALICE_SECRET },
-    ])
+    expect(
+      parseMemberSecrets({
+        memberSecretsSetting: `alice:${ALICE_SECRET}`,
+        authToken: "o".repeat(32),
+      }),
+    ).toEqual([{ name: "alice", secret: ALICE_SECRET }])
   })
 
   it("leaves a short MCP_AUTH_TOKEN alone when no entry is listed", () => {
-    expect(parseMemberSecrets(" , ", "short")).toEqual([])
+    expect(parseMemberSecrets({ memberSecretsSetting: " , ", authToken: "short" })).toEqual([])
   })
 
   it("refuses two entries sharing a secret", () => {
-    expect(() =>
-      parseMemberSecrets(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`, OWNER_TOKEN),
-    ).toThrow(new Error('env-var: "MEMBER_SECRETS" entries "alice" and "bob" have the same secret'))
+    expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`)).toThrow(
+      new Error('env-var: "MEMBER_SECRETS" entries "alice" and "bob" have the same secret'),
+    )
   })
 })

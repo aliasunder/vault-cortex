@@ -28,14 +28,14 @@ type OAuthRoutesOptions = {
 // cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
-/** The consent log fields that name who approved: the member's name for a
- *  member secret, none for MCP_AUTH_TOKEN. */
-const approvalLogFields = (approval: ConsentApproval): { approvedBy?: string } => {
+/** The name of the member whose secret approved the consent, or undefined for
+ *  MCP_AUTH_TOKEN. A log line drops an undefined field. */
+const approvingMemberName = (approval: ConsentApproval): string | undefined => {
   switch (approval.kind) {
     case "authToken":
-      return {}
+      return undefined
     case "member":
-      return { approvedBy: approval.memberSecret.name }
+      return approval.memberSecret.name
   }
 }
 
@@ -249,11 +249,9 @@ export const createOAuthRoutes = ({
         return
       }
 
-      // Every documented way to make MCP_AUTH_TOKEN gives one without
-      // whitespace, and the server refuses to start with a member secret that
-      // holds any, so removing all whitespace keeps the consent flow forgiving.
-      // parseBearer() trims only the ends of a bearer header, which carries
-      // no line wrap.
+      // Removing all whitespace lets a token copied from a wrapped terminal
+      // line match, and never makes a wrong one match: no documented
+      // MCP_AUTH_TOKEN and no accepted member secret contains whitespace.
       const submittedToken = removeTypedTokenWhitespace(token)
       const approval = findConsentApproval(submittedToken)
 
@@ -271,8 +269,8 @@ export const createOAuthRoutes = ({
         return
       }
 
-      const approvalLogger = consentLogger.child(approvalLogFields(approval))
-      const code = approveRequest(requestId, approvalLogger, approval)
+      const approvalLogger = consentLogger.child({ approvedBy: approvingMemberName(approval) })
+      const code = approveRequest({ requestId, approval }, approvalLogger)
       approvalLogger.info("oauth_consent_completed")
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
       redirectUrl.searchParams.set("code", code)

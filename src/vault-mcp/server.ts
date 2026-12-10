@@ -23,7 +23,6 @@ import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
   parseMemberSecrets,
-  type MemberSecret,
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
@@ -122,15 +121,6 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 /** Matches `*`, `?`, or `[`, which the `:remote` init scripts' `find -path` reads as wildcards. */
 const GLOB_CHARS = /[*?[]/
 
-/** The `config loaded` fields for the settings that let several people share
- *  the server. The count stands in for the list, whose entries hold secrets. */
-const sharingSettingsLogFields = (
-  memberSecrets: ReadonlyArray<MemberSecret>,
-  authorProperty: string | undefined,
-): { memberSecretCount: number; authorProperty: string } => {
-  return { memberSecretCount: memberSecrets.length, authorProperty: authorProperty ?? "none" }
-}
-
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
@@ -141,10 +131,10 @@ export const startServer = async (): Promise<void> => {
   // Read here, not in loadConfig, because each secret is checked against
   // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
   // receives.
-  const memberSecrets = parseMemberSecrets(
-    env.get("MEMBER_SECRETS").default("").asString(),
+  const memberSecrets = parseMemberSecrets({
+    memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
     authToken,
-  )
+  })
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {
@@ -202,7 +192,9 @@ export const startServer = async (): Promise<void> => {
     trustForwardedHops: config.trustForwardedHops,
     trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
-    ...sharingSettingsLogFields(memberSecrets, config.authorProperty),
+    // The count stands in for the list, whose entries hold secrets.
+    memberSecretCount: memberSecrets.length,
+    authorProperty: config.authorProperty,
   })
 
   const { embedder, reranker } = await createSearchModels(

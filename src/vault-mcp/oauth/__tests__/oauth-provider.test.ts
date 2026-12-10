@@ -152,7 +152,7 @@ const issueTokens = async (
   client: OAuthClientInformationFull,
 ): Promise<OAuthTokens> => {
   const requestId = await startAuthFlow(oauth, client)
-  const code = oauth.approveRequest(requestId, logger, OWNER_APPROVAL)
+  const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, logger)
   return exchangeAuthorizationCode(oauth, client, code)
 }
 
@@ -887,9 +887,8 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
     const code = oauth.approveRequest(
-      requestId,
+      { requestId, approval: OWNER_APPROVAL },
       testLogger.child({ clientId: client.client_id }),
-      OWNER_APPROVAL,
     )
     logs.length = 0
 
@@ -930,7 +929,7 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     logs.length = 0
 
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
@@ -954,7 +953,7 @@ describe("OAuth audit logging", () => {
   it("saves no token for a client whose registration was deleted before the exchange", async () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
     logs.length = 0
 
@@ -1103,7 +1102,7 @@ describe("OAuth audit logging", () => {
       clientId: client.client_id,
     })
 
-    oauth.approveRequest(requestId, consentLogger, OWNER_APPROVAL)
+    oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, consentLogger)
 
     const event = logs.find((log) => log.message === "oauth_consent_approved")
 
@@ -1123,9 +1122,9 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth } = await setupAuditTest()
     const reqLogger = testLogger.child({ requestId: "nonexistent" })
 
-    expect(() => oauth.approveRequest("nonexistent", reqLogger, OWNER_APPROVAL)).toThrow(
-      new Error("No pending request"),
-    )
+    expect(() => {
+      oauth.approveRequest({ requestId: "nonexistent", approval: OWNER_APPROVAL }, reqLogger)
+    }).toThrow(new Error("No pending request"))
 
     const event = logs.find((log) => log.message === "oauth_consent_approve_failed")
 
@@ -1179,7 +1178,7 @@ describe("OAuth authorization code client binding", () => {
     const { testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
       new InvalidGrantError("Authorization code expired or invalid"),
     )
@@ -1340,7 +1339,7 @@ describe("OAuth pending consent request expiry", () => {
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([{ level: "info", message: "oauth_request_expired", data: {} }])
     // Expiry deletes the request, so a later approval finds nothing.
-    expect(() => oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)).toThrow(
+    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
       new Error("No pending request"),
     )
   })
@@ -1352,7 +1351,7 @@ describe("OAuth pending consent request expiry", () => {
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
 
-    expect(() => oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)).toThrow(
+    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
       new Error("No pending request"),
     )
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
@@ -1938,7 +1937,7 @@ describe("OAuth resource parameter (RFC 8707)", () => {
   it("rejects a code exchange for another server and leaves the code redeemable", async () => {
     const { oauth, testLogger, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
 
     await expect(
       oauth.provider.exchangeAuthorizationCode(
@@ -2020,7 +2019,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -2041,7 +2040,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2055,7 +2054,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2068,7 +2067,7 @@ describe("OAuth vault scope", () => {
     const started = logs.find((log) => log.message === "oauth_authorize_started")
     expect(started?.data.scopes).toBe("vault")
 
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -2095,7 +2094,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -3094,24 +3093,26 @@ describe("OAuth member secrets", () => {
     })
   }
 
+  type SignInParams = {
+    oauth: OAuthProvider
+    client: OAuthClientInformationFull
+    approval: ConsentApproval
+  }
+
   /** Runs consent with the given approval, then the code exchange. */
-  const signInForTokens = async (
-    oauth: OAuthProvider,
-    client: OAuthClientInformationFull,
-    approval: ConsentApproval,
-  ): Promise<OAuthTokens> => {
+  const signInForTokens = async ({
+    oauth,
+    client,
+    approval,
+  }: SignInParams): Promise<OAuthTokens> => {
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, logger, approval)
+    const code = oauth.approveRequest({ requestId, approval }, logger)
     return exchangeAuthorizationCode(oauth, client, code)
   }
 
   /** Signs in as signInForTokens does and returns the refresh token. */
-  const signIn = async (
-    oauth: OAuthProvider,
-    client: OAuthClientInformationFull,
-    approval: ConsentApproval,
-  ): Promise<string> => {
-    const tokens = await signInForTokens(oauth, client, approval)
+  const signIn = async (params: SignInParams): Promise<string> => {
+    const tokens = await signInForTokens(params)
 
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     return tokens.refresh_token
@@ -3167,7 +3168,7 @@ describe("OAuth member secrets", () => {
     const db = openDb(dbPath)
     const client = seedClient(db)
 
-    await signIn(oauth, client, aliceMemberApproval)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
 
     expect(storedApprovals(db)).toEqual([
       {
@@ -3183,7 +3184,7 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, aliceMemberApproval)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
@@ -3192,7 +3193,7 @@ describe("OAuth member secrets", () => {
       },
     ])
 
-    await signIn(oauth, client, OWNER_APPROVAL)
+    await signIn({ oauth, client, approval: OWNER_APPROVAL })
 
     expect(storedApprovals(db)).toEqual([
       { client_id: "test-client", approved_by: null, approved_key: null },
@@ -3209,7 +3210,7 @@ describe("OAuth member secrets", () => {
       BEGIN SELECT RAISE(ABORT, 'approval blocked'); END;
     `)
 
-    await expect(signIn(oauth, client, aliceMemberApproval)).rejects.toThrow(
+    await expect(signIn({ oauth, client, approval: aliceMemberApproval })).rejects.toThrow(
       new Database.SqliteError("approval blocked", "SQLITE_CONSTRAINT_TRIGGER"),
     )
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -3220,12 +3221,12 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, aliceMemberApproval)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
 
     // Bob approves a consent for Alice's client, but the code goes to her
     // client's callback, which never redeems it.
     const requestId = await startAuthFlow(oauth, client)
-    oauth.approveRequest(requestId, logger, bobMemberApproval)
+    oauth.approveRequest({ requestId, approval: bobMemberApproval }, logger)
 
     expect(storedApprovals(db)).toEqual([
       {
@@ -3246,10 +3247,10 @@ describe("OAuth member secrets", () => {
     })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
     const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const bobTokens = await signInForTokens(oauth, client, bobMemberApproval)
+    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
 
     if (!bobTokens.refresh_token) throw new Error("no refresh token issued")
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(bobTokens.refresh_token)])
@@ -3282,7 +3283,7 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, aliceMemberApproval)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
     const originalNow = Settings.now
     onTestFinished(() => {
       Settings.now = originalNow
@@ -3296,7 +3297,7 @@ describe("OAuth member secrets", () => {
       return steppedMillis
     }
 
-    const bobTokens = await signInForTokens(oauth, client, bobMemberApproval)
+    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
 
     expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
       token: bobTokens.access_token,
@@ -3311,7 +3312,7 @@ describe("OAuth member secrets", () => {
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(firstBoot, client, aliceMemberApproval)
+    await signIn({ oauth: firstBoot, client, approval: aliceMemberApproval })
     bootProvider({ dbPath, memberSecrets: [] })
     const logs: LogCall[] = []
     const thirdBoot = bootProvider({
@@ -3320,7 +3321,7 @@ describe("OAuth member secrets", () => {
       logger: recordingLogger(logs),
     })
 
-    const refreshToken = await signIn(thirdBoot, client, aliceMemberApproval)
+    const refreshToken = await signIn({ oauth: thirdBoot, client, approval: aliceMemberApproval })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
     expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
@@ -3331,10 +3332,10 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, OWNER_APPROVAL)
+    await signIn({ oauth, client, approval: OWNER_APPROVAL })
     const ownerAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(aliceRefreshToken)])
     await expect(verifyAccessToken(oauth, ownerAccessToken)).rejects.toStrictEqual(
@@ -3347,10 +3348,10 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
     const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const ownerRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+    const ownerRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
     await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
@@ -3367,9 +3368,9 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const firstRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+    const firstRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
 
-    const secondRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+    const secondRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
@@ -3384,9 +3385,9 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const firstRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const firstRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
 
-    const secondRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const secondRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
@@ -3401,7 +3402,11 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
 
-    const refreshToken = await signIn(oauth, seedClient(db), aliceMemberApproval)
+    const refreshToken = await signIn({
+      oauth,
+      client: seedClient(db),
+      approval: aliceMemberApproval,
+    })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
     expect(storedRevokedClients(db)).toEqual([])
@@ -3412,8 +3417,8 @@ describe("OAuth member secrets", () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn(oauth, seedClient(db, "alice-client"), aliceMemberApproval)
-    await signIn(oauth, seedClient(db, "owner-client"), OWNER_APPROVAL)
+    await signIn({ oauth, client: seedClient(db, "alice-client"), approval: aliceMemberApproval })
+    await signIn({ oauth, client: seedClient(db, "owner-client"), approval: OWNER_APPROVAL })
 
     expect({
       alice: oauth.resolveApprovedBy("alice-client"),
@@ -3430,9 +3435,21 @@ describe("OAuth member secrets", () => {
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const refreshTokens = {
-      alice: await signIn(firstBoot, seedClient(db, "alice-client"), aliceMemberApproval),
-      bob: await signIn(firstBoot, seedClient(db, "bob-client"), bobMemberApproval),
-      owner: await signIn(firstBoot, seedClient(db, "owner-client"), OWNER_APPROVAL),
+      alice: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "alice-client"),
+        approval: aliceMemberApproval,
+      }),
+      bob: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "bob-client"),
+        approval: bobMemberApproval,
+      }),
+      owner: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "owner-client"),
+        approval: OWNER_APPROVAL,
+      }),
     }
     const accessTokens = {
       alice: accessTokenMintedBeforeBoot("alice-client"),
@@ -3540,8 +3557,16 @@ describe("OAuth member secrets", () => {
     const dbPath = await createOAuthDbPath()
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn(firstBoot, seedClient(db, "alice-desktop"), aliceMemberApproval)
-    await signIn(firstBoot, seedClient(db, "alice-phone"), aliceMemberApproval)
+    await signIn({
+      oauth: firstBoot,
+      client: seedClient(db, "alice-desktop"),
+      approval: aliceMemberApproval,
+    })
+    await signIn({
+      oauth: firstBoot,
+      client: seedClient(db, "alice-phone"),
+      approval: aliceMemberApproval,
+    })
     const logs: LogCall[] = []
 
     bootProvider({ dbPath, memberSecrets: [], logger: recordingLogger(logs) })

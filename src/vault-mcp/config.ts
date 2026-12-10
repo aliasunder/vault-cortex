@@ -210,8 +210,8 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
 }
 
 /**
- * Parses MEMBER_SECRETS, comma-separated `name:secret` entries. A blank value
- * is an empty list. Besides each entry's own checks, it refuses:
+ * Parses MEMBER_SECRETS, comma-separated `name:secret` entries. An unset or
+ * blank value is an empty list. Besides each entry's own checks, it refuses:
  * - a name listed twice, since the name is the identity a sign-in records;
  * - a secret equal to another entry's, or to `authToken` once its whitespace
  *   is removed as the consent page removes it from a typed token, which would
@@ -220,8 +220,16 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
  *   Each member holds access tokens signed with `authToken`, and a short
  *   `authToken` could be guessed offline from any of them.
  */
-export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArray<MemberSecret> => {
-  const entries = splitCommaSeparatedValues(raw)
+export const parseMemberSecrets = ({
+  memberSecretsSetting,
+  authToken,
+}: {
+  memberSecretsSetting: string | undefined
+  authToken: string
+}): ReadonlyArray<MemberSecret> => {
+  if (!memberSecretsSetting) return []
+
+  const entries = splitCommaSeparatedValues(memberSecretsSetting)
   const memberSecrets = entries.map((entry, index) => {
     return parseMemberSecretEntry(entry, index + 1)
   })

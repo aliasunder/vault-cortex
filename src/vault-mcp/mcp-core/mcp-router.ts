@@ -373,7 +373,8 @@ export const createMcpRouter = ({
       // while handling the initialize request, after this child is created.
       sessionId: () => transport.sessionId,
       clientIp,
-      ...(approvedBy ? { approvedBy } : {}),
+      // Undefined for MCP_AUTH_TOKEN, and a log line drops an undefined field.
+      approvedBy,
     })
     registerTools({
       server,

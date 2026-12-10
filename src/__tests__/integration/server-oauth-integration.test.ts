@@ -1031,7 +1031,13 @@ describe("member secrets", () => {
 
   /** Every structured line the server logged with this message, without the
    *  fields every line carries. */
-  const loggedLines = (stdout: string, message: string): Record<string, unknown>[] => {
+  const loggedLines = ({
+    stdout,
+    message,
+  }: {
+    stdout: string
+    message: string
+  }): Record<string, unknown>[] => {
     return stdout
       .split("\n")
       .filter((line) => line.includes(`"message":"${message}"`))
@@ -1105,16 +1111,18 @@ describe("member secrets", () => {
       refreshToken: ownerTokens.refresh_token,
     })
     expect(ownerRefresh.status).toBe(200)
-    expect(loggedLines(after.stdout(), "oauth_member_grants_revoked")).toEqual([
-      {
-        level: "info",
-        name: "vault-cortex",
-        message: "oauth_member_grants_revoked",
-        component: "oauth",
-        names: ["alice"],
-        revokedClientCount: 1,
-      },
-    ])
+    expect(loggedLines({ stdout: after.stdout(), message: "oauth_member_grants_revoked" })).toEqual(
+      [
+        {
+          level: "info",
+          name: "vault-cortex",
+          message: "oauth_member_grants_revoked",
+          component: "oauth",
+          names: ["alice"],
+          revokedClientCount: 1,
+        },
+      ],
+    )
   }, 60_000)
 
   it("refuses a listed secret as a bearer token on /mcp", async () => {
@@ -1167,9 +1175,11 @@ describe("member secrets", () => {
       expect(await readFile(join(server.vaultPath, "Shared/alice-note.md"), "utf8")).toBe(
         "---\ntitle: Hi\nauthor: alice\n---\nHello\n",
       )
-      const writeCallLines = loggedLines(server.stdout(), "tool_call").filter((line) => {
-        return line.tool === "vault_write_note"
-      })
+      const writeCallLines = loggedLines({ stdout: server.stdout(), message: "tool_call" }).filter(
+        (line) => {
+          return line.tool === "vault_write_note"
+        },
+      )
       expect(writeCallLines).toEqual([
         {
           level: "info",

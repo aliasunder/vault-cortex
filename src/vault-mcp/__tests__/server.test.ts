@@ -223,7 +223,7 @@ describe("startServer", () => {
       expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
         "config loaded",
         // The line also logs every other feature's settings, which are not this test's concern.
-        expect.objectContaining({ memberSecretCount: 0, authorProperty: "none" }),
+        expect.objectContaining({ memberSecretCount: 0, authorProperty: undefined }),
       )
     })
 

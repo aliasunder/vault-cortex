@@ -158,7 +158,7 @@ describe("OAuth consent token submission", () => {
     return startAuthorization({ oauth, baseUrl, clientName: "Test Client", scopes })
   }
 
-  const submitToken = async (requestId: string, token: string) => {
+  const submitToken = async ({ requestId, token }: { requestId: string; token: string }) => {
     return fetch(`${baseUrl}/oauth/decide`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -188,7 +188,7 @@ describe("OAuth consent token submission", () => {
 
   it.each(approvalScenarios)("approves $name", async ({ token }) => {
     const { requestId } = await startPendingRequest()
-    const response = await submitToken(requestId, token)
+    const response = await submitToken({ requestId, token })
     expect(response.status).toBe(302)
     const locationHeader = response.headers.get("location")
 
@@ -223,7 +223,7 @@ describe("OAuth consent token submission", () => {
     "rejects $name without redirecting or issuing a code",
     async ({ token }) => {
       const { requestId, clientId } = await startPendingRequest()
-      const response = await submitToken(requestId, token)
+      const response = await submitToken({ requestId, token })
       expect(response.status).toBe(200)
       expect(response.headers.get("location")).toBeNull()
       expect(readConsentPage(await response.text())).toEqual({
@@ -238,11 +238,11 @@ describe("OAuth consent token submission", () => {
     const { requestId } = await startPendingRequest()
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const response = await submitToken(requestId, "wrong-token")
+      const response = await submitToken({ requestId, token: "wrong-token" })
       expect(response.status).toBe(200)
       expect(readConsentPage(await response.text()).error).toBe("Invalid token. Please try again.")
     }
-    const sixth = await submitToken(requestId, AUTH_TOKEN)
+    const sixth = await submitToken({ requestId, token: AUTH_TOKEN })
 
     expect(sixth.status).toBe(429)
     expect(await sixth.text()).toBe("Too many requests, please try again later.")
@@ -252,11 +252,11 @@ describe("OAuth consent token submission", () => {
   it("counts successful approvals toward the consent submission limit", async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       const { requestId } = await startPendingRequest()
-      const response = await submitToken(requestId, AUTH_TOKEN)
+      const response = await submitToken({ requestId, token: AUTH_TOKEN })
 
       expect(response.status).toBe(302)
     }
-    const sixth = await submitToken("already-approved-request", AUTH_TOKEN)
+    const sixth = await submitToken({ requestId: "already-approved-request", token: AUTH_TOKEN })
 
     expect(sixth.status).toBe(429)
     expect(await sixth.text()).toBe("Too many requests, please try again later.")
@@ -272,18 +272,18 @@ describe("OAuth consent token submission", () => {
     const { requestId } = await startPendingRequest()
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const response = await submitToken(requestId, "wrong-token")
+      const response = await submitToken({ requestId, token: "wrong-token" })
       expect(response.status).toBe(200)
     }
-    const blocked = await submitToken(requestId, AUTH_TOKEN)
+    const blocked = await submitToken({ requestId, token: AUTH_TOKEN })
     expect(blocked.status).toBe(429)
 
     vi.setSystemTime(windowStart + 59_999)
-    const beforeReset = await submitToken(requestId, AUTH_TOKEN)
+    const beforeReset = await submitToken({ requestId, token: AUTH_TOKEN })
     expect(beforeReset.status).toBe(429)
 
     vi.setSystemTime(windowStart + 60_000)
-    const afterReset = await submitToken(requestId, AUTH_TOKEN)
+    const afterReset = await submitToken({ requestId, token: AUTH_TOKEN })
     expect(afterReset.status).toBe(302)
     const location = afterReset.headers.get("location")
 
@@ -297,7 +297,7 @@ describe("OAuth consent token submission", () => {
   it("re-renders the consent page without the scope the request named after a wrong token", async () => {
     const { requestId, clientId } = await startPendingRequest(["admin-zq9"])
 
-    const response = await submitToken(requestId, "not-the-token")
+    const response = await submitToken({ requestId, token: "not-the-token" })
     const html = await response.text()
 
     expect(readConsentPage(html)).toEqual({
@@ -314,7 +314,7 @@ describe("OAuth consent token submission", () => {
   ])("marks the $label as not cacheable", async ({ token, expectedStatus }) => {
     const { requestId } = await startPendingRequest()
 
-    const response = await submitToken(requestId, token)
+    const response = await submitToken({ requestId, token })
 
     expect(response.status).toBe(expectedStatus)
     expect(response.headers.get("cache-control")).toBe("no-store")
@@ -362,7 +362,7 @@ describe("OAuth member secret submission", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     })
     const baseUrl = `http://localhost:${getListeningPort(server)}`
-    const submitToken = async (requestId: string, token: string) => {
+    const submitToken = async ({ requestId, token }: { requestId: string; token: string }) => {
       return fetch(`${baseUrl}/oauth/decide`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -394,7 +394,7 @@ describe("OAuth member secret submission", () => {
     })
     logs.length = 0
 
-    const response = await submitToken(requestId, ALICE.secret)
+    const response = await submitToken({ requestId, token: ALICE.secret })
 
     expect(response.status).toBe(302)
     expect(approvedCodeFrom(response)).toMatch(/^[a-f0-9]{64}$/)
@@ -416,10 +416,10 @@ describe("OAuth member secret submission", () => {
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Wrap" })
     logs.length = 0
 
-    const response = await submitToken(
+    const response = await submitToken({
       requestId,
-      `  ${ALICE.secret.slice(0, 20)}\n${ALICE.secret.slice(20)}\n`,
-    )
+      token: `  ${ALICE.secret.slice(0, 20)}\n${ALICE.secret.slice(20)}\n`,
+    })
 
     expect(response.status).toBe(302)
     const consentLineData = {
@@ -441,7 +441,7 @@ describe("OAuth member secret submission", () => {
     logs.length = 0
     const nearMiss = `${ALICE.secret.slice(0, -1)}x`
 
-    const response = await submitToken(requestId, nearMiss)
+    const response = await submitToken({ requestId, token: nearMiss })
     const html = await response.text()
 
     expect(response.status).toBe(200)
@@ -472,7 +472,7 @@ describe("OAuth member secret submission", () => {
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
     logs.length = 0
 
-    const response = await submitToken(requestId, AUTH_TOKEN)
+    const response = await submitToken({ requestId, token: AUTH_TOKEN })
 
     expect(response.status).toBe(302)
     const consentLineData = {
