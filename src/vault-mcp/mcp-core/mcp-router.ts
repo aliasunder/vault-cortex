@@ -93,6 +93,12 @@ type McpSession = {
 
 type SessionEntry = { sessionId: string; session: McpSession }
 
+/** What a request's session ID finds: the session, or the outcome its 404 is
+ *  logged with. Both misses answer the client the same way. */
+type SessionLookup =
+  | ({ status: "found" } & SessionEntry)
+  | { status: "missing"; outcome: "session not found" | "session started by another client" }
+
 type SessionRemoval = SessionEntry & { reason: SessionRemovalReason }
 
 const hasIdledOut = (session: Readonly<McpSession>, now: DateTime): boolean => {
@@ -252,20 +258,14 @@ export const createMcpRouter = ({
    *  initialized it sent the request; another client's token gets the 404 an
    *  unknown session gets. The session's tools act under its initializer's
    *  member name, which another client must not borrow. */
-  const findSessionForClient = (sessionId: string, req: Request): McpSession | undefined => {
-    const session = sessions.get(sessionId)
+  const lookUpSessionForClient = (sessionId: string | undefined, req: Request): SessionLookup => {
+    const session = sessionId ? sessions.get(sessionId) : undefined
 
-    if (!session) return undefined
-    if (session.clientId !== req.auth?.clientId) return undefined
-    return session
-  }
-
-  /** The logged outcome of a 404 for a named session. The client gets the
-   *  unknown-session answer either way; the log says when another client
-   *  holds the session. */
-  const sessionNotFoundOutcome = (sessionId: string | undefined): string => {
-    if (sessionId && sessions.has(sessionId)) return "session started by another client"
-    return "session not found"
+    if (!sessionId || !session) return { status: "missing", outcome: "session not found" }
+    if (session.clientId !== req.auth?.clientId) {
+      return { status: "missing", outcome: "session started by another client" }
+    }
+    return { status: "found", sessionId, session }
   }
 
   /** Marks a request's start: the session becomes the most recently used. */
@@ -334,13 +334,19 @@ export const createMcpRouter = ({
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
-    const existingSession = sessionId ? findSessionForClient(sessionId, req) : undefined
+    const sessionLookup = lookUpSessionForClient(sessionId, req)
 
-    if (sessionId && existingSession) {
+    if (sessionLookup.status === "found") {
+      const { session: existingSession } = sessionLookup
+
       // An expired session gets the same 404 an unknown session gets, so its
       // client starts a new session.
       if (hasIdledOut(existingSession, DateTime.now())) {
-        const removal: SessionRemoval = { sessionId, session: existingSession, reason: "idle" }
+        const removal: SessionRemoval = {
+          sessionId: sessionLookup.sessionId,
+          session: existingSession,
+          reason: "idle",
+        }
         removeSession(removal)
         logRemovedSessions([removal])
         logger.warn("mcp_response", {
@@ -353,7 +359,7 @@ export const createMcpRouter = ({
         return
       }
 
-      touchSession(sessionId, existingSession)
+      touchSession(sessionLookup.sessionId, existingSession)
       await existingSession.transport.handleRequest(req, res, req.body)
       // Logged after the transport answers, so a follow-up it rejects (406,
       // 400) is logged with that status, as a warn like the router's own
@@ -381,7 +387,7 @@ export const createMcpRouter = ({
         sessionId,
         clientIp,
         status: 404,
-        outcome: sessionNotFoundOutcome(sessionId),
+        outcome: sessionLookup.outcome,
       })
       res.status(404).json({ error: "session not found" })
       return
@@ -498,21 +504,21 @@ export const createMcpRouter = ({
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "DELETE" })
-    const session = sessionId ? findSessionForClient(sessionId, req) : undefined
+    const sessionLookup = lookUpSessionForClient(sessionId, req)
 
-    if (!sessionId || !session) {
+    if (sessionLookup.status === "missing") {
       logger.warn("mcp_response", {
         sessionId,
         clientIp,
         status: 404,
-        outcome: sessionNotFoundOutcome(sessionId),
+        outcome: sessionLookup.outcome,
       })
       res.status(404).json({ error: "session not found" })
       return
     }
     // A DELETE answers 200 whatever the session's idle time, so a client's
     // clean shutdown after a long idle succeeds.
-    removeSession({ sessionId, session })
+    removeSession({ sessionId: sessionLookup.sessionId, session: sessionLookup.session })
     // Logged only here: a session the server removes is logged by
     // mcp_sessions_removed instead.
     logger.info("session_closed", { sessionId })

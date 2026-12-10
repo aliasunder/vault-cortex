@@ -58,7 +58,7 @@ export const createOAuthRoutes = ({
 
   /** Which token a consent submission is: MCP_AUTH_TOKEN, checked first, or
    *  one MEMBER_SECRETS entry. An empty submission matches neither. */
-  const matchConsentToken = (submittedToken: string): ConsentApproval | undefined => {
+  const findConsentApproval = (submittedToken: string): ConsentApproval | undefined => {
     if (!submittedToken) return undefined
     if (safeEqual(submittedToken, authToken)) return { kind: "authToken" }
 
@@ -259,7 +259,7 @@ export const createOAuthRoutes = ({
       // parseBearer() trims only the ends of a bearer header, which carries
       // no line wrap.
       const submittedToken = removeTypedTokenWhitespace(token)
-      const approval = matchConsentToken(submittedToken)
+      const approval = findConsentApproval(submittedToken)
 
       if (!approval) {
         consentLogger.warn("oauth_consent_bad_token")

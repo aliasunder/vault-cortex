@@ -160,7 +160,7 @@ These effects are by design:
 - A client approved with a member secret has the same access as
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
-  never accepted as a bearer token. The entry's name appears on the server's
+  never accepted as a bearer token. The member's name appears on the server's
   log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
   the agent can override, not verified authorship.
 

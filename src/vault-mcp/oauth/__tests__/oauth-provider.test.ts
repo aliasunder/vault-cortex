@@ -3153,7 +3153,7 @@ describe("OAuth member secrets", () => {
     ])
   })
 
-  it("records the entry's name and a keyed fingerprint of its secret on a member approval", async () => {
+  it("records the member's name and a keyed fingerprint of their secret on a member approval", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
@@ -3228,7 +3228,7 @@ describe("OAuth member secrets", () => {
     ])
   })
 
-  it("resolves the approving name for a named client and none for any other", async () => {
+  it("resolves the member's name for a client a member approved and none for any other", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
@@ -3317,7 +3317,7 @@ describe("OAuth member secrets", () => {
     expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([])
   })
 
-  it("revokes nothing when every approving entry is still listed", async () => {
+  it("revokes nothing when every approving member secret is still listed", async () => {
     const { dbPath, db, refreshTokens } = await signInThreeClients()
     const logs: LogCall[] = []
 
@@ -3356,7 +3356,7 @@ describe("OAuth member secrets", () => {
     ])
   })
 
-  it("names a removed entry once in the log however many of its clients it revokes", async () => {
+  it("names a removed member once in the log however many of their clients it revokes", async () => {
     const dbPath = await createOAuthDbPath()
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
@@ -3417,7 +3417,7 @@ describe("OAuth member secrets", () => {
     })
 
     // The owner's row stays, unreachable under the new key, as after any
-    // rotation; the named clients' rows are deleted by the revocation.
+    // rotation; the rows of the clients members approved are deleted by the revocation.
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshTokens.owner)])
     expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
       "alice-client",

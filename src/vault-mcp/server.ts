@@ -337,8 +337,8 @@ export const startServer = async (): Promise<void> => {
     // lets anyone sharing the owner's client IP lock the owner's clients out.
     // So /mcp rate-limits failed sign-in attempts only for a token short enough
     // to guess, where the lockout cost is worth paying. Length stands in for
-    // randomness, since the server cannot measure randomness. MEMBER_SECRETS
-    // secrets never reach this check, because /mcp accepts none of them as a
+    // randomness, since the server cannot measure randomness. Member secrets
+    // never reach this check, because /mcp accepts none of them as a
     // bearer and parseMemberSecrets refuses one shorter than this.
     const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 

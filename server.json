@@ -164,7 +164,7 @@
         },
         {
           "name": "MEMBER_SECRETS",
-          "description": "Sign-in tokens for other people who share the vault, as name:secret entries separated by commas. A listed secret approves the OAuth consent page in place of MCP_AUTH_TOKEN, and the name goes on that client's log lines. Every person has full vault access.",
+          "description": "Consent-page secrets for other people who share the vault, as name:secret entries separated by commas. A listed secret approves the OAuth consent page in place of MCP_AUTH_TOKEN, and the name goes on that client's log lines. Every person has full vault access.",
           "isSecret": true,
           "default": ""
         },

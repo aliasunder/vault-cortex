@@ -1054,8 +1054,8 @@ is stored:
   error, with a page that tells the user how to clear the sign-in saved in
   the client app
 - Signing a client in requires entering `MCP_AUTH_TOKEN` or a
-  member secret on the consent page, so only people the operator
-  gave a token add rows that stay
+  member secret on the consent page, so only people holding one of them add
+  rows that stay
 - The per-IP `/register` rate limit bounds how fast rows that never sign in
   can appear, the sweep bounds how long they stay, and a request body cap of
   8 KB (`REGISTRATION_BODY_LIMIT_BYTES`) plus a stored-size cap of 9 KB
@@ -1084,12 +1084,12 @@ apart. `MCP_AUTH_TOKEN` keeps every other role (the raw bearer, the JWT
 signing key, the refresh-token HMAC key), so the Lambda authorizer never sees
 a member secret.
 
-- **Recording:** the authorization code carries which token approved it.
-  Redeeming a code approved with an entry stores the entry's name and an HMAC
-  of its secret under `MCP_AUTH_TOKEN` on the client's row, outside the
-  registration JSON the SDK reads.
+- **Recording:** the authorization code carries which secret approved it.
+  Redeeming a code approved with a member secret stores the member's name and
+  an HMAC of the secret under `MCP_AUTH_TOKEN` on the client's row, outside
+  the registration JSON the SDK reads.
 - **Revoking:** at boot, before any route mounts, each row whose name and
-  secret match no listed entry has its grant revoked as reuse detection
+  secret match no listed member secret has its grant revoked as reuse detection
   revokes one. Removing, renaming or re-keying an entry therefore ends that
   person's sign-ins at the next start.
 - **Using the name:** the JWT carries no name. Each MCP session looks up its

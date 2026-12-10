@@ -152,7 +152,9 @@ describe("consent page actions", () => {
     // The token field is required, so the browser blocks a submit button that
     // does not skip validation. A person must be able to deny without the token.
     expect({
-      tokenRequired: html.includes('name="token" placeholder="Enter your MCP_AUTH_TOKEN" required'),
+      tokenRequired: html.includes(
+        'name="token" placeholder="Enter MCP_AUTH_TOKEN or your member secret" required',
+      ),
       denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
       approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
     }).toEqual({

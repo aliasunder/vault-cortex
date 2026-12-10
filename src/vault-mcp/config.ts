@@ -154,7 +154,7 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
-/** One person's entry in MEMBER_SECRETS: the label the server records for
+/** One member's entry in MEMBER_SECRETS: the label the server records for
  *  their sign-ins, and the secret that approves their consent. */
 export type MemberSecret = Readonly<{ name: string; secret: string }>
 
@@ -231,20 +231,22 @@ export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArra
 
   for (const [index, memberSecret] of memberSecrets.entries()) {
     const { name, secret } = memberSecret
-    const earlierSecrets = memberSecrets.slice(0, index)
-    const earlierWithSameSecret = earlierSecrets.find((earlier) => earlier.secret === secret)
+    const earlierMemberSecrets = memberSecrets.slice(0, index)
+    const earlierMemberWithSameSecret = earlierMemberSecrets.find(
+      (earlier) => earlier.secret === secret,
+    )
 
     if (secret === authToken) {
       throw new Error(
         `${MEMBER_SECRETS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
       )
     }
-    if (earlierSecrets.some((earlier) => earlier.name === name)) {
+    if (earlierMemberSecrets.some((earlier) => earlier.name === name)) {
       throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} lists the name "${name}" twice`)
     }
-    if (earlierWithSameSecret) {
+    if (earlierMemberWithSameSecret) {
       throw new Error(
-        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${earlierWithSameSecret.name}" and "${name}" have the same secret`,
+        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${earlierMemberWithSameSecret.name}" and "${name}" have the same secret`,
       )
     }
   }

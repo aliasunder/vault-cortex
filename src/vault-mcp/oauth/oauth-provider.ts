@@ -9,8 +9,9 @@
  *   refresh tokens are stored keyed by an HMAC under MCP_AUTH_TOKEN, so
  *   rotating the token ends every session and the DB holds no usable token
  * - Pending consent requests and the codes an approval issues; redeeming a
- *   code approved with a MEMBER_SECRETS entry records the entry's name on the
- *   client row, and the grants of an entry no longer listed are revoked at boot
+ *   code approved with a member secret records the member's name on the
+ *   client row, and the grants of a member secret no longer listed are revoked
+ *   at boot
  */
 
 import Database from "better-sqlite3"
@@ -87,12 +88,11 @@ type PendingAuthRequest = {
  *  client from the database. */
 type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { clientId: string }
 
-/** Which token approved a consent: MCP_AUTH_TOKEN, or one person's
- *  MEMBER_SECRETS entry. */
+/** Which secret approved a consent: MCP_AUTH_TOKEN, or a member secret. */
 export type ConsentApproval = { kind: "authToken" } | { kind: "member"; memberSecret: MemberSecret }
 
 /** What a client row records about a consent approved with a member secret:
- *  the entry's name, and a keyed fingerprint of its secret, so a secret
+ *  the member's name, and a keyed fingerprint of the secret, so a secret
  *  replaced under the same name no longer matches. */
 type MemberApproval = { name: string; secretFingerprint: string }
 
@@ -353,7 +353,7 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
   /** Stamps the time of the client's latest saved refresh token, and says
    *  whether the client's row still exists. The sweep reads only whether
    *  signed_in_at is set. */
-  markSignedIn(clientId: string): boolean {
+  markSignedInIfRegistered(clientId: string): boolean {
     return this.markSignedInStmt.run(DateTime.now().toUnixInteger(), clientId).changes > 0
   }
 
@@ -367,10 +367,11 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     )
   }
 
-  /** The name of the entry that approved the client's latest consent, or
+  /** The name of the member who approved the client's latest consent, or
    *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. It
    *  skips approved_key because MEMBER_SECRETS is read once per start, and
-   *  revokeGrantsOfRemovedMembers clears every row whose entry changed
+   *  revokeGrantsOfUnlistedMemberSecrets clears every row whose member secret
+   *  changed
    *  before any route mounts. */
   getApprovedBy(clientId: string): string | undefined {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
@@ -485,7 +486,7 @@ export const createOAuthProvider = ({
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
   // adds a code, so this Map grows only with unredeemed sign-ins by people
-  // the operator gave a token. Unlike pendingRequests, it needs no purge of
+  // holding one of them. Unlike pendingRequests, it needs no purge of
   // expired entries.
   const authCodes = new Map<string, StoredAuthCode>()
   const { issuer, audience } = tokenBindingForServer(serverUrl)
@@ -654,34 +655,34 @@ export const createOAuthProvider = ({
   })
 
   /** Revokes the grant of every client whose consent was approved with an
-   *  entry MEMBER_SECRETS no longer lists: a removed name, or a name whose
-   *  secret changed. Runs once per boot, before any route is mounted. */
-  const revokeGrantsOfRemovedMembers = (): void => {
+   *  member secret MEMBER_SECRETS no longer lists: a removed name, or a name
+   *  whose secret changed. Runs once per boot, before any route is mounted. */
+  const revokeGrantsOfUnlistedMemberSecrets = (): void => {
     const currentApprovals = memberSecrets.map(memberSecretToMemberApproval)
     const isStillListed = (approval: MemberApproval): boolean => {
       return currentApprovals.some(({ name, secretFingerprint }) => {
         return name === approval.name && secretFingerprint === approval.secretFingerprint
       })
     }
-    const removedApprovals = store
+    const unlistedApprovals = store
       .listMemberApprovals()
       .filter((approval) => !isStillListed(approval))
 
-    if (removedApprovals.length === 0) return
+    if (unlistedApprovals.length === 0) return
 
     const revokedAt = DateTime.now().toUnixInteger()
 
-    for (const { clientId } of removedApprovals) {
+    for (const { clientId } of unlistedApprovals) {
       revokeMemberGrant(clientId, revokedAt)
     }
 
-    const removedNames = new Set(removedApprovals.map(({ name }) => name))
+    const unlistedNames = new Set(unlistedApprovals.map(({ name }) => name))
     oauthLogger.info("oauth_member_grants_revoked", {
-      names: [...removedNames],
-      revokedClientCount: removedApprovals.length,
+      names: [...unlistedNames],
+      revokedClientCount: unlistedApprovals.length,
     })
   }
-  revokeGrantsOfRemovedMembers()
+  revokeGrantsOfUnlistedMemberSecrets()
 
   const issueAccessToken = (clientId: string, scopes: string[]): string => {
     const issuedAt = DateTime.now()
@@ -701,6 +702,8 @@ export const createOAuthProvider = ({
   /** Stores a refresh token under its storage key. In the same transaction:
    *  - marks the token's client as signed in, so the client sweep never
    *    deletes it;
+   *  - refuses with InvalidGrantError, saving nothing, when the client's
+   *    registration is gone;
    *  - purges expired rows from refresh_tokens and consumed_refresh_tokens.
    *    A row in either table is only read when its own token is presented,
    *    so rows left by dormant clients — or made unreachable by rotating
@@ -716,12 +719,13 @@ export const createOAuthProvider = ({
         scopes: scopes.join(" "),
         expiresAt: now.plus({ seconds: REFRESH_TOKEN_TTL_S }).toUnixInteger(),
       })
-      const clientStillRegistered = store.markSignedIn(clientId)
+      const clientStillRegistered = store.markSignedInIfRegistered(clientId)
 
       // The client sweep can delete a registration while the SDK awaits its
-      // PKCE check, after the client was authenticated. Saving a token for it
-      // would leave a sign-in no row records, so no member name and no
-      // revocation reaches it; throwing rolls the insert back.
+      // PKCE check, after the client was authenticated. A token saved then
+      // would belong to no client row: its sessions would carry no member
+      // name, and removing the member would not revoke it. Throwing rolls the
+      // insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
         throw new InvalidGrantError("Client is no longer registered")

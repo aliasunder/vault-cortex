@@ -1,7 +1,8 @@
-/** Token and request rules the Lambda authorizer and the Express server share:
- *  bearer parsing, constant-time comparison, the token binding (iss and aud),
- *  the whitespace a typed token loses, and the client IP behind trusted
- *  proxies. */
+/** Token and request rules for the Express server and the Lambda authorizer.
+ *  - Both apply bearer parsing, constant-time comparison and the token
+ *    binding (iss and aud).
+ *  - Only the Express side uses the whitespace a typed token loses and the
+ *    client IP behind trusted proxies. */
 
 import { timingSafeEqual } from "node:crypto"
 import { isIP } from "node:net"
@@ -11,7 +12,8 @@ import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 /** A token typed on the consent page, with all its whitespace removed.
  *  - A 64-character token wraps in a narrow terminal, and selecting it copies
  *    the wrap as a newline, sometimes with spaces at either end.
- *  - A stored secret that holds whitespace could therefore never match. */
+ *  - A stored secret that holds whitespace could never match a typed token
+ *    once its whitespace is removed. */
 export const removeTypedTokenWhitespace = (token: string): string => {
   return token.replace(/\s+/g, "")
 }

@@ -402,8 +402,9 @@ log would produce N lines during a vault rebuild (one per note), it's
 - Never log PII, credentials, tokens, or secrets — not in messages,
   not in structured fields, not in tests (fake fixtures only). Log
   identifiers (`sessionId`), never identity payloads such as an account
-  email or name. A member's name (`approvedBy`) is the exception: the operator picks it as a label, and the deploy guides tell
-  them it appears on the server's log lines.
+  email or name. A member's name (`approvedBy`) is the exception: the
+  operator picks it as a label, and the deploy guides tell them it
+  appears on the server's log lines.
 - Pass field values as they are: the logger caps every string it logs.
 - Redact by destructuring the sensitive keys out:
   `const { password, token, ...safe } = payload`. Keep the payload typed
