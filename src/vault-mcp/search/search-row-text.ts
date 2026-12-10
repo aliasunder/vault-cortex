@@ -78,12 +78,15 @@ const readHtmlOrScriptText = async (params: {
   return { status: "text", text: decodedSource.text }
 }
 
-/** Reads a file's text for its search row. The startup rebuild and the file watcher both read
- *  through it. A failed read throws, and so does decoding text longer than V8's string limit. */
+/** Reads a file's text for search. The startup rebuild and the file watcher both read through
+ *  it. A failed read throws, and so does decoding text longer than V8's string limit. */
 export const readSearchRowText = async (params: {
   absolutePath: string
   fileBytes: number
   searchRowReader: SearchRowTextReader
+  /** How much of a text file to read: the rebuild reads only the search row, and fills the
+   *  deep parts file by file after its write; the watcher reads the keyword limit. */
+  textFileBytes: number
 }): Promise<SearchRowText> => {
   const { absolutePath } = params
 
@@ -92,13 +95,12 @@ export const readSearchRowText = async (params: {
     // like a text file.
     case "canvas":
       return { status: "text", text: await readFile(absolutePath, "utf8") }
-    // Search keeps a text file's first MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES only, so no more is
-    // read. The read decodes leniently, so a stray invalid byte or NUL padding keeps the file in
-    // search.
+    // The read stops at the caller's limit, and decodes leniently, so a stray invalid byte or
+    // NUL padding keeps the file in search.
     case "text": {
       const textPrefix = await readFileTextPrefix({
         path: absolutePath,
-        maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
+        maxBytes: params.textFileBytes,
       })
 
       return { status: "text", text: textPrefix }

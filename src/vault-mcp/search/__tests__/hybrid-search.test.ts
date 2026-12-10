@@ -2820,43 +2820,14 @@ describe("hybridSearch — files found only in their deep parts", () => {
     await fileIndex.embedFileContent({ sourceVersion, filePath }, logger)
   }
 
-  it("skips the deep search when the search-row matches fill the file keyword leg", async () => {
+  it("skips the deep search when any file's search row matches", async () => {
     const deepSearchCalls = recordStatementCalls("WITH matched_parts", "all")
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
       fileToolsEnabled: true,
     })
-    for (const filePath of ["one.csv", "two.csv", "three.csv"]) {
-      fileIndex.upsertNonMdFile(filePath, 100)
-      fileIndex.upsertFileContent(
-        { filePath, rawContent: "fillword row", fileStat: testStat(1000) },
-        logger,
-      )
-    }
-    fileIndex.upsertNonMdFile("deep.csv", DEEP_FILE_TEXT.length)
+    fileIndex.upsertNonMdFile("row.csv", 100)
     fileIndex.upsertFileContent(
-      {
-        filePath: "deep.csv",
-        rawContent: `${filler(102_400)}\nfillword\n`,
-        fileStat: testStat(1000),
-      },
-      logger,
-    )
-
-    // A limit of 1 asks the file keyword leg for 3 candidates, which the search rows fill
-    const { results } = await fileIndex.hybridSearch({ query: "fillword", limit: 1 }, logger)
-
-    expect(results.map((result) => result.path)).toEqual(["one.csv"])
-    expect(deepSearchCalls).toEqual([])
-  })
-
-  it("runs the deep search once when the search-row matches leave open slots", async () => {
-    const deepSearchCalls = recordStatementCalls("WITH matched_parts", "all")
-    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
-      fileToolsEnabled: true,
-    })
-    fileIndex.upsertNonMdFile("one.csv", 100)
-    fileIndex.upsertFileContent(
-      { filePath: "one.csv", rawContent: "fillword row", fileStat: testStat(1000) },
+      { filePath: "row.csv", rawContent: "fillword row", fileStat: testStat(1000) },
       logger,
     )
     fileIndex.upsertNonMdFile("deep.csv", 200_000)
@@ -2871,7 +2842,28 @@ describe("hybridSearch — files found only in their deep parts", () => {
 
     const { results } = await fileIndex.hybridSearch({ query: "fillword" }, logger)
 
-    expect(results.map((result) => result.path)).toEqual(["one.csv", "deep.csv"])
+    expect(results.map((result) => result.path)).toEqual(["row.csv"])
+    expect(deepSearchCalls).toEqual([])
+  })
+
+  it("runs the deep search once when no file's search row matches", async () => {
+    const deepSearchCalls = recordStatementCalls("WITH matched_parts", "all")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    fileIndex.upsertNonMdFile("deep.csv", 200_000)
+    fileIndex.upsertFileContent(
+      {
+        filePath: "deep.csv",
+        rawContent: `${filler(102_400)}\nfillword\n`,
+        fileStat: testStat(1000),
+      },
+      logger,
+    )
+
+    const { results } = await fileIndex.hybridSearch({ query: "fillword" }, logger)
+
+    expect(results.map((result) => result.path)).toEqual(["deep.csv"])
     expect(deepSearchCalls).toHaveLength(1)
   })
 
@@ -2880,18 +2872,19 @@ describe("hybridSearch — files found only in their deep parts", () => {
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
       fileToolsEnabled: true,
     })
-    await upsertAndEmbedFile(fileIndex, "other.csv", "zqticket in the search row")
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
     await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
 
     const { results, reranked } = await fileIndex.hybridSearch({ query: "zqticket" }, logger)
 
     expect(reranked).toBe(true)
-    expect(results.map((result) => result.path)).toEqual(["deep.csv", "other.csv"])
-    // other.csv matches in its search row, so it keeps its vector chunk
+    expect(results.map((result) => result.path)).toEqual(["deep.csv", "alpha.csv"])
+    // alpha.csv is found by its vectors only, so it keeps its vector chunk. Its path sorts
+    // first, so it holds a place in the file-vector window, where every chunk ties
     expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
       // FTS5 returns a short part whole, line breaks included
       "deep\n\nzqticket thresholdword line\n",
-      "other\n\nzqticket in the search row",
+      "alpha\n\nunrelated text with a vector hit",
     ])
   })
 
@@ -2900,7 +2893,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
       fileToolsEnabled: true,
     })
-    await upsertAndEmbedFile(fileIndex, "other.csv", "zqticket in the search row")
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
     await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
 
     await fileIndex.hybridSearch({ query: "zqticket", snippet_tokens: 1 }, logger)
@@ -2908,7 +2901,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
     expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
       // FTS5 returns a short part whole, line breaks included
       "deep\n\nzqticket thresholdword line\n",
-      "other\n\nzqticket in the search row",
+      "alpha\n\nunrelated text with a vector hit",
     ])
   })
 
@@ -2920,7 +2913,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
       createRecordingReranker(),
       { fileToolsEnabled: true },
     )
-    await upsertAndEmbedFile(fileIndex, "other.csv", "zqticket in the search row")
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
     await upsertAndEmbedFile(fileIndex, "deep.csv", DEEP_FILE_TEXT)
 
     await fileIndex.hybridSearch({ query: "zqticket" }, logger)
@@ -2937,7 +2930,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
       reranker,
       { fileToolsEnabled: true },
     )
-    await upsertAndEmbedFile(fileIndex, "other.csv", "zqticket in the search row")
+    await upsertAndEmbedFile(fileIndex, "alpha.csv", "unrelated text with a vector hit")
     // Longer than 64 words, so the 64-word snippet and a 5-word display snippet differ
     await upsertAndEmbedFile(
       fileIndex,
@@ -2961,7 +2954,7 @@ describe("hybridSearch — files found only in their deep parts", () => {
     expect(reranker.rerankPairs).toHaveBeenCalledExactlyOnceWith("zqticket", [
       // The 5-word display snippet; the 64-word one would hold 63 words after the ticket
       "deep\n\nzqticket word word word word...",
-      "other\n\nzqticket in the search row",
+      "alpha\n\nunrelated text with a vector hit",
     ])
   })
 })

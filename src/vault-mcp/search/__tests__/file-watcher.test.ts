@@ -89,6 +89,7 @@ const startWatcherWithoutRebuild = async (
     embedding: Promise.resolve(),
     bodyTags: Promise.resolve(),
     pdfPass: Promise.resolve(),
+    deepPartPass: Promise.resolve(),
   })
   const startup = await watchVaultAndBuildIndex(
     { ...target, ...(watcherOptions ? { watcherOptions } : {}), bodyTagParser },
@@ -2770,6 +2771,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
           embedding: Promise.resolve(),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
+          deepPartPass: Promise.resolve(),
         }
       })
     }
@@ -3207,6 +3209,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
+      deepPartPass: expect.any(Promise),
     })
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith("failed to process file change", {
@@ -3265,6 +3268,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       embedding: expect.any(Promise),
       bodyTags: expect.any(Promise),
       pdfPass: expect.any(Promise),
+      deepPartPass: expect.any(Promise),
     })
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
       "failed to apply the changes held during startup",
@@ -4426,6 +4430,7 @@ describe("file watcher — new-directory rescan", () => {
           embedding: Promise.resolve(),
           bodyTags: Promise.resolve(),
           pdfPass: Promise.resolve(),
+          deepPartPass: Promise.resolve(),
         }
       })
       // Resolves when the rescan reaches the missed file, whether it holds the

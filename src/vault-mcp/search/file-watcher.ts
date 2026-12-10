@@ -11,6 +11,7 @@ import { join, relative, resolve as resolvePath, sep } from "node:path"
 import type { RebuildResult, SearchIndex } from "./search-index.js"
 import {
   INDEXING_FILE_READ_CONCURRENCY,
+  MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
   readSearchRowText,
   type SearchRowReader,
   type SearchRowTextReader,
@@ -341,6 +342,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
         absolutePath: filePath,
         fileBytes: fileStat.size,
         searchRowReader,
+        textFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
       })
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }

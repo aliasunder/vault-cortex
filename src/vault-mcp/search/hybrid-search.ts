@@ -254,10 +254,10 @@ type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
 
 /** Runs the file keyword leg with the folder filter applied in SQL before the limit, mirroring
  *  fullTextSearch, and returns [] when file tools are off:
- *  - the files whose search row matches come first, in today's order;
- *  - files found only in their deep parts fill the rest of the limit, after them, so a file
- *    that matches in its first part keeps its rank. A deep part matches only when it holds
- *    every query term within DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
+ *  - the files whose search row matches, as before deep parts existed;
+ *  - only when no file's search row matches, the files found in their deep parts, each by its
+ *    best part. A deep part matches only when it holds every query term within
+ *    DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
 const runFileContentFts = (
   context: SearchQueryContext,
   params: {
@@ -278,17 +278,18 @@ const runFileContentFts = (
     .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
     .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
 
-  // The deep search costs a snippet per file it returns, so it runs only for open slots
-  if (searchRowMatches.length >= params.limit) return searchRowMatches
+  // A query a search row answers keeps today's results. Deep parts serve a lookup no search
+  // row answers, such as a ticket deep in an export; searching them for every query would scan
+  // every matching part of every large file and add weak matches to precise questions.
+  if (searchRowMatches.length > 0) return searchRowMatches
 
-  const deepOnlyMatches = context.fileContentFts.deepSearchStmt.all({
+  return context.fileContentFts.deepSearchStmt.all({
     query: sanitizedQuery,
     deepQuery: sanitizeFtsNearQuery(params.query, DEEP_MATCH_MAX_TOKEN_GAP),
     folderPattern,
     snippetTokens: params.snippetTokens,
-    limit: params.limit - searchRowMatches.length,
+    limit: params.limit,
   })
-  return [...searchRowMatches, ...deepOnlyMatches]
 }
 
 // ── Reranking helper ──────────────────────────────────────────
