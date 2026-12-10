@@ -577,7 +577,7 @@ describe("memoryRecall", () => {
       await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
     }
 
-    // Break the embedder for the recall query — embedMemoryQuery catches the
+    // Break the embedder for the recall query — embedQueryForKnn catches the
     // error and returns null, so recall takes the lexical-only early return.
     failingEmbedder.embedQuery.mockRejectedValue(new Error("ONNX runtime error"))
 
