@@ -832,6 +832,11 @@ const readDeepPartFileText = async (
 
 // ── Factory ─────────────────────────────────────────────────────
 
+/** The whole search index lives in one SQLite database file.
+ *  - Opening it creates or migrates the schema.
+ *  - Its writes keep notes, files, deep parts and vectors current, and its rebuild fills them
+ *    at startup.
+ *  - It binds the read queries in search-queries.ts to the database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
