@@ -180,12 +180,12 @@ These effects are by design:
 ### TOCTOU race prevention
 
 - `atomicWriteFileExclusive()` creates a new note, a new file and a moved
-  note with `link()` on POSIX, and a moved file is linked to its new name the
-  same way, so there is no check-then-write window
-- Where hard links are missing, under `WINDOWS_MODE` or on a disk such as FAT
-  that refuses `link()`, the path is reserved with an `O_EXCL` create and the
-  staged file is renamed over it, so a file that lands between the reserve
-  and the rename is replaced
+  note with `link()` on POSIX, and `moveFile` hard-links a moved file to its
+  new name, so there is no check-then-write window
+- Without hard links (`WINDOWS_MODE`, or a disk such as FAT that refuses
+  `link()`), the path is reserved with an `O_EXCL` create and a temp file
+  holding the content is renamed over it, so a file that lands between the
+  reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
