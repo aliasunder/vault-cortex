@@ -617,11 +617,7 @@ export const renameToReservedName = async (
  *  them (FAT, exFAT) can hold a vault mounted without WINDOWS_MODE. Linux's
  *  `link` reports such a disk as EPERM, other systems as ENOTSUP. */
 export const isHardLinkRefusal = (linkError: unknown): boolean => {
-  return (
-    isErrnoException(linkError, "EPERM") ||
-    isErrnoException(linkError, "ENOTSUP") ||
-    isErrnoException(linkError, "EOPNOTSUPP")
-  )
+  return isErrnoException(linkError, "EPERM") || isErrnoException(linkError, "ENOTSUP")
 }
 
 /** Hard-links `tmpPath` to `filePath`, and says whether it did: false when the
@@ -917,26 +913,24 @@ const propertiesToWrite = (params: {
   return { ...callerProperties, ...Object.fromEntries(defaultsLeftOut) }
 }
 
-/** Saves a note that must be new. The save is exclusive, so a note that
- *  appeared since the existence check (Obsidian Sync delivering the same path)
- *  is never replaced. */
-const saveNewNote = async (
-  params: { fullPath: string; path: string; content: string; hardLinksSupported: boolean },
+/** Saves a note or file that must be new, and throws `existsMessage` when its
+ *  path is taken. The save is exclusive, so a file that appeared since the
+ *  caller's existence check (Obsidian Sync delivering the same path) is never
+ *  replaced on a filesystem with hard links. */
+export const saveNewFileExclusive = async (
+  params: {
+    filePath: string
+    content: string
+    hardLinksSupported: boolean
+    existsMessage: string
+  },
   logger: Logger,
 ): Promise<void> => {
+  const { existsMessage, ...writeParams } = params
   try {
-    await atomicWriteFileExclusive(
-      {
-        filePath: params.fullPath,
-        content: params.content,
-        hardLinksSupported: params.hardLinksSupported,
-      },
-      logger,
-    )
+    await atomicWriteFileExclusive(writeParams, logger)
   } catch (error) {
-    if (isErrnoException(error, "EEXIST")) {
-      throw new Error(`note already exists: "${params.path}"`, { cause: error })
-    }
+    if (isErrnoException(error, "EEXIST")) throw new Error(existsMessage, { cause: error })
     throw error
   }
 }
@@ -987,12 +981,12 @@ const writeNote = async (
     const serialized = serializeNote(existing, params.body, properties)
 
     if (existing === null) {
-      await saveNewNote(
+      await saveNewFileExclusive(
         {
-          fullPath,
-          path: params.path,
+          filePath: fullPath,
           content: serialized,
           hardLinksSupported: !params.windowsBindMount,
+          existsMessage: `note already exists: "${params.path}"`,
         },
         logger,
       )

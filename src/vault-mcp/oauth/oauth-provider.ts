@@ -96,6 +96,19 @@ export type ConsentApproval = { kind: "authToken" } | { kind: "member"; memberSe
  *  replaced under the same name no longer matches. */
 type MemberApproval = { name: string; secretFingerprint: string }
 
+/** Two approvals match when the name and the secret's fingerprint both do;
+ *  null stands for MCP_AUTH_TOKEN. */
+const isSameApproval = (
+  earlierApproval: MemberApproval | null,
+  approval: MemberApproval | null,
+): boolean => {
+  if (!earlierApproval || !approval) return earlierApproval === approval
+  return (
+    earlierApproval.name === approval.name &&
+    earlierApproval.secretFingerprint === approval.secretFingerprint
+  )
+}
+
 type StoredAuthCode = {
   clientId: string
   params: GrantedAuthorizationParams
@@ -682,9 +695,7 @@ export const createOAuthProvider = ({
   const revokeGrantsOfUnlistedMemberSecrets = (): void => {
     const currentApprovals = memberSecrets.map(memberSecretToMemberApproval)
     const isStillListed = (approval: MemberApproval): boolean => {
-      return currentApprovals.some(({ name, secretFingerprint }) => {
-        return name === approval.name && secretFingerprint === approval.secretFingerprint
-      })
+      return currentApprovals.some((currentApproval) => isSameApproval(currentApproval, approval))
     }
     const unlistedApprovals = store
       .listMemberApprovals()
@@ -754,17 +765,6 @@ export const createOAuthProvider = ({
       }
     },
   )
-
-  const isSameApproval = (
-    earlierApproval: MemberApproval | null,
-    approval: MemberApproval | null,
-  ): boolean => {
-    if (!earlierApproval || !approval) return earlierApproval === approval
-    return (
-      earlierApproval.name === approval.name &&
-      earlierApproval.secretFingerprint === approval.secretFingerprint
-    )
-  }
 
   /** Saves the redeemed code's refresh token and records who approved its
    *  consent in one transaction, so that token is never saved while the row

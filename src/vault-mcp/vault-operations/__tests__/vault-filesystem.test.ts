@@ -1591,7 +1591,6 @@ describe("writeNote", () => {
   it.each([
     { label: "EPERM, as Linux reports a disk without hard links", code: "EPERM" },
     { label: "ENOTSUP", code: "ENOTSUP" },
-    { label: "EOPNOTSUPP", code: "EOPNOTSUPP" },
   ])("creates a note by rename when the disk refuses hard links with $label", async ({ code }) => {
     vi.mocked(link).mockRejectedValueOnce(
       Object.assign(new Error(`${code}: hard links unsupported, link`), { code }),

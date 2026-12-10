@@ -440,7 +440,8 @@ export const createMcpRouter = ({
     }
 
     // A session ID the server does not hold for this client: the session
-    // closed, the server restarted, or another client initialized it.
+    // closed, the server restarted, another client initialized it, or a
+    // different approval now covers the client.
     if (sessionId) {
       logger.warn("mcp_response", {
         sessionId,
