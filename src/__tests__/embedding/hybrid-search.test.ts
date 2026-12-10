@@ -415,9 +415,9 @@ describe("hybrid search with the embedding model and the reranker", () => {
     assertHealthyEvalResult({ queryId: "deep-decoy", searchResult: response, problems })
 
     // The folder's file vectors still reach the CSV, with a snippet from its first 100 KiB,
-    // which lacks "rota"; a keyword match in a deep part would show "rota" instead
+    // which holds none of the query's words; a deep part's snippet always shows at least one
     expect(response.results.map((result) => result.path)).toEqual([DEEP_DECOY_FILE])
-    expect(response.results[0]?.snippet).not.toMatch(/\brota\b/u)
+    expect(response.results[0]?.snippet).not.toMatch(/\b(?:battery|charging|rota|night|shift)\b/iu)
   })
 
   it("puts the reranker's pick first when two notes tie on fusion score", async () => {
