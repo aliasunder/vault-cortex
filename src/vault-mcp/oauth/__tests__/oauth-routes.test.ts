@@ -465,7 +465,7 @@ describe("OAuth named consent token submission", () => {
       error: "Invalid token. Please try again.",
       values: ["Near", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
-      placeholder: "Enter your token",
+      placeholder: "Enter your MCP_AUTH_TOKEN",
     })
     expect(consentLogLines(logs)).toEqual([
       {

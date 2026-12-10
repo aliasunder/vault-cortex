@@ -268,7 +268,6 @@ export const createOAuthRoutes = ({
             clientId,
             redirectUri: pendingRequest.params.redirectUri,
             requestId,
-            namedTokensAccepted: namedConsentTokens.length > 0,
             error: "Invalid token. Please try again.",
           }),
         )

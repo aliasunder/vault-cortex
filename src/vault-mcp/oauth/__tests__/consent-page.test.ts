@@ -6,7 +6,6 @@ const baseParams = {
   clientId: "client-123",
   redirectUri: "https://claude.ai/api/mcp/auth_callback",
   requestId: "req-abc",
-  namedTokensAccepted: false,
 }
 
 const GRANT_TEXT = "Everything this server's tools can do in your vault"
@@ -137,23 +136,6 @@ describe("consent page reveal toggle", () => {
     expect(onclick).toBe(
       "var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'",
     )
-  })
-})
-
-/** Matches the token input's placeholder, capturing its text. */
-const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
-
-describe("consent page token placeholder", () => {
-  it("asks for MCP_AUTH_TOKEN when no named tokens are listed", () => {
-    const html = renderConsentPage({ ...baseParams, namedTokensAccepted: false })
-
-    expect(TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1]).toBe("Enter your MCP_AUTH_TOKEN")
-  })
-
-  it("asks for the person's own token when named tokens are listed", () => {
-    const html = renderConsentPage({ ...baseParams, namedTokensAccepted: true })
-
-    expect(TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1]).toBe("Enter your token")
   })
 })
 

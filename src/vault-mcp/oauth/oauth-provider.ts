@@ -891,7 +891,6 @@ export const createOAuthProvider = ({
           clientId: client.client_id,
           redirectUri: params.redirectUri,
           requestId,
-          namedTokensAccepted: namedConsentTokens.length > 0,
         }),
       )
     },

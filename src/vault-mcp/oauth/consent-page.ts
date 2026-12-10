@@ -9,9 +9,6 @@ type ConsentPageParams = {
   clientId: string
   redirectUri: string
   requestId: string
-  /** True when MCP_AUTH_TOKENS lists anyone, so the person at the page may
-   *  hold their own token rather than MCP_AUTH_TOKEN. */
-  namedTokensAccepted: boolean
   error?: string
 }
 
@@ -39,11 +36,8 @@ export const renderConsentPage = ({
   clientId,
   redirectUri,
   requestId,
-  namedTokensAccepted,
   error,
 }: ConsentPageParams): string => {
-  const tokenPlaceholder = namedTokensAccepted ? "Enter your token" : "Enter your MCP_AUTH_TOKEN"
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -97,7 +91,7 @@ export const renderConsentPage = ({
     <div class="field">
       <div class="label">Server token</div>
       <div class="token-input">
-        <input type="password" id="token" name="token" placeholder="${tokenPlaceholder}" required autocomplete="off">
+        <input type="password" id="token" name="token" placeholder="Enter your MCP_AUTH_TOKEN" required autocomplete="off">
         <button type="button" class="reveal" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
       </div>
     </div>

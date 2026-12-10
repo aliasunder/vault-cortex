@@ -3365,9 +3365,13 @@ describe("OAuth named consent tokens", () => {
 
   it.each([
     { label: "no named tokens", namedConsentTokens: [], placeholder: "Enter your MCP_AUTH_TOKEN" },
-    { label: "a named token", namedConsentTokens: [ALICE], placeholder: "Enter your token" },
+    {
+      label: "a named token",
+      namedConsentTokens: [ALICE],
+      placeholder: "Enter your MCP_AUTH_TOKEN",
+    },
   ])(
-    "asks for the token the consent page accepts when the list holds $label",
+    "shows the same consent page, which needs no sign-in, when the list holds $label",
     async ({ namedConsentTokens, placeholder }) => {
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider({ dbPath, namedConsentTokens })
