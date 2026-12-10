@@ -937,9 +937,10 @@ type CommitParams = {
  *  - A note's content is written exclusively and a file goes through
  *    placeFileBytes, so a destination that appeared since the destination check
  *    inside the lock is never replaced.
- *  - On a Windows-drive bind mount, the exclusive write reserves the
- *    destination's name and then renames the staged file over it, so a
- *    writer outside the server that replaces the reservation in between is
+ *  - Where the link is not made (a Windows-drive bind mount, or a link that
+ *    fails for any reason but a taken name), the exclusive write reserves the
+ *    destination's name and then renames the staged file over it, so a writer
+ *    outside the server that replaces the reservation in between is
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
  *  the move's own errors, or the error of the spelling check and folder creation
