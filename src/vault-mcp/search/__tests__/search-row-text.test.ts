@@ -85,6 +85,25 @@ describe("splitDeepTextParts", () => {
     ])
   })
 
+  it.each([
+    {
+      label: "starts the first part after a line break on the first byte of the row's last quarter",
+      lineBreakAt: 76_800,
+      expectedPartBytes: [75_599],
+    },
+    {
+      label:
+        "starts the first part at the search row's end when the line break falls one byte before the row's last quarter",
+      lineBreakAt: 76_799,
+      expectedPartBytes: [50_000],
+    },
+  ])("$label", ({ lineBreakAt, expectedPartBytes }) => {
+    // 152,400 bytes in all, 50,000 of them past the search row
+    const text = `${"a".repeat(lineBreakAt)}\n${"b".repeat(152_400 - lineBreakAt - 1)}`
+
+    expect(byteLengths(splitDeepTextParts(text))).toEqual(expectedPartBytes)
+  })
+
   it("ends each part after the last line break in its last quarter, so no line is split", () => {
     const line = `${"x".repeat(999)}\n`
     const text = line.repeat(300)
@@ -92,9 +111,25 @@ describe("splitDeepTextParts", () => {
     const parts = splitDeepTextParts(text)
 
     // The line holding the row's last byte starts at byte 102,000, and 102 lines fit in a part
-    expect(byteLengths(parts)).toEqual([102_000, 96_000])
-    expect(parts.join("")).toBe(text.slice(102_000))
-    expect(parts.every((part) => part.endsWith("\n"))).toBe(true)
+    expect(parts).toEqual([text.slice(102_000, 204_000), text.slice(204_000)])
+  })
+
+  it.each([
+    {
+      label: "ends a part after a line break on the first byte of its last quarter",
+      lineBytes: 76_800,
+      expectedPartBytes: [76_801, 50_000],
+    },
+    {
+      label: "ends a part at its maximum when its only line break falls one byte earlier",
+      lineBytes: 76_799,
+      expectedPartBytes: [102_400, 24_400],
+    },
+  ])("$label", ({ lineBytes, expectedPartBytes }) => {
+    // The search row holds no line break, so the first part starts at its end
+    const text = `${"a".repeat(searchRowBytes)}${"b".repeat(lineBytes)}\n${"c".repeat(50_000)}`
+
+    expect(byteLengths(splitDeepTextParts(text))).toEqual(expectedPartBytes)
   })
 
   it("keeps a four-byte character whole across the search row's end and a part's end", () => {
@@ -140,8 +175,9 @@ describe("splitDeepTextParts", () => {
     const line = `${"x".repeat(76_800)}\n`
     const parts = splitDeepTextParts(line.repeat(60))
 
-    expect(byteLengths(parts.slice(0, -1)).every((partBytes) => partBytes === 76_801)).toBe(true)
-    expect(parts.length).toBeLessThanOrEqual(55)
+    // The first part starts at the second line, which holds the search row's last byte, and the
+    // last part ends at the 4 MiB limit
+    expect(byteLengths(parts)).toEqual([...Array<number>(53).fill(76_801), 47_050])
   })
 
   it("splits in time linear in the text's size", () => {
