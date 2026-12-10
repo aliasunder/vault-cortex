@@ -3,7 +3,9 @@
  *  - Only the Lambda authorizer parses the bearer header; Express takes the
  *    bearer from the MCP SDK's bearer middleware.
  *  - Only the Express side removes the whitespace a token picks up when it is
- *    pasted into the consent page. */
+ *    pasted into the consent page.
+ *  - It also holds headerAsString, which the Express server's router and
+ *    error handler use to read one value of a header Express may repeat. */
 
 import { timingSafeEqual } from "node:crypto"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
@@ -28,6 +30,10 @@ export const safeEqual = (a: string, b: string): boolean => {
   }
   return timingSafeEqual(aBuf, bBuf)
 }
+
+/** Coerces multi-value Express headers (string[]) to a single string. */
+export const headerAsString = (value: string | string[] | undefined): string | undefined =>
+  Array.isArray(value) ? value[0] : value
 
 /**
  * An RFC 8707 resource identifier in the canonical form the MCP spec

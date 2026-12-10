@@ -19,9 +19,8 @@ import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { mcpResourceUrl } from "../../auth.js"
+import { headerAsString, mcpResourceUrl } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
-import { headerAsString } from "../../utils/header-as-string.js"
 
 type McpRouterOptions = {
   vaultPath: string
