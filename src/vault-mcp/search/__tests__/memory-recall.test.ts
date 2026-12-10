@@ -129,7 +129,7 @@ describe("memoryRecall", () => {
     // with the query — FTS cannot match it, only the vector leg can.
     const { entries, search_mode } = await index.memoryRecall({ query: "pacing recovery" }, logger)
     expect(search_mode).toBe("hybrid")
-    expect(entries.map((entry) => entry.date)).toContain("2026-06-20")
+    expect(entries.map((entry) => entry.date)).toEqual(["2026-06-20", "2026-07-02", "2026-07-10"])
   })
 
   it("keeps a lexical hit whose vector is distant from the query", async () => {
