@@ -154,7 +154,8 @@ and the volume. Four steps close that, all from the dashboard:
    masked in the dashboard, but anyone with access can reveal them with the
    eye icon; sealing makes that impossible. Open the **⋮** menu beside
    `MCP_AUTH_TOKEN` — plus `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD` if you
-   filled them in on the deploy form — and choose **Seal**.
+   filled them in on the deploy form, and `MEMBER_SECRETS` if you add it later —
+   and choose **Seal**.
 
    ![Railway variable context menu showing the Seal option](img/railway-seal.jpg)
 
