@@ -5395,9 +5395,10 @@ describe("moveFile — the moved file's bytes", () => {
     )
   })
 
-  it("copies the bytes through a reservation when the disk refuses every hard link", async () => {
+  it("copies the bytes and mode through a reservation when the disk refuses every hard link", async () => {
     const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
+    await chmod(join(vault, "assets/photo.png"), 0o600)
     const destinationFullPath = join(vault, "pictures/photo.png")
     // FAT and exFAT refuse every hard link with EPERM: the one from the source
     // and the one that would publish the staged copy.
@@ -5411,6 +5412,7 @@ describe("moveFile — the moved file's bytes", () => {
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect((await stat(destinationFullPath)).mode & 0o7777).toBe(0o600)
     expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(2)

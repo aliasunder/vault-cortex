@@ -685,6 +685,27 @@ describe("atomicWriteFileExclusive", () => {
       )
     })
 
+    it("publishes the target with the mode it is given through the reservation", async () => {
+      const target = join(vault, "private.md")
+      vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+      vi.mocked(link).mockRejectedValueOnce(
+        linkRefusedError({ tmpPath: join(vault, `.${FIXED_UUID}.tmp`), target }),
+      )
+      vi.mocked(writeFile).mockClear()
+
+      // 0o750 has an execute bit, which a create under any umask never grants.
+      await atomicWriteFileExclusive(
+        { filePath: target, content: "secret\n", mode: 0o750, hardLinksSupported: true },
+        logger,
+      )
+
+      // The first write stages the content; the second reserves the target.
+      expect(writeFile).toHaveBeenCalledTimes(2)
+      expect(writeFile).toHaveBeenNthCalledWith(2, target, "", { flag: "wx" })
+      expect((await stat(target)).mode & 0o7777).toBe(0o750)
+      expect(await readFile(target, "utf8")).toBe("secret\n")
+    })
+
     it("still refuses a target that exists", async () => {
       const target = join(vault, "taken.md")
       await atomicWriteFile({ filePath: target, content: "original\n" }, logger)
