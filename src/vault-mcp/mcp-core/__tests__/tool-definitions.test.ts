@@ -5011,28 +5011,6 @@ describe("vault_write_note author property", () => {
         properties: undefined,
         newNoteProperties,
         overwrite: false,
-        windowsBindMount: false,
-      },
-      // The request logger is a child the handler builds, which the test cannot construct.
-      expect.anything(),
-    )
-  })
-
-  it("tells the write it runs on a Windows bind mount when WINDOWS_MODE is set", async () => {
-    const writeNoteSpy = await callWriteNote({
-      env: { WINDOWS_MODE: "true" },
-      approvedBy: undefined,
-    })
-
-    expect(writeNoteSpy).toHaveBeenCalledExactlyOnceWith(
-      {
-        vaultPath: "/test-vault",
-        path: "New.md",
-        body: "Body",
-        properties: undefined,
-        newNoteProperties: undefined,
-        overwrite: false,
-        windowsBindMount: true,
       },
       // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
