@@ -277,7 +277,7 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
 
 Search reads the start of each file's text, and a phrase past these limits can go unmatched even though the agent can open the file and read it:
 
-- **Keyword search** — the first 4 MiB of text, or of a PDF the first 100 KiB
+- **Keyword search** — the first 4 MiB of a file's text, or 100 KiB of a PDF's
 - **Search by meaning** — the first 100 KiB
 
 A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.

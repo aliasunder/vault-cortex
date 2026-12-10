@@ -815,7 +815,8 @@ const readDeepPartFileText = async (
   logger: Logger,
 ): Promise<string | null> => {
   try {
-    // The read readFileSearchText's text reader makes, to the keyword limit
+    // readFileSearchText reads a text file the same way, so a watcher write and this pass give a
+    // file the same parts
     return await readFileTextPrefix({
       path: join(params.vaultPath, params.file.relativePath),
       maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
@@ -2947,9 +2948,10 @@ export const createSearchIndex = (
     }
   }
 
-  /** Writes a file's deep parts from its text, in one transaction. Throws when the file has no
-   *  search row: fillDeepParts checks the row's source version first, and every removal of a row
-   *  also removes its version. */
+  /** Writes a file's deep parts from its text, in one transaction.
+   *  - Throws when the file has no search row, which means the index is inconsistent:
+   *    fillDeepParts checks the row's source version first, and every removal of a search row
+   *    also removes its version. */
   const writeDeepParts = (params: { filePath: string; indexedText: string }): void => {
     db.transaction(() => {
       const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
