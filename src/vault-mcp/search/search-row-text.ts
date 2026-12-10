@@ -196,7 +196,11 @@ const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
  *  - the first part starts where findPartBoundary would end a part at the search row's end, so a
  *    record or word the row's end cuts is whole in one part;
- *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character.
+ *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character;
+ *  - parts do not overlap, so a query whose words fall on both sides of a cut matches neither
+ *    part. Cuts land at line breaks, which keeps a CSV record or log line whole, and an overlap
+ *    could narrow the gap but not close it, because the words a deep match may span
+ *    (DEEP_MATCH_MAX_TOKEN_GAP in hybrid-search.ts) have no fixed length in bytes.
  *  Text that fits in the search row has no parts. */
 export const splitDeepTextParts = (text: string): string[] => {
   const textBytes = Buffer.from(text, "utf8")
