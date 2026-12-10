@@ -34,9 +34,10 @@ const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
  *  keyword hits past it stay in the result unscored.
  *  - A pair costs about 30–45 ms of model time for an ordinary memory entry, so the window
  *    bounds a broad one-word query at about 8 s instead of scoring every entry that holds the
- *    word. A window of entries at the model's 512-token input limit costs about four times that.
+ *    word. A window of entries at the model's 512-token input limit costs four to six times that.
  *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
- *    scored and the relevance floor sees the same candidates whatever the window cuts. */
+ *    scored: the relevance floor sees the same candidates whatever the window cuts, and only
+ *    keyword hits stay unscored. */
 const MEMORY_RERANK_WINDOW = 200
 
 /** A keyword hit past MEMORY_RERANK_WINDOW gets this relevance, which is below every
@@ -179,12 +180,7 @@ const tryRerankMemoryCandidates = async (
   relevance: (candidate: MemoryRecallCandidate) => number
 } | null> => {
   const scoredCandidates = params.candidates.slice(0, MEMORY_RERANK_WINDOW)
-  // Only keyword hits sit past the window while it is at least
-  // MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, and a keyword hit survives the cut whatever its score;
-  // the filter drops any vector-only candidate a smaller window would leave unscored.
-  const unscoredKeywordHits = params.candidates
-    .slice(MEMORY_RERANK_WINDOW)
-    .filter((candidate) => candidate.matchesAllTerms)
+  const unscoredKeywordHits = params.candidates.slice(MEMORY_RERANK_WINDOW)
 
   const rerankScores = await computeRerankScores(
     { reranker: params.reranker, query: params.query, candidates: scoredCandidates },
