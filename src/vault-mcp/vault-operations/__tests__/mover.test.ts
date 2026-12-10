@@ -5366,11 +5366,11 @@ describe("moveFile — the moved file's bytes", () => {
     expect(vi.mocked(logger.warn)).not.toHaveBeenCalled()
   })
 
-  it("copies the bytes and logs why when the disk refuses a hard link", async () => {
+  it("copies the bytes and logs why when the hard link from the source is refused", async () => {
     const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    // FAT and exFAT refuse a hard link with EPERM, as Linux's
-    // fs.protected_hardlinks refuses one to a file the server does not own.
+    // Linux's fs.protected_hardlinks refuses a hard link to a file the server
+    // does not own with EPERM; the staged copy, which the server owns, links.
     const linkRefusal = Object.assign(new Error("EPERM: operation not permitted"), {
       code: "EPERM",
     })
@@ -5390,6 +5390,36 @@ describe("moveFile — the moved file's bytes", () => {
         path: join(vault, "pictures/photo.png"),
         error: "[Error]: EPERM: operation not permitted",
       },
+    )
+  })
+
+  it("copies the bytes through a reservation when the disk refuses every hard link", async () => {
+    const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    const destinationFullPath = join(vault, "pictures/photo.png")
+    // FAT and exFAT refuse every hard link with EPERM: the one from the source
+    // and the one that would publish the staged copy.
+    vi.mocked(link).mockImplementation(async () => {
+      throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+    vi.mocked(writeFile).mockClear()
+
+    await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
+
+    expect(await noteExists("assets/photo.png")).toBe(false)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(logger.warn)).toHaveBeenNthCalledWith(
+      1,
+      "could not hard-link the moved file, so it is copied instead",
+      { path: destinationFullPath, error: "[Error]: EPERM: operation not permitted" },
+    )
+    expect(vi.mocked(logger.warn)).toHaveBeenNthCalledWith(
+      2,
+      "could not hard-link the saved file, so it is reserved and renamed instead",
+      { path: destinationFullPath, error: "[Error]: EPERM: operation not permitted" },
     )
   })
 
