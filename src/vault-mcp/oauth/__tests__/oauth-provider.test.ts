@@ -3178,12 +3178,13 @@ describe("OAuth member secrets", () => {
     ])
   })
 
-  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval", async () => {
+  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval and revoking its grant", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, aliceMemberApproval)
+    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
@@ -3192,11 +3193,18 @@ describe("OAuth member secrets", () => {
       },
     ])
 
-    await signIn(oauth, client, OWNER_APPROVAL)
+    const ownerRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
 
     expect(storedApprovals(db)).toEqual([
       { client_id: "test-client", approved_by: null, approved_key: null },
     ])
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
+    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
+      new InvalidGrantError("Refresh token expired or invalid"),
+    )
+    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
   })
 
   it("saves no refresh token when recording the approval fails", async () => {
