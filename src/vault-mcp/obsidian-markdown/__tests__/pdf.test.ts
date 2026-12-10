@@ -3,7 +3,7 @@ import { extractLinks, extractTextItems, getMeta } from "unpdf"
 import type { StructuredTextItem } from "unpdf"
 import { createPdfDocumentProxy } from "../pdf-engine.js"
 import { extractPdfIndexText, extractPdfText, MAX_INDEXED_PDF_BYTES } from "../pdf.js"
-import { MAX_INDEXED_CONTENT_BYTES } from "../../search/search-row-text.js"
+import { MAX_SEARCH_ROW_TEXT_BYTES } from "../../search/search-row-text.js"
 import {
   buildPdf,
   buildMinimalPdf,
@@ -266,7 +266,7 @@ describe("extractPdfIndexText", () => {
 
   it("stops at the size of a file's search row, so a PDF has no deep parts", () => {
     expect(MAX_INDEXED_PDF_BYTES).toBe(102_400)
-    expect(MAX_INDEXED_CONTENT_BYTES).toBe(102_400)
+    expect(MAX_SEARCH_ROW_TEXT_BYTES).toBe(102_400)
   })
 
   it.each([{ totalPages: 500 }, { totalPages: 501 }])(

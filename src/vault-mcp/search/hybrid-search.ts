@@ -539,7 +539,7 @@ export const hybridSearch = async (
       ],
     })
     const ftsResultsByPath = new Map(ftsResults.map((result) => [result.path, result]))
-    const fileContentByPath = new Map(fileContentResults.map((result) => [result.path, result]))
+    const fileKeywordRowsByPath = new Map(fileContentResults.map((result) => [result.path, result]))
     const fallbackMerged: SearchResult[] = []
     for (const { identifier: path, score } of fallbackRrf) {
       const noteFts = ftsResultsByPath.get(path)
@@ -548,7 +548,7 @@ export const hybridSearch = async (
         fallbackMerged.push({ ...noteFts, score })
         continue
       }
-      const fileResult = fileContentByPath.get(path)
+      const fileResult = fileKeywordRowsByPath.get(path)
 
       if (fileResult) {
         fallbackMerged.push(fileContentRowToSearchResult(fileResult, score))
@@ -580,7 +580,7 @@ export const hybridSearch = async (
   // Index all result sources by path for O(1) lookup
   const ftsResultsByPath = new Map(ftsResults.map((result) => [result.path, result]))
   const vectorHitsByPath = new Map(vectorHits.map((hit) => [hit.path, hit]))
-  const fileContentByPath = new Map(fileContentResults.map((result) => [result.path, result]))
+  const fileKeywordRowsByPath = new Map(fileContentResults.map((result) => [result.path, result]))
   const fileContentVectorHitsByPath = new Map(fileContentVectorHits.map((hit) => [hit.path, hit]))
 
   // Build the merged result set, ordered by RRF score
@@ -595,7 +595,7 @@ export const hybridSearch = async (
     }
 
     // Check file content FTS results
-    const fileResult = fileContentByPath.get(path)
+    const fileResult = fileKeywordRowsByPath.get(path)
 
     if (fileResult) {
       mergedResults.push(fileContentRowToSearchResult(fileResult, score))
@@ -659,7 +659,7 @@ export const hybridSearch = async (
           rerankKindPrefix,
           selectFirstChunkStmt: context.selectFirstChunkStmt,
           selectFirstFileChunkStmt: context.fileContentVector?.selectFirstFileChunkStmt ?? null,
-          fileKeywordRowsByPath: fileContentByPath,
+          fileKeywordRowsByPath,
           fileContentFts: context.fileContentFts,
           logger,
         })

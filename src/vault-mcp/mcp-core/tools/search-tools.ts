@@ -7,7 +7,7 @@ import { readEffectiveOrphanExcludeFolders } from "../../vault-operations/vault-
 import { readDailyNotesConfig } from "../../vault-operations/daily-notes.js"
 import { MAX_INDEXED_PDF_BYTES, MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
 import {
-  MAX_INDEXED_CONTENT_BYTES,
+  MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
@@ -94,7 +94,7 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   const scriptMatchClause = config.embeddingEnabled ? "; scripts match by keyword only" : ""
   const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
   const keywordLimitMiB = MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES / (1024 * 1024)
-  const searchRowKiB = MAX_INDEXED_CONTENT_BYTES / 1024
+  const searchRowKiB = MAX_SEARCH_ROW_TEXT_BYTES / 1024
   const pdfLimitKiB = MAX_INDEXED_PDF_BYTES / 1024
   // Embeddings come from a file's search row only, which matters to a caller only while
   // semantic matching runs

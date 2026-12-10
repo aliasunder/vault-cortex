@@ -12,7 +12,7 @@ import type { RebuildResult, SearchIndex } from "./search-index.js"
 import {
   INDEXING_FILE_READ_CONCURRENCY,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
-  readSearchRowText,
+  readFileSearchText,
   type SearchRowReader,
   type SearchRowTextReader,
 } from "./search-row-text.js"
@@ -255,11 +255,11 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     /** Writes the file's text to the content index and queues its embedding. Returns the
      *  embedding's completion, which never rejects: the job logs its own failure and clears only
      *  its own queue entry. */
-    const publishFileContent = (contentToIndex: string): Promise<void> => {
+    const publishFileContent = (fileText: string): Promise<void> => {
       const sourceVersion = search.upsertFileContent(
         {
           filePath: relativePath,
-          rawContent: contentToIndex,
+          rawContent: fileText,
           fileStat: { mtimeMs: fileStat.mtimeMs, size: fileStat.size },
         },
         logger,
@@ -334,29 +334,29 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
     }
 
     /** Indexes a canvas, text file, HTML page or script by its text, or by its name only when
-     *  readSearchRowText keeps none of its text. */
+     *  readFileSearchText keeps none of its text. */
     const indexChangedFileByText = async (
       searchRowReader: SearchRowTextReader,
     ): Promise<ChangeIndexResult> => {
-      const searchRowText = await readSearchRowText({
+      const fileSearchText = await readFileSearchText({
         absolutePath: filePath,
         fileBytes: fileStat.size,
         searchRowReader,
-        textFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
+        maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
       })
 
       if (isEventSuperseded(relativePath, eventToken)) return { status: "superseded" }
 
-      if (searchRowText.status === "name-only") {
+      if (fileSearchText.status === "name-only") {
         logger.debug("indexed a file by its name only", {
           path: relativePath,
-          reason: searchRowText.reason,
+          reason: fileSearchText.reason,
         })
         return indexChangedFileByNameOnly()
       }
 
       // Neither the live handler nor the startup batch waits on file-content model work.
-      void publishFileContent(searchRowText.text)
+      void publishFileContent(fileSearchText.text)
       return { status: "file-indexed" }
     }
 

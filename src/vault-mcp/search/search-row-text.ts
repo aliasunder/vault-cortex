@@ -17,7 +17,7 @@ export const INDEXING_FILE_READ_CONCURRENCY = 16
 /** The text a file's search row holds (file_content_fts, and the text its embeddings come from).
  *  The rest of the file's text, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, goes to the deep
  *  table in parts. */
-export const MAX_INDEXED_CONTENT_BYTES = 102_400
+export const MAX_SEARCH_ROW_TEXT_BYTES = 102_400
 
 /** How much of a file's text keyword search reaches. It covers the large CSV and HTML exports
  *  seen in real vaults whole, and bounds the text the startup rebuild holds and inserts per file. */
@@ -44,7 +44,7 @@ export const isHtmlOrScriptTooLargeToRead = (params: {
 }
 
 /** Which reader fills a non-markdown file's search row:
- *  - canvas, text and htmlOrScript read the file's text with readSearchRowText;
+ *  - canvas, text and htmlOrScript read the file's text with readFileSearchText;
  *  - pdf leaves the read to the PDF extractor;
  *  - nameOnly reads nothing, so the row holds the file's name only. */
 export type SearchRowReader = "canvas" | "text" | "htmlOrScript" | "pdf" | "nameOnly"
@@ -53,7 +53,7 @@ export type SearchRowReader = "canvas" | "text" | "htmlOrScript" | "pdf" | "name
 export type SearchRowTextReader = Extract<SearchRowReader, "canvas" | "text" | "htmlOrScript">
 
 /** The text a file's search row keeps, or why the row keeps only the file's name. */
-export type SearchRowText =
+export type FileSearchText =
   | { status: "text"; text: string }
   | { status: "name-only"; reason: "too-large" | "binary" | "invalid-utf8" }
 
@@ -64,7 +64,7 @@ export type SearchRowText =
 const readHtmlOrScriptText = async (params: {
   absolutePath: string
   fileBytes: number
-}): Promise<SearchRowText> => {
+}): Promise<FileSearchText> => {
   const tooLargeToRead = isHtmlOrScriptTooLargeToRead({
     filePath: params.absolutePath,
     fileBytes: params.fileBytes,
@@ -80,14 +80,14 @@ const readHtmlOrScriptText = async (params: {
 
 /** Reads a file's text for search. The startup rebuild and the file watcher both read through
  *  it. A failed read throws, and so does decoding text longer than V8's string limit. */
-export const readSearchRowText = async (params: {
+export const readFileSearchText = async (params: {
   absolutePath: string
   fileBytes: number
   searchRowReader: SearchRowTextReader
   /** How much of a text file to read: the rebuild reads only the search row, and fills the
    *  deep parts file by file after its write; the watcher reads the keyword limit. */
-  textFileBytes: number
-}): Promise<SearchRowText> => {
+  maxTextFileBytes: number
+}): Promise<FileSearchText> => {
   const { absolutePath } = params
 
   switch (params.searchRowReader) {
@@ -100,7 +100,7 @@ export const readSearchRowText = async (params: {
     case "text": {
       const textPrefix = await readFileTextPrefix({
         path: absolutePath,
-        maxBytes: params.textFileBytes,
+        maxBytes: params.maxTextFileBytes,
       })
 
       return { status: "text", text: textPrefix }
@@ -144,7 +144,7 @@ export const fileTextToIndexedText = (params: {
  *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part no
  *    larger than a search row keeps a returned file's snippet as cheap as today's;
  *  - every query term must fall within one row, so the window is the same wherever a match lies. */
-const DEEP_PART_MAX_BYTES = 102_400
+const DEEP_PART_MAX_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
 /** A part ends at a line break only when one falls in its last quarter, so a part is never
  *  shorter than three quarters of the maximum and a file cannot produce many tiny parts. */
@@ -152,19 +152,21 @@ const LINE_BREAK_SEARCH_BYTES = DEEP_PART_MAX_BYTES / 4
 
 const LINE_FEED_BYTE = 0x0a
 
+const isContinuationByte = (byte: number): boolean => (byte & 0b1100_0000) === 0b1000_0000
+
 /** Moves a byte offset back to the start of the UTF-8 character it falls in. A Buffer encoded
  *  from a JavaScript string is valid UTF-8, so a continuation byte (10xxxxxx) always follows the
  *  first byte of its character. */
 const toCharacterStart = (textBytes: Buffer, byteOffset: number): number => {
   // Walks back over the character's continuation bytes, at most three
   let characterStart = byteOffset
-  while (characterStart > 0 && (textBytes[characterStart] ?? 0) >> 6 === 0b10) characterStart--
+  while (characterStart > 0 && isContinuationByte(textBytes[characterStart] ?? 0)) characterStart--
   return characterStart
 }
 
 /** Where a part that may run to maxEnd ends: just after the last line break in its last
  *  quarter, so a CSV record or log line stays in one part, otherwise at maxEnd. */
-const findPartEnd = (textBytes: Buffer, maxEnd: number): number => {
+const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
   const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
   const lineBreakInLastQuarter = lastLineBreak >= maxEnd - LINE_BREAK_SEARCH_BYTES
 
@@ -180,20 +182,20 @@ const findPartEnd = (textBytes: Buffer, maxEnd: number): number => {
 export const splitDeepTextParts = (text: string): string[] => {
   const textBytes = Buffer.from(text, "utf8")
 
-  if (textBytes.length <= MAX_INDEXED_CONTENT_BYTES) return []
+  if (textBytes.length <= MAX_SEARCH_ROW_TEXT_BYTES) return []
 
   const deepTextEnd = toCharacterStart(
     textBytes,
     Math.min(textBytes.length, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES),
   )
-  const searchRowEnd = toCharacterStart(textBytes, MAX_INDEXED_CONTENT_BYTES)
+  const searchRowEnd = toCharacterStart(textBytes, MAX_SEARCH_ROW_TEXT_BYTES)
   const parts: string[] = []
 
   // The next part's first byte, advanced past each part as it is cut
-  let partStart = findPartEnd(textBytes, searchRowEnd)
+  let partStart = findPartBoundary(textBytes, searchRowEnd)
   while (partStart < deepTextEnd) {
     const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
-    const partEnd = maxEnd >= deepTextEnd ? deepTextEnd : findPartEnd(textBytes, maxEnd)
+    const partEnd = maxEnd >= deepTextEnd ? deepTextEnd : findPartBoundary(textBytes, maxEnd)
 
     parts.push(textBytes.toString("utf8", partStart, partEnd))
     partStart = partEnd

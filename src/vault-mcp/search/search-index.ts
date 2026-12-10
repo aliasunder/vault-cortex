@@ -61,12 +61,12 @@ import { hybridSearch } from "./hybrid-search.js"
 import {
   fileTextToIndexedText,
   INDEXING_FILE_READ_CONCURRENCY,
-  MAX_INDEXED_CONTENT_BYTES,
+  MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
-  readSearchRowText,
+  readFileSearchText,
   splitDeepTextParts,
   type SearchRowReader,
-  type SearchRowText,
+  type FileSearchText,
   type SearchRowTextReader,
 } from "./search-row-text.js"
 
@@ -463,12 +463,11 @@ const resolveNoteTitle = (params: {
  *  splitDeepTextParts makes at most 55 parts of 4 MiB, far under this. */
 const DEEP_PART_ROWIDS_PER_FILE = 1024
 
-/** The first and last rowid file_content_deep_fts sets aside for a file's parts. Part numbers
- *  start at 1. */
+/** The first and last rowid file_content_deep_fts sets aside for a file's parts. */
 const getDeepPartRowidRange = (fileRowid: number): { first: number; last: number } => {
   const rangeStart = fileRowid * DEEP_PART_ROWIDS_PER_FILE
 
-  return { first: rangeStart + 1, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
+  return { first: rangeStart, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
 }
 
 /** The statements over the file_content tables, which exist only while file tools are on. Each
@@ -746,13 +745,13 @@ const readRebuildFileStat = async (
   }
 }
 
-/** Reads a canvas, text file, HTML page or script for the rebuild with readSearchRowText, with
+/** Reads a canvas, text file, HTML page or script for the rebuild with readFileSearchText, with
  *  the size and modified time statted as it read. A file whose stat or read fails is skipped with
  *  a warning and gets no search row. */
 const readRebuildFileText = async (
   fileToRead: RebuildFileToRead,
   logger: Logger,
-): Promise<{ fileStat: RebuildFileStat; searchRowText: SearchRowText } | null> => {
+): Promise<{ fileStat: RebuildFileStat; searchRowText: FileSearchText } | null> => {
   const { file, searchRowReader } = fileToRead
 
   // Decoding throws on text longer than V8's string limit, so it shares the read's try, and one
@@ -761,11 +760,11 @@ const readRebuildFileText = async (
     const { mtimeMs, size } = await stat(file.absolutePath)
     // A text file's deep parts are filled after the rebuild's write, one file at a time, so the
     // text the rebuild holds at once stays one search row per file
-    const searchRowText = await readSearchRowText({
+    const searchRowText = await readFileSearchText({
       absolutePath: file.absolutePath,
       fileBytes: size,
       searchRowReader,
-      textFileBytes: MAX_INDEXED_CONTENT_BYTES,
+      maxTextFileBytes: MAX_SEARCH_ROW_TEXT_BYTES,
     })
 
     return {
@@ -802,6 +801,31 @@ const readRebuildNote = async (
     logger.warn("skipped unreadable note during rebuild", {
       path: file.relativePath,
       error: describeError(error),
+    })
+    return null
+  }
+}
+
+/** Reads a text file to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES for the deep-part pass. A failed
+ *  read is logged and returns null. */
+const readDeepPartFileText = async (
+  params: { vaultPath: string; file: RebuildFileStat },
+  logger: Logger,
+): Promise<string | null> => {
+  try {
+    const fileSearchText = await readFileSearchText({
+      absolutePath: join(params.vaultPath, params.file.relativePath),
+      fileBytes: params.file.sizeBytes,
+      searchRowReader: "text",
+      maxTextFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
+    })
+
+    if (fileSearchText.status === "name-only") return null
+    return fileSearchText.text
+  } catch (error) {
+    logger.warn("deep part pass could not read a file", {
+      path: params.file.relativePath,
+      ...describeErrorForLog(error),
     })
     return null
   }
@@ -1825,7 +1849,7 @@ export const createSearchIndex = (
    *  - An HTML page arrives as its source and is indexed as its visible text.
    *  - Other files supply rendered text.
    *  - FTS storage requires fileToolsEnabled. The search row keeps the text's first
-   *    MAX_INDEXED_CONTENT_BYTES, the text embeddings come from; file_content_deep_fts keeps
+   *    MAX_SEARCH_ROW_TEXT_BYTES, the text embeddings come from; file_content_deep_fts keeps
    *    the rest, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, in parts. */
   const upsertFileContent = (
     params: {
@@ -1851,9 +1875,9 @@ export const createSearchIndex = (
         })
 
         const contentBytes = Buffer.byteLength(contentToIndex, "utf8")
-        const needsTruncation = contentBytes > MAX_INDEXED_CONTENT_BYTES
-        const searchRowContent = needsTruncation
-          ? getUtf8BytePrefix(contentToIndex, MAX_INDEXED_CONTENT_BYTES)
+        const exceedsSearchRow = contentBytes > MAX_SEARCH_ROW_TEXT_BYTES
+        const searchRowContent = exceedsSearchRow
+          ? getUtf8BytePrefix(contentToIndex, MAX_SEARCH_ROW_TEXT_BYTES)
           : contentToIndex
 
         // The FTS row indexes the title too, so a row with no content is still
@@ -1885,11 +1909,11 @@ export const createSearchIndex = (
           indexedText: contentToIndex,
         })
 
-        if (needsTruncation) {
+        if (exceedsSearchRow) {
           logger.debug("split file content into its search row and deep parts", {
             path: params.filePath,
             originalBytes: contentBytes,
-            searchRowBytes: MAX_INDEXED_CONTENT_BYTES,
+            searchRowBytes: MAX_SEARCH_ROW_TEXT_BYTES,
             deepParts: deepPartCount,
           })
         }
@@ -1965,11 +1989,11 @@ export const createSearchIndex = (
     db.transaction(() => {
       const deletedRow = fileContentStatements?.deleteRow.get(params.filePath)
 
-      if (deletedRow) {
+      if (fileContentStatements && deletedRow) {
         const deepPartRowids = getDeepPartRowidRange(deletedRow.rowid)
 
-        fileContentStatements?.deleteFtsRow.run(deletedRow.rowid)
-        fileContentStatements?.deleteDeepParts.run(deepPartRowids.first, deepPartRowids.last)
+        fileContentStatements.deleteFtsRow.run(deletedRow.rowid)
+        fileContentStatements.deleteDeepParts.run(deepPartRowids.first, deepPartRowids.last)
       }
       removeFileChunksAndVectors(params.filePath)
       deleteLinksStmt.run(params.filePath)
@@ -2927,7 +2951,7 @@ export const createSearchIndex = (
 
   /** Writes a file's deep parts from its text, in one transaction. Returns false when the file
    *  has no search row any more, so there is nothing to attach parts to. */
-  const writeDeepParts = (params: { filePath: string; fileText: string }): boolean => {
+  const writeDeepParts = (params: { filePath: string; indexedText: string }): boolean => {
     return db.transaction(() => {
       const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
 
@@ -2935,7 +2959,7 @@ export const createSearchIndex = (
       replaceDeepParts({
         fileRowid: searchRow.rowid,
         filePath: params.filePath,
-        indexedText: params.fileText,
+        indexedText: params.indexedText,
       })
       return true
     })()
@@ -2951,7 +2975,7 @@ export const createSearchIndex = (
   const fillDeepParts = async (
     params: {
       vaultPath: string
-      files: ReadonlyArray<RebuildFileStat>
+      largeTextFiles: ReadonlyArray<RebuildFileStat>
       searchRowVersions: ReadonlyMap<string, symbol>
     },
     logger: Logger,
@@ -2960,7 +2984,7 @@ export const createSearchIndex = (
     // Counts the files whose parts were written, for the summary line
     let filledFiles = 0
 
-    for (const file of params.files) {
+    for (const file of params.largeTextFiles) {
       const scheduledVersion = params.searchRowVersions.get(file.relativePath)
       const searchRowIsCurrent = (): boolean => {
         if (!scheduledVersion) return false
@@ -2969,24 +2993,9 @@ export const createSearchIndex = (
 
       if (!searchRowIsCurrent()) continue
 
-      let fileText: string
-      try {
-        const searchRowText = await readSearchRowText({
-          absolutePath: join(params.vaultPath, file.relativePath),
-          fileBytes: file.sizeBytes,
-          searchRowReader: "text",
-          textFileBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
-        })
+      const fileText = await readDeepPartFileText({ vaultPath: params.vaultPath, file }, logger)
 
-        if (searchRowText.status !== "text") continue
-        fileText = searchRowText.text
-      } catch (error) {
-        logger.warn("deep part pass could not read a file", {
-          path: file.relativePath,
-          ...describeErrorForLog(error),
-        })
-        continue
-      }
+      if (fileText === null) continue
 
       await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
 
@@ -2994,7 +3003,7 @@ export const createSearchIndex = (
       if (!searchRowIsCurrent()) continue
 
       try {
-        if (writeDeepParts({ filePath: file.relativePath, fileText })) filledFiles++
+        if (writeDeepParts({ filePath: file.relativePath, indexedText: fileText })) filledFiles++
       } catch (error) {
         logger.warn("deep part pass could not write a file's parts", {
           path: file.relativePath,
@@ -3003,7 +3012,7 @@ export const createSearchIndex = (
       }
     }
     logger.info("deep part pass complete", {
-      scheduledFiles: params.files.length,
+      scheduledFiles: params.largeTextFiles.length,
       filledFiles,
       durationMs: Math.round(performance.now() - passStart),
     })
@@ -3116,10 +3125,10 @@ export const createSearchIndex = (
         logger,
       )
     // The rebuild read only the search row of each text file; the deep-part pass reads the rest
-    const deepPartFiles = fileContents.filter((file) => {
+    const largeTextFiles = fileContents.filter((file) => {
       const isTextFile = getSearchRowReader(file.relativePath) === "text"
 
-      return isTextFile && file.sizeBytes > MAX_INDEXED_CONTENT_BYTES
+      return isTextFile && file.sizeBytes > MAX_SEARCH_ROW_TEXT_BYTES
     })
 
     const noteContentResults = await mapWithConcurrency({
@@ -3148,8 +3157,8 @@ export const createSearchIndex = (
       sourceVersion: symbol
     }> = []
 
-    // The non-PDF file versions this rebuild wrote, for the background embedding pass
-    const fileVersionsForEmbedding = new Map<string, symbol>()
+    // The non-PDF file versions this rebuild wrote, for the embedding and deep-part passes
+    const searchRowVersions = new Map<string, symbol>()
 
     /** Writes one file's row and returns its source version, or undefined when the write failed.
      *  The failure is logged, so one malformed file never stops the rebuild. */
@@ -3279,7 +3288,7 @@ export const createSearchIndex = (
         for (const file of fileContents) {
           const sourceVersion = upsertRebuildFileContent(file, file.content)
 
-          if (sourceVersion) fileVersionsForEmbedding.set(file.relativePath, sourceVersion)
+          if (sourceVersion) searchRowVersions.set(file.relativePath, sourceVersion)
         }
 
         // Each PDF awaiting text gets a file-name row now, which is a file_content row with
@@ -3337,7 +3346,7 @@ export const createSearchIndex = (
     // text loads from file_content only when the embedding pass reaches it,
     // so the pass holds one file's text at a time.
     const filesForEmbedding = fileContentVectorEnabled
-      ? [...fileVersionsForEmbedding]
+      ? [...searchRowVersions]
           .map(([path, sourceVersion]) => ({ path, sourceVersion }))
           .filter((file) => EMBEDDED_FILE_KINDS.has(getFileKind(file.path)))
       : []
@@ -3722,10 +3731,7 @@ export const createSearchIndex = (
       logger.error("PDF content pass failed", { error: describeError(error) })
     })
 
-    const deepPartPass = fillDeepParts(
-      { vaultPath, files: deepPartFiles, searchRowVersions: fileVersionsForEmbedding },
-      logger,
-    )
+    const deepPartPass = fillDeepParts({ vaultPath, largeTextFiles, searchRowVersions }, logger)
     // fillDeepParts handles each file's failures, so only a fault in the pass itself lands here
     deepPartPass.catch((error: unknown) => {
       logger.error("deep part pass failed", { error: describeError(error) })
