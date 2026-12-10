@@ -87,29 +87,41 @@ type MemoryRecallCandidate = {
   distance: number | undefined
 }
 
-/** KNN over memory-entry vectors. Any failure (model load, embed error)
- *  returns [] so recall degrades to its lexical leg instead of failing the
- *  call. */
-const memoryVectorSearch = async (
+/** The recall query's embedding for the vector leg, or null without an embedder or when embedding
+ *  fails, which it logs; recall then runs on its lexical leg alone. */
+const embedMemoryQuery = async (
   memory: NonNullable<SearchQueryContext["memory"]>,
-  params: { query: string; file?: string | undefined },
+  query: string,
   logger: Logger,
-): Promise<MemoryEntryVectorHitRow[]> => {
-  const selectedKnnStmt = params.file === undefined ? memory.knnStmt : memory.knnInFileStmt
-  const fileBindings = params.file === undefined ? [] : [params.file]
-
-  if (!memory.embedder || !selectedKnnStmt) return []
+): Promise<Buffer | null> => {
+  if (!memory.embedder) return null
   try {
-    const queryEmbedding = await memory.embedder.embedQuery(params.query)
-    const queryEmbeddingBuffer = Buffer.from(
-      queryEmbedding.buffer,
-      queryEmbedding.byteOffset,
-      queryEmbedding.byteLength,
-    )
-    // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
-    // the slice below sort by (file, entry_index). A tie that runs past row k keeps scan order.
-    const overFetchedK = MEMORY_VECTOR_CANDIDATE_LIMIT * 2
-    const overFetchedRows = selectedKnnStmt.all(queryEmbeddingBuffer, overFetchedK, ...fileBindings)
+    const queryEmbedding = await memory.embedder.embedQuery(query)
+    return Buffer.from(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength)
+  } catch (error) {
+    logger.warn("memory vector search failed, falling back to lexical-only", {
+      error: describeError(error),
+    })
+    return null
+  }
+}
+
+/** KNN over memory-entry vectors for an embedded query. A failed read returns [] so recall
+ *  degrades to its lexical leg instead of failing the call. */
+const readMemoryVectorRows = (
+  memory: NonNullable<SearchQueryContext["memory"]>,
+  params: { queryEmbedding: Buffer; file?: string | undefined },
+  logger: Logger,
+): MemoryEntryVectorHitRow[] => {
+  // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
+  // the slice below sort by (file, entry_index). A tie that runs past row k keeps scan order.
+  const overFetchedK = MEMORY_VECTOR_CANDIDATE_LIMIT * 2
+
+  try {
+    const overFetchedRows =
+      params.file === undefined
+        ? (memory.knnStmt?.all(params.queryEmbedding, overFetchedK) ?? [])
+        : (memory.knnInFileStmt?.all(params.queryEmbedding, overFetchedK, params.file) ?? [])
     return overFetchedRows.slice(0, MEMORY_VECTOR_CANDIDATE_LIMIT)
   } catch (error) {
     logger.warn("memory vector search failed, falling back to lexical-only", {
@@ -235,7 +247,8 @@ const tryRerankMemoryCandidates = async (
   const kept = [...keptScoredCandidates, ...unscoredKeywordHits]
 
   logger.info("memory recall rerank", {
-    bestProbability,
+    // Without a vector-only candidate, bestProbability is a stand-in, not a score.
+    ...(vectorOnlyCandidates.length > 0 ? { bestProbability } : {}),
     effectiveFloor,
     ...(unscoredKeywordHits.length > 0 ? { unscoredKeywordHits: unscoredKeywordHits.length } : {}),
   })
@@ -336,15 +349,19 @@ export const memoryRecall = async (
   const matchesFileFilter = (row: MemoryEntryRow): boolean =>
     params.file === undefined || row.file === params.file
 
+  // The embedding is the only await before the two legs read the index, so both legs read one
+  // index state. A write landing between the reads would otherwise give the same entry two fusion
+  // keys (its entry_index shifts), and it would be returned twice.
+  const queryEmbedding = await embedMemoryQuery(memory, params.query, logger)
+
   // The vector query already searches only the requested file, so only the lexical
   // rows below need matchesFileFilter.
-  const vectorRows = await memoryVectorSearch(memory, params, logger)
+  const vectorRows = queryEmbedding
+    ? readMemoryVectorRows(memory, { queryEmbedding, file: params.file }, logger)
+    : []
 
   // Lexical leg: ALL matches, no limit — implicit AND keeps multi-word
   // queries tight, and a lexical hit on a short entry is strong evidence.
-  // Read after the vector leg's await so both legs observe one index state —
-  // a write landing during the embed would otherwise give the same entry two
-  // fusion keys (its entry_index shifts) and it would be returned twice.
   const ftsRows = memory.ftsSearchStmt.all(sanitizeFtsQuery(params.query)).filter(matchesFileFilter)
 
   const logRecallResult = (

@@ -1557,7 +1557,7 @@ export const createSearchIndex = (
     : null
   const memoryKnnStmt =
     memoryDir && embedder
-      ? db.prepare<unknown[], queries.MemoryEntryVectorHitRow>(
+      ? db.prepare<[Buffer, number], queries.MemoryEntryVectorHitRow>(
           `SELECT me.id, me.file, me.section, me.entry_date, me.entry_text, me.entry_index, mev.distance
            FROM memory_entry_vectors mev
            JOIN memory_entries me ON me.id = mev.entry_id
@@ -1572,7 +1572,7 @@ export const createSearchIndex = (
    *  - Without it, closer entries from other files could take all k rows. */
   const memoryKnnInFileStmt =
     memoryDir && embedder
-      ? db.prepare<unknown[], queries.MemoryEntryVectorHitRow>(
+      ? db.prepare<[Buffer, number, string], queries.MemoryEntryVectorHitRow>(
           `SELECT me.id, me.file, me.section, me.entry_date, me.entry_text, me.entry_index, mev.distance
            FROM memory_entry_vectors mev
            JOIN memory_entries me ON me.id = mev.entry_id

@@ -119,8 +119,11 @@ export type SearchQueryContext = {
   readonly memory: {
     readonly embedder: Embedder | undefined
     readonly ftsSearchStmt: Database.Statement<[string], MemoryEntryRow>
-    readonly knnStmt: Database.Statement<unknown[], MemoryEntryVectorHitRow> | null
-    readonly knnInFileStmt: Database.Statement<unknown[], MemoryEntryVectorHitRow> | null
+    readonly knnStmt: Database.Statement<[Buffer, number], MemoryEntryVectorHitRow> | null
+    readonly knnInFileStmt: Database.Statement<
+      [Buffer, number, string],
+      MemoryEntryVectorHitRow
+    > | null
   } | null
   /** Null when FILE_TOOLS_ENABLED is off — hybridSearch skips the file
    *  content FTS leg. */
