@@ -44,6 +44,7 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
 const SRC_INFRASTRUCTURE_MODULES = [
   "**/functions/**",
   "**/auth.js",
+  "**/client-ip.js",
   "**/jwt.js",
   "**/http-error-middleware.js",
   "**/logger.js",
