@@ -456,7 +456,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 1. **By path:** a note path is refused in any letter case, because a macOS or Windows bind mount opens `Plan.MD` as the note `Plan.md`; the image and PDF kinds are refused because text input cannot produce them.
 2. **By content, before any file access:** control characters other than tab and line breaks are refused, as `vault_write_note` does, and so is syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that is not a JSON Canvas object, a `.json` file that is not valid JSON, or a `.base` file that is not a YAML mapping.
 3. **Inside the fail-fast write lock:** the names the path's entries are stored under are judged first (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). The hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). Missing parent folders are then created, and an existing file without `overwrite` is refused, as is a folder or a broken symlink at the path. With `overwrite`, an existing file the read side's item 5 treats as binary, under the name sent or its stored name, is refused too.
-4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Where hard links are missing (see [Data Integrity](#data-integrity)), the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
+4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Where hard links are missing, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
@@ -1365,13 +1365,11 @@ Docker hardening, and durability seatbelts above.
   moved file): uses `link()` for POSIX no-clobber semantics — fails
   atomically with `EEXIST` if the target already exists, closing the TOCTOU
   race on a move's destination and on a new note or file from
-  `vault_write_note` or `vault_write_file`. Where hard links are missing, it
-  reserves the target with a `'wx'` create, then renames the staged temp
-  file over that empty placeholder, so only a newly created file can be seen
-  empty, for an instant. That happens under `WINDOWS_MODE`, because a
-  Windows-drive bind mount has no hard links, and whenever `link()` fails for
-  a reason other than a taken name, as on a FAT or exFAT disk, where a file
-  move copies instead of linking.
+  `vault_write_note` or `vault_write_file`. Where hard links are missing,
+  under `WINDOWS_MODE` or on a disk such as FAT or exFAT that refuses
+  `link()`, it reserves the target with a `'wx'` create, then renames the
+  staged temp file over that empty placeholder, so only a newly created file
+  can be seen empty, for an instant.
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
