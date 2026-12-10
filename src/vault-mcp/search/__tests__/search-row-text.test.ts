@@ -61,7 +61,7 @@ describe("splitDeepTextParts", () => {
     expect(splitDeepTextParts("a".repeat(searchRowBytes))).toEqual([])
   })
 
-  it("cuts text with no line breaks at the search row's end and every 100 KiB after it", () => {
+  it("cuts text with no line or word breaks at the search row's end and every 100 KiB after it", () => {
     const text = "a".repeat(250 * 1024)
 
     expect(splitDeepTextParts(text)).toEqual([
@@ -76,7 +76,7 @@ describe("splitDeepTextParts", () => {
     expect(splitDeepTextParts(text)).toEqual(["b".repeat(50_000)])
   })
 
-  it("starts the first part at the search row's end when the cut line starts before the row's last quarter", () => {
+  it("starts the first part at the search row's end when the row's only line or word break falls before its last quarter", () => {
     const text = `${"a".repeat(10_000)}\n${"b".repeat(200_000)}`
 
     expect(splitDeepTextParts(text)).toEqual([
@@ -93,7 +93,7 @@ describe("splitDeepTextParts", () => {
     },
     {
       label:
-        "starts the first part at the search row's end when the line break falls one byte before the row's last quarter",
+        "starts the first part at the search row's end when the row's only line or word break falls one byte before its last quarter",
       lineBreakAt: 76_799,
       expectedPartBytes: [50_000],
     },
@@ -121,7 +121,7 @@ describe("splitDeepTextParts", () => {
       expectedPartBytes: [76_801, 50_000],
     },
     {
-      label: "ends a part at its maximum when its only line break falls one byte earlier",
+      label: "ends a part at its maximum when its only line or word break falls one byte earlier",
       lineBytes: 76_799,
       expectedPartBytes: [102_400, 24_400],
     },
@@ -135,10 +135,7 @@ describe("splitDeepTextParts", () => {
   it("starts the first part at the word the search row's end cuts, in text with no line breaks", () => {
     const text = `${"a".repeat(searchRowBytes - 3)} ticket4417 ${"b ".repeat(30_000)}`
 
-    const parts = splitDeepTextParts(text)
-
-    expect(parts.join("")).toBe(text.slice(searchRowBytes - 2))
-    expect(parts[0]?.startsWith("ticket4417 ")).toBe(true)
+    expect(splitDeepTextParts(text)).toEqual([text.slice(searchRowBytes - 2)])
   })
 
   it("ends each part after a word in text with no line breaks, so no word is split between parts", () => {
@@ -146,9 +143,33 @@ describe("splitDeepTextParts", () => {
 
     const parts = splitDeepTextParts(text)
 
-    // Byte 102,400 falls inside a "lorem", whose first letter is byte 102,396
-    expect(parts.join("")).toBe(text.slice(102_396))
-    expect(parts.slice(0, -1).every((part) => part.endsWith(" "))).toBe(true)
+    // Bytes 102,400 and 204,796 each fall inside a "lorem", whose first letters are bytes
+    // 102,396 and 204,792
+    expect(parts).toEqual([text.slice(102_396, 204_792), text.slice(204_792)])
+  })
+
+  it("keeps a word with a non-ASCII letter whole when the search row's end cuts it", () => {
+    // "résumé" starts at byte 102,395, and the row's end falls between its "u" and "m"
+    const text = `${"a".repeat(searchRowBytes - 6)} résumé ${"b ".repeat(30_000)}`
+
+    expect(splitDeepTextParts(text)).toEqual([text.slice(searchRowBytes - 5)])
+  })
+
+  it("starts the first part at the minified JSON value the search row's end cuts, counting capitals and digits as part of the word", () => {
+    // "Ticket4417" starts at byte 102,392, and the row's end falls between its two 4s
+    const text = `${"a".repeat(searchRowBytes - 9)}"Ticket4417",${'"k":"v",'.repeat(10_000)}`
+
+    expect(splitDeepTextParts(text)).toEqual([text.slice(searchRowBytes - 8)])
+  })
+
+  it("ends a part after the line break in its last quarter, not after a later space on the next line", () => {
+    // The search row holds no word break, so the first part starts at its end
+    const text = `${"a".repeat(searchRowBytes)}${"b".repeat(80_000)}\n${"c ".repeat(30_000)}`
+
+    expect(splitDeepTextParts(text)).toEqual([
+      text.slice(searchRowBytes, searchRowBytes + 80_001),
+      text.slice(searchRowBytes + 80_001),
+    ])
   })
 
   it("keeps a four-byte character whole across the search row's end and a part's end", () => {
