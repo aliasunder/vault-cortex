@@ -723,8 +723,9 @@ export const createOAuthProvider = ({
   )
 
   /** Saves the redeemed code's refresh token and records who approved its
-   *  consent in one transaction, so a client never holds tokens from one
-   *  approval while its row names another. */
+   *  consent in one transaction, so that token is never saved while the row
+   *  still names an earlier approval. Refresh tokens from an earlier approval
+   *  of the same client stay live. */
   const saveRefreshTokenAndRecordApproval = db.transaction(
     (params: {
       token: string

@@ -927,7 +927,7 @@ What the names do and don't do:
 - The name appears as `approvedBy` on the server's log lines for that person's
   connection, so pick a label you are happy to see there.
 - With `AUTHOR_PROPERTY` set, a note the person's agent creates gets that
-  property set to their name, unless the agent sets it itself. Notes they
+  property set to their name, unless the agent sets it itself. Memory files the agent creates don't get it. Notes they
   overwrite, and notes created through a connection approved with
   `MCP_AUTH_TOKEN`, are left as they are, so give yourself an entry too if your own notes should
   carry your name. Don't use `tags`, which Obsidian
