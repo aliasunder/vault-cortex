@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
+import { DateTime } from "luxon"
 vi.mock("sqlite-vec", { spy: true })
 import { createSearchIndex } from "../search-index.js"
 import { sigmoid, type Reranker } from "../reranker.js"
@@ -1167,5 +1168,186 @@ describe("memoryRecall", () => {
         },
       ],
     ])
+  })
+})
+
+describe("memoryRecall rerank window", () => {
+  const SECTION = "Notes (newest first)"
+
+  /** Entry `itemNumber` is dated that many days before 2026-12-31, so a file's entries run
+   *  newest first and the evidence set's date order is the reverse of entry order. */
+  const entryDate = (itemNumber: number): string => {
+    const date = DateTime.fromISO("2026-12-31").minus({ days: itemNumber }).toISODate()
+
+    if (!date) throw new Error("2026-12-31 minus whole days is always a valid date")
+    return date
+  }
+
+  /** Every entry has the same length and the same words but its item number, so the keyword
+   *  leg ranks them in entry order and equally distant vectors tie in entry order too. */
+  const entryText = (params: { words: string; itemNumber: number }): string => {
+    const paddedItemNumber = String(params.itemNumber).padStart(5, "0")
+    return `- **${entryDate(params.itemNumber)}**: ${params.words} item${paddedItemNumber}`
+  }
+
+  const buildMemoryFile = (params: { title: string; words: string; count: number }): string => {
+    const entryLines = Array.from({ length: params.count }, (_, itemNumber) => {
+      return entryText({ words: params.words, itemNumber })
+    })
+    return `# ${params.title}\n\n## ${SECTION}\n\n${entryLines.join("\n")}\n`
+  }
+
+  const recallEntry = (params: { file: string; words: string; itemNumber: number }) => ({
+    file: params.file,
+    section: SECTION,
+    date: entryDate(params.itemNumber),
+    text: entryText(params),
+  })
+
+  /** The text the reranker reads for an entry: its file and section, then the entry. */
+  const modelText = (params: { file: string; words: string; itemNumber: number }): string => {
+    return `${params.file} > ${SECTION}\n${entryText(params)}`
+  }
+
+  /** The digits after "item" in an entry's text or model text: its item number. */
+  const ITEM_NUMBER_PATTERN = /item(?<itemNumber>\d+)/
+
+  const itemNumberOf = (document: string): number => {
+    return Number(ITEM_NUMBER_PATTERN.exec(document)?.groups?.itemNumber)
+  }
+
+  const createScoringReranker = (logitFor: (document: string) => number): Reranker => ({
+    rerankPairs: vi.fn().mockImplementation((_query: string, documents: string[]) => {
+      return Promise.resolve(documents.map(logitFor))
+    }),
+  })
+
+  const itemNumbers = (params: { from: number; count: number }): number[] => {
+    return Array.from({ length: params.count }, (_, offset) => params.from + offset)
+  }
+
+  /** Keyword entries on another embedding topic than the query ("testing"), and 100 entries
+   *  on the query's topic that hold no query word. The vector leg then returns only the
+   *  Vectors entries, and the two legs interleave in fused order: Keywords 0, Vectors 0,
+   *  Keywords 1, Vectors 1, and so on. */
+  const keywordAndVectorFiles = (params: { keywordEntryCount: number }) => ({
+    Keywords: buildMemoryFile({
+      title: "Keywords",
+      words: "zephyr testing",
+      count: params.keywordEntryCount,
+    }),
+    Vectors: buildMemoryFile({ title: "Vectors", words: "breeze", count: 100 }),
+  })
+
+  /** What the reranker reads for a "zephyr" recall over keywordAndVectorFiles with at least
+   *  140 keyword entries: 60 interleaved pairs fill the 120 admission slots, then only keyword
+   *  entries are admitted, and the window ends 80 entries later. */
+  const firstTwoHundredInFusedOrder = (): string[] => [
+    ...itemNumbers({ from: 0, count: 60 }).flatMap((itemNumber) => [
+      modelText({ file: "Keywords", words: "zephyr testing", itemNumber }),
+      modelText({ file: "Vectors", words: "breeze", itemNumber }),
+    ]),
+    ...itemNumbers({ from: 60, count: 80 }).map((itemNumber) => {
+      return modelText({ file: "Keywords", words: "zephyr testing", itemNumber })
+    }),
+  ]
+
+  it(
+    "sends at most 200 documents to the reranker when 20,000 entries match",
+    { timeout: 30_000 },
+    async () => {
+      const reranker = createScoringReranker((document) => (document.startsWith("Vectors") ? 6 : 0))
+      const index = await createRecallIndex({
+        reranker,
+        files: keywordAndVectorFiles({ keywordEntryCount: 20_000 }),
+      })
+
+      const result = await index.memoryRecall({ query: "zephyr" }, logger)
+
+      expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+      expect(reranker.rerankPairs).toHaveBeenCalledWith("zephyr", firstTwoHundredInFusedOrder())
+      // Every keyword hit and the 60 scored vector-only entries are kept. The vector-only
+      // entries score highest, so the first 50 of them are selected, then dated oldest first.
+      expect(result).toEqual({
+        entries: itemNumbers({ from: 0, count: 50 })
+          .toReversed()
+          .map((itemNumber) => recallEntry({ file: "Vectors", words: "breeze", itemNumber })),
+        total: 20_060,
+        truncated: true,
+        search_mode: "hybrid",
+        reranked: true,
+      })
+    },
+  )
+
+  it("selects every scored entry before the unscored keyword hits past position 200", async () => {
+    // Entries 0–199 are scored, 150–199 above 0–149. The 50 entries past the window would
+    // outscore both if they were scored.
+    const reranker = createScoringReranker((document) => {
+      const itemNumber = itemNumberOf(document)
+
+      if (itemNumber >= 200) return 8
+      return itemNumber >= 150 ? 6 : 2
+    })
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 230 }, logger)
+
+    // All 200 scored entries, then the first 30 unscored ones in fused order, dated oldest first.
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 230 })
+        .toReversed()
+        .map((itemNumber) => recallEntry({ file: "Ledger", words: "zephyr", itemNumber })),
+      total: 250,
+      truncated: true,
+      search_mode: "hybrid",
+      reranked: true,
+    })
+  })
+
+  it("admits no vector-only entry once 120 candidates are admitted, and scores every one before", async () => {
+    const reranker = createScoringReranker((document) => (document.startsWith("Vectors") ? 6 : 0))
+    const index = await createRecallIndex({
+      reranker,
+      files: keywordAndVectorFiles({ keywordEntryCount: 150 }),
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 500 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+    expect(reranker.rerankPairs).toHaveBeenCalledWith("zephyr", firstTwoHundredInFusedOrder())
+    // 150 keyword hits, 10 of them unscored, and the 60 admitted vector-only entries.
+    expect(result.total).toBe(210)
+    expect(
+      result.entries
+        .filter((entry) => entry.file === "Vectors")
+        .map((entry) => itemNumberOf(entry.text)),
+    ).toEqual(itemNumbers({ from: 0, count: 60 }).toReversed())
+  })
+
+  it("keeps every keyword hit past position 200 when the reranker fails", async () => {
+    const reranker: Reranker = {
+      rerankPairs: vi.fn().mockRejectedValue(new Error("model load failed")),
+    }
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 500 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 250 })
+        .toReversed()
+        .map((itemNumber) => recallEntry({ file: "Ledger", words: "zephyr", itemNumber })),
+      total: 250,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 })

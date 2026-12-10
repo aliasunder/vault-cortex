@@ -23,10 +23,23 @@ import type {
  *    memory-layer scale. */
 const MEMORY_VECTOR_CANDIDATE_LIMIT = 100
 
-/** Latency safety valve on the cross-encoder pass (~10ms/pair, so ~1–2s at
- *  the cap). Lexical hits are never the ones cut — only the lowest-fused
- *  vector-only candidates fall off. */
-const MEMORY_RERANK_CANDIDATE_LIMIT = 120
+/** Once this many candidates are admitted, keyword hits included, no further vector-only
+ *  candidate is admitted; keyword hits always are. A vector-only candidate therefore never
+ *  sits past this position, so MEMORY_RERANK_WINDOW always covers it. */
+const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
+
+/** The cross-encoder scores at most this many admitted candidates per recall, in fused order;
+ *  keyword hits past it stay in the result unscored.
+ *  - A pair costs about 30–45 ms of model time for an ordinary entry, so the window bounds a
+ *    broad one-word query at about 8 s instead of scoring every entry that holds the word.
+ *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
+ *    scored and the relevance floor sees the same candidates whatever the window cuts. */
+const MEMORY_RERANK_WINDOW = 200
+
+/** The relevance of a keyword hit past MEMORY_RERANK_WINDOW: below every probability, so it is
+ *  selected only after every scored entry, and the stable sort keeps such hits in fused order.
+ *  A finite value, because two -Infinity values subtract to NaN in the sort comparator. */
+const UNSCORED_RELEVANCE = -1
 
 /** Hard lower bound on the adaptive relevance floor — sigmoid(-6.9).
  *  Blocks genuinely irrelevant content even when a vague query produces
@@ -128,10 +141,10 @@ const anyTermLexicalCandidates = (
       distance: undefined,
     }))
 
-/** Attempts cross-encoder reranking of memory recall candidates. Returns the
- *  kept candidates and a relevance scorer, or null on failure — the caller
- *  falls back to the distance-margin cut. Logs adaptive floor diagnostics
- *  (bestProbability, effectiveFloor) so the caller doesn't need them. */
+/** Scores the first MEMORY_RERANK_WINDOW admitted candidates with the cross-encoder and applies
+ *  the relevance floor. Returns the kept candidates, the keyword hits past the window appended
+ *  unscored, and a relevance scorer; or null on failure, when the caller falls back to the
+ *  distance-margin cut. Logs the floor diagnostics so the caller doesn't need them. */
 const tryRerankMemoryCandidates = async (
   reranker: Reranker,
   query: string,
@@ -141,25 +154,32 @@ const tryRerankMemoryCandidates = async (
   kept: MemoryRecallCandidate[]
   relevance: (candidate: MemoryRecallCandidate) => number
 } | null> => {
+  const scoredCandidates = candidates.slice(0, MEMORY_RERANK_WINDOW)
+  // Only keyword hits can sit past the window (MEMORY_VECTOR_ONLY_ADMISSION_LIMIT), and a
+  // keyword hit survives the cut whatever its score.
+  const unscoredKeywordHits = candidates
+    .slice(MEMORY_RERANK_WINDOW)
+    .filter((candidate) => candidate.ftsHit)
+
   try {
     const rerankScores = await reranker.rerankPairs(
       query,
-      candidates.map((candidate) => memoryEntryModelText(candidate.row)),
+      scoredCandidates.map((candidate) => memoryEntryModelText(candidate.row)),
     )
     // Convert raw reranker scores to probabilities (0–1) via sigmoid —
     // raw scores are unbounded (-10 to +10 typical); sigmoid maps them to
     // a 0–1 scale where the adaptive floor comparisons work.
     const probabilityByEntryId = new Map<number, number>(
-      candidates.flatMap((candidate, candidateIndex) => {
+      scoredCandidates.flatMap((candidate, candidateIndex) => {
         const score = rerankScores[candidateIndex]
         return score === undefined ? [] : [[candidate.row.id, sigmoid(score)] as const]
       }),
     )
 
-    // Missing probability (a scores/candidates length mismatch that cannot
-    // normally happen) sorts as least relevant, not as an error.
+    // A candidate with no probability sorts after every scored one: a keyword hit past the
+    // window, or a scores/candidates length mismatch that cannot normally happen.
     const getRerankProbability = (candidate: MemoryRecallCandidate): number => {
-      return probabilityByEntryId.get(candidate.row.id) ?? 0
+      return probabilityByEntryId.get(candidate.row.id) ?? UNSCORED_RELEVANCE
     }
 
     // Adaptive floor: FTS hits always survive (lexical match = strong
@@ -168,9 +188,9 @@ const tryRerankMemoryCandidates = async (
     // least 10% of the best are relevant enough to keep. Clamp the result
     // between 0.001 (block noise) and 0.05 (don't exceed what already
     // works for strong queries).
-    const vectorOnlyCandidates = candidates.filter((candidate) => !candidate.ftsHit)
-    // memoryRecall keeps at most MEMORY_RERANK_CANDIDATE_LIMIT vector-only
-    // candidates, so spreading them into Math.max stays far below the stack limit.
+    const vectorOnlyCandidates = scoredCandidates.filter((candidate) => !candidate.ftsHit)
+    // The window holds at most MEMORY_RERANK_WINDOW candidates, so spreading them into
+    // Math.max stays far below the stack limit.
     const bestProbability =
       vectorOnlyCandidates.length > 0
         ? Math.max(...vectorOnlyCandidates.map(getRerankProbability))
@@ -181,11 +201,19 @@ const tryRerankMemoryCandidates = async (
       Math.max(MEMORY_RECALL_SANITY_FLOOR, scaledFloor),
     )
 
-    const kept = candidates.filter(
+    const keptScoredCandidates = scoredCandidates.filter(
       (candidate) => candidate.ftsHit || getRerankProbability(candidate) >= effectiveFloor,
     )
+    // After the scored ones, so the stable sort by relevance keeps them last and in fused order.
+    const kept = [...keptScoredCandidates, ...unscoredKeywordHits]
 
-    logger.info("memory recall rerank", { bestProbability, effectiveFloor })
+    logger.info("memory recall rerank", {
+      bestProbability,
+      effectiveFloor,
+      ...(unscoredKeywordHits.length > 0
+        ? { unscoredKeywordHits: unscoredKeywordHits.length }
+        : {}),
+    })
 
     return { kept, relevance: getRerankProbability }
   } catch (error) {
@@ -260,7 +288,9 @@ const buildMemoryRecallResult = ({
  *
  * Pipeline: lexical (FTS5) + vector (KNN) → RRF fusion → rerank or
  * distance-margin cut → chronological output. Lexical hits always survive
- * the cut. Truncation drops the least relevant entries, never a date end.
+ * the cut; the cross-encoder scores at most MEMORY_RERANK_WINDOW candidates,
+ * and lexical hits past it are kept unscored, below every scored entry.
+ * Truncation drops the least relevant entries, never a date end.
  * A result that would otherwise be empty degrades to any-term (OR) keyword
  * matching before giving up — an empty rescue stays empty.
  */
@@ -361,9 +391,9 @@ export const memoryRecall = async (
   const ftsKeys = new Set(ftsRows.map((row) => memoryEntryFusionKey(row)))
 
   /**
-   * - Lexical hits consume rerank slots because their scores select the final
-   *   limit-capped entries, even though they bypass relevance rejection.
-   * - Once the window fills, omit only lower-fused vector-only candidates;
+   * - Lexical hits count toward MEMORY_VECTOR_ONLY_ADMISSION_LIMIT because their scores
+   *   select the final limit-capped entries, even though they bypass relevance rejection.
+   * - Once that many candidates are admitted, omit only lower-fused vector-only candidates;
    *   dropping lexical hits would lose matches on distinctive names.
    */
   const candidates: MemoryRecallCandidate[] = []
@@ -373,7 +403,7 @@ export const memoryRecall = async (
     if (!row) continue
     const ftsHit = ftsKeys.has(entryKey)
 
-    if (!ftsHit && candidates.length >= MEMORY_RERANK_CANDIDATE_LIMIT) continue
+    if (!ftsHit && candidates.length >= MEMORY_VECTOR_ONLY_ADMISSION_LIMIT) continue
     candidates.push({
       row,
       ftsHit,
