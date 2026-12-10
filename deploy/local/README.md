@@ -516,22 +516,25 @@ signs out only them:
 
 1. Make a secret: `openssl rand -hex 32`.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people (a name can't hold a comma or a colon), and apply the edit as the **Changed `.env`?** note under
-   [Restart](#restart) says.
-3. For a person on another computer, first open the server to your network as
+   people. A name can't hold a comma or a colon.
+3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
+   says.
+4. For a person on another computer, first open the server to your network as
    [Other computers on your network](#other-computers-on-your-network) says, so
    `PUBLIC_URL` holds an address they can reach.
-4. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
+5. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
    on the consent page in place of `MCP_AUTH_TOKEN`.
 
 To remove a person, delete their entry and apply the edit the same way.
 Renaming an entry or changing its secret signs that person out too.
 
+What the names do and don't do:
+
 - Every person has full access to the vault.
-- A member secret works only on the consent page, so the person needs
-  an OAuth client such as Claude Code or Cursor.
-- Each person connects from their own AI account: people who share one share
-  its connection, and removing one of them leaves it signed in.
+- A member secret works only on the consent page, so the person needs an
+  OAuth client such as Claude Code or Cursor.
+- Each person connects from their own AI account. Two people on one account
+  share its connection, and removing one of them leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
   name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
   give yourself an entry too. Don't use `tags`, which Obsidian reads as the
