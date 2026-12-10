@@ -580,8 +580,15 @@ describe("memoryRecall", () => {
     // Break the embedder for the recall query — embedQueryForKnn catches the
     // error and returns null, so recall takes the lexical-only early return.
     failingEmbedder.embedQuery.mockRejectedValue(new Error("ONNX runtime error"))
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
 
     const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
+
+    expect(failingEmbedder.embedQuery).toHaveBeenCalledWith("pacing recovery")
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("query embedding failed", {
+      error: "[Error]: ONNX runtime error",
+    })
     // Only keyword hits survive — the semantic-only entry (2026-06-20,
     // "rest blocks") is invisible without vectors, same as embeddings-off.
     expect(result).toEqual({
