@@ -26,9 +26,11 @@ const MEMORY_VECTOR_CANDIDATE_LIMIT = 100
 
 /** memoryRecall builds the candidate list in fused order. It adds a vector-only candidate only
  *  while the list holds fewer than this many candidates, keyword hits included, and it always
- *  adds a keyword hit. So no vector-only candidate sits past this position, and
- *  MEMORY_RERANK_WINDOW covers every one. Raising it to the window would score more vector-only
- *  pairs on mid-sized recalls and could raise the relevance floor. */
+ *  adds a keyword hit.
+ *  - So no vector-only candidate sits past this position, and MEMORY_RERANK_WINDOW covers
+ *    every one.
+ *  - Raising it to the window would score more vector-only pairs on mid-sized recalls and could
+ *    raise the relevance floor. */
 const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
 
 /** The cross-encoder scores at most this many admitted candidates per recall, in fused order;
