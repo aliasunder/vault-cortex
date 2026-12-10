@@ -248,14 +248,24 @@ export const createMcpRouter = ({
     logRemovedSessions([...idleRemovals, ...capacityRemovals])
   }
 
-  /** The live session a request names, when the client that initialized it
-   *  sent the request. A session carries its initializer's MEMBER_SECRETS
-   *  name, so another client's token gets the 404 an unknown session gets. */
+  /** The session a request names, idle or not, when the client that
+   *  initialized it sent the request; another client's token gets the 404 an
+   *  unknown session gets. The session's tools act under its initializer's
+   *  member name, which another client must not borrow. */
   const findSessionForClient = (sessionId: string, req: Request): McpSession | undefined => {
     const session = sessions.get(sessionId)
 
-    if (!session || session.clientId !== req.auth?.clientId) return undefined
+    if (!session) return undefined
+    if (session.clientId !== req.auth?.clientId) return undefined
     return session
+  }
+
+  /** The logged outcome of a 404 for a named session. The client gets the
+   *  unknown-session answer either way; the log says when another client
+   *  holds the session. */
+  const sessionNotFoundOutcome = (sessionId: string | undefined): string => {
+    if (sessionId && sessions.has(sessionId)) return "session started by another client"
+    return "session not found"
   }
 
   /** Marks a request's start: the session becomes the most recently used. */
@@ -371,7 +381,7 @@ export const createMcpRouter = ({
         sessionId,
         clientIp,
         status: 404,
-        outcome: "session not found",
+        outcome: sessionNotFoundOutcome(sessionId),
       })
       res.status(404).json({ error: "session not found" })
       return
@@ -495,7 +505,7 @@ export const createMcpRouter = ({
         sessionId,
         clientIp,
         status: 404,
-        outcome: "session not found",
+        outcome: sessionNotFoundOutcome(sessionId),
       })
       res.status(404).json({ error: "session not found" })
       return

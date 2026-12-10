@@ -1,14 +1,17 @@
-/** Shared token auth utilities — used by both the Lambda authorizer and Express middleware. */
+/** Token and request rules the Lambda authorizer and the Express server share:
+ *  bearer parsing, constant-time comparison, the token binding (iss and aud),
+ *  the whitespace a typed token loses, and the client IP behind trusted
+ *  proxies. */
 
 import { timingSafeEqual } from "node:crypto"
 import { isIP } from "node:net"
 import type { Request } from "express"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 
-/** A token typed on the consent page with all its whitespace removed. A
- *  64-character token wraps across lines in a narrow terminal, and selecting
- *  it captures the wrap as an embedded newline (plus possible leading and
- *  trailing spaces). A secret this would change could never match. */
+/** A token typed on the consent page, with all its whitespace removed.
+ *  - A 64-character token wraps in a narrow terminal, and selecting it copies
+ *    the wrap as a newline, sometimes with spaces at either end.
+ *  - A stored secret that holds whitespace could therefore never match. */
 export const removeTypedTokenWhitespace = (token: string): string => {
   return token.replace(/\s+/g, "")
 }

@@ -454,10 +454,12 @@ error:
   token (every install guide makes one of 256 random bits) cannot be guessed,
   so the limiter stays off and no one sharing the owner's IP or proxy can
   lock the owner's clients out
-- **Sessions expire** — an MCP session idle for 24 hours closes, and the
-  server keeps at most 300 open, closing the least recently used one when a
-  new session starts; a closed session's client gets 404 and starts a new
-  session
+- **Sessions expire and stay with their client** — an MCP session idle for
+  24 hours closes, and the server keeps at most 300 open, closing the least
+  recently used one when a new session starts; a closed session's client gets
+  404 and starts a new session. A session answers only the client that
+  started it, so another signed-in client that learns its ID gets the same
+  404 and cannot act under the session's member name
 
 ### OAuth client registrations
 

@@ -907,6 +907,12 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           })
 
           expect(fromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+            sessionId,
+            clientIp: FORWARDED_IP,
+            status: 404,
+            outcome: "session started by another client",
+          })
           expect(fromAlice.status).toBe(202)
         })
 
@@ -933,6 +939,12 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           })
 
           expect(deleteFromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+            sessionId,
+            clientIp: FORWARDED_IP,
+            status: 404,
+            outcome: "session started by another client",
+          })
           expect(fromAlice.status).toBe(202)
         })
       })

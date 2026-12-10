@@ -211,8 +211,8 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
  * - a secret equal to `authToken` or to another entry's, which would give one
  *   secret two identities;
  * - any entry while `authToken` is shorter than MIN_UNGUESSABLE_TOKEN_LENGTH.
- *   Every access token is signed with `authToken`, so each member holds
- *   one, and a short key could be guessed from it offline.
+ *   Each member holds access tokens signed with `authToken`, and a short
+ *   `authToken` could be guessed offline from any of them.
  */
 export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArray<MemberSecret> => {
   const entries = splitCommaSeparatedValues(raw)
@@ -220,27 +220,31 @@ export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArra
     return parseMemberSecretEntry(entry, index + 1)
   })
 
-  if (memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+  const authTokenTooShortForMembers =
+    memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+
+  if (authTokenTooShortForMembers) {
     throw new Error(
       `${MEMBER_SECRETS_ERROR_PREFIX} needs an MCP_AUTH_TOKEN of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
   }
+
   for (const [index, memberSecret] of memberSecrets.entries()) {
     const { name, secret } = memberSecret
-    const earlierTokens = memberSecrets.slice(0, index)
-    const tokenWithSameSecret = earlierTokens.find((earlier) => earlier.secret === secret)
+    const earlierSecrets = memberSecrets.slice(0, index)
+    const earlierWithSameSecret = earlierSecrets.find((earlier) => earlier.secret === secret)
 
     if (secret === authToken) {
       throw new Error(
         `${MEMBER_SECRETS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
       )
     }
-    if (earlierTokens.some((earlier) => earlier.name === name)) {
+    if (earlierSecrets.some((earlier) => earlier.name === name)) {
       throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} lists the name "${name}" twice`)
     }
-    if (tokenWithSameSecret) {
+    if (earlierWithSameSecret) {
       throw new Error(
-        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
+        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${earlierWithSameSecret.name}" and "${name}" have the same secret`,
       )
     }
   }

@@ -253,9 +253,9 @@ export const createOAuthRoutes = ({
         return
       }
 
-      // A valid MCP_AUTH_TOKEN never contains whitespace, and the server
-      // refuses to start with a member secret that does, so
-      // stripping all of it is safe and keeps the consent flow forgiving.
+      // Every documented way to make MCP_AUTH_TOKEN gives one without
+      // whitespace, and the server refuses to start with a member secret that
+      // holds any, so removing all whitespace keeps the consent flow forgiving.
       // parseBearer() trims only the ends of a bearer header, which carries
       // no line wrap.
       const submittedToken = removeTypedTokenWhitespace(token)
