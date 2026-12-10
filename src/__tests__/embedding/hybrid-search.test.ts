@@ -126,6 +126,23 @@ const WINDOW_QUERY = "quillfeather"
 const WINDOW_FILE = "Apiary log"
 const WINDOW_ENTRY_COUNT = 230
 const UNSCORED_ENTRY_COUNT = 30
+const WINDOW_SECTION = "Inspections (newest first)"
+
+/** Matches one entry line of the apiary log, `- **YYYY-MM-DD**: text`. */
+const APIARY_ENTRY_LINE = /^- \*\*(?<date>\d{4}-\d{2}-\d{2})\*\*: /
+
+// Every entry has its own date, so a keyword hit that is dropped or returned twice changes this
+// list. The log lists its entries newest first, and recall returns them oldest first.
+const EXPECTED_WINDOW_ENTRIES = readFileSync(
+  resolve(FIXTURE_VAULT, "About Me", `${WINDOW_FILE}.md`),
+  "utf8",
+)
+  .split("\n")
+  .flatMap((line) => {
+    const date = APIARY_ENTRY_LINE.exec(line)?.groups?.date
+    return date ? [{ file: WINDOW_FILE, section: WINDOW_SECTION, date, text: line }] : []
+  })
+  .toReversed()
 
 type ServerHandle = Awaited<ReturnType<typeof startServer>>
 
@@ -222,14 +239,6 @@ const searchResponseSchema = z.object({
 })
 
 type SearchResponse = z.infer<typeof searchResponseSchema>
-
-const memoryRecallResponseSchema = z.object({
-  entries: z.array(z.unknown()),
-  total: z.number(),
-  truncated: z.boolean(),
-  search_mode: z.enum(["hybrid", "fts"]),
-  reranked: z.boolean(),
-})
 
 type SearchArgs = {
   query: string
@@ -474,24 +483,22 @@ describe("hybrid search with the embedding model and the reranker", () => {
       name: "vault_memory_recall",
       args: { query: WINDOW_QUERY, file: WINDOW_FILE, limit: WINDOW_ENTRY_COUNT },
     })
-    const recall = memoryRecallResponseSchema.parse(JSON.parse(textContent(toolResult)))
+    const recall: unknown = JSON.parse(textContent(toolResult))
     const rerankLines = completeLogLines(server.stdout())
       .slice(stdoutLinesBefore)
       .filter((line) => line.message === "memory recall rerank")
 
     expect({
-      total: recall.total,
-      returned: recall.entries.length,
-      truncated: recall.truncated,
-      searchMode: recall.search_mode,
-      reranked: recall.reranked,
+      recall,
       unscoredKeywordHits: rerankLines.map((line) => line.unscoredKeywordHits),
     }).toEqual({
-      total: WINDOW_ENTRY_COUNT,
-      returned: WINDOW_ENTRY_COUNT,
-      truncated: false,
-      searchMode: "hybrid",
-      reranked: true,
+      recall: {
+        entries: EXPECTED_WINDOW_ENTRIES,
+        total: WINDOW_ENTRY_COUNT,
+        truncated: false,
+        search_mode: "hybrid",
+        reranked: true,
+      },
       unscoredKeywordHits: [UNSCORED_ENTRY_COUNT],
     })
   })
