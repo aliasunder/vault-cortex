@@ -1107,6 +1107,24 @@ describe("parseNamedConsentTokens", () => {
     )
   })
 
+  it("refuses entries while MCP_AUTH_TOKEN is shorter than 32 characters", () => {
+    const shortOwnerToken = "o".repeat(31)
+
+    expect(() => parseNamedConsentTokens(`alice:${ALICE_SECRET}`, shortOwnerToken)).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" needs an MCP_AUTH_TOKEN of at least 32 characters'),
+    )
+  })
+
+  it("accepts a 32-character MCP_AUTH_TOKEN with entries", () => {
+    expect(parseNamedConsentTokens(`alice:${ALICE_SECRET}`, "o".repeat(32))).toEqual([
+      { name: "alice", secret: ALICE_SECRET },
+    ])
+  })
+
+  it("leaves a short MCP_AUTH_TOKEN alone when no entry is listed", () => {
+    expect(parseNamedConsentTokens(" , ", "short")).toEqual([])
+  })
+
   it("refuses two entries sharing a secret", () => {
     expect(() =>
       parseNamedConsentTokens(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`, OWNER_TOKEN),

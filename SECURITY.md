@@ -429,7 +429,9 @@ error:
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every `MCP_AUTH_TOKENS` secret. The
-  server refuses to start with a named secret under 32 characters
+  server refuses to start with a named secret under 32 characters, or with
+  named secrets and an `MCP_AUTH_TOKEN` under 32 characters, which signs every
+  access token
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,

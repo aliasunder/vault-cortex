@@ -209,7 +209,10 @@ const parseNamedConsentTokenEntry = (entry: string, position: number): NamedCons
  * is an empty list. Besides each entry's own checks, it refuses:
  * - a name listed twice, since the name is the identity a sign-in records;
  * - a secret equal to `authToken` or to another entry's, which would give one
- *   secret two identities.
+ *   secret two identities;
+ * - any entry while `authToken` is shorter than MIN_UNGUESSABLE_TOKEN_LENGTH.
+ *   Every access token is signed with `authToken`, so each named person holds
+ *   one, and a short key could be guessed from it offline.
  */
 export const parseNamedConsentTokens = (
   raw: string,
@@ -220,6 +223,11 @@ export const parseNamedConsentTokens = (
     return parseNamedConsentTokenEntry(entry, index + 1)
   })
 
+  if (namedConsentTokens.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+    throw new Error(
+      `${NAMED_TOKENS_ERROR_PREFIX} needs an MCP_AUTH_TOKEN of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+    )
+  }
   for (const [index, namedConsentToken] of namedConsentTokens.entries()) {
     const { name, secret } = namedConsentToken
     const earlierTokens = namedConsentTokens.slice(0, index)
