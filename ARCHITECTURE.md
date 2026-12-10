@@ -466,7 +466,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 
 `vault_move_file` moves or renames any non-markdown file. It shares its core and its link rewriting with `vault_move_note` (see [Vault read/write](#vault-readwrite)) and refuses a markdown note by the same two checks as `vault_delete_file`. A file move differs from a note move in two ways:
 
-- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, or to another filesystem).
+- **The file's content never changes,** so a moved canvas keeps its own links as they were. The file is hard-linked to its new name, or copied where a hard link isn't possible (under `WINDOWS_MODE`, to another filesystem, or on a disk without hard links).
 - **A symlink moves as a link.** One with a relative target can't move to another folder, because the target is read from the folder the link is in.
 
 A file tool is a separate tool from its note counterpart (`vault_delete_file` beside `vault_delete_note`) because `FILE_TOOLS_ENABLED` is a registry-group switch (see the tool gating paragraph under [MCP Tools](#mcp-tools)): a single tool serving notes and files would need a branch on that flag inside its handler.
@@ -1390,8 +1390,8 @@ Docker hardening, and durability seatbelts above.
   create, then renames the staged temp file over that empty placeholder, so
   only a newly created file can be seen empty, for an instant. That happens
   under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard links,
-  and for a new note or file when `link()` reports that the disk has none
-  (FAT without `WINDOWS_MODE`).
+  and for a new note, a new file or a moved file's copy when `link()` reports
+  that the disk has none (FAT without `WINDOWS_MODE`).
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
