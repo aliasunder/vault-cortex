@@ -1279,12 +1279,12 @@ describe("createMcpRouter — failed sign-in limiter", () => {
       status: refused.status,
       body: await refused.json(),
       cacheControl: refused.headers.get("cache-control"),
-      rateLimit: refused.headers.get("ratelimit-limit"),
+      rateLimitHeaders: [...refused.headers.keys()].filter((key) => key.startsWith("ratelimit")),
     }).toEqual({
       status: 429,
       body: { error: "too many failed authentication attempts" },
       cacheControl: "no-store",
-      rateLimit: "30",
+      rateLimitHeaders: [],
     })
     expect(mockedLogger.warn).toHaveBeenCalledTimes(1)
     expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_auth_rate_limited", {

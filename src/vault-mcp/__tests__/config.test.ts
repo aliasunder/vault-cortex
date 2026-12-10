@@ -1059,9 +1059,15 @@ describe("parseMemberSecrets", () => {
     )
   })
 
-  it("refuses a name holding a control character", () => {
-    expect(() => parseMemberSecrets(`al\u0007ice:${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
-      new Error('env-var: "MEMBER_SECRETS" entry 1 has a control character in its name'),
+  it.each([
+    { label: "a control character", name: "al\u0007ice" },
+    { label: "a zero-width space", name: "al\u200bice" },
+    { label: "a bidi override", name: "al\u202eice" },
+    { label: "a line separator", name: "al\u2028ice" },
+    { label: "a paragraph separator", name: "al\u2029ice" },
+  ])("refuses a name holding $label", ({ name }) => {
+    expect(() => parseMemberSecrets(`${name}:${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
+      new Error('env-var: "MEMBER_SECRETS" entry 1 has an invisible character in its name'),
     )
   })
 
@@ -1097,6 +1103,14 @@ describe("parseMemberSecrets", () => {
     expect(() =>
       parseMemberSecrets(`alice:${ALICE_SECRET},alice:${BOB_SECRET}`, OWNER_TOKEN),
     ).toThrow(new Error('env-var: "MEMBER_SECRETS" lists the name "alice" twice'))
+  })
+
+  it("refuses a secret equal to MCP_AUTH_TOKEN with its whitespace removed, as the consent page types it", () => {
+    const ownerTokenWithSpace = `${OWNER_TOKEN.slice(0, 20)} ${OWNER_TOKEN.slice(20)}`
+
+    expect(() => parseMemberSecrets(`alice:${OWNER_TOKEN}`, ownerTokenWithSpace)).toThrow(
+      new Error('env-var: "MEMBER_SECRETS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
+    )
   })
 
   it("refuses a secret equal to MCP_AUTH_TOKEN", () => {

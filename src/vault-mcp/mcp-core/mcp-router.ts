@@ -313,7 +313,9 @@ export const createMcpRouter = ({
     keyGenerator: (req: Request) => {
       return ipKeyGenerator(resolveClientIp(req))
     },
-    standardHeaders: true,
+    // No RateLimit headers: the limiter runs only for a short token, so a
+    // header on every answer would tell a visitor the token is short.
+    standardHeaders: false,
     legacyHeaders: false,
     handler: (req: Request, res: Response) => {
       logger.warn("mcp_auth_rate_limited", {

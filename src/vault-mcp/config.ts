@@ -160,10 +160,12 @@ export type MemberSecret = Readonly<{ name: string; secret: string }>
 
 const MEMBER_SECRETS_ERROR_PREFIX = 'env-var: "MEMBER_SECRETS"'
 
-/** Matches a control character. One in a name is invisible in Obsidian's
- *  Properties pane and in a terminal, and cannot be typed into a property
- *  search or a log search; renaming the entry later signs the member out. */
-const CONTROL_CHARACTER_RE = /\p{Cc}/u
+/** Matches a character that shows nothing: a control or format character
+ *  (zero-width, bidi), or a line or paragraph separator. One in a name is
+ *  invisible in Obsidian's Properties pane and in a terminal, and cannot be
+ *  typed into a property search or a log search; renaming the entry later
+ *  signs the member out. */
+const INVISIBLE_CHARACTER_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 
 /** Parses one `name:secret` entry, split at its first colon so a secret may
  *  hold colons. Neither part can hold a comma, because parseMemberSecrets
@@ -184,9 +186,9 @@ const parseMemberSecretEntry = (entry: string, position: number): MemberSecret =
   if (!name) {
     throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an empty name`)
   }
-  if (CONTROL_CHARACTER_RE.test(name)) {
+  if (INVISIBLE_CHARACTER_RE.test(name)) {
     throw new Error(
-      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a control character in its name`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an invisible character in its name`,
     )
   }
   if (!secret) {
@@ -237,7 +239,7 @@ export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArra
       (earlier) => earlier.secret === secret,
     )
 
-    if (secret === authToken) {
+    if (secret === removeTypedTokenWhitespace(authToken)) {
       throw new Error(
         `${MEMBER_SECRETS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
       )
