@@ -13668,6 +13668,64 @@ describe("text formats in a rebuild", () => {
     })
   })
 
+  it("does not read a file whose search row a watcher write replaced while the pass read an earlier file", async () => {
+    const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
+    onTestFinished(() => rm(vaultDir, { recursive: true }))
+    // Each file is larger than its 100 KiB search row, so the pass schedules both
+    const filler = "x ".repeat(60_000)
+    const fileNames = ["first.log", "second.log"]
+    for (const fileName of fileNames) {
+      await writeFile(join(vaultDir, fileName), filler)
+    }
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    const actualFs =
+      await vi.importActual<typeof import("../../../utils/fs.js")>("../../../utils/fs.js")
+    // The pass reads each file's first 4 MiB; the first read waits until the test releases it
+    const deepReadPaths: string[] = []
+    const firstDeepRead = Promise.withResolvers<string>()
+    const releaseFirstDeepRead = Promise.withResolvers<undefined>()
+    const prefixReadSpy = vi.mocked(readFileTextPrefix).mockImplementation(async (params) => {
+      if (params.maxBytes !== 4_194_304) return actualFs.readFileTextPrefix(params)
+
+      deepReadPaths.push(params.path)
+      if (deepReadPaths.length === 1) {
+        firstDeepRead.resolve(params.path)
+        await releaseFirstDeepRead.promise
+      }
+      return actualFs.readFileTextPrefix(params)
+    })
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => {
+      releaseFirstDeepRead.resolve(undefined)
+      prefixReadSpy.mockRestore()
+      infoSpy.mockRestore()
+    })
+
+    const rebuilt = await rebuildTextVault(fileIndex, vaultDir)
+    const firstReadPath = await firstDeepRead.promise
+    const [laterFileName = ""] = fileNames.filter(
+      (fileName) => join(vaultDir, fileName) !== firstReadPath,
+    )
+    // The watcher's write of the later file lands while the pass reads the earlier one
+    const newText = "rewritten freshtopaz\n"
+    fileIndex.upsertFileContent(
+      { filePath: laterFileName, rawContent: newText, fileStat: testStat(2000, newText.length) },
+      logger,
+    )
+    releaseFirstDeepRead.resolve(undefined)
+    await rebuilt.deepPartPass
+
+    expect(deepReadPaths).toEqual([firstReadPath])
+    expect(await hybridSearchPaths(fileIndex, "freshtopaz")).toEqual([laterFileName])
+    expect(infoSpy).toHaveBeenCalledWith("deep part pass complete", {
+      scheduledFiles: 2,
+      filledFiles: 1,
+      durationMs: expect.any(Number),
+    })
+  })
+
   it("keeps a file's search row and logs a warning when the deep-part pass cannot read it", async () => {
     const vaultDir = await mkdtemp(join(tmpdir(), "text-formats-"))
     onTestFinished(() => rm(vaultDir, { recursive: true }))

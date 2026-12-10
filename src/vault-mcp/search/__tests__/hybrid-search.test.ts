@@ -2867,6 +2867,36 @@ describe("hybridSearch — files found only in their deep parts", () => {
     expect(deepSearchCalls).toHaveLength(1)
   })
 
+  it("searches deep parts inside the folder filter when only a file outside it matches in its search row", async () => {
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    fileIndex.upsertNonMdFile("b/row.csv", 100)
+    fileIndex.upsertFileContent(
+      { filePath: "b/row.csv", rawContent: "fillword row", fileStat: testStat(1000) },
+      logger,
+    )
+    fileIndex.upsertNonMdFile("a/deep.csv", 200_000)
+    fileIndex.upsertFileContent(
+      {
+        filePath: "a/deep.csv",
+        rawContent: `${filler(102_400)}\nfillword\n`,
+        fileStat: testStat(1000),
+      },
+      logger,
+    )
+
+    const unfiltered = await fileIndex.hybridSearch({ query: "fillword" }, logger)
+    const inFolder = await fileIndex.hybridSearch(
+      { query: "fillword", filters: { folder: "a" } },
+      logger,
+    )
+
+    // Unfiltered, b/row.csv's search row answers the query, so the deep search does not run
+    expect(unfiltered.results.map((result) => result.path)).toEqual(["b/row.csv"])
+    expect(inFolder.results.map((result) => result.path)).toEqual(["a/deep.csv"])
+  })
+
   it("gives the reranker a deep-only file's title and a 64-word snippet of its matched part, even with a vector hit", async () => {
     const reranker = createRecordingReranker()
     const fileIndex = createSearchIndex(":memory:", createSameVectorEmbedder(), reranker, {
