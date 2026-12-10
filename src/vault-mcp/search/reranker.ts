@@ -134,7 +134,7 @@ export const createReranker = (logger: Logger) => {
 /** Logistic sigmoid — maps a raw cross-encoder logit to (0, 1). ms-marco
  *  models were trained with a binary relevance objective, so sigmoid(logit)
  *  reads as a calibrated probability-of-relevance, which memory recall's
- *  relevance floor in search-queries.ts compares against fixed bounds. */
+ *  relevance floor in memory-recall.ts compares against fixed bounds. */
 export const sigmoid = (logit: number): number => 1 / (1 + Math.exp(-logit))
 
 /** Min-max normalization to [0, 1].

@@ -119,6 +119,31 @@ const EXPECTED_MEMORY_ENTRIES = [
   },
 ]
 
+// Every entry in the apiary log holds "quillfeather", so a recall scoped to that file has 230
+// keyword hits: the cross-encoder scores the first 200, and the other 30 stay in the result
+// unscored.
+const WINDOW_QUERY = "quillfeather"
+const WINDOW_FILE = "Apiary log"
+const WINDOW_ENTRY_COUNT = 230
+const UNSCORED_ENTRY_COUNT = 30
+const WINDOW_SECTION = "Inspections (newest first)"
+
+/** Matches one entry line of the apiary log, `- **YYYY-MM-DD**: text`. */
+const APIARY_ENTRY_LINE = /^- \*\*(?<date>\d{4}-\d{2}-\d{2})\*\*: /
+
+// Every entry has its own date, so a keyword hit that is dropped or returned twice changes this
+// list. The log lists its entries newest first, and recall returns them oldest first.
+const EXPECTED_WINDOW_ENTRIES = readFileSync(
+  resolve(FIXTURE_VAULT, "About Me", `${WINDOW_FILE}.md`),
+  "utf8",
+)
+  .split("\n")
+  .flatMap((line) => {
+    const date = APIARY_ENTRY_LINE.exec(line)?.groups?.date
+    return date ? [{ file: WINDOW_FILE, section: WINDOW_SECTION, date, text: line }] : []
+  })
+  .toReversed()
+
 type ServerHandle = Awaited<ReturnType<typeof startServer>>
 
 const logLineSchema = z.looseObject({
@@ -126,6 +151,7 @@ const logLineSchema = z.looseObject({
   message: z.string(),
   embeddingEnabled: z.boolean().optional(),
   embedErrors: z.number().optional(),
+  unscoredKeywordHits: z.number().optional(),
 })
 
 type LogLine = z.infer<typeof logLineSchema>
@@ -445,6 +471,35 @@ describe("hybrid search with the embedding model and the reranker", () => {
       truncated: false,
       search_mode: "hybrid",
       reranked: true,
+    })
+  })
+
+  it("keeps every keyword hit when a recall has more than the cross-encoder scores", async () => {
+    const { client, server } = connected()
+    const stdoutLinesBefore = completeLogLines(server.stdout()).length
+
+    const toolResult = await callTool({
+      client,
+      name: "vault_memory_recall",
+      args: { query: WINDOW_QUERY, file: WINDOW_FILE, limit: WINDOW_ENTRY_COUNT },
+    })
+    const recall: unknown = JSON.parse(textContent(toolResult))
+    const rerankLines = completeLogLines(server.stdout())
+      .slice(stdoutLinesBefore)
+      .filter((line) => line.message === "memory recall rerank")
+
+    expect({
+      recall,
+      unscoredKeywordHits: rerankLines.map((line) => line.unscoredKeywordHits),
+    }).toEqual({
+      recall: {
+        entries: EXPECTED_WINDOW_ENTRIES,
+        total: WINDOW_ENTRY_COUNT,
+        truncated: false,
+        search_mode: "hybrid",
+        reranked: true,
+      },
+      unscoredKeywordHits: [UNSCORED_ENTRY_COUNT],
     })
   })
 })

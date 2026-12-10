@@ -229,3 +229,20 @@ export const createEmbedder = (settings: EmbedderSettings, logger: Logger) => {
 
   return { embedQuery, embedPassage, embedPassages, vectorSettings }
 }
+
+/** A search query's embedding as the Buffer a sqlite-vec KNN statement binds, or null without an
+ *  embedder or when embedding fails, which it logs; the caller then searches by keyword alone. */
+export const embedQueryForKnn = async (
+  embedder: Embedder | undefined,
+  query: string,
+  logger: Logger,
+): Promise<Buffer | null> => {
+  if (!embedder) return null
+  try {
+    const queryEmbedding = await embedder.embedQuery(query)
+    return Buffer.from(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength)
+  } catch (error) {
+    logger.warn("query embedding failed", { error: describeError(error) })
+    return null
+  }
+}
