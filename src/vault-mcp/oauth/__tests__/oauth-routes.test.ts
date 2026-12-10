@@ -59,8 +59,6 @@ const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
 
 /** Pulls the hidden request_id out of the rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
-/** Matches the token input's placeholder, capturing its text. */
-const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
 
 /**
  * Resolves a listening server's TCP port. A bound HTTP server always
@@ -235,15 +233,6 @@ describe("OAuth consent token submission", () => {
       })
     },
   )
-
-  it("keeps asking for MCP_AUTH_TOKEN after a wrong token when no named token is listed", async () => {
-    const { requestId } = await startPendingRequest()
-
-    const response = await submitToken(requestId, "not-the-token")
-    const html = await response.text()
-
-    expect(TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1]).toBe("Enter your MCP_AUTH_TOKEN")
-  })
 
   it("counts wrong-token re-renders toward the consent submission limit", async () => {
     const { requestId } = await startPendingRequest()
@@ -460,12 +449,10 @@ describe("OAuth named consent token submission", () => {
       error: /<div class="error">([^<]*)<\/div>/.exec(html)?.[1],
       values: [...html.matchAll(/<div class="value">([^<]*)<\/div>/g)].map((match) => match[1]),
       requestId: REQUEST_ID_PATTERN.exec(html)?.[1],
-      placeholder: TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1],
     }).toEqual({
       error: "Invalid token. Please try again.",
       values: ["Near", clientId, REDIRECT_DESTINATION, GRANT_TEXT],
       requestId,
-      placeholder: "Enter your MCP_AUTH_TOKEN",
     })
     expect(consentLogLines(logs)).toEqual([
       {

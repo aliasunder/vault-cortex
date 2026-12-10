@@ -1109,6 +1109,18 @@ describe("named consent tokens", () => {
     ])
   }, 60_000)
 
+  it("refuses a listed secret as a bearer token on /mcp", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      MCP_AUTH_TOKENS: `alice:${ALICE_SECRET}`,
+    })
+    onTestFinished(server.cleanup)
+
+    expect(await mcpStatusWithBearer(port, ALICE_SECRET)).toBe(401)
+    expect(await mcpStatusWithBearer(port, TOKEN_A)).toBe(200)
+  }, 60_000)
+
   describe("with AUTHOR_PROPERTY set", () => {
     const startSharedServer = async () => {
       const port = await freePort()

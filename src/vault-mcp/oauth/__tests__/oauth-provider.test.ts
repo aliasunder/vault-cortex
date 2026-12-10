@@ -3358,19 +3358,12 @@ describe("OAuth named consent tokens", () => {
     ])
   })
 
-  /** Matches the token input's placeholder, capturing its text. */
-  const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
-
-  it.each([
-    { label: "no named tokens", namedConsentTokens: [], placeholder: "Enter your MCP_AUTH_TOKEN" },
-    {
-      label: "a named token",
-      namedConsentTokens: [ALICE],
-      placeholder: "Enter your MCP_AUTH_TOKEN",
-    },
-  ])(
-    "shows the same consent page, which needs no sign-in, when the list holds $label",
-    async ({ namedConsentTokens, placeholder }) => {
+  it("shows the same consent page, which needs no sign-in, whether or not named tokens are listed", async () => {
+    /** The page one provider renders for a fresh request, with its random
+     *  request id masked so two renders compare whole. */
+    const renderConsentPage = async (
+      namedConsentTokens: ReadonlyArray<typeof ALICE>,
+    ): Promise<string> => {
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider({ dbPath, namedConsentTokens })
       const client = seedClient(openDb(dbPath))
@@ -3381,10 +3374,15 @@ describe("OAuth named consent tokens", () => {
         { codeChallenge: "test-challenge", redirectUri: "https://example.com/cb", scopes: [] },
         response,
       )
+      return getHtml().replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
+    }
 
-      expect(TOKEN_PLACEHOLDER_PATTERN.exec(getHtml())?.[1]).toBe(placeholder)
-    },
-  )
+    const pageWithoutNamedTokens = await renderConsentPage([])
+    const pageWithNamedToken = await renderConsentPage([ALICE])
+
+    expect(pageWithoutNamedTokens).toContain('name="request_id" value=""')
+    expect(pageWithNamedToken).toBe(pageWithoutNamedTokens)
+  })
 
   it("revokes every named grant when MCP_AUTH_TOKEN changes", async () => {
     const { dbPath, db, refreshTokens } = await signInThreeClients()
