@@ -275,11 +275,9 @@ Your notes embed screenshots, reference architecture diagrams, and link out to c
   - with Obsidian Sync the delete is permanent, and Sync's version history keeps a deleted attachment for two weeks
 - **Move** — rename a canvas, an image, a PDF, or any other file, or move it to another folder, from any client. Links, embeds and Canvas cards that point at it keep working, as they do when you rename a file in Obsidian. A move never overwrites an existing file, and files can't be moved out of or into the protected folders (`PROTECTED_PATHS`)
 
-Search reads the start of each file's text, and a phrase past these limits can go unmatched even though the agent can open the file and read it:
+Search reads only the start of each file; for a phrase further in, the agent opens the file:
 
-- **Keyword search** — the first 100 KiB of a file's text, or up to 4 MiB for a short lookup:
-  - the 4 MiB reach covers every file but a PDF
-  - it runs only when no file's first 100 KiB matches the lookup, as for an order number deep in an export
+- **Keyword search** — the first 100 KiB, or for a short lookup like an order number that no file's start matches, 4 MiB of any file but a PDF
 - **Search by meaning** — the first 100 KiB
 
 A scanned PDF with no text layer is found by name only, and so is a PDF over `MAX_FILE_BYTES` (50 MiB by default), the size above which the server refuses to read any file. Every file, images and videos included, is found by the words in its name.
