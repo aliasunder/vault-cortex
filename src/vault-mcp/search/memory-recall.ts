@@ -8,6 +8,7 @@ import { sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "./fts-query.js"
 import { computeRrfScores } from "./rrf.js"
 import { sigmoid } from "./reranker.js"
 import type { Reranker } from "./reranker.js"
+import type { Embedder } from "./embedder.js"
 import { memoryEntryModelText } from "./chunker.js"
 import type { MemoryRecallEntry, MemoryRecallResult } from "./search-index.js"
 import type {
@@ -94,13 +95,13 @@ type MemoryRecallCandidate = {
 /** The recall query's embedding for the vector leg, or null without an embedder or when embedding
  *  fails, which it logs; recall then runs on its lexical leg alone. */
 const embedMemoryQuery = async (
-  memory: NonNullable<SearchQueryContext["memory"]>,
+  embedder: Embedder | undefined,
   query: string,
   logger: Logger,
 ): Promise<Buffer | null> => {
-  if (!memory.embedder) return null
+  if (!embedder) return null
   try {
-    const queryEmbedding = await memory.embedder.embedQuery(query)
+    const queryEmbedding = await embedder.embedQuery(query)
     return Buffer.from(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength)
   } catch (error) {
     logger.warn("memory vector search failed, falling back to lexical-only", {
@@ -353,7 +354,7 @@ export const memoryRecall = async (
   // The embedding is the only await before the two legs read the index, so both legs read one
   // index state. A write landing between the reads would otherwise give the same entry two fusion
   // keys (its entry_index shifts), and it would be returned twice.
-  const queryEmbedding = await embedMemoryQuery(memory, params.query, logger)
+  const queryEmbedding = await embedMemoryQuery(context.vector.embedder, params.query, logger)
 
   // The vector query already searches only the requested file, so only the lexical
   // rows below need matchesFileFilter.

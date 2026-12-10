@@ -577,8 +577,8 @@ describe("memoryRecall", () => {
       await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
     }
 
-    // Break the embedder for the recall query — memoryVectorSearch catches
-    // the error and returns [], triggering the lexical-only early return.
+    // Break the embedder for the recall query — embedMemoryQuery catches the
+    // error and returns null, so recall takes the lexical-only early return.
     failingEmbedder.embedQuery.mockRejectedValue(new Error("ONNX runtime error"))
 
     const result = await index.memoryRecall({ query: "pacing recovery" }, logger)

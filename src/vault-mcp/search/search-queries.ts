@@ -102,10 +102,13 @@ export type SearchQueryContext = {
   readonly db: Database.Database
   readonly vector: {
     readonly embedder: Embedder | undefined
-    readonly knnSearchStmt: Database.Statement<unknown[], VectorHitRow> | null
+    readonly knnSearchStmt: Database.Statement<[Buffer, number], VectorHitRow> | null
     /** Searches only chunks whose note path matches a folder LIKE pattern;
      *  hybridSearch uses it when the folder is the only filter. */
-    readonly knnSearchInFolderStmt: Database.Statement<unknown[], VectorHitRow> | null
+    readonly knnSearchInFolderStmt: Database.Statement<
+      [Buffer, number, string],
+      VectorHitRow
+    > | null
     readonly selectNoteMetadataStmt: Database.Statement<[string], NoteRow>
   }
   readonly reranker: Reranker | undefined
@@ -118,7 +121,6 @@ export type SearchQueryContext = {
   /** Null when no memory dir is configured. Both KNN statements are null
    *  without an embedder — recall degrades to its lexical leg. */
   readonly memory: {
-    readonly embedder: Embedder | undefined
     readonly ftsSearchStmt: Database.Statement<[string], MemoryEntryRow>
     readonly knnStmt: Database.Statement<[Buffer, number], MemoryEntryVectorHitRow> | null
     readonly knnInFileStmt: Database.Statement<
@@ -134,9 +136,12 @@ export type SearchQueryContext = {
   /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
    *  the file content vector leg. */
   readonly fileContentVector: {
-    readonly knnSearchStmt: Database.Statement<unknown[], FileContentVectorHitRow>
+    readonly knnSearchStmt: Database.Statement<[Buffer, number], FileContentVectorHitRow>
     /** Folder-scoped variant — see vector.knnSearchInFolderStmt. */
-    readonly knnSearchInFolderStmt: Database.Statement<unknown[], FileContentVectorHitRow>
+    readonly knnSearchInFolderStmt: Database.Statement<
+      [Buffer, number, string],
+      FileContentVectorHitRow
+    >
     readonly selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   } | null
   /** Metadata lookup for files found only via vector search (no FTS hit). */

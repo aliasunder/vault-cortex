@@ -1588,7 +1588,7 @@ export const createSearchIndex = (
   // ── Vector query statements ─────────────────────────────────────
   /** KNN search — finds the k nearest chunks to a query embedding. */
   const knnSearchStmt = embedder
-    ? db.prepare<unknown[], { note_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<[Buffer, number], { note_path: string; chunk_text: string; distance: number }>(
         `SELECT nc.note_path, nc.chunk_text, nv.distance
          FROM note_vectors nv
          JOIN note_chunks nc ON nc.id = nv.chunk_id
@@ -1602,7 +1602,10 @@ export const createSearchIndex = (
   // - chunk_id is the vec0 rowid, so sqlite-vec applies the constraint inside the KNN query.
   // - Without it, closer chunks outside the folder could take all k rows.
   const knnSearchInFolderStmt = embedder
-    ? db.prepare<unknown[], { note_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<
+        [Buffer, number, string],
+        { note_path: string; chunk_text: string; distance: number }
+      >(
         `SELECT nc.note_path, nc.chunk_text, nv.distance
          FROM note_vectors nv
          JOIN note_chunks nc ON nc.id = nv.chunk_id
@@ -1625,7 +1628,7 @@ export const createSearchIndex = (
 
   /** KNN search over file content vectors — finds the k nearest file chunks. */
   const fileContentKnnSearchStmt = fileContentVectorEnabled
-    ? db.prepare<unknown[], { file_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<[Buffer, number], { file_path: string; chunk_text: string; distance: number }>(
         `SELECT fc.file_path, fc.chunk_text, fv.distance
          FROM file_content_vectors fv
          JOIN file_content_chunks fc ON fc.id = fv.chunk_id
@@ -1637,7 +1640,10 @@ export const createSearchIndex = (
 
   // Folder-scoped variant, limited to the folder's chunks like knnSearchInFolderStmt.
   const fileContentKnnSearchInFolderStmt = fileContentVectorEnabled
-    ? db.prepare<unknown[], { file_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<
+        [Buffer, number, string],
+        { file_path: string; chunk_text: string; distance: number }
+      >(
         `SELECT fc.file_path, fc.chunk_text, fv.distance
          FROM file_content_vectors fv
          JOIN file_content_chunks fc ON fc.id = fv.chunk_id
@@ -3717,7 +3723,6 @@ export const createSearchIndex = (
     // (lexical-only recall).
     memory: memoryFtsSearchStmt
       ? {
-          embedder,
           ftsSearchStmt: memoryFtsSearchStmt,
           knnStmt: memoryKnnStmt,
           knnInFileStmt: memoryKnnInFileStmt,
