@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.1] — 2026-12-10
+
+### Features
+
+- **search:** Keyword search reaches the first 4 MiB of a file's text (#900)
+
+### Bug Fixes
+
+- Forwarded read from its trusted trailing elements, and the CDN row named for API Gateway (#897)
+
+### Performance
+
+- **search:** A 200-candidate scoring window for memory recall (#898)
+
 ## [1.4.0] — 2026-12-09
 
 ### Features
