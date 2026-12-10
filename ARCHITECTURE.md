@@ -1386,10 +1386,12 @@ Docker hardening, and durability seatbelts above.
   atomically with `EEXIST` if the target already exists, closing the TOCTOU
   race on a move's destination and on a new note or file from
   `vault_write_note` or `vault_write_file`.
-  Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
-  links, it reserves the target with a `'wx'` create, then renames the
-  staged temp file over that empty placeholder, so only a newly created
-  file can be seen empty, for an instant.
+  Where hard links are missing, it reserves the target with a `'wx'`
+  create, then renames the staged temp file over that empty placeholder, so
+  only a newly created file can be seen empty, for an instant. That happens
+  under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard links,
+  and for a new note or file when `link()` reports that the disk has none
+  (FAT without `WINDOWS_MODE`).
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.

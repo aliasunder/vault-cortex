@@ -613,10 +613,40 @@ export const renameToReservedName = async (
   }
 }
 
+/** Hard-links `tmpPath` to `filePath`, and says whether it did: false when the
+ *  disk has no hard links. A disk without them (FAT, exFAT) can hold a vault
+ *  mounted without WINDOWS_MODE. Linux's `link` reports such a disk as EPERM,
+ *  other systems as ENOTSUP. Any other failure, EEXIST included, is thrown. */
+const linkUnlessUnsupported = async (
+  params: { tmpPath: string; filePath: string },
+  logger: Logger,
+): Promise<boolean> => {
+  try {
+    await link(params.tmpPath, params.filePath)
+    return true
+  } catch (linkError) {
+    const diskRefusedHardLink =
+      isErrnoException(linkError, "EPERM") ||
+      isErrnoException(linkError, "ENOTSUP") ||
+      isErrnoException(linkError, "EOPNOTSUPP")
+
+    if (!diskRefusedHardLink) throw linkError
+    logger.warn(
+      "hard link refused, saving by rename; set WINDOWS_MODE=true on a disk without hard links",
+      {
+        path: params.filePath,
+        error: describeError(linkError),
+      },
+    )
+    return false
+  }
+}
+
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
  *  `filePath` without replacing a file already there.
  *  - It publishes by `link` where hard links work, and by a `'wx'`
- *    reservation plus `rename` where they do not.
+ *    reservation plus `rename` where they do not: under WINDOWS_MODE, or
+ *    when `link` finds the disk has none.
  *  - With `mode`, the staged file is set to exactly that mode before the
  *    publish, because a create loses the bits the umask strips. No mode is
  *    ever set on the published name.
@@ -643,12 +673,12 @@ const publishStagedFileExclusive = async (
       await setStagedMode({ tmpPath, filePath: params.filePath, mode }, logger)
     }
 
-    if (hardLinksSupported) {
-      // Atomic no-clobber create — link throws EEXIST if filePath exists.
-      await link(tmpPath, params.filePath)
-      return
-    }
+    // Atomic no-clobber create — link throws EEXIST if filePath exists.
+    const linked =
+      hardLinksSupported &&
+      (await linkUnlessUnsupported({ tmpPath, filePath: params.filePath }, logger))
 
+    if (linked) return
     await renameToReservedName({ fromPath: tmpPath, toPath: params.filePath }, logger)
   } finally {
     // Always drop the temp file. After a link it is a second name for the

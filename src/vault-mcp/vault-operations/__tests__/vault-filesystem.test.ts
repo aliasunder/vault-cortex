@@ -12,6 +12,7 @@ import {
   utimes,
   rename,
   symlink,
+  link,
 } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import {
@@ -1581,6 +1582,60 @@ describe("writeNote", () => {
       expect(await readdir(vault)).toEqual(["plan.md"])
     },
   )
+
+  /** The error Linux's `link` gives on a disk without hard links (FAT, exFAT). */
+  const hardLinkRefusal = (): NodeJS.ErrnoException => {
+    return Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" })
+  }
+
+  it("creates a note by rename when the disk refuses hard links", async () => {
+    vi.mocked(link).mockRejectedValueOnce(hardLinkRefusal())
+
+    await writeNote(
+      { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
+      logger,
+    )
+
+    expect(vi.mocked(link)).toHaveBeenCalledTimes(1)
+    expect(await readFile(join(vault, "plan.md"), "utf8")).toBe("new\n")
+    expect(await readdir(vault)).toEqual(["plan.md"])
+  })
+
+  it("still refuses a note that appears after the check when the disk refuses hard links", async () => {
+    const notePath = join(vault, "plan.md")
+    vi.mocked(link).mockRejectedValueOnce(hardLinkRefusal())
+    // Stands in for Obsidian Sync writing the same path between the check
+    // and the save: the save's first write is its staged temp file.
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      await writeFile(notePath, "from sync\n", "utf8")
+      return writeFile(...args)
+    })
+
+    await expect(
+      writeNote(
+        { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('note already exists: "plan.md"'))
+    expect(vi.mocked(link)).toHaveBeenCalledTimes(1)
+    expect(await readFile(notePath, "utf8")).toBe("from sync\n")
+    expect(await readdir(vault)).toEqual(["plan.md"])
+  })
+
+  it("throws a hard-link failure that is not a missing feature", async () => {
+    const accessError = Object.assign(new Error("EACCES: permission denied, link"), {
+      code: "EACCES",
+    })
+    vi.mocked(link).mockRejectedValueOnce(accessError)
+
+    await expect(
+      writeNote(
+        { windowsBindMount: false, vaultPath: vault, path: "plan.md", body: "new\n" },
+        logger,
+      ),
+    ).rejects.toThrow(accessError)
+    expect(await readdir(vault)).toEqual([])
+  })
 
   it.each([
     { label: "without overwrite", overwrite: false },
