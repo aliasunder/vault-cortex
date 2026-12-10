@@ -1022,7 +1022,7 @@ ORIGIN_URL** callout under
 gives each topology's values.
 
 Each limiter keys on `ipKeyGenerator` of the client IP that
-`createClientIpResolver` (`src/auth.ts`) resolves, in place of
+`createClientIpResolver` (`src/client-ip.ts`) resolves, in place of
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped limiter

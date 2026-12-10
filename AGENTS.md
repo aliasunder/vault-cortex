@@ -80,6 +80,7 @@ cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) 
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
+  client-ip.ts # Finds a request's client IP behind the configured proxies; the Express side only
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
@@ -92,7 +93,7 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
-    mcp-core/ # MCP protocol surface: mcp-router, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
+    mcp-core/ # MCP protocol surface: mcp-router, server-metadata, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-queries, fts-query, hybrid-search, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
@@ -189,8 +190,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   page served while the container has no working Obsidian Sync token, the
   Obsidian account API client, and the token store. A sibling surface to
   `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
-  and `utils/`; nothing lower imports it (lint-enforced: each lower layer's
-  `no-restricted-imports` bans `setup/` and `oauth/`).
+  `src/client-ip.ts` and `utils/`; nothing lower imports it (lint-enforced:
+  each lower layer's `no-restricted-imports` bans `setup/` and `oauth/`).
   The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
 - **`utils/`** (at `src/`) — generic cross-cutting helpers.

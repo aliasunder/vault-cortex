@@ -1,4 +1,6 @@
-/** Centralized config — reads env vars once, validates, exports typed config. */
+/** The settings the tool surface and data layer read, validated and typed
+ *  once by loadConfig, and the MEMBER_SECRETS parser server.ts applies.
+ *  server.ts and setup-server.ts read their own connection settings. */
 
 import { z } from "zod"
 import envVar from "env-var"
