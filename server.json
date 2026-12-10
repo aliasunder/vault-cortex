@@ -149,12 +149,12 @@
         },
         {
           "name": "TRUST_PROXY_HOPS",
-          "description": "Number of trusted reverse-proxy hops used to derive the client IP from X-Forwarded-For for OAuth rate limiting and request logs. With 0, injected forwarding headers are ignored.",
+          "description": "Number of trusted reverse-proxy hops used to derive the client IP from X-Forwarded-For for OAuth rate limiting and request logs; count only proxies that add the address each request came from to X-Forwarded-For. With 0, injected forwarding headers are ignored.",
           "default": "0"
         },
         {
           "name": "TRUST_FORWARDED_HOPS",
-          "description": "How many entries from the end of the RFC 7239 Forwarded header's for= list to count to reach the client IP for OAuth rate limiting and request logs. 0 ignores the header; 1 when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server; 2 when a CDN fronts that proxy and is the only way to reach it. Behind an AWS API Gateway that requires the CDN's client certificate, Forwarded carries no visitor; use TRUST_CDN_CLIENT_IP_HEADER.",
+          "description": "How many entries from the end of the RFC 7239 Forwarded header's for= list to count to reach the client IP for OAuth rate limiting and request logs. 0 ignores the header; 1 when the proxy in front writes it (e.g. AWS API Gateway) and is the only way to reach the server. Behind an AWS API Gateway that requires the CDN's client certificate, Forwarded carries no visitor; use TRUST_CDN_CLIENT_IP_HEADER.",
           "default": "0"
         },
         {

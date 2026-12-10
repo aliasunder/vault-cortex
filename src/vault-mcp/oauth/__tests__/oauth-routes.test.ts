@@ -906,8 +906,8 @@ describe("OAuth endpoint rate limiting", () => {
     })
   })
 
-  it("caps the request path and forwarded client IP in rate-limit logs", async () => {
-    const clientIp = "x".repeat(1_000)
+  it("caps the request path in rate-limit logs", async () => {
+    const clientIp = "203.0.113.77"
     const path = "/register/" + "x".repeat(1_000)
     const statuses: number[] = []
 
@@ -927,7 +927,7 @@ describe("OAuth endpoint rate limiting", () => {
         message: "oauth_rate_limited",
         data: {
           component: "oauth-routes",
-          clientIp: "x".repeat(255) + "…",
+          clientIp: "203.0.113.77",
           path: "/register/" + "x".repeat(245) + "…",
         },
       },

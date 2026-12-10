@@ -200,19 +200,26 @@ BIND_ADDRESS=127.0.0.1
 #
 #   What sits in front of the server       TRUST_PROXY_HOPS  TRUST_FORWARDED_HOPS  Client IP is
 #   Nothing (default)                      0                 0                     the visitor (socket peer)
-#   A proxy or tunnel you control          1                 0                     the visitor (X-Forwarded-For)
-#     (Caddy, nginx, Cloudflare Tunnel)
-#   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
+#   A proxy or tunnel you control that     1                 0                     the visitor (X-Forwarded-For)
+#     adds the address each request came
+#     from to X-Forwarded-For (Caddy,
+#     Cloudflare Tunnel; nginx with
+#     proxy_add_x_forwarded_for)
+#   A proxy that reports visitors in       0                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of that proxy, and      1                 2                     the visitor (Forwarded)
-#     the CDN is the only way to reach it
 #
-# When the Forwarded header is read (TRUST_FORWARDED_HOPS above 0), it wins
-# and TRUST_PROXY_HOPS is not consulted; TRUST_PROXY_HOPS is the fallback
-# when that header is ignored or absent. Only the counted proxies are
-# trusted, so faked headers from visitors are ignored while requests reach
-# the server through those proxies. Block direct access to the server's
-# port, or a visitor who connects directly chooses its own client IP.
+# - With TRUST_FORWARDED_HOPS above 0, the Forwarded entry it counts to sets
+#   the client IP: an address wins, and unknown or an obfuscated name puts
+#   every such client in one shared rate-limit budget. When that entry is
+#   missing or neither, or the header is ignored, TRUST_PROXY_HOPS decides.
+# - Each setting counts entries back from the end of its header, and a
+#   visitor can add entries ahead of them, so count only entries your own
+#   proxies write.
+# - A CDN in front of AWS API Gateway is the AWS reference deployment's
+#   setup; its client-IP steps are in DEPLOY.md, "Refuse clients that skip
+#   the CDN" (https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md).
+# - Block direct access to the server's port, or a visitor who connects
+#   directly chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 
@@ -421,19 +428,26 @@ BIND_ADDRESS=
 #
 #   What sits in front of the server       TRUST_PROXY_HOPS  TRUST_FORWARDED_HOPS  Client IP is
 #   Nothing (default)                      0                 0                     the visitor (socket peer)
-#   A proxy or tunnel you control          1                 0                     the visitor (X-Forwarded-For)
-#     (Caddy, nginx, Cloudflare Tunnel)
-#   A proxy that reports visitors in       1                 1                     the visitor (Forwarded)
+#   A proxy or tunnel you control that     1                 0                     the visitor (X-Forwarded-For)
+#     adds the address each request came
+#     from to X-Forwarded-For (Caddy,
+#     Cloudflare Tunnel; nginx with
+#     proxy_add_x_forwarded_for)
+#   A proxy that reports visitors in       0                 1                     the visitor (Forwarded)
 #     Forwarded (e.g. AWS API Gateway)
-#   A CDN in front of that proxy, and      1                 2                     the visitor (Forwarded)
-#     the CDN is the only way to reach it
 #
-# When the Forwarded header is read (TRUST_FORWARDED_HOPS above 0), it wins
-# and TRUST_PROXY_HOPS is not consulted; TRUST_PROXY_HOPS is the fallback
-# when that header is ignored or absent. Only the counted proxies are
-# trusted, so faked headers from visitors are ignored while requests reach
-# the server through those proxies. Block direct access to the server's
-# port, or a visitor who connects directly chooses its own client IP.
+# - With TRUST_FORWARDED_HOPS above 0, the Forwarded entry it counts to sets
+#   the client IP: an address wins, and unknown or an obfuscated name puts
+#   every such client in one shared rate-limit budget. When that entry is
+#   missing or neither, or the header is ignored, TRUST_PROXY_HOPS decides.
+# - Each setting counts entries back from the end of its header, and a
+#   visitor can add entries ahead of them, so count only entries your own
+#   proxies write.
+# - A CDN in front of AWS API Gateway is the AWS reference deployment's
+#   setup; its client-IP steps are in DEPLOY.md, "Refuse clients that skip
+#   the CDN" (https://github.com/aliasunder/vault-cortex/blob/main/DEPLOY.md).
+# - Block direct access to the server's port, or a visitor who connects
+#   directly chooses its own client IP.
 # TRUST_PROXY_HOPS=0
 # TRUST_FORWARDED_HOPS=0
 

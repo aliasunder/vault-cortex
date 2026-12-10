@@ -291,8 +291,10 @@ export type VaultConfig = Readonly<{
   /** Number of proxy hops trusted when deriving the client IP from
    *  X-Forwarded-For (Express `trust proxy`). With 0 — the default — req.ip
    *  is the socket peer and injected forwarding headers are ignored. Set to
-   *  1 when a single reverse proxy (Caddy, nginx, Cloudflare Tunnel, API
-   *  Gateway) sits in front of the server. Set via TRUST_PROXY_HOPS. */
+   *  1 when a single reverse proxy that adds the address each request came
+   *  from to X-Forwarded-For (Caddy, Cloudflare Tunnel, nginx with
+   *  `$proxy_add_x_forwarded_for`) sits in front of the server. Set via
+   *  TRUST_PROXY_HOPS. */
   trustProxyHops: number
   /** How many entries from the end of the RFC 7239 Forwarded header's
    *  `for=` list (https://www.rfc-editor.org/rfc/rfc7239) to reach the

@@ -54,7 +54,8 @@ services:
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1
-      # when a proxy or tunnel sits in front; TRUST_FORWARDED_HOPS=1 only
+      # when a proxy or tunnel that writes X-Forwarded-For sits in front;
+      # TRUST_FORWARDED_HOPS=1 only
       # when the proxy reports visitor IPs in the Forwarded header (e.g. AWS
       # API Gateway).
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}

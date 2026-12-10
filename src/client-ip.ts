@@ -5,53 +5,188 @@ import { isIP } from "node:net"
 import type { Request } from "express"
 
 /**
- * The value of an RFC 7239 element's `for` parameter. Only a parameter named
- * `for` counts, never `for=` text inside another parameter's value.
+ * Whether a character is the optional whitespace of RFC 9110 §5.6.3: a space
+ * or a tab. Other whitespace, such as a no-break space, is text, so a
+ * no-break space before `for` makes another parameter's name.
  */
-const forwardedForValue = (element: string): string | undefined => {
-  for (const pair of element.split(";")) {
-    const separatorIndex = pair.indexOf("=")
+const isOptionalWhitespace = (character: string): boolean => character === " " || character === "\t"
 
-    if (separatorIndex === -1) continue
+/**
+ * The text without the optional whitespace at either end, found in one pass
+ * from each end. A regex anchored at the end would rescan every run of
+ * spaces inside the text, which takes quadratic time on a long run.
+ */
+const trimOptionalWhitespace = (text: string): string => {
+  // Bounds moved inward past the whitespace at each end.
+  let start = 0
+  let end = text.length
 
-    const name = pair.slice(0, separatorIndex).trim()
+  while (start < end && isOptionalWhitespace(text.charAt(start))) start++
+  while (end > start && isOptionalWhitespace(text.charAt(end - 1))) end--
+  return text.slice(start, end)
+}
 
-    if (name.toLowerCase() !== "for") continue
+const elementHasText = (parameters: ReadonlyArray<string>): boolean => {
+  return parameters.some((parameter) => trimOptionalWhitespace(parameter) !== "")
+}
 
-    const rawValue = pair.slice(separatorIndex + 1).trim()
+/** Whether an odd run of backslashes precedes the quote at `quoteIndex`, which escapes it inside a quoted-string. */
+const isEscapedQuote = (text: string, quoteIndex: number): boolean => {
+  // charAt past the start returns "", which ends the run.
+  let backslashCount = 0
 
-    // RFC 7239 §4 allows a quoted-string value: drop one pair of quotes.
-    const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
-    const value = isQuoted ? rawValue.slice(1, -1) : rawValue
+  while (text.charAt(quoteIndex - 1 - backslashCount) === "\\") backslashCount++
+  return backslashCount % 2 === 1
+}
 
-    return value || undefined
+/**
+ * The last `count` elements of a Forwarded header, in header order, each the
+ * list of its parameter texts. A `,` ends an element and a `;` ends a
+ * parameter, except inside a quoted-string (RFC 9110 §5.6.4,
+ * https://www.rfc-editor.org/rfc/rfc9110#section-5.6.4), so a quoted value
+ * keeps its commas and semicolons.
+ *
+ * - The scan starts at the right end and stops once it has `count`
+ *   elements. Proxies append whole elements, so the text a client wrote
+ *   ahead of them, a stray quote included, cannot change how theirs read.
+ * - Empty elements left by stray commas are skipped, not counted.
+ * - Undefined when the scan reaches the header's start inside a
+ *   quoted-string, because no element boundary can then be trusted.
+ */
+const trailingForwardedElements = (forwarded: string, count: number): string[][] | undefined => {
+  // Collected right to left, then reversed once at the end.
+  const elementsFromRight: string[][] = []
+  // Scanner state carried leftward from one character to the next: the
+  // parameters read so far of the current element, right to left; where the
+  // parameter being read ends; and whether the scan is inside a quoted-string.
+  let parametersFromRight: string[] = []
+  let parameterEnd = forwarded.length
+  let insideQuotes = false
+  let index = forwarded.length - 1
+
+  while (index >= 0 && elementsFromRight.length < count) {
+    const character = forwarded.charAt(index)
+    const isBoundary = !insideQuotes && (character === "," || character === ";")
+
+    if (character === '"' && !(insideQuotes && isEscapedQuote(forwarded, index))) {
+      insideQuotes = !insideQuotes
+    }
+    if (isBoundary) {
+      parametersFromRight.push(forwarded.slice(index + 1, parameterEnd))
+      parameterEnd = index
+    }
+    if (isBoundary && character === ",") {
+      if (elementHasText(parametersFromRight)) {
+        elementsFromRight.push(parametersFromRight.toReversed())
+      }
+      parametersFromRight = []
+    }
+    index--
   }
+
+  if (elementsFromRight.length === count) return elementsFromRight.toReversed()
+  if (insideQuotes) return undefined
+
+  parametersFromRight.push(forwarded.slice(0, parameterEnd))
+  if (elementHasText(parametersFromRight)) elementsFromRight.push(parametersFromRight.toReversed())
+  return elementsFromRight.toReversed()
+}
+
+/** A backslash and the character it escapes inside a quoted-string (RFC 9110 §5.6.4). */
+const QUOTED_PAIR = /\\(.)/gs
+
+/** A quoted-string's content, its outer quotes dropped and each escape resolved. */
+const unquotedValue = (rawValue: string): string => {
+  const isQuoted = rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')
+
+  if (!isQuoted) return rawValue
+  return rawValue.slice(1, -1).replace(QUOTED_PAIR, "$1")
+}
+
+/** A parameter's value when it is named `for`, in any letter case. */
+const forParameterValue = (parameter: string): string | undefined => {
+  const separatorIndex = parameter.indexOf("=")
+
+  if (separatorIndex === -1) return undefined
+
+  const name = trimOptionalWhitespace(parameter.slice(0, separatorIndex))
+
+  if (name.toLowerCase() !== "for") return undefined
+  return unquotedValue(trimOptionalWhitespace(parameter.slice(separatorIndex + 1)))
+}
+
+/**
+ * The value of an RFC 7239 element's `for` parameter. Only a parameter named
+ * `for` counts, never `for=` text inside another parameter's value. RFC 7239
+ * §4 allows each parameter once per element, so an element with two `for`
+ * parameters reports no peer.
+ */
+const forwardedForValue = (parameters: ReadonlyArray<string>): string | undefined => {
+  const forValues = parameters.map(forParameterValue).filter((value) => value !== undefined)
+  const hasOneForParameter = forValues.length === 1
+
+  if (!hasOneForParameter) return undefined
+  return forValues[0] || undefined
+}
+
+/**
+ * RFC 7239 §6 node value: a bracketed IPv6 address (`[2001:db8::17]`), or an
+ * IPv4 address, `unknown` or an obfuscated identifier, followed by an
+ * optional port of digits or an obfuscated port. `ipv6` captures the address
+ * without its brackets; `name` the unbracketed form. A value with more than
+ * one colon and no brackets is not a node (a bare IPv6 from a non-compliant
+ * proxy) and does not match. A regex is needed here because `URL.parse`
+ * keeps the brackets on an IPv6 hostname.
+ */
+const FORWARDED_NODE = /^(?:\[(?<ipv6>[^\]]+)\]|(?<name>[^:]+))(?::(?:\d{1,5}|_[A-Za-z0-9._-]+))?$/
+
+/** RFC 7239 §6.3 obfuscated identifier: an underscore, then letters, digits, ".", "_" or "-". */
+const OBFUSCATED_NODE_NAME = /^_[A-Za-z0-9._-]+$/
+
+/**
+ * The key shared by every client with no usable address: one a proxy reports
+ * as `unknown` or by an obfuscated identifier, or one whose socket has no
+ * remote address. RFC 7239 §8.3 has a proxy generate obfuscated identifiers
+ * per request, so keying on one would give each request its own rate-limit
+ * allowance.
+ */
+const UNREPORTED_CLIENT_KEY = "unknown"
+
+/**
+ * The rate-limit key for a trusted `for=` node:
+ *
+ * - an IP address → the address with brackets and port stripped, so an IPv6
+ *   visitor keys the limiter and logs the way an IPv4 visitor does; an
+ *   unbracketed IPv6 address, which non-compliant proxies write, counts too
+ * - `unknown` or an obfuscated identifier → UNREPORTED_CLIENT_KEY
+ * - any other text → undefined, because it is not a node
+ */
+const forwardedNodeKey = (forValue: string): string | undefined => {
+  const node = FORWARDED_NODE.exec(forValue)?.groups
+  // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
+  const address = node?.ipv6 ?? node?.name ?? forValue
+
+  // isIP returns 4 or 6 for an address and 0 for anything else.
+  if (isIP(address) !== 0) return address
+
+  const reportsNoAddress = address.toLowerCase() === "unknown" || OBFUSCATED_NODE_NAME.test(address)
+
+  if (reportsNoAddress) return UNREPORTED_CLIENT_KEY
   return undefined
 }
 
 /**
- * RFC 7239 §6 node value: a bracketed IPv6 address (`[2001:db8::17]`) or
- * an IPv4 address / obfuscated identifier, either followed by an optional
- * `:port`. `ipv6` captures the address without its brackets; `ipv4` the
- * unbracketed form. A value with more than one colon and no brackets is
- * not a node (a bare IPv6 from a non-compliant proxy) and does not match.
- * A regex is needed here because `URL.parse` keeps the brackets on an IPv6
- * hostname.
+ * An address without the port some proxies append in X-Forwarded-For
+ * (`203.0.113.7:4711`, `[2001:db8::17]:4711`), so each source port of one
+ * visitor does not get its own rate-limit bucket. Anything else, a bare IPv6
+ * address included, is returned unchanged.
  */
-const FORWARDED_NODE = /^(?:\[(?<ipv6>[^\]]+)\]|(?<ipv4>[^:]+))(?::[^:]*)?$/
+const addressWithoutPort = (ip: string): string => {
+  const node = FORWARDED_NODE.exec(ip)?.groups
+  const address = node?.ipv6 ?? node?.name
 
-/**
- * The address part of an RFC 7239 node: brackets and port stripped, so an
- * IPv6 visitor keys the rate limiter and logs the same way an IPv4 visitor
- * does. A value that is not a well-formed node is returned unchanged.
- */
-const forwardedNodeAddress = (forValue: string): string => {
-  const node = FORWARDED_NODE.exec(forValue)?.groups
-
-  if (!node) return forValue
-
-  // "[2001:db8::17]:4711" → "2001:db8::17", "203.0.113.7:4711" → "203.0.113.7"
-  return node.ipv6 ?? node.ipv4 ?? forValue
+  if (address && isIP(address) !== 0) return address
+  return ip
 }
 
 /**
@@ -76,6 +211,9 @@ const forwardedNodeAddress = (forValue: string): string => {
  * - A chain shorter than `hops` is checked whole and yields its first
  *   element — the same rule Express applies to X-Forwarded-For when every
  *   hop is trusted.
+ * - Only the last `hops` elements are parsed, so text a client wrote ahead
+ *   of them cannot change the result, however malformed.
+ * - The client's node becomes a key as `forwardedNodeKey` says.
  */
 const forwardedClientIpBehindHops = ({
   forwarded,
@@ -84,21 +222,18 @@ const forwardedClientIpBehindHops = ({
   forwarded: string
   hops: number
 }): string | undefined => {
-  // Stray commas leave empty elements, which no proxy writes.
-  const elements = forwarded
-    .split(",")
-    .map((element) => element.trim())
-    .filter((element) => element !== "")
-
   // hops=1 keeps the last element, hops=2 the last two, and so on; a chain
   // shorter than hops keeps every element.
-  const trustedElements = elements.slice(-hops)
+  const trustedElements = trailingForwardedElements(forwarded, hops)
+
+  if (!trustedElements) return undefined
+
   const trustedForValues = trustedElements.map(forwardedForValue)
   const clientForValue = trustedForValues[0]
   const chainIsUnbroken = trustedForValues.every(Boolean)
 
   if (!clientForValue || !chainIsUnbroken) return undefined
-  return forwardedNodeAddress(clientForValue)
+  return forwardedNodeKey(clientForValue)
 }
 
 /**
@@ -140,7 +275,7 @@ const extractClientIp = (
 
   // req.ip is undefined only when the socket has no remote address, as after
   // the client disconnects.
-  return req.ip ?? "unknown"
+  return req.ip ? addressWithoutPort(req.ip) : UNREPORTED_CLIENT_KEY
 }
 
 /**
