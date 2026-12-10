@@ -1336,6 +1336,17 @@ export const createSearchIndex = (
     return false
   }
 
+  /** Whether a path still holds the version a background pass scheduled it with. A later write
+   *  or removal of the path replaces its version, and that change wins over the pass; a path
+   *  whose write failed was scheduled with no version. */
+  const isScheduledVersionCurrent = (params: {
+    sourcePath: string
+    scheduledVersion: symbol | undefined
+  }): boolean => {
+    if (!params.scheduledVersion) return false
+    return sourceVersions.get(params.sourcePath) === params.scheduledVersion
+  }
+
   // ── Vector prepared statements (conditional on embedder) ──────
   const upsertChunkStmt = embedder
     ? db.prepare(
@@ -2987,12 +2998,9 @@ export const createSearchIndex = (
 
     for (const file of params.largeTextFiles) {
       const scheduledVersion = params.searchRowVersions.get(file.relativePath)
-      const searchRowIsCurrent = (): boolean => {
-        if (!scheduledVersion) return false
-        return sourceVersions.get(file.relativePath) === scheduledVersion
-      }
+      const searchRow = { sourcePath: file.relativePath, scheduledVersion }
 
-      if (!searchRowIsCurrent()) continue
+      if (!isScheduledVersionCurrent(searchRow)) continue
 
       const fileText = await readDeepPartFileText({ vaultPath: params.vaultPath, file }, logger)
 
@@ -3001,7 +3009,7 @@ export const createSearchIndex = (
       await foregroundWork.waitUntilIdle({ maxWaitMs: BACKGROUND_EMBED_MAX_WAIT_MS })
 
       // No await separates this check from the write, so a newer watcher write keeps its parts
-      if (!searchRowIsCurrent()) continue
+      if (!isScheduledVersionCurrent(searchRow)) continue
 
       try {
         writeDeepParts({ filePath: file.relativePath, indexedText: fileText })
@@ -3657,23 +3665,19 @@ export const createSearchIndex = (
       const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
 
       for (const file of pdfsAwaitingText) {
-        const fileNameRowVersion = pdfFileNameRowVersions.get(file.relativePath)
-
-        // A file-name row whose write failed has no version. The live watcher writing or
-        // removing the same path replaces its version, and that change wins over this pass; the
-        // check runs again after each await.
-        const fileNameRowIsCurrent = (): boolean => {
-          if (!fileNameRowVersion) return false
-          return sourceVersions.get(file.relativePath) === fileNameRowVersion
+        // The check runs again after each await
+        const fileNameRow = {
+          sourcePath: file.relativePath,
+          scheduledVersion: pdfFileNameRowVersions.get(file.relativePath),
         }
 
-        if (!fileNameRowIsCurrent()) continue
+        if (!isScheduledVersionCurrent(fileNameRow)) continue
 
         const extraction = await extractPdfTextForIndex(file)
 
         // No await separates this check from the removals below, so a newer watcher write
         // keeps its own chunks and vectors.
-        if (!fileNameRowIsCurrent()) continue
+        if (!isScheduledVersionCurrent(fileNameRow)) continue
 
         switch (extraction.status) {
           // Only shutdown's cancellation gets past the check above, because the watcher replaces
