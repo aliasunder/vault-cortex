@@ -160,8 +160,9 @@ export type MemberSecret = Readonly<{ name: string; secret: string }>
 
 const MEMBER_SECRETS_ERROR_PREFIX = 'env-var: "MEMBER_SECRETS"'
 
-/** Matches a control character, which would break the log lines and note
- *  properties a name is written into. */
+/** Matches a control character. One in a name is invisible in Obsidian's
+ *  Properties pane and in a terminal, and cannot be typed into a property
+ *  search or a log search; renaming the entry later signs the member out. */
 const CONTROL_CHARACTER_RE = /\p{Cc}/u
 
 /** Parses one `name:secret` entry, split at its first colon so a secret may

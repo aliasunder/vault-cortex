@@ -371,8 +371,7 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
    *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. It
    *  skips approved_key because MEMBER_SECRETS is read once per start, and
    *  revokeGrantsOfUnlistedMemberSecrets clears every row whose member secret
-   *  changed
-   *  before any route mounts. */
+   *  MEMBER_SECRETS no longer lists before any route mounts. */
   getApprovedBy(clientId: string): string | undefined {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
   }
@@ -654,7 +653,7 @@ export const createOAuthProvider = ({
     store.recordApproval(clientId, null)
   })
 
-  /** Revokes the grant of every client whose consent was approved with an
+  /** Revokes the grant of every client whose consent was approved with a
    *  member secret MEMBER_SECRETS no longer lists: a removed name, or a name
    *  whose secret changed. Runs once per boot, before any route is mounted. */
   const revokeGrantsOfUnlistedMemberSecrets = (): void => {

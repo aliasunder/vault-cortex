@@ -161,7 +161,10 @@ and the volume. Four steps close that, all from the dashboard:
 
    A sealed value still reaches the
    container but can never be viewed again — to rotate it later, set a new
-   value. These are the credentials that grant access to your vault.
+   value. Keep your own copy of `MEMBER_SECRETS` before you seal it: adding a
+   person means entering the whole list again, and an entry you change signs
+   that person out at the next start. These are the credentials that grant
+   access to your vault.
 
 2. **Turn on two-factor authentication** for your Railway account
    (profile photo → **Account Settings → Account Security**).

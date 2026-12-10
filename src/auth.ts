@@ -1,6 +1,7 @@
-/** Token and request rules for the Express server and the Lambda authorizer.
- *  - Both apply bearer parsing, constant-time comparison and the token
- *    binding (iss and aud).
+/** Token and request rules for the Lambda authorizer and the Express server.
+ *  - Both apply constant-time comparison and the token binding (iss and aud).
+ *  - Only the Lambda authorizer parses the bearer header; Express takes the
+ *    bearer from the MCP SDK's bearer middleware.
  *  - Only the Express side uses the whitespace a typed token loses and the
  *    client IP behind trusted proxies. */
 

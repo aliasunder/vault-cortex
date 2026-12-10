@@ -89,9 +89,9 @@ export const renderConsentPage = ({
   <form method="POST" action="/oauth/decide">
     <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
     <div class="field">
-      <div class="label">Server token</div>
+      <div class="label">Server token or member secret</div>
       <div class="token-input">
-        <input type="password" id="token" name="token" placeholder="Enter MCP_AUTH_TOKEN or your member secret" required autocomplete="off">
+        <input type="password" id="token" name="token" placeholder="Your token or secret" required autocomplete="off">
         <button type="button" class="reveal" aria-label="Show or hide token" onclick="var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'">Show</button>
       </div>
     </div>
