@@ -132,6 +132,25 @@ describe("splitDeepTextParts", () => {
     expect(byteLengths(splitDeepTextParts(text))).toEqual(expectedPartBytes)
   })
 
+  it("starts the first part at the word the search row's end cuts, in text with no line breaks", () => {
+    const text = `${"a".repeat(searchRowBytes - 3)} ticket4417 ${"b ".repeat(30_000)}`
+
+    const parts = splitDeepTextParts(text)
+
+    expect(parts.join("")).toBe(text.slice(searchRowBytes - 2))
+    expect(parts[0]?.startsWith("ticket4417 ")).toBe(true)
+  })
+
+  it("ends each part after a word in text with no line breaks, so no word is split between parts", () => {
+    const text = "lorem ".repeat(50_000)
+
+    const parts = splitDeepTextParts(text)
+
+    // Byte 102,400 falls inside a "lorem", whose first letter is byte 102,396
+    expect(parts.join("")).toBe(text.slice(102_396))
+    expect(parts.slice(0, -1).every((part) => part.endsWith(" "))).toBe(true)
+  })
+
   it("keeps a four-byte character whole across the search row's end and a part's end", () => {
     const emoji = "\u{1F600}"
     const rowEndPadding = "a".repeat(searchRowBytes - 2)

@@ -163,20 +163,39 @@ const toCharacterStart = (textBytes: Buffer, byteOffset: number): number => {
   return characterStart
 }
 
-/** Where a part that may run to maxEnd ends: just after the last line break in its last
- *  quarter, so a CSV record or log line stays in one part, otherwise at maxEnd. */
-const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
-  const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
-  const lineBreakInLastQuarter = lastLineBreak >= maxEnd - LINE_BREAK_SEARCH_BYTES
+/** An ASCII byte that is neither a letter nor a digit, which FTS5's unicode61 tokenizer never
+ *  puts inside a token, so a cut just after it splits no word. */
+const isAsciiWordBreak = (byte: number): boolean => {
+  const isAsciiLetterOrDigit =
+    (byte >= 0x30 && byte <= 0x39) ||
+    (byte >= 0x41 && byte <= 0x5a) ||
+    (byte >= 0x61 && byte <= 0x7a)
 
-  return lineBreakInLastQuarter ? lastLineBreak + 1 : maxEnd
+  return byte < 0x80 && !isAsciiLetterOrDigit
+}
+
+/** Where a part that may run to maxEnd ends, within its last quarter:
+ *  - just after the last line break, so a CSV record or log line stays in one part;
+ *  - with no line break there, just after the last ASCII word break, so text with long lines
+ *    (minified JSON) splits no word between parts;
+ *  - with neither, at maxEnd. */
+const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
+  const minEnd = maxEnd - LINE_BREAK_SEARCH_BYTES
+  const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
+
+  if (lastLineBreak >= minEnd) return lastLineBreak + 1
+
+  // Walks back over at most a quarter of a part, once per part
+  for (let byteIndex = maxEnd - 1; byteIndex >= minEnd; byteIndex--) {
+    if (isAsciiWordBreak(textBytes[byteIndex] ?? 0)) return byteIndex + 1
+  }
+  return maxEnd
 }
 
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
- *  - the first part starts just after the last line break in the search row's last quarter, so a
- *    record the row's end cuts is whole in one part; with no line break there, it starts at the
- *    row's end;
+ *  - the first part starts where findPartBoundary would end a part at the search row's end, so a
+ *    record or word the row's end cuts is whole in one part;
  *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character.
  *  Text that fits in the search row has no parts. */
 export const splitDeepTextParts = (text: string): string[] => {
