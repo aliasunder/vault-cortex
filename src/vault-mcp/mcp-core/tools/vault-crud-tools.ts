@@ -12,6 +12,7 @@ import { resolveDeleteOptions } from "../../vault-operations/delete-options.js"
 import { vaultPatcher } from "../../vault-operations/vault-patcher.js"
 import type { DisplacedLeadingContent } from "../../vault-operations/vault-patcher.js"
 import { pageTextByLines } from "../../obsidian-markdown/lines.js"
+import type { VaultConfig } from "../../config.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import {
@@ -34,7 +35,6 @@ import {
   NOTE_END_BLANK_LINES_SENTENCE,
   RETRY_REREAD_CLAUSE,
   WHITESPACE_ONLY_LINE_CLAUSE,
-  describeAuthorPropertyBehavior,
   describeDailyNotesConfigErrorEntry,
   describeLetterCaseSyncErrorEntry,
   describeProtectedPaths,
@@ -88,6 +88,17 @@ const authorPropertyDefault = (params: {
 
   if (!authorProperty || !approvedBy) return undefined
   return { [authorProperty]: approvedBy }
+}
+
+/** vault_write_note's Behavior bullet for AUTHOR_PROPERTY, starting with a
+ *  line break because it joins a list mid-way; "" when the setting is off.
+ *  Every session on the server gets the same text, so it holds for a session
+ *  with a name and one without. */
+const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
+  if (!config.authorProperty) return ""
+
+  const quotedProperty = JSON.stringify(config.authorProperty)
+  return `\n- When this session's sign-in was approved with a member secret, a new note's ${quotedProperty} property is set to that member's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
 export const registerVaultCrudTools = ({
