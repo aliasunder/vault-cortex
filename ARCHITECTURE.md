@@ -358,14 +358,16 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
    are filtered to that file, and the vector candidates are drawn from that
    file's entries only. A vector-only candidate is admitted only among the
    first 120 (`MEMORY_VECTOR_ONLY_ADMISSION_LIMIT`)
-2. **Cut** — an adaptive cross-encoder relevance floor: 10% of the best score
-   (`MEMORY_RECALL_RELATIVE_RATIO`), clamped between a 0.001 sanity floor
-   (`MEMORY_RECALL_SANITY_FLOOR`) and a 0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`);
-   the constants in `memory-recall.ts` carry the measurements behind them.
-   The cross-encoder scores at most the first 200 candidates
-   (`MEMORY_RERANK_WINDOW`), since each pair costs tens of milliseconds on the
-   main thread; lexical hits past it are kept unscored and rank after every
-   scored entry. Lexical hits always survive the cut
+2. **Cut** — the cross-encoder scores the candidates and an adaptive floor
+   decides which stay; the constants in `memory-recall.ts` carry the
+   measurements behind them:
+   - The floor is 10% of the best score (`MEMORY_RECALL_RELATIVE_RATIO`),
+     clamped between a 0.001 sanity floor (`MEMORY_RECALL_SANITY_FLOOR`) and a
+     0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`). Lexical hits always survive it
+   - The cross-encoder scores at most the first 200 candidates
+     (`MEMORY_RERANK_WINDOW`), since each pair costs tens of milliseconds on the
+     main thread; lexical hits past it are kept unscored and rank after every
+     scored entry
 3. **Fallbacks** — degrades to a distance-margin cut without the reranker, and
    lexical-only without vectors. An empty result retries with any-term (OR)
    keyword matching (stopwords dropped) before giving up
