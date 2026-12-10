@@ -80,7 +80,7 @@ cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) 
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
-  client-ip.ts # Finds a request's client IP behind the configured proxies; the Express side only
+  client-ip.ts # Finds a request's client IP behind the configured proxies and CDN, for the full server and setup mode; the Lambda authorizer never uses it
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
