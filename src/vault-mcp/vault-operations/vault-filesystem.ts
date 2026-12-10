@@ -1,3 +1,6 @@
+/** The vault's base I/O: path safety, atomic writes, and reading, writing,
+ *  listing and deleting notes and files. */
+
 import {
   chmod,
   writeFile,
