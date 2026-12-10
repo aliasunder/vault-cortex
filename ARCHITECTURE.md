@@ -351,15 +351,15 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 - Entries reconcile by content-hash identity, not position — a newest-first
   append re-embeds exactly one entry
 
-**Query pipeline** (the constants in `memory-recall.ts` carry the measurements
-behind these numbers):
+**Query pipeline:** the constants in `memory-recall.ts` carry the measurements
+behind its numbers:
 
 1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF;
    with `file`, both come from that file only
-2. **Cut** — the cross-encoder scores a window of at most the first 200
-   candidates, since each pair costs tens of milliseconds on the main thread;
-   lexical hits always stay, and vector-only ones stay only above an adaptive
-   relevance floor
+2. **Cut** — the cross-encoder scores a window of the first 200 candidates,
+   since each pair costs tens of milliseconds on the main thread; lexical hits
+   always stay, scored or not, and a vector-only candidate stays only above an
+   adaptive relevance floor
 3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
    without vectors, and any-term matching when the result would be empty
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
@@ -779,7 +779,7 @@ flowchart TD
 | Module                                          | Responsibility                                                                                                                                                                                                                                                         |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
-| `search-queries.ts`                             | Every read query except hybrid search and memory recall (search, tags, properties, tasks, links, orphans, vault stats), the query context, and the shared note-filter SQL (`buildNoteFilterSql`)                                                                       |
+| `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
 | `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
