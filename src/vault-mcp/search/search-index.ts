@@ -2955,6 +2955,7 @@ export const createSearchIndex = (
       const searchRow = fileContentStatements?.selectRowid.get(params.filePath)
 
       if (!searchRow) throw new Error("the file has no search row to attach deep parts to")
+
       replaceDeepParts({
         fileRowid: searchRow.rowid,
         filePath: params.filePath,
@@ -3010,6 +3011,7 @@ export const createSearchIndex = (
         })
       }
     }
+
     logger.info("deep part pass complete", {
       scheduledFiles: params.largeTextFiles.length,
       filledFiles,
