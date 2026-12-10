@@ -32,8 +32,9 @@ const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
 
 /** The cross-encoder scores at most this many admitted candidates per recall, in fused order;
  *  keyword hits past it stay in the result unscored.
- *  - A pair costs about 30–45 ms of model time for an ordinary entry, so the window bounds a
- *    broad one-word query at about 8 s instead of scoring every entry that holds the word.
+ *  - A pair costs about 30–45 ms of model time for an ordinary memory entry, so the window
+ *    bounds a broad one-word query at about 8 s instead of scoring every entry that holds the
+ *    word. A window of entries at the model's 512-token input limit costs about four times that.
  *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
  *    scored and the relevance floor sees the same candidates whatever the window cuts. */
 const MEMORY_RERANK_WINDOW = 200
@@ -140,7 +141,7 @@ const readMemoryVectorRows = (
 /** Runs an any-term (OR) keyword query over the entry index, best bm25 match first.
  *  - memoryRecall runs it only where the result would otherwise be empty: without vectors when
  *    no entry matches every query word, and after a rerank cut that kept nothing.
- *  - Its rows carry matchesAllTerms: false, because a hit on one common word ("on") is no
+ *  - Its rows carry matchesAllTerms: false, because a hit on one query word is no
  *    evidence of relevance. They bypass the relevance cuts only as the last resort before an
  *    empty result. */
 const anyTermLexicalCandidates = (
@@ -494,8 +495,9 @@ export const memoryRecall = async (
 
   // Without a rerank outcome, the cut keeps lexical hits and vector hits within the distance
   // margin. At most MEMORY_VECTOR_CANDIDATE_LIMIT distances exist, so the Math.min spread is safe.
-  // This cut never comes back empty, so it needs no any-term rescue. The nearest vector row ranks
-  // at the top of the fused order, so it is always admitted, and its own distance is in the margin.
+  // This cut never comes back empty, so it needs no any-term rescue: every keyword hit survives
+  // it, and without one the nearest vector row tops the fused order, so it is admitted, and its
+  // own distance is in the margin.
   const keepableDistance = Math.min(...distancesByKey.values()) + MEMORY_RECALL_DISTANCE_MARGIN
   const marginCutCandidates = candidates.filter((candidate) => {
     return (
