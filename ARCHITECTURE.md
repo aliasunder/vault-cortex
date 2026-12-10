@@ -1079,26 +1079,12 @@ OAuth session:
   which clients don't treat as a sign-in prompt, so each client goes back
   through the consent page once you reconnect it.
 
-**Member secrets (`MEMBER_SECRETS`)** are extra secrets that approve
-the consent page only, so a server shared by several people can tell them
-apart. `MCP_AUTH_TOKEN` keeps every other role (the raw bearer, the JWT
-signing key, the refresh-token HMAC key), so the Lambda authorizer never sees
-a member secret.
-
-- **Recording:** the authorization code carries which secret approved it.
-  Redeeming a code approved with a member secret stores the member's name and
-  an HMAC of the secret under `MCP_AUTH_TOKEN` on the client's row, outside
-  the registration JSON the SDK reads. A row holds one approval, so redeeming
-  a code from a different secret first revokes a signed-in client's earlier
-  grant.
-- **Revoking:** at boot, before any route mounts, each row whose name and
-  secret match no `MEMBER_SECRETS` entry has its grant revoked as reuse
-  detection revokes one. Removing, renaming or re-keying an entry therefore
-  ends that person's sign-ins at the next start.
-- **Using the name:** the JWT carries no name. Each MCP session looks up its
-  client's name when it starts ([MCP sessions](#mcp-sessions) says when it
-  stops answering); the session logger carries it as `approvedBy`, and
-  `vault_write_note` defaults `AUTHOR_PROPERTY` to it on a note it creates.
+**Member secrets (`MEMBER_SECRETS`)** approve the consent page only;
+`MCP_AUTH_TOKEN` keeps every other role, so the Lambda authorizer never sees
+one. Redeeming a code a member approved stores their name and an HMAC of the
+secret on the client's row, and at boot a row matching no entry has its grant
+revoked. Each MCP session logs the name as `approvedBy`, and
+`AUTHOR_PROPERTY` defaults to it on a new note.
 
 ### Optional hardening + customization
 

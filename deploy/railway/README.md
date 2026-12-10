@@ -157,10 +157,8 @@ and the volume. Four steps close that, all from the dashboard:
    - `MCP_AUTH_TOKEN`
    - `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD`, if you filled them in on the
      deploy form
-   - `MEMBER_SECRETS`, if you add it later to
-     [share the vault](../remote/README.md#sharing-a-vault-with-several-people).
-     Keep your own copy first: adding a person means entering the whole list
-     again, and an entry you change signs that person out at the next start.
+   - `MEMBER_SECRETS`, if you
+     [share the vault](../remote/README.md#sharing-a-vault-with-several-people)
 
    ![Railway variable context menu showing the Seal option](img/railway-seal.jpg)
 

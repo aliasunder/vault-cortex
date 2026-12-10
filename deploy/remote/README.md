@@ -886,65 +886,20 @@ only the start of a long note, whichever model you set.
 
 ## Sharing a vault with several people
 
-Several people can use one server, each with their own AI account. Give each
-person their own secret to type on the consent page in place of
-`MCP_AUTH_TOKEN`: the server then knows who approved each connection, and
-removing one person signs out only that person, where changing
-`MCP_AUTH_TOKEN` signs out everyone.
-
-To add a person:
+Give each person their own secret for the consent page, so removing one person
+signs out only them:
 
 1. Make a secret: `openssl rand -hex 32`.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name may hold spaces and letters in any language, but no comma or
-   colon. `AUTHOR_PROPERTY` is optional; it puts the person's name on the notes
-   they create, as the `AUTHOR_PROPERTY` bullet in this section's last list
-   says:
+   people, and apply the edit as the **Changed `.env`?** note under
+   [Restart](#restart) says.
+3. Send the person their secret and `<PUBLIC_URL>/mcp`. They connect as
+   [Connect your MCP client](#connect-your-mcp-client) says and type the
+   secret on the consent page in place of `MCP_AUTH_TOKEN`.
 
-   ```bash
-   MEMBER_SECRETS=alex:<alex's secret>,sam:<sam's secret>
-   AUTHOR_PROPERTY=author
-   ```
-
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says. Everyone already connected stays signed in.
-4. Send the person their secret and the server's address, `<PUBLIC_URL>/mcp`.
-   They connect as [Connect your MCP client](#connect-your-mcp-client) says and
-   type their secret on the consent page in place of `MCP_AUTH_TOKEN`.
-5. Check the [server logs](#verify): the `config loaded` line counts the
-   entries as `memberSecretCount`.
-
-To remove a person, delete their entry, or leave `MEMBER_SECRETS=` empty when
-they were the last, and apply the edit the same way. That person is signed out,
-and everyone else stays signed in. Renaming an entry or replacing its secret
-signs that person out too, so they sign in again with the new secret. The
-[server logs](#verify) show an `oauth_member_grants_revoked` line with their
-name.
-
-What the names do and don't do:
-
-- Every person has full access to the vault, as with `MCP_AUTH_TOKEN`.
-- The name appears as `approvedBy` on the server's log lines for the tool calls
-  and prompts that person's connection makes, so pick a label you are happy to
-  see there.
-- With `AUTHOR_PROPERTY` set, a note the person's agent creates gets that
-  property set to their name, unless the agent sets it itself. The server
-  leaves these as they are:
-  - memory files the agent creates;
-  - notes the agent overwrites;
-  - notes created through a connection approved with `MCP_AUTH_TOKEN`, so give
-    yourself an entry too if your own notes should carry your name.
-
-  Don't use `tags` as the property, because Obsidian reads it as the note's
-  tags.
-
-- The server records one name on each client connection: the person who
-  approved it last. Two people who share one AI account share its connection,
-  so both act under that name, and removing the other person leaves it signed
-  in. Each person connects from their own account.
-- A member secret works only on the consent page, so the person connects with an
-  OAuth client. `MCP_AUTH_TOKEN` still approves the consent page and is the only
-  bearer token.
+To remove a person, delete their entry and apply the edit the same way. Every
+person has full access to the vault. With `AUTHOR_PROPERTY=author`, a note a
+person's agent creates records their name.
 
 ## Troubleshooting
 
