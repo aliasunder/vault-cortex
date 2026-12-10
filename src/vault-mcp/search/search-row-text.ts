@@ -173,8 +173,9 @@ const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
 
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
- *  - the first part starts at the line that holds the search row's last byte when that line
- *    starts in the row's last quarter, so a record cut by the row's end is whole in one part;
+ *  - the first part starts at the line that holds the search row's last byte when the line
+ *    break before that line falls in the row's last quarter, so a record cut by the row's end is
+ *    whole in one part;
  *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character.
  *  Text that fits in the search row has no parts. */
 export const splitDeepTextParts = (text: string): string[] => {

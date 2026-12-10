@@ -16345,8 +16345,8 @@ describe("deep parts: a file's text past its search row", () => {
     const twoPartMs = await medianSearchCpuMs(buildIndexWithParts(2))
     const fortyPartMs = await medianSearchCpuMs(buildIndexWithParts(40))
 
-    // Snipping every matched part costs about 40 times more at 40 parts; the bound leaves room
-    // for a loaded machine
+    // Snipping every matched part costs about 20 times more at 40 parts than at 2; the bound
+    // leaves room for a loaded machine
     expect(fortyPartMs).toBeLessThanOrEqual(Math.max(TIMING_FLOOR_MS, twoPartMs) * 8)
   })
 })

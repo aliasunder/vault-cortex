@@ -270,6 +270,8 @@ export const buildNoteFilterSql = (filters: Readonly<SearchFilters> | undefined)
       // better-sqlite3 cannot bind a JS boolean, and SQLite's JSON functions
       // read true/false as integers 1/0, so the bound value uses the same.
       const boundValue = typeof value === "boolean" ? Number(value) : value
+      // One value per placeholder above: the key, the value a list member must equal, and the
+      // value a scalar must equal
       parameters.push(key, boundValue, boundValue)
     }
   }
