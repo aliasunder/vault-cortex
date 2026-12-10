@@ -543,6 +543,56 @@ describe("memoryRecall", () => {
     expect(result.entries.map((entry) => entry.date)).toEqual(["2026-07-02", "2026-07-10"])
   })
 
+  it("degrades to fts mode when the vector read fails after the query embeds", async () => {
+    const embedder = createTopicMockEmbedder()
+    const index = createSearchIndex(":memory:", embedder, undefined, { memoryDir: "About Me" })
+    for (const [fileName, content] of Object.entries(DEFAULT_FILES)) {
+      const filePath = `About Me/${fileName}.md`
+      const sourceVersion = index.upsertNote(
+        withBodyTags({ filePath, rawContent: content, fileStat: { mtimeMs: 1000, size: 100 } }),
+        logger,
+      )
+      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+    }
+    // The query embeds, but with 8 dimensions against the index's 384, so sqlite-vec rejects
+    // the KNN read.
+    embedder.embedQuery.mockResolvedValue(new Float32Array(8).fill(1))
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
+
+    expect(embedder.embedQuery).toHaveBeenCalledWith("pacing recovery")
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith(
+      "memory vector search failed, falling back to lexical-only",
+      {
+        error:
+          '[SqliteError]: Dimension mismatch for query vector for the "embedding" column. Expected 384 dimensions but received 8.',
+      },
+    )
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Opinions",
+          section: "Working style (newest first)",
+          date: "2026-07-02",
+          text: "- **2026-07-02**: Pacing beats crunch; protect the recovery window.",
+        },
+        {
+          file: "Routines",
+          section: "Daily rhythm (newest first)",
+          date: "2026-07-10",
+          text: "- **2026-07-10**: Recovery walk every afternoon keeps pacing sane.",
+        },
+      ],
+      total: 2,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
+  })
+
   it("floors limit to 1 so the result is never artificially empty", async () => {
     const index = await createRecallIndex()
     const result = await index.memoryRecall({ query: "pacing recovery", limit: 0 }, logger)
@@ -1281,13 +1331,13 @@ describe("memoryRecall rerank window", () => {
   )
 
   it("selects every scored entry before the unscored keyword hits past position 200", async () => {
-    // Entries 0–199 are scored, 150–199 above 0–149. The 50 entries past the window would
-    // outscore both if they were scored.
+    // Entries 0–199 are scored, 150–199 above 0–149, and every probability is below 0.01. The
+    // 50 entries past the window would outscore both if they were scored.
     const reranker = createScoringReranker((document) => {
       const itemNumber = itemNumberOf(document)
 
       if (itemNumber >= 200) return 8
-      return itemNumber >= 150 ? 6 : 2
+      return itemNumber >= 150 ? -5 : -9
     })
     const index = await createRecallIndex({
       reranker,
@@ -1319,13 +1369,46 @@ describe("memoryRecall rerank window", () => {
 
     expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
     expect(reranker.rerankPairs).toHaveBeenCalledWith("zephyr", firstTwoHundredInFusedOrder())
-    // 150 keyword hits, 10 of them unscored, and the 60 admitted vector-only entries.
-    expect(result.total).toBe(210)
-    expect(
-      result.entries
-        .filter((entry) => entry.file === "Vectors")
-        .map((entry) => itemNumberOf(entry.text)),
-    ).toEqual(itemNumbers({ from: 0, count: 60 }).toReversed())
+    // 150 keyword hits, 10 of them unscored, and the 60 admitted vector-only entries, dated
+    // oldest first. Same-date entries sort by file, Keywords before Vectors.
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 150 })
+        .toReversed()
+        .flatMap((itemNumber) => {
+          const keywordEntry = recallEntry({
+            file: "Keywords",
+            words: "zephyr testing",
+            itemNumber,
+          })
+
+          if (itemNumber >= 60) return [keywordEntry]
+          return [keywordEntry, recallEntry({ file: "Vectors", words: "breeze", itemNumber })]
+        }),
+      total: 210,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
+  })
+
+  it("logs the unscored keyword hit count and no best probability when only keyword hits are scored", async () => {
+    const reranker = createScoringReranker(() => 0)
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await index.memoryRecall({ query: "zephyr" }, logger)
+
+    const rerankLogCalls = infoSpy.mock.calls.filter(
+      ([message]) => message === "memory recall rerank",
+    )
+    // Without a vector-only candidate, the floor is a tenth of the 0.05 maximum floor.
+    expect(rerankLogCalls).toEqual([
+      ["memory recall rerank", { effectiveFloor: 0.05 * 0.1, unscoredKeywordHits: 50 }],
+    ])
   })
 
   it("keeps every keyword hit past position 200 when the reranker fails", async () => {
