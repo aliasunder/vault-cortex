@@ -3,7 +3,7 @@ import { extractLinks, extractTextItems, getMeta } from "unpdf"
 import type { StructuredTextItem } from "unpdf"
 import { createPdfDocumentProxy } from "../pdf-engine.js"
 import { extractPdfIndexText, extractPdfText, MAX_INDEXED_PDF_BYTES } from "../pdf.js"
-import { MAX_INDEXED_CONTENT_BYTES } from "../../search/search-index.js"
+import { MAX_INDEXED_CONTENT_BYTES } from "../../search/search-row-text.js"
 import {
   buildPdf,
   buildMinimalPdf,

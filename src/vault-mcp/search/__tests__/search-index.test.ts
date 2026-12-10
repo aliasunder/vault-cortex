@@ -13,7 +13,7 @@ import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 vi.mock("sqlite-vec", { spy: true })
-import { createSearchIndex, isHtmlOrScriptTooLargeToRead } from "../search-index.js"
+import { createSearchIndex } from "../search-index.js"
 import type { NoteMetadata, OutgoingLinkEntry, SearchIndex, TaskEntry } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { StatusClassification } from "../../obsidian-markdown/tasks.js"
@@ -13674,45 +13674,6 @@ describe("getSearchRowReader", () => {
     const search = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
 
     expect(search.getSearchRowReader(filePath)).toBe(expected)
-  })
-})
-
-describe("isHtmlOrScriptTooLargeToRead", () => {
-  const limitBytes = 16 * 1024 * 1024
-
-  it.each([
-    {
-      label: "reads a script of exactly 16 MiB",
-      filePath: "big.py",
-      fileBytes: limitBytes,
-      expected: false,
-    },
-    {
-      label: "skips a script one byte over 16 MiB",
-      filePath: "big.py",
-      fileBytes: limitBytes + 1,
-      expected: true,
-    },
-    {
-      label: "reads a page of exactly 16 MiB",
-      filePath: "big.html",
-      fileBytes: limitBytes,
-      expected: false,
-    },
-    {
-      label: "skips a page one byte over 16 MiB",
-      filePath: "big.html",
-      fileBytes: limitBytes + 1,
-      expected: true,
-    },
-    {
-      label: "never skips a text file, which is read by its first bytes",
-      filePath: "big.log",
-      fileBytes: limitBytes + 1,
-      expected: false,
-    },
-  ])("$label", ({ filePath, fileBytes, expected }) => {
-    expect(isHtmlOrScriptTooLargeToRead({ filePath, fileBytes })).toBe(expected)
   })
 })
 

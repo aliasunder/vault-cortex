@@ -8,13 +8,13 @@ import { DateTime } from "luxon"
 import { readFile, readdir, stat } from "node:fs/promises"
 import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
-import { INDEXING_FILE_READ_CONCURRENCY, readSearchRowText } from "./search-index.js"
-import type {
-  RebuildResult,
-  SearchIndex,
-  SearchRowReader,
-  SearchRowTextReader,
-} from "./search-index.js"
+import type { RebuildResult, SearchIndex } from "./search-index.js"
+import {
+  INDEXING_FILE_READ_CONCURRENCY,
+  readSearchRowText,
+  type SearchRowReader,
+  type SearchRowTextReader,
+} from "./search-row-text.js"
 import {
   bodyTagsFromParseResult,
   type BodyTagParser,

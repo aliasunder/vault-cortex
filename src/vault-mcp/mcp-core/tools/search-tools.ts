@@ -9,7 +9,7 @@ import { MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
 import {
   MAX_INDEXED_CONTENT_BYTES,
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
-} from "../../search/search-index.js"
+} from "../../search/search-row-text.js"
 import { SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
 import { createStrictInputObject, dateFilterSchema, formatNoteMetadata } from "./tool-helpers.js"
