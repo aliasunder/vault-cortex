@@ -119,6 +119,14 @@ const EXPECTED_MEMORY_ENTRIES = [
   },
 ]
 
+// Every entry in the apiary log holds "quillfeather", so a recall scoped to that file has 230
+// keyword hits: the cross-encoder scores the first 200, and the other 30 stay in the result
+// unscored.
+const WINDOW_QUERY = "quillfeather"
+const WINDOW_FILE = "Apiary log"
+const WINDOW_ENTRY_COUNT = 230
+const UNSCORED_ENTRY_COUNT = 30
+
 type ServerHandle = Awaited<ReturnType<typeof startServer>>
 
 const logLineSchema = z.looseObject({
@@ -126,6 +134,7 @@ const logLineSchema = z.looseObject({
   message: z.string(),
   embeddingEnabled: z.boolean().optional(),
   embedErrors: z.number().optional(),
+  unscoredKeywordHits: z.number().optional(),
 })
 
 type LogLine = z.infer<typeof logLineSchema>
@@ -213,6 +222,14 @@ const searchResponseSchema = z.object({
 })
 
 type SearchResponse = z.infer<typeof searchResponseSchema>
+
+const memoryRecallResponseSchema = z.object({
+  entries: z.array(z.unknown()),
+  total: z.number(),
+  truncated: z.boolean(),
+  search_mode: z.enum(["hybrid", "fts"]),
+  reranked: z.boolean(),
+})
 
 type SearchArgs = {
   query: string
@@ -445,6 +462,37 @@ describe("hybrid search with the embedding model and the reranker", () => {
       truncated: false,
       search_mode: "hybrid",
       reranked: true,
+    })
+  })
+
+  it("keeps every keyword hit when a recall has more than the cross-encoder scores", async () => {
+    const { client, server } = connected()
+    const stdoutLinesBefore = completeLogLines(server.stdout()).length
+
+    const toolResult = await callTool({
+      client,
+      name: "vault_memory_recall",
+      args: { query: WINDOW_QUERY, file: WINDOW_FILE, limit: WINDOW_ENTRY_COUNT },
+    })
+    const recall = memoryRecallResponseSchema.parse(JSON.parse(textContent(toolResult)))
+    const rerankLines = completeLogLines(server.stdout())
+      .slice(stdoutLinesBefore)
+      .filter((line) => line.message === "memory recall rerank")
+
+    expect({
+      total: recall.total,
+      returned: recall.entries.length,
+      truncated: recall.truncated,
+      searchMode: recall.search_mode,
+      reranked: recall.reranked,
+      unscoredKeywordHits: rerankLines.map((line) => line.unscoredKeywordHits),
+    }).toEqual({
+      total: WINDOW_ENTRY_COUNT,
+      returned: WINDOW_ENTRY_COUNT,
+      truncated: false,
+      searchMode: "hybrid",
+      reranked: true,
+      unscoredKeywordHits: [UNSCORED_ENTRY_COUNT],
     })
   })
 })
