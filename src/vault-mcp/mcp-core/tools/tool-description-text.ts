@@ -165,7 +165,7 @@ export const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   if (!config.authorProperty) return ""
 
   const quotedProperty = JSON.stringify(config.authorProperty)
-  return `\n- When this session's sign-in was approved with a named token, a new note's ${quotedProperty} property is set to that token's name unless properties includes ${quotedProperty} (set it to null to leave it out); a note that already exists never gets it.`
+  return `\n- When this session's sign-in was approved with a named token, a new note's ${quotedProperty} property is set to that token's name unless properties includes ${quotedProperty} (set it to null to leave it out).`
 }
 
 /** The Errors entry of both move tools for a new_path that respells a folder. */
