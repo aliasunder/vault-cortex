@@ -208,8 +208,8 @@ const tryRerankMemoryCandidates = async (
   // Keyword hits survive whatever their score, so only vector-only candidates set the floor.
   const vectorOnlyCandidates = scoredCandidates.filter((candidate) => !candidate.matchesAllTerms)
   // The window holds at most MEMORY_RERANK_WINDOW candidates, so spreading them into
-  // Math.max stays far below the stack limit. Without a vector-only candidate every scored one
-  // is a keyword hit, which the floor never cuts, so the fallback only keeps the floor defined.
+  // Math.max stays far below the stack limit. Without a vector-only candidate the floor cuts
+  // nothing, so the fallback only keeps it defined.
   const bestProbability =
     vectorOnlyCandidates.length > 0
       ? Math.max(...vectorOnlyCandidates.map(getRerankProbability))
