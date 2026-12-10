@@ -48,9 +48,15 @@ const DEFAULT_FILE_LEG_WEIGHT = 0.5
 /** How many words may separate a query's terms in a match past a file's search row. A deep
  *  part holds up to 100 KiB, where a natural-language query's common words often all appear
  *  far apart; a match within about a sentence or a CSV record is the evidence worth ranking,
- *  and the reranker's 64-word snippet then shows it whole. The vault_search description quotes
- *  it. */
+ *  and the reranker's snippet of the part, 64 words (FTS5's longest), then shows it whole. The
+ *  vault_search description quotes it. */
 export const DEEP_MATCH_MAX_TOKEN_GAP = 30
+
+/** The FTS5 query a deep part must satisfy, which the deep search and the reranker's snippet of
+ *  the matched part both run. */
+const toDeepMatchQuery = (query: string): string => {
+  return sanitizeFtsNearQuery(query, DEEP_MATCH_MAX_TOKEN_GAP)
+}
 
 /** Rows each search leg keeps at most. The vault_search description quotes
  *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
@@ -254,7 +260,7 @@ type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
 
 /** Runs the file keyword leg with the folder filter applied in SQL before the limit, mirroring
  *  fullTextSearch, and returns [] when file tools are off:
- *  - the files whose search row matches, as before deep parts existed;
+ *  - the files whose search row matches;
  *  - only when no file's search row matches, the files found in their deep parts, each by its
  *    best part. A deep part matches only when it holds every query term within
  *    DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
@@ -278,14 +284,14 @@ const runFileContentFts = (
     .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
     .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
 
-  // A query a search row answers keeps today's results. Deep parts serve a lookup no search
+  // A query some file's search row answers returns only those files. Deep parts serve a lookup no search
   // row answers, such as a ticket deep in an export; searching them for every query would scan
   // every matching part of every large file and add weak matches to precise questions.
   if (searchRowMatches.length > 0) return searchRowMatches
 
   return context.fileContentFts.deepSearchStmt.all({
     query: sanitizedQuery,
-    deepQuery: sanitizeFtsNearQuery(params.query, DEEP_MATCH_MAX_TOKEN_GAP),
+    deepQuery: toDeepMatchQuery(params.query),
     folderPattern,
     snippetTokens: params.snippetTokens,
     limit: params.limit,
@@ -310,7 +316,7 @@ const tryRerank = async (params: {
   logger: Logger
 }): Promise<SearchResult[] | null> => {
   try {
-    const deepQuery = sanitizeFtsNearQuery(params.query, DEEP_MATCH_MAX_TOKEN_GAP)
+    const deepQuery = toDeepMatchQuery(params.query)
 
     /** The reranker's text for a file found only in its deep parts: its title and a 64-word
      *  snippet of its best part, whatever snippet length the caller asked for. When a write

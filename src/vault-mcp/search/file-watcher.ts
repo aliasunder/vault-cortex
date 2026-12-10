@@ -8,9 +8,12 @@ import { DateTime } from "luxon"
 import { readFile, readdir, stat } from "node:fs/promises"
 import type { Stats } from "node:fs"
 import { join, relative, resolve as resolvePath, sep } from "node:path"
-import type { RebuildResult, SearchIndex } from "./search-index.js"
 import {
   INDEXING_FILE_READ_CONCURRENCY,
+  type RebuildResult,
+  type SearchIndex,
+} from "./search-index.js"
+import {
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
   readFileSearchText,
   type SearchRowReader,
@@ -333,8 +336,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    /** Indexes a canvas, text file, HTML page or script by its text, or by its name only when
-     *  readFileSearchText keeps none of its text. */
+    /** Indexes a canvas, text file, HTML page or script by its text, which upsertFileContent
+     *  splits into the search row and deep parts, or by its name only when readFileSearchText
+     *  keeps none of its text. */
     const indexChangedFileByText = async (
       searchRowReader: SearchRowTextReader,
     ): Promise<ChangeIndexResult> => {

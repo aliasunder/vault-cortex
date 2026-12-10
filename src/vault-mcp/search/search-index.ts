@@ -60,7 +60,6 @@ import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-q
 import { hybridSearch } from "./hybrid-search.js"
 import {
   fileTextToIndexedText,
-  INDEXING_FILE_READ_CONCURRENCY,
   MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
   readFileSearchText,
@@ -71,6 +70,11 @@ import {
 } from "./search-row-text.js"
 
 // ── File content indexing constants ─────────────────────────────
+
+/** Files read at once while indexing from disk, by the startup rebuild and by
+ *  the file watcher's startup batch, so a large vault cannot open every file
+ *  at once. */
+export const INDEXING_FILE_READ_CONCURRENCY = 16
 
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
@@ -371,8 +375,8 @@ export type RebuildResult = {
    *  calls once it listens. */
   pdfPass: Promise<void>
   /** Resolves once every text file larger than its search row has its deep parts. The pass
-   *  reads and writes one file at a time and never rejects: a file it cannot read is logged and
-   *  keeps its search row only. */
+   *  reads and writes one file at a time and rejects only on a fault in the pass itself: a file it
+   *  cannot read or write is logged and keeps its search row only. */
   deepPartPass: Promise<void>
 }
 
@@ -459,8 +463,9 @@ const resolveNoteTitle = (params: {
 // ── File content statements ─────────────────────────────────────
 
 /** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
- *  rowid r is stored at r × DEEP_PART_ROWIDS_PER_FILE + n, so one rowid range holds every part.
- *  splitDeepTextParts makes at most 55 parts of 4 MiB, far under this. */
+ *  rowid r, counting from 0, is stored at r × DEEP_PART_ROWIDS_PER_FILE + n, so one rowid range
+ *  holds every part. A part is at least three quarters of 100 KiB, so 4 MiB of text makes at
+ *  most 55 parts, far under this. */
 const DEEP_PART_ROWIDS_PER_FILE = 1024
 
 /** The first and last rowid file_content_deep_fts sets aside for a file's parts. */
@@ -567,7 +572,7 @@ const prepareFileContentStatements = (db: Database.Database) => {
        WHERE file_content_deep_fts MATCH @deepQuery
        ORDER BY best_parts.part_rank, best_parts.path`,
     ),
-    // 64 words is the longest snippet FTS5 builds
+    // 64 words is the longest snippet FTS5 builds, and column 1 is the content column
     selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
       `SELECT snippet(file_content_deep_fts, 1, '', '', '...', 64) AS snippet
        FROM file_content_deep_fts
@@ -758,8 +763,9 @@ const readRebuildFileText = async (
   // such file is skipped rather than failing the rebuild.
   try {
     const { mtimeMs, size } = await stat(file.absolutePath)
-    // A text file's deep parts are filled after the rebuild's write, one file at a time, so the
-    // text the rebuild holds at once stays one search row per file
+    // A text file is read only to its search row here, and the deep-part pass reads the rest after
+    // the rebuild's write, one file at a time, so the rebuild never holds 4 MiB of each large text
+    // file at once
     const searchRowText = await readFileSearchText({
       absolutePath: file.absolutePath,
       fileBytes: size,
@@ -2966,8 +2972,8 @@ export const createSearchIndex = (
   }
 
   /** Fills the deep parts of each text file larger than its search row, after the rebuild's
-   *  write, reading and writing one file at a time. The rebuild then holds only search rows, as
-   *  it did before deep parts existed, and startup does not wait for the parts.
+   *  write, reading and writing one file at a time. The rebuild then holds only search rows, and
+   *  startup does not wait for the parts.
    *  - A file whose search row a later write replaced is skipped, because that write filled its
    *    parts itself.
    *  - Each write waits while a tool call or prompt runs, as background embedding does.
@@ -3019,7 +3025,8 @@ export const createSearchIndex = (
   }
 
   /** Rebuilds note, task, file and graph indexes; reconciles retained memory rows and vectors.
-   * Returns the note count, background embedding and body-tag passes, and a deferred PDF pass.
+   * Returns the note count, the background embedding, body-tag and deep-part passes, and a
+   * deferred PDF pass.
    * - No source write may run while it does. A source write is an upsert or remove call
    *   that changes the tables this clears; one that lands during its reads is replaced by
    *   the older content it read.

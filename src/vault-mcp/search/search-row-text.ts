@@ -9,11 +9,6 @@ import { extractHtmlVisibleText } from "../obsidian-markdown/html.js"
 import { decodeTextBuffer } from "../../utils/decode-text-buffer.js"
 import { readFileTextPrefix } from "../../utils/fs.js"
 
-/** Files read at once while indexing from disk, by the startup rebuild and by
- *  the file watcher's startup batch, so a large vault cannot open every file
- *  at once. */
-export const INDEXING_FILE_READ_CONCURRENCY = 16
-
 /** The text a file's search row holds (file_content_fts, and the text its embeddings come from).
  *  The rest of the file's text, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, goes to the deep
  *  table in parts. */
@@ -52,14 +47,16 @@ export type SearchRowReader = "canvas" | "text" | "htmlOrScript" | "pdf" | "name
 /** A search-row reader that reads the file's text on the main thread. */
 export type SearchRowTextReader = Extract<SearchRowReader, "canvas" | "text" | "htmlOrScript">
 
-/** The text a file's search row keeps, or why the row keeps only the file's name. */
+/** A file's text for search, up to the read limit its caller sets, or why its search row keeps
+ *  only the file's name. */
 export type FileSearchText =
   | { status: "text"; text: string }
   | { status: "name-only"; reason: "too-large" | "binary" | "invalid-utf8" }
 
 /** Reads an HTML page's or script's text, or says why its search row keeps only its name:
  *  - a page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES is never read;
- *  - its text is kept only when its bytes are UTF-8 with no NUL byte early on, the test
+ *  - its text is kept only when its bytes are UTF-8 with no NUL byte in the first
+ *    NUL_SEARCH_WINDOW_BYTES, the test
  *    vault_read_file applies, so search never holds text that a read refuses. */
 const readHtmlOrScriptText = async (params: {
   absolutePath: string
@@ -141,9 +138,10 @@ export const fileTextToIndexedText = (params: {
 }
 
 /** The largest part of the deep table. It equals the search row's size for two reasons:
- *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part no
- *    larger than a search row keeps a returned file's snippet as cheap as today's;
- *  - every query term must fall within one row, so the window is the same wherever a match lies. */
+ *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part
+ *    costs no more to snippet than a search row does;
+ *  - a query's terms must all fall in one row, so a part the size of a search row gives a match
+ *    deep in a file as much room as one near its start. */
 const DEEP_PART_MAX_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
 /** A part ends at a line break only when one falls in its last quarter, so a part is never
@@ -156,7 +154,7 @@ const isContinuationByte = (byte: number): boolean => (byte & 0b1100_0000) === 0
 
 /** Moves a byte offset back to the start of the UTF-8 character it falls in. A Buffer encoded
  *  from a JavaScript string is valid UTF-8, so a continuation byte (10xxxxxx) always follows the
- *  first byte of its character. */
+ *  first byte of its character. An offset at or past the end of the bytes is returned unchanged. */
 const toCharacterStart = (textBytes: Buffer, byteOffset: number): number => {
   // Walks back over the character's continuation bytes, at most three
   let characterStart = byteOffset
