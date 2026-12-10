@@ -5343,7 +5343,7 @@ describe("moveFile — the moved file's bytes", () => {
   })
 
   it("copies the bytes unchanged on a disk without hard links mounted without Windows mode", async () => {
-    const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
     // Every hard link fails with EPERM, as Linux's link does on FAT.
     vi.mocked(link).mockImplementation(async () => {
@@ -5353,6 +5353,10 @@ describe("moveFile — the moved file's bytes", () => {
 
     await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
 
+    expect(vi.mocked(link)).toHaveBeenCalledWith(
+      join(vault, "assets/photo.png"),
+      join(vault, "pictures/photo.png"),
+    )
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })

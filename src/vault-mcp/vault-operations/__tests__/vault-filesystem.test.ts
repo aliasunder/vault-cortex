@@ -1592,6 +1592,8 @@ describe("writeNote", () => {
     { label: "EPERM, as Linux reports a disk without hard links", code: "EPERM" },
     { label: "ENOTSUP", code: "ENOTSUP" },
   ])("creates a note by rename when the disk refuses hard links with $label", async ({ code }) => {
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
     vi.mocked(link).mockRejectedValueOnce(
       Object.assign(new Error(`${code}: hard links unsupported, link`), { code }),
     )
@@ -1604,6 +1606,14 @@ describe("writeNote", () => {
     expect(vi.mocked(link)).toHaveBeenCalledTimes(1)
     expect(await readFile(join(vault, "plan.md"), "utf8")).toBe("new\n")
     expect(await readdir(vault)).toEqual(["plan.md"])
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith(
+      "hard link refused, saving by rename; set WINDOWS_MODE=true on a disk without hard links",
+      {
+        path: join(vault, "plan.md"),
+        error: `[Error]: ${code}: hard links unsupported, link`,
+      },
+    )
   })
 
   it("still refuses a note that appears after the check when the disk refuses hard links", async () => {

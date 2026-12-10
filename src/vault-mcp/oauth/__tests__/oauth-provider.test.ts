@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
 import Database from "better-sqlite3"
-import { DateTime } from "luxon"
+import { DateTime, Settings } from "luxon"
 import {
   InvalidClientMetadataError,
   InvalidGrantError,
@@ -3178,13 +3178,12 @@ describe("OAuth member secrets", () => {
     ])
   })
 
-  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval and revoking its grant", async () => {
+  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
-    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
+    await signIn(oauth, client, aliceMemberApproval)
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
@@ -3193,18 +3192,11 @@ describe("OAuth member secrets", () => {
       },
     ])
 
-    const ownerRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+    await signIn(oauth, client, OWNER_APPROVAL)
 
     expect(storedApprovals(db)).toEqual([
       { client_id: "test-client", approved_by: null, approved_key: null },
     ])
-    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
-    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
-    )
-    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
-    )
   })
 
   it("saves no refresh token when recording the approval fails", async () => {
@@ -3267,8 +3259,12 @@ describe("OAuth member secrets", () => {
     await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
-    const bobAuthInfo = await verifyAccessToken(oauth, bobTokens.access_token)
-    expect(bobAuthInfo.clientId).toBe("test-client")
+    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+      token: bobTokens.access_token,
+      clientId: "test-client",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
     expect(storedApprovals(db)).toEqual([
       { client_id: "test-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
     ])
@@ -3279,6 +3275,35 @@ describe("OAuth member secrets", () => {
         data: { component: "oauth", clientId: "test-client", revokedRefreshTokenCount: 1 },
       },
     ])
+  })
+
+  it("mints the new access token after revoking the earlier grant, so the cutoff never covers it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn(oauth, client, aliceMemberApproval)
+    const originalNow = Settings.now
+    onTestFinished(() => {
+      Settings.now = originalNow
+    })
+    // Advanced on every clock read, so each read lands a second after the
+    // last: a token minted before the revocation would carry an earlier
+    // second than its cutoff.
+    let steppedMillis = DateTime.now().toMillis()
+    Settings.now = () => {
+      steppedMillis += 1000
+      return steppedMillis
+    }
+
+    const bobTokens = await signInForTokens(oauth, client, bobMemberApproval)
+
+    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+      token: bobTokens.access_token,
+      clientId: "test-client",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
   })
 
   it("logs no earlier-approval revocation when a member removed at boot is added back and signs in", async () => {
@@ -3315,6 +3340,42 @@ describe("OAuth member secrets", () => {
     await expect(verifyAccessToken(oauth, ownerAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
+  })
+
+  it("revokes a client's earlier member grant when MCP_AUTH_TOKEN approves it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const ownerRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
+    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
+      new InvalidGrantError("Refresh token expired or invalid"),
+    )
+    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+  })
+
+  it("keeps a client's earlier grant when MCP_AUTH_TOKEN approves it again", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const firstRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+
+    const secondRefreshToken = await signIn(oauth, client, OWNER_APPROVAL)
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
   })
 
   it("keeps a client's earlier grant when the same member approves it again", async () => {

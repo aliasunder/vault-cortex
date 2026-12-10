@@ -128,7 +128,7 @@ const registerToolsCaptured = (
 }
 
 /** The payload of a vault_list_tasks result, one record per task. */
-const tasksPayloadOf = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
+const parseTasksPayload = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
   z.object({ tasks: z.array(z.record(z.string(), z.unknown())) }).parse(payload)
 
 const calls = registerToolsCaptured({
@@ -2656,7 +2656,7 @@ describe("vault_list_tasks handler", () => {
   it("returns folder as an empty string for a task in a root-level note", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Root errand", "inbox.md")
     const result = toToolResult(await handler({}, mockExtra))
-    const payload = tasksPayloadOf(JSON.parse(requireTextContent(result)))
+    const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     expect(payload.tasks).toEqual([
       {
         path: "inbox.md",
@@ -2676,7 +2676,7 @@ describe("vault_list_tasks handler", () => {
   it("keeps non-empty tags and depends_on arrays in the response", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Errand run #errand ⛔ dep-1, dep-2")
     const result = toToolResult(await handler({}, mockExtra))
-    const payload = tasksPayloadOf(JSON.parse(requireTextContent(result)))
+    const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     // The whole-object match pins the wire shape: parsed arrays survive
     // intact and no absent-metadata key leaks through as null.
     expect(payload.tasks).toEqual([
