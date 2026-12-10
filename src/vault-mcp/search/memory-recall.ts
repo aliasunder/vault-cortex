@@ -34,7 +34,7 @@ const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
  *  keyword hits past it stay in the result unscored.
  *  - A pair costs about 30–45 ms of model time for an ordinary memory entry, so the window
  *    bounds a broad one-word query at about 8 s instead of scoring every entry that holds the
- *    word. A window of entries at the model's 512-token input limit costs four to six times that.
+ *    word. A window of pairs at the model's 512-token input limit costs four to six times that.
  *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
  *    scored: the relevance floor sees the same candidates whatever the window cuts, and only
  *    keyword hits stay unscored. */
