@@ -1557,7 +1557,7 @@ describe("writeNote", () => {
   it.each([
     { label: "without overwrite", overwrite: false },
     { label: "with overwrite", overwrite: true },
-  ])("refuses a broken symlink at the note path and leaves it $label", async ({ overwrite }) => {
+  ])("refuses a broken symlink at the note path $label and leaves it", async ({ overwrite }) => {
     const linkPath = join(vault, "Dangling.md")
     await symlink(join(vault, "missing-target.md"), linkPath)
 
@@ -1607,7 +1607,14 @@ describe("writeNote", () => {
           },
           logger,
         ),
-      ).rejects.toThrow(new Error('note already exists: "Inbox.md"'))
+      ).rejects.toEqual(
+        new Error('note already exists: "Inbox.md"', {
+          cause: linkTargetExistsError({
+            tmpPath: join(vault, `.${FIXED_UUID}.tmp`),
+            target: target(),
+          }),
+        }),
+      )
       expect(await readFile(target(), "utf8")).toBe("delivered by Sync\n")
       expect(await readdir(vault)).toEqual(["Inbox.md"])
       // The save got as far as the link, so the link's own check refused it.
@@ -1625,13 +1632,41 @@ describe("writeNote", () => {
           { vaultPath: vault, path: "Inbox.md", body: "agent's note\n", windowsBindMount: true },
           logger,
         ),
-      ).rejects.toThrow(new Error('note already exists: "Inbox.md"'))
+      ).rejects.toEqual(
+        new Error('note already exists: "Inbox.md"', {
+          cause: reservationTargetExistsError(target()),
+        }),
+      )
       expect(await readFile(target(), "utf8")).toBe("delivered by Sync\n")
       expect(await readdir(vault)).toEqual(["Inbox.md"])
       // Windows mode skips the link, and the reservation's own check refused it.
       expect(link).not.toHaveBeenCalled()
       expect(writeFile).toHaveBeenCalledWith(target(), "", { flag: "wx" })
     })
+  })
+
+  it("passes a new note's save failure other than a taken name through as it is", async () => {
+    const tmpPath = join(vault, `.${FIXED_UUID}.tmp`)
+    const diskFullError = nodeFsError({
+      message: `ENOSPC: no space left on device, open '${tmpPath}'`,
+      errno: -28,
+      code: "ENOSPC",
+      syscall: "open",
+      path: tmpPath,
+    })
+    vi.mocked(randomUUID).mockReturnValueOnce(FIXED_UUID)
+    vi.mocked(writeFile).mockClear()
+    vi.mocked(writeFile).mockRejectedValueOnce(diskFullError)
+
+    await expect(
+      writeNote(
+        { vaultPath: vault, path: "Inbox.md", body: "agent's note\n", windowsBindMount: false },
+        logger,
+      ),
+    ).rejects.toBe(diskFullError)
+    expect(writeFile).toHaveBeenCalledTimes(1)
+    expect(writeFile).toHaveBeenCalledWith(tmpPath, "agent's note\n", { encoding: "utf8" })
+    expect(await readdir(vault)).toEqual([])
   })
 
   it("succeeds when overwrite is set and the file exists", async () => {

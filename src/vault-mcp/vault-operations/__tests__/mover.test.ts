@@ -6270,6 +6270,36 @@ describe("moveFile — failures during the commit", () => {
   })
 
   it.skipIf(runsAsRoot)(
+    "aborts after the copy fallback when a read-only destination folder refuses the link",
+    async () => {
+      const { vault, logger, writeBytes, readBytes, moveFile } = setupVault()
+      await writeBytes("assets/photo.png", BINARY_BYTES)
+      const destinationFolder = join(vault, "pictures")
+      await mkdir(destinationFolder)
+      await chmod(destinationFolder, 0o555)
+      onTestFinished(() => chmod(destinationFolder, 0o755))
+
+      await expect(
+        moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
+      ).rejects.toThrow(
+        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      )
+      expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+      expect(await readdir(destinationFolder)).toEqual([])
+      // The real link fails with EACCES, so the move tries the copy, whose
+      // staged temp file the folder refuses too.
+      expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+        "could not hard-link the moved file, so it is copied instead",
+        {
+          path: join(vault, "pictures/photo.png"),
+          error: `[Error]: EACCES: permission denied, link '${join(vault, "assets/photo.png")}' -> '${join(vault, "pictures/photo.png")}'`,
+        },
+      )
+    },
+  )
+
+  it.skipIf(runsAsRoot)(
     "aborts and leaves nothing at the destination when the source's bytes cannot be read",
     async () => {
       const { vault, writeBytes, readBytes, moveFile } = setupVault()
