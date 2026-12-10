@@ -38,7 +38,8 @@ const startSetupServer = (): void => {
   const host = env.get("HOST").default("127.0.0.1").asString()
   // Optional here — a template deploy derives it, a plain `docker run` may
   // not have set it yet — where server.ts requires it.
-  const publicUrl = URL.parse(env.get("PUBLIC_URL").default("").asString()) ?? undefined
+  const publicUrlSetting = env.get("PUBLIC_URL").asString()
+  const publicUrl = publicUrlSetting ? (URL.parse(publicUrlSetting) ?? undefined) : undefined
   // The Sync client's credential file. obsidian-headless resolves its config
   // home the same way: XDG_CONFIG_HOME, else $HOME/.config.
   const configHome =
@@ -50,10 +51,10 @@ const startSetupServer = (): void => {
     .get("OBSIDIAN_API_URL")
     .default("https://api.obsidian.md")
     .asUrlString()
-  const vaultName = env.get("VAULT_NAME").default("").asString().trim()
+  const vaultName = env.get("VAULT_NAME").asString()?.trim() || undefined
   const vaultPassword = env.get("VAULT_PASSWORD").asString() || undefined
   // init-obsidian-login sets this value when the saved login keeps failing.
-  const savedLoginFailed = env.get("SETUP_REASON").default("").asString() === "login-failed"
+  const savedLoginFailed = env.get("SETUP_REASON").asString() === "login-failed"
   const hostingPlatform = detectHostingPlatform()
 
   const setupUrl = publicUrl ? new URL("/setup", publicUrl).href : "/setup"
@@ -86,7 +87,7 @@ const startSetupServer = (): void => {
     createSetupRoutes({
       authToken,
       publicUrl,
-      vaultName: vaultName || undefined,
+      vaultName,
       vaultPassword,
       tokenFilePath,
       obsidianApiBaseUrl,
