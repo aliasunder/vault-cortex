@@ -907,7 +907,8 @@ What the names do and don't do:
 - A member secret works only on the consent page, so the person needs an
   OAuth client.
 - Each person connects from their own AI account. Two people on one account
-  share its connection, and removing one of them leaves it signed in.
+  share its connection under the name of whoever approved it last, and
+  removing the other person leaves it signed in.
 - With `AUTHOR_PROPERTY=author`, a note a person's agent creates records their
   name. Notes from a connection approved with `MCP_AUTH_TOKEN` get none, so
   give yourself an entry too. Don't use `tags`, which Obsidian reads as the
