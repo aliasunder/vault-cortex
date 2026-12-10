@@ -302,7 +302,7 @@ export const createMcpRouter = ({
   // not signed in never makes the server read a 5 MB body, and again once the
   // body has arrived, because a body can take minutes to arrive and a token
   // revoked meanwhile must not run the call.
-  const authenticatedJsonBody = [bearerAuth, parseMcpJson, bearerAuth]
+  const bearerAuthAroundJsonParser = [bearerAuth, parseMcpJson, bearerAuth]
 
   /** Starts a session for an initialize request with no session ID, and answers it. */
   const startSession = async ({
@@ -369,6 +369,7 @@ export const createMcpRouter = ({
 
     await server.connect(transport)
     await transport.handleRequest(req, res, req.body)
+
     if (!transport.sessionId) {
       // The transport rejected the initialize request before generating a
       // session id (e.g. missing Accept header → 406) — no session exists,
@@ -388,85 +389,88 @@ export const createMcpRouter = ({
     })
   }
 
-  router.post("/mcp", ...guards, ...authenticatedJsonBody, async (req: Request, res: Response) => {
-    const sessionId = headerAsString(req.headers["mcp-session-id"])
-    const clientIp = resolveClientIp(req)
-    logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
+  router.post(
+    "/mcp",
+    ...guards,
+    ...bearerAuthAroundJsonParser,
+    async (req: Request, res: Response) => {
+      const sessionId = headerAsString(req.headers["mcp-session-id"])
+      const clientIp = resolveClientIp(req)
+      logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
-    const sessionLookup = lookUpSessionForClient(sessionId, req)
+      const sessionLookup = lookUpSessionForClient(sessionId, req)
 
-    if (sessionLookup.status === "found") {
-      const { session: existingSession } = sessionLookup
+      if (sessionLookup.status === "found") {
+        const { session: existingSession } = sessionLookup
 
-      // An expired session gets the same 404 an unknown session gets, so its
-      // client starts a new session.
-      if (hasIdledOut(existingSession, DateTime.now())) {
-        const removal: SessionRemoval = {
-          sessionId: sessionLookup.sessionId,
-          session: existingSession,
-          reason: "idle",
+        // An expired session gets the same 404 an unknown session gets, so its
+        // client starts a new session.
+        if (hasIdledOut(existingSession, DateTime.now())) {
+          const removal: SessionRemoval = {
+            sessionId: sessionLookup.sessionId,
+            session: existingSession,
+            reason: "idle",
+          }
+          removeSession(removal)
+          logRemovedSessions([removal])
+          logger.warn("mcp_response", {
+            sessionId,
+            clientIp,
+            status: 404,
+            outcome: "session expired",
+          })
+          res.status(404).json({ error: "session not found" })
+          return
         }
-        removeSession(removal)
-        logRemovedSessions([removal])
+
+        touchSession(sessionLookup.sessionId, existingSession)
+        await existingSession.transport.handleRequest(req, res, req.body)
+        // Logged after the transport answers, so a follow-up it rejects (406,
+        // 400) is logged with that status, as a warn like the router's own
+        // rejections.
+        const routedResponse = {
+          sessionId,
+          clientIp,
+          status: res.statusCode,
+          outcome: "routed to existing session",
+        }
+        const transportRejected = res.statusCode >= 400
+
+        if (transportRejected) {
+          logger.warn("mcp_response", routedResponse)
+          return
+        }
+        logger.info("mcp_response", routedResponse)
+        return
+      }
+
+      // A session ID the server does not hold for this client: the session
+      // closed, the server restarted, another client initialized it, or a
+      // different approval now covers the client.
+      if (sessionId) {
         logger.warn("mcp_response", {
           sessionId,
           clientIp,
           status: 404,
-          outcome: "session expired",
+          outcome: sessionLookup.outcome,
         })
         res.status(404).json({ error: "session not found" })
         return
       }
 
-      touchSession(sessionLookup.sessionId, existingSession)
-      await existingSession.transport.handleRequest(req, res, req.body)
-      // Logged after the transport answers, so a follow-up it rejects (406,
-      // 400) is logged with that status, as a warn like the router's own
-      // rejections.
-      const routedResponse = {
-        sessionId,
-        clientIp,
-        status: res.statusCode,
-        outcome: "routed to existing session",
-      }
-      const transportRejected = res.statusCode >= 400
-
-      if (transportRejected) {
-        logger.warn("mcp_response", routedResponse)
+      // No session ID: only an initialize request may start a session.
+      if (!isInitializeRequest(req.body)) {
+        logger.warn("mcp_response", {
+          clientIp,
+          status: 400,
+          outcome: "no session, non-initialize request",
+        })
+        res.status(400).json({ error: "no session" })
         return
       }
-      logger.info("mcp_response", routedResponse)
-      return
-    }
-
-    // A session ID the server does not hold for this client: the session
-    // closed, the server restarted, another client initialized it, or a
-    // different approval now covers the client.
-    if (sessionId) {
-      logger.warn("mcp_response", {
-        sessionId,
-        clientIp,
-        status: 404,
-        outcome: sessionLookup.outcome,
-      })
-      res.status(404).json({ error: "session not found" })
-      return
-    }
-
-    // No session ID: only an initialize request may start a session.
-    const body = req.body
-
-    if (!isInitializeRequest(body)) {
-      logger.warn("mcp_response", {
-        clientIp,
-        status: 400,
-        outcome: "no session, non-initialize request",
-      })
-      res.status(400).json({ error: "no session" })
-      return
-    }
-    await startSession({ req, res, clientIp })
-  })
+      await startSession({ req, res, clientIp })
+    },
+  )
 
   // The Streamable HTTP spec lets a client open a standalone SSE stream via
   // GET for server-initiated messages — and explicitly allows servers that

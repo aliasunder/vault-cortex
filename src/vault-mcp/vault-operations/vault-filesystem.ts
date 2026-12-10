@@ -631,6 +631,7 @@ const linkUnlessUnsupported = async (
     return true
   } catch (linkError) {
     if (!isHardLinkRefusal(linkError)) throw linkError
+
     logger.warn(
       "hard link refused, saving by rename; set WINDOWS_MODE=true on a disk without hard links",
       {

@@ -96,6 +96,11 @@ export type ConsentApproval = { kind: "authToken" } | { kind: "member"; memberSe
  *  replaced under the same name no longer matches. */
 type MemberApproval = { name: string; secretFingerprint: string }
 
+/** Whether a client has signed in, and if so the approval its current grant
+ *  was issued under (null for MCP_AUTH_TOKEN). */
+type SignedInGrant =
+  { status: "never_signed_in" } | { status: "signed_in"; approval: MemberApproval | null }
+
 /** Two approvals match when the name and the secret's fingerprint both do;
  *  null stands for MCP_AUTH_TOKEN. */
 const isSameApproval = (
@@ -396,18 +401,19 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
   }
 
-  /** The approval a signed-in client's current grant was issued under, null
-   *  for MCP_AUTH_TOKEN, or undefined when the client never signed in and so
-   *  holds no grant. */
-  findSignedInApproval(clientId: string): { approval: MemberApproval | null } | undefined {
-    const row = this.selectSignedInApprovalStmt.get(clientId)
+  /** The client's grant: `never_signed_in` when the client never signed in
+   *  and so holds no grant, or `signed_in` with the approval its current grant
+   *  was issued under, null for MCP_AUTH_TOKEN. */
+  findSignedInApproval(clientId: string): SignedInGrant {
+    const signedInClientRow = this.selectSignedInApprovalStmt.get(clientId)
 
-    if (!row) return undefined
+    if (!signedInClientRow) return { status: "never_signed_in" }
+
     const memberApproval =
-      row.approved_by && row.approved_key
-        ? { name: row.approved_by, secretFingerprint: row.approved_key }
+      signedInClientRow.approved_by && signedInClientRow.approved_key
+        ? { name: signedInClientRow.approved_by, secretFingerprint: signedInClientRow.approved_key }
         : null
-    return { approval: memberApproval }
+    return { status: "signed_in", approval: memberApproval }
   }
 
   listMemberApprovals(): ReadonlyArray<{ clientId: string } & MemberApproval> {
@@ -784,12 +790,11 @@ export const createOAuthProvider = ({
       approval: MemberApproval | null
     }): void => {
       const { approval, ...refreshToken } = params
-      const earlierGrant = store.findSignedInApproval(params.clientId)
-      const approverChanged = Boolean(
-        earlierGrant && !isSameApproval(earlierGrant.approval, approval),
-      )
+      const currentGrant = store.findSignedInApproval(params.clientId)
+      const approvalChanged =
+        currentGrant.status === "signed_in" && !isSameApproval(currentGrant.approval, approval)
 
-      if (approverChanged) {
+      if (approvalChanged) {
         purgeExpiredRevocations()
         const revokedRefreshTokenCount = revokeClientGrant({
           ownerClientId: params.clientId,
@@ -805,6 +810,7 @@ export const createOAuthProvider = ({
           })
         }
       }
+
       saveRefreshTokenAndMarkSignedIn(refreshToken)
       store.recordApproval(params.clientId, approval)
     },

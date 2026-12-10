@@ -42,11 +42,13 @@ export const buildServerMetadata = (
   } else if (fileToolsFragment) {
     sentences.push(`Use ${fileToolsFragment}.`)
   }
+
   if (isToolEnabled("vault_get_memory")) {
     sentences.push(
       `Use vault_get_memory to retrieve user preferences and context from ${config.memoryDir}/ files.`,
     )
   }
+
   const namedWriteTools = (["vault_write_note", "vault_update_memory"] as const).filter(
     isToolEnabled,
   )
@@ -54,6 +56,7 @@ export const buildServerMetadata = (
   if (namedWriteTools.length > 0) {
     sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
   }
+
   const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""
   const instructions = `${accessDescription} an Obsidian vault.${instructionBody}
 
