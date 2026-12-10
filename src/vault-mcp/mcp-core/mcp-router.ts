@@ -273,6 +273,91 @@ export const createMcpRouter = ({
 
   const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
 
+  /** Starts a session for an initialize request with no session ID, and answers it. */
+  const startSession = async ({
+    req,
+    res,
+    clientIp,
+  }: {
+    req: Request
+    res: Response
+    clientIp: string
+  }): Promise<void> => {
+    // Resolved once: the session keeps the identity of the client that
+    // initialized it. bearerAuth has already set req.auth, whose clientId is
+    // "static" for the raw bearer, which no client row matches.
+    const clientId = req.auth?.clientId
+    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
+
+    // The SDK calls onsessioninitialized only inside handleRequest, once it has
+    // assigned the session ID, and never for a rejected initialize.
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (newSessionId) => {
+        admitSession({ sessionId: newSessionId, transport, clientId })
+      },
+    })
+    const { instructions, description } = buildServerMetadata(
+      config,
+      computeEnabledToolNames(config),
+    )
+    const server = new McpServer(
+      {
+        name: "vault-cortex",
+        title: "Vault Cortex",
+        version: "1.0.0",
+        description,
+        icons: SERVER_ICONS,
+        websiteUrl: SERVER_WEBSITE_URL,
+      },
+      { instructions },
+    )
+
+    const sessionLogger = logger.child({
+      // Read on each emit, because the transport generates its session id
+      // while handling the initialize request, after this child is created.
+      sessionId: () => transport.sessionId,
+      clientIp,
+      ...(approvedBy ? { approvedBy } : {}),
+    })
+    registerTools({
+      server,
+      vaultPath,
+      search,
+      pdfExtractor,
+      logger: sessionLogger,
+      config,
+      approvedBy,
+    })
+    registerPrompts({
+      server,
+      vaultPath,
+      search,
+      logger: sessionLogger,
+      config,
+    })
+
+    await server.connect(transport)
+    await transport.handleRequest(req, res, req.body)
+    if (!transport.sessionId) {
+      // The transport rejected the initialize request before generating a
+      // session id (e.g. missing Accept header → 406) — no session exists,
+      // so don't log "session created".
+      logger.warn("mcp_response", {
+        clientIp,
+        status: res.statusCode,
+        outcome: "initialize rejected, no session created",
+      })
+      return
+    }
+    logger.info("mcp_response", {
+      sessionId: transport.sessionId,
+      clientIp,
+      status: res.statusCode,
+      outcome: "session created",
+    })
+  }
+
   router.post("/mcp", ...guards, bearerAuth, parseMcpJson, async (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
@@ -349,79 +434,7 @@ export const createMcpRouter = ({
       res.status(400).json({ error: "no session" })
       return
     }
-    // Resolved once: the session keeps the identity of the client that
-    // initialized it. bearerAuth has already set req.auth, whose clientId is
-    // "static" for the raw bearer, which no client row matches.
-    const clientId = req.auth?.clientId
-    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
-
-    // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID, and never for a rejected initialize.
-    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (newSessionId) => {
-        admitSession({ sessionId: newSessionId, transport, clientId })
-      },
-    })
-    const { instructions, description } = buildServerMetadata(
-      config,
-      computeEnabledToolNames(config),
-    )
-    const server = new McpServer(
-      {
-        name: "vault-cortex",
-        title: "Vault Cortex",
-        version: "1.0.0",
-        description,
-        icons: SERVER_ICONS,
-        websiteUrl: SERVER_WEBSITE_URL,
-      },
-      { instructions },
-    )
-
-    const sessionLogger = logger.child({
-      // Read on each emit, because the transport generates its session id
-      // while handling the initialize request, after this child is created.
-      sessionId: () => transport.sessionId,
-      clientIp,
-      ...(approvedBy ? { approvedBy } : {}),
-    })
-    registerTools({
-      server,
-      vaultPath,
-      search,
-      pdfExtractor,
-      logger: sessionLogger,
-      config,
-      approvedBy,
-    })
-    registerPrompts({
-      server,
-      vaultPath,
-      search,
-      logger: sessionLogger,
-      config,
-    })
-
-    await server.connect(transport)
-    await transport.handleRequest(req, res, body)
-    if (!transport.sessionId) {
-      // The transport rejected the initialize request before generating a
-      // session id (e.g. missing Accept header → 406) — no session exists,
-      // so don't log "session created".
-      logger.warn("mcp_response", {
-        clientIp,
-        status: res.statusCode,
-        outcome: "initialize rejected, no session created",
-      })
-      return
-    }
-    logger.info("mcp_response", {
-      sessionId: transport.sessionId,
-      clientIp,
-      status: res.statusCode,
-      outcome: "session created",
-    })
+    await startSession({ req, res, clientIp })
   })
 
   // The Streamable HTTP spec lets a client open a standalone SSE stream via
