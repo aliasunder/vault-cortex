@@ -1084,25 +1084,17 @@ apart. `MCP_AUTH_TOKEN` keeps every other role (the raw bearer, the JWT
 signing key, the refresh-token HMAC key), so the Lambda authorizer never sees
 a named secret.
 
-- `/oauth/decide` compares the submission with `MCP_AUTH_TOKEN` first, then
-  each entry, with `safeEqual`.
-- The authorization code carries which token approved it. When the client
-  redeems a code approved with an entry, its row stores the entry's name and an
-  HMAC of its secret under `MCP_AUTH_TOKEN` (`approved_by`, `approved_key`),
-  never in the registration JSON the SDK reads; a code approved with
-  `MCP_AUTH_TOKEN` clears both. A consent the client never redeems changes
-  nothing.
-- At boot, before any route mounts, each row whose name and fingerprint match
-  no listed entry has its grant revoked as reuse detection revokes one, and
-  its columns cleared, in one transaction. Removing, renaming or re-keying an
-  entry, or rotating `MCP_AUTH_TOKEN`, therefore ends that person's sign-ins
-  at the next start.
-- The JWT carries no name. `/mcp` resolves the initializing request's
-  `clientId` to its name once per session; the session logger carries it as
-  `approvedBy`, and `vault_write_note` sets `AUTHOR_PROPERTY` to it on a note
-  it creates. "Creates" means the server's own read under its write lock found
-  no file, so Obsidian Sync can still write the path before the rename, as
-  for any write.
+- **Recording:** the authorization code carries which token approved it.
+  Redeeming a code approved with an entry stores the entry's name and an HMAC
+  of its secret under `MCP_AUTH_TOKEN` on the client's row, outside the
+  registration JSON the SDK reads.
+- **Revoking:** at boot, before any route mounts, each row whose name and
+  secret match no listed entry has its grant revoked as reuse detection
+  revokes one. Removing, renaming or re-keying an entry therefore ends that
+  person's sign-ins at the next start.
+- **Using the name:** the JWT carries no name. Each MCP session looks up its
+  client's name once; the session logger carries it as `approvedBy`, and
+  `vault_write_note` defaults `AUTHOR_PROPERTY` to it on a note it creates.
 
 ### Optional hardening + customization
 

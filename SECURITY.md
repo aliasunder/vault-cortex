@@ -158,7 +158,7 @@ These effects are by design:
 - A move also rewrites links to the moved note or file in other notes and
   canvases, those in protected folders included.
 - A client approved with an `MCP_AUTH_TOKENS` secret has the same access as
-  one approved with `MCP_AUTH_TOKEN`: named secrets tell sign-ins apart, they
+  one approved with `MCP_AUTH_TOKEN`: named secrets tell sign-ins apart but
   do not narrow them. A named secret approves the consent page only and is
   never accepted as a bearer token. The entry's name appears on the server's
   log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
@@ -428,8 +428,8 @@ error:
   `CDN-Client-IP` is the only way to reach the server
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
-  guesses of `MCP_AUTH_TOKEN` and of every `MCP_AUTH_TOKENS` secret, which
-  the server refuses to start with under 32 characters
+  guesses of `MCP_AUTH_TOKEN` and of every `MCP_AUTH_TOKENS` secret. The
+  server refuses to start with a named secret under 32 characters
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,

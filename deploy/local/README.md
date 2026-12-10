@@ -179,8 +179,8 @@ and claude.ai web still need the [remote quickstart](../remote/).
      without it.
 
 Anyone on that network can now open the server's OAuth consent page, and your
-`MCP_AUTH_TOKEN` and any `MCP_AUTH_TOKENS` secrets are what keep them out. Connections are plain `http`, so do
-this only on a network you trust.
+`MCP_AUTH_TOKEN` and any `MCP_AUTH_TOKENS` secrets are what keep them out.
+Connections are plain `http`, so do this only on a network you trust.
 
 ## Verify
 
@@ -522,7 +522,8 @@ To add a person:
 2. Add `name:secret` to `MCP_AUTH_TOKENS` in your `.env`, with a comma between
    people. A name may hold spaces and letters in any language, but no comma or
    colon. `AUTHOR_PROPERTY` is optional; it puts the person's name on the notes
-   they create (see below):
+   they create, as the `AUTHOR_PROPERTY` bullet in this section's last list
+   says:
 
    ```bash
    MCP_AUTH_TOKENS=alex:<alex's secret>,sam:<sam's secret>
@@ -530,13 +531,13 @@ To add a person:
    ```
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says; a plain `docker restart` keeps the old settings. Everyone already connected
-   stays signed in.
-4. Send the person their secret and the server's address, `<PUBLIC_URL>/mcp`.
-   From another computer, they connect as
-   [Other computers on your network](#other-computers-on-your-network) says,
-   and they type their secret on the consent page in place of `MCP_AUTH_TOKEN`.
-5. Check the [server logs](#verify): the `config loaded` line counts the
+   says. Everyone already connected stays signed in.
+4. For a person on another computer, first open the server to your network as
+   [Other computers on your network](#other-computers-on-your-network) says, so
+   `PUBLIC_URL` holds an address they can reach.
+5. Send the person their secret and the server's address, `<PUBLIC_URL>/mcp`.
+   They type their secret on the consent page in place of `MCP_AUTH_TOKEN`.
+6. Check the [server logs](#verify): the `config loaded` line counts the
    entries as `namedTokenCount`.
 
 To remove a person, delete their entry, or leave `MCP_AUTH_TOKENS=` empty when
@@ -552,11 +553,16 @@ What the names do and don't do:
 - The name appears as `approvedBy` on the server's log lines for that person's
   connection, so pick a label you are happy to see there.
 - With `AUTHOR_PROPERTY` set, a note the person's agent creates gets that
-  property set to their name, unless the agent sets it itself. Memory files the agent creates don't get it. Notes they
-  overwrite, and notes created through a connection approved with
-  `MCP_AUTH_TOKEN`, are left as they are, so give yourself an entry too if your own notes should
-  carry your name. Don't use `tags`, which Obsidian
-  reads as the note's tags.
+  property set to their name, unless the agent sets it itself. The server
+  leaves these as they are:
+  - memory files the agent creates;
+  - notes the agent overwrites;
+  - notes created through a connection approved with `MCP_AUTH_TOKEN`, so give
+    yourself an entry too if your own notes should carry your name.
+
+  Don't use `tags` as the property, because Obsidian reads it as the note's
+  tags.
+
 - The server records the name on the client connection the person approved. Two
   people who share one AI account share its connection, and its name is whoever
   approved last, so each person connects from their own account.
