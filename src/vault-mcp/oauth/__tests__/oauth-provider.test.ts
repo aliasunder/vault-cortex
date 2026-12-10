@@ -3165,6 +3165,22 @@ describe("OAuth named consent tokens", () => {
     ])
   })
 
+  it("saves no refresh token when recording the approval fails", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    db.exec(`
+      CREATE TRIGGER block_approval BEFORE UPDATE OF approved_by ON clients
+      BEGIN SELECT RAISE(ABORT, 'approval blocked'); END;
+    `)
+
+    await expect(signIn(oauth, client, namedAliceApproval)).rejects.toThrow(
+      new Database.SqliteError("approval blocked", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+  })
+
   it("records a name only when the client redeems the approved code", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB] })

@@ -717,6 +717,22 @@ export const createOAuthProvider = ({
     },
   )
 
+  /** Saves the redeemed code's refresh token and records who approved its
+   *  consent in one transaction, so a client never holds tokens from one
+   *  approval while its row names another. */
+  const saveRefreshTokenAndRecordApproval = db.transaction(
+    (params: {
+      token: string
+      clientId: string
+      scopes: string[]
+      approval: NamedApproval | null
+    }): void => {
+      const { approval, ...refreshToken } = params
+      saveRefreshTokenAndMarkSignedIn(refreshToken)
+      store.recordApproval(params.clientId, approval)
+    },
+  )
+
   /** Deletes a live refresh row and records its key as consumed in one
    *  transaction — a crash between the two would silently drop reuse
    *  detection for this token. */
@@ -933,12 +949,12 @@ export const createOAuthProvider = ({
       const { scopes } = stored.params
       const accessToken = issueAccessToken(stored.clientId, scopes)
       const refreshToken = randomBytes(32).toString("hex")
-      saveRefreshTokenAndMarkSignedIn({
+      saveRefreshTokenAndRecordApproval({
         token: refreshToken,
         clientId: stored.clientId,
         scopes,
+        approval: stored.approval,
       })
-      store.recordApproval(stored.clientId, stored.approval)
 
       oauthLogger.info("oauth_code_exchanged", {
         clientId: stored.clientId,
