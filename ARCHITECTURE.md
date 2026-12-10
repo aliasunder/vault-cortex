@@ -76,7 +76,7 @@ Each rule below holds everywhere in the server, as a deliberate absence or a bou
 - **`READONLY_MODE` and `DISABLED_TOOLS` never touch search, indexing or the file watcher.** They decide only which tools are served, and the index database sits outside the vault, so it is written in every mode. The group toggles do reach indexing. `FILE_TOOLS_ENABLED=false` stops file-content indexing, and `MEMORY_ENABLED=false` stops memory-entry indexing ([MCP Tools](#mcp-tools), [Files](#files)).
 - **A tool that is not served is never advertised.** A gated tool is absent from the served set rather than rejected at call time, and every cross-reference to it disappears with it, so a client never sees a tool it cannot call ([MCP Tools](#mcp-tools)).
 - **The file tools stay a bounded set.** At most one tool per action Obsidian's file explorer offers on any file, plus at most one in-place edit tool; the partial-edit, properties and search tools have no file twin, because their mechanisms are markdown ([Files](#files)).
-- **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; under `WINDOWS_MODE`, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
+- **No vault write truncates its target.** Every write stages to a temp file, then renames or hard-links it into place, so Obsidian Sync and the watcher see old content or new content, never a partial file; where hard links are missing, a newly created file can be seen empty for an instant ([Data integrity](#data-integrity)).
 - **Every vault-relative path a tool names passes through `resolveSafePath`, or `resolveStoredPath` for `vault_read_file`, before any filesystem access.** The two exceptions are the `.obsidian/` config readers, which read fixed paths the server composes, and the memory store, which checks each file name itself ([Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 - **A guard that cannot engage fails closed.** An `.obsidian/` settings file that a delete or move depends on, such as `daily-notes.json` for the protected folders, refuses that delete or move when it exists but cannot be read, and a PDF child whose memory limit cannot be applied serves no request, so a guard is never silently skipped ([Vault read/write](#vault-readwrite), [Files](#files), [Data integrity](#data-integrity)).
 - **No token or vault setting reaches the child that extracts PDF text.** The PDF child receives a fixed allowlist of environment variables and is limited, replaced and outlived by the server, because pdfjs parses untrusted input; page rendering for `raw: true` runs in the server process, outside the child's limits ([Files](#files)).
@@ -460,7 +460,7 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
 1. **By path:** a note path is refused in any letter case, because a macOS or Windows bind mount opens `Plan.MD` as the note `Plan.md`; the image and PDF kinds are refused because text input cannot produce them.
 2. **By content, before any file access:** control characters other than tab and line breaks are refused, as `vault_write_note` does, and so is syntax that would break the format (`obsidian-markdown/text-file-syntax.ts`): a `.canvas` file that is not a JSON Canvas object, a `.json` file that is not valid JSON, or a `.base` file that is not a YAML mapping.
 3. **Inside the fail-fast write lock:** the names the path's entries are stored under are judged first (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)). The hidden-name check, item 1's type refusals and item 2's format check run again on the stored name, and a new file name that some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). Missing parent folders are then created, and an existing file without `overwrite` is refused, as is a folder or a broken symlink at the path. With `overwrite`, an existing file the read side's item 5 treats as binary, under the name sent or its stored name, is refused too.
-4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Under `WINDOWS_MODE` the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
+4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Where hard links are missing (see [Data Integrity](#data-integrity)), the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 
@@ -979,8 +979,9 @@ token and every refresh carry the same authority as the static token.
   revocation exists for their client.
 - **Revoked tokens** — revoked access tokens are tracked in SQLite; a revoked
   refresh token is simply deleted. Grant-level revocations (from reuse
-  detection, a member's removal, or a code from a different approver) insert a per-client cutoff that rejects tokens minted strictly
-  before the revocation time. A revoked JWT outlives its revocation by at
+  detection, a member's removal, or a code from a different approver) insert
+  a per-client cutoff that rejects tokens minted strictly before the
+  revocation time. A revoked JWT outlives its revocation by at
   most the access-token lifetime, so rows older than that are purged at boot
   and before each new revocation.
 
@@ -1091,12 +1092,12 @@ a member secret.
   a code from a different secret first revokes a signed-in client's earlier
   grant.
 - **Revoking:** at boot, before any route mounts, each row whose name and
-  secret match no `MEMBER_SECRETS` entry has its grant revoked as reuse detection
-  revokes one. Removing, renaming or re-keying an entry therefore ends that
+  secret match no `MEMBER_SECRETS` entry has its grant revoked as reuse
+  detection revokes one. Removing, renaming or re-keying an entry therefore ends that
   person's sign-ins at the next start.
 - **Using the name:** the JWT carries no name. Each MCP session looks up its
-  client's name when it starts and answers only while the row still records
-  it; the session logger carries it as `approvedBy`, and
+  client's name when it starts ([MCP sessions](#mcp-sessions) says when it
+  stops answering); the session logger carries it as `approvedBy`, and
   `vault_write_note` defaults `AUTHOR_PROPERTY` to it on a note it creates.
 
 ### Optional hardening + customization
@@ -1390,8 +1391,8 @@ Docker hardening, and durability seatbelts above.
   create, then renames the staged temp file over that empty placeholder, so
   only a newly created file can be seen empty, for an instant. That happens
   under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard links,
-  and for a new note, a new file or a moved file's copy when `link()` reports
-  that the disk has none (FAT without `WINDOWS_MODE`).
+  and wherever `link()` reports that the disk has none (FAT without
+  `WINDOWS_MODE`).
 - **Graceful shutdown** (`server.ts`): the SIGTERM handler drains in-flight
   requests with a 10-second force-exit fallback, so a write is never
   interrupted mid-rename.
@@ -1638,8 +1639,9 @@ Docker hardening, and durability seatbelts above.
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid token is
-  refused before its body is read. A malformed or oversized body gets its
+  JSON up to 5 MB only after the token check, so a request without a valid
+  token is refused before its body is read, and checks the token again once the body
+  has arrived, so a token revoked during a slow upload runs nothing. A malformed or oversized body gets its
   4xx and a one-line warning; other failures answer 500 and log their stack.
 
 #### Memory layer safety

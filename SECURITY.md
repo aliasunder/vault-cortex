@@ -188,10 +188,10 @@ These effects are by design:
 ### TOCTOU race prevention
 
 - `atomicWriteFileExclusive()` creates the destination with `link()` on
-  POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
-  a Windows-drive bind mount has no hard links, it reserves the path with an
-  `O_EXCL` create and renames the staged file over it, so a file that lands
-  between the reserve and the rename is replaced
+  POSIX, so there is no check-then-write window. Where hard links are missing
+  (under `WINDOWS_MODE`, or on a disk such as FAT that refuses them), it
+  reserves the path with an `O_EXCL` create and renames the staged file over
+  it, so a file that lands between the reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
@@ -305,7 +305,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Request bodies and log storage
 
 - `POST /mcp` parses JSON up to 5 MB only after bearer validation, so a request
-  without a valid token is refused before its body is read
+  without a valid token is refused before its body is read, and validates the
+  token again once the body has arrived, so a token revoked during a slow
+  upload runs nothing
 - A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
   matched in a worker thread stopped after 2 seconds, so no glob can hold the
   server's main thread
@@ -458,10 +460,10 @@ error:
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
   404 and starts a new session. A session answers only the client that
-  started it, and only while that client's approval is unchanged, so another
-  signed-in client that learns its ID, or the same client after a different
-  member approved it, gets the same 404 and cannot act under the session's
-  member name
+  started it, and only while that client's approval is unchanged. Another
+  signed-in client that learns its ID, and the same client after a different
+  member approves it, get the same 404, so neither can act under the
+  session's member name
 
 ### OAuth client registrations
 
