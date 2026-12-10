@@ -962,11 +962,12 @@ const writeNote = async (
     if (existing !== null && !params.overwrite) {
       throw new Error(`note already exists: "${params.path}"`)
     }
-    // readFileOrNull reads a folder at the path as no file. The write below
-    // renames over the path, which would replace a symlink that points at a
-    // folder, so the write stops when the path leads to anything but a file.
+    // readFileOrNull reads a folder, or a symlink that leads to no file, as no
+    // file. The save below would replace a symlink to a folder, or report a
+    // broken symlink as a note that exists, so the write stops when the path
+    // holds anything but a file.
     if (existing === null) {
-      const occupant = await statOrNull(fullPath)
+      const occupant = await lstatOrNull(fullPath)
 
       if (occupant && !occupant.isFile()) {
         throw new Error(`cannot write note "${params.path}": that path is not a file`)

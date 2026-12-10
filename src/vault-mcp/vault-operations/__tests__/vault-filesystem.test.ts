@@ -1666,6 +1666,29 @@ describe("writeNote", () => {
     expect(linkStats.isSymbolicLink()).toBe(true)
   })
 
+  it.each([
+    { label: "without overwrite", overwrite: false },
+    { label: "with overwrite", overwrite: true },
+  ])("refuses a broken symlink at the note path $label", async ({ overwrite }) => {
+    const linkPath = join(vault, "Projects.md")
+    await symlink(join(vault, "missing-target.md"), linkPath)
+
+    await expect(
+      writeNote(
+        {
+          windowsBindMount: false,
+          vaultPath: vault,
+          path: "Projects.md",
+          body: "# Notes\n",
+          overwrite,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error('cannot write note "Projects.md": that path is not a file'))
+    const linkStats = await lstat(linkPath)
+    expect(linkStats.isSymbolicLink()).toBe(true)
+  })
+
   it("rejects a folder at the note path with a vault-relative message", async () => {
     await mkdir(join(vault, "Archive.md"))
     await expect(
