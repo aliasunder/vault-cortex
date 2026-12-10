@@ -6434,6 +6434,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     await writeBytes("assets/photo.png", BINARY_BYTES)
     const destinationFullPath = join(vault, "pictures/photo.png")
     await stubWriterAfterReservation(destinationFullPath)
+    vi.mocked(writeFile).mockClear()
 
     await moveFile({
       oldPath: "assets/photo.png",
@@ -6443,6 +6444,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
 
     // The stub replaces the destination on exactly this call, so the call
     // shows the other writer's bytes were there before the publication.
+    expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
@@ -6461,6 +6463,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
       return actualFsPromises.rename(source, destination)
     })
     onTestFinished(() => vi.mocked(rename).mockRestore())
+    vi.mocked(writeFile).mockClear()
 
     await expect(
       moveFile({
@@ -6471,6 +6474,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     ).rejects.toThrow(
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
+    expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(await readNote("pictures/photo.png")).toBe("intruder")
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
