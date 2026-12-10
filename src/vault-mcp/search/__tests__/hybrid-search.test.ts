@@ -2867,6 +2867,31 @@ describe("hybridSearch — files found only in their deep parts", () => {
     expect(deepSearchCalls).toHaveLength(1)
   })
 
+  it("runs the deep search when only a note matches, and returns the note and the deep file", async () => {
+    const deepSearchCalls = recordStatementCalls("WITH matched_parts", "all")
+    const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+      fileToolsEnabled: true,
+    })
+    fileIndex.upsertNote(
+      withBodyTags({ filePath: "note.md", rawContent: "fillword note", fileStat: testStat(1000) }),
+      logger,
+    )
+    fileIndex.upsertNonMdFile("deep.csv", 200_000)
+    fileIndex.upsertFileContent(
+      {
+        filePath: "deep.csv",
+        rawContent: `${filler(102_400)}\nfillword\n`,
+        fileStat: testStat(1000),
+      },
+      logger,
+    )
+
+    const { results } = await fileIndex.hybridSearch({ query: "fillword" }, logger)
+
+    expect(results.map((result) => result.path)).toEqual(["note.md", "deep.csv"])
+    expect(deepSearchCalls).toHaveLength(1)
+  })
+
   it("searches deep parts inside the folder filter when only a file outside it matches in its search row", async () => {
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
       fileToolsEnabled: true,
