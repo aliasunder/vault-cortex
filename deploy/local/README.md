@@ -564,10 +564,10 @@ What the names do and don't do:
   Don't use `tags` as the property, because Obsidian reads it as the note's
   tags.
 
-- The server records the name on the client connection the person approved. Two
-  people who share one AI account share its connection: its name is whoever
-  approved last, and removing the other person leaves it signed in. So each
-  person connects from their own account.
+- The server records one name on each client connection: the person who
+  approved it last. When a second person approves a connection, the first
+  person's sign-in on it ends, so two people who share one AI account sign
+  each other out. Each person connects from their own account.
 - A member secret works only on the consent page, so the person connects with an
   OAuth client such as Claude Code or Cursor. `MCP_AUTH_TOKEN` still approves
   the consent page and is the only bearer token.

@@ -304,6 +304,10 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     [],
     { client_id: string; approved_by: string; approved_key: string }
   >
+  private readonly selectSignedInApprovalStmt: Database.Statement<
+    [string],
+    { approved_by: string | null; approved_key: string | null }
+  >
 
   constructor(
     db: Database.Database,
@@ -318,6 +322,9 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     this.selectApprovedByStmt = db.prepare("SELECT approved_by FROM clients WHERE client_id = ?")
     this.selectMemberApprovalsStmt = db.prepare(
       "SELECT client_id, approved_by, approved_key FROM clients WHERE approved_by IS NOT NULL AND approved_key IS NOT NULL",
+    )
+    this.selectSignedInApprovalStmt = db.prepare(
+      "SELECT approved_by, approved_key FROM clients WHERE client_id = ? AND signed_in_at IS NOT NULL",
     )
     this.deleteNeverSignedInClientsStmt = db.prepare(`
       DELETE FROM clients
@@ -374,6 +381,20 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
    *  MEMBER_SECRETS no longer lists before any route mounts. */
   getApprovedBy(clientId: string): string | undefined {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
+  }
+
+  /** The approval a signed-in client's current grant was issued under, null
+   *  for MCP_AUTH_TOKEN, or undefined when the client never signed in and so
+   *  holds no grant. */
+  findSignedInApproval(clientId: string): { approval: MemberApproval | null } | undefined {
+    const row = this.selectSignedInApprovalStmt.get(clientId)
+
+    if (!row) return undefined
+    const memberApproval =
+      row.approved_by && row.approved_key
+        ? { name: row.approved_by, secretFingerprint: row.approved_key }
+        : null
+    return { approval: memberApproval }
   }
 
   listMemberApprovals(): ReadonlyArray<{ clientId: string } & MemberApproval> {
@@ -732,10 +753,27 @@ export const createOAuthProvider = ({
     },
   )
 
+  const isSameApproval = (
+    earlierApproval: MemberApproval | null,
+    approval: MemberApproval | null,
+  ): boolean => {
+    if (!earlierApproval || !approval) return earlierApproval === approval
+    return (
+      earlierApproval.name === approval.name &&
+      earlierApproval.secretFingerprint === approval.secretFingerprint
+    )
+  }
+
   /** Saves the redeemed code's refresh token and records who approved its
    *  consent in one transaction, so that token is never saved while the row
-   *  still names an earlier approval. Refresh tokens from an earlier approval
-   *  of the same client stay live. */
+   *  still names an earlier approval.
+   *  - A client row holds one approval, and removing a member revokes the
+   *    grants of the rows that name them. So when a client that signed in
+   *    under one approval is approved by another, its earlier grant is
+   *    revoked first: otherwise those tokens would outlive their approver's
+   *    removal and act under the new approver's name.
+   *  - The caller mints the new access token after this returns, so the
+   *    revocation's cutoff never falls after it. */
   const saveRefreshTokenAndRecordApproval = db.transaction(
     (params: {
       token: string
@@ -744,6 +782,18 @@ export const createOAuthProvider = ({
       approval: MemberApproval | null
     }): void => {
       const { approval, ...refreshToken } = params
+      const earlierGrant = store.findSignedInApproval(params.clientId)
+      const approverChanged =
+        earlierGrant !== undefined && !isSameApproval(earlierGrant.approval, approval)
+
+      if (approverChanged) {
+        purgeExpiredRevocations()
+        revokeClientGrant({
+          ownerClientId: params.clientId,
+          revokedAt: DateTime.now().toUnixInteger(),
+        })
+        oauthLogger.info("oauth_earlier_approval_revoked", { clientId: params.clientId })
+      }
       saveRefreshTokenAndMarkSignedIn(refreshToken)
       store.recordApproval(params.clientId, approval)
     },
@@ -962,7 +1012,6 @@ export const createOAuthProvider = ({
       authCodes.delete(authorizationCode)
 
       const { scopes } = stored.params
-      const accessToken = issueAccessToken(stored.clientId, scopes)
       const refreshToken = randomBytes(32).toString("hex")
       saveRefreshTokenAndRecordApproval({
         token: refreshToken,
@@ -970,6 +1019,9 @@ export const createOAuthProvider = ({
         scopes,
         approval: stored.approval,
       })
+      // Minted after the save, which may revoke the client's earlier grant:
+      // a token minted first could fall a second before that cutoff.
+      const accessToken = issueAccessToken(stored.clientId, scopes)
 
       oauthLogger.info("oauth_code_exchanged", {
         clientId: stored.clientId,

@@ -1087,7 +1087,10 @@ a member secret.
 - **Recording:** the authorization code carries which secret approved it.
   Redeeming a code approved with a member secret stores the member's name and
   an HMAC of the secret under `MCP_AUTH_TOKEN` on the client's row, outside
-  the registration JSON the SDK reads.
+  the registration JSON the SDK reads. A row holds one approval, so when a
+  client that signed in is approved by a different secret, the redemption
+  first revokes the client's earlier grant; tokens from that grant cannot then
+  outlive their approver's removal.
 - **Revoking:** at boot, before any route mounts, each row whose name and
   secret match no `MEMBER_SECRETS` entry has its grant revoked as reuse detection
   revokes one. Removing, renaming or re-keying an entry therefore ends that

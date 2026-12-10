@@ -3094,16 +3094,24 @@ describe("OAuth member secrets", () => {
     })
   }
 
-  /** Runs consent with the given approval, then the code exchange, and
-   *  returns the refresh token. */
+  /** Runs consent with the given approval, then the code exchange. */
+  const signInForTokens = async (
+    oauth: OAuthProvider,
+    client: OAuthClientInformationFull,
+    approval: ConsentApproval,
+  ): Promise<OAuthTokens> => {
+    const requestId = await startAuthFlow(oauth, client)
+    const code = oauth.approveRequest(requestId, logger, approval)
+    return exchangeAuthorizationCode(oauth, client, code)
+  }
+
+  /** Signs in as signInForTokens does and returns the refresh token. */
   const signIn = async (
     oauth: OAuthProvider,
     client: OAuthClientInformationFull,
     approval: ConsentApproval,
   ): Promise<string> => {
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, logger, approval)
-    const tokens = await exchangeAuthorizationCode(oauth, client, code)
+    const tokens = await signInForTokens(oauth, client, approval)
 
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     return tokens.refresh_token
@@ -3226,6 +3234,89 @@ describe("OAuth member secrets", () => {
         approved_key: memberApprovalKey(ALICE.secret),
       },
     ])
+  })
+
+  it("revokes a client's earlier grant when another member approves it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({
+      dbPath,
+      memberSecrets: [ALICE, BOB],
+      logger: recordingLogger(logs),
+    })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const bobTokens = await signInForTokens(oauth, client, bobMemberApproval)
+
+    if (!bobTokens.refresh_token) throw new Error("no refresh token issued")
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(bobTokens.refresh_token)])
+    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
+      new InvalidGrantError("Refresh token expired or invalid"),
+    )
+    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+    const bobAuthInfo = await verifyAccessToken(oauth, bobTokens.access_token)
+    expect(bobAuthInfo.clientId).toBe("test-client")
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "test-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_earlier_approval_revoked",
+        data: { component: "oauth", clientId: "test-client" },
+      },
+    ])
+  })
+
+  it("revokes a client's earlier grant when a member approves a client MCP_AUTH_TOKEN approved", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn(oauth, client, OWNER_APPROVAL)
+    const ownerAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const aliceRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(aliceRefreshToken)])
+    await expect(verifyAccessToken(oauth, ownerAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+  })
+
+  it("keeps a client's earlier grant when the same member approves it again", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const firstRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+
+    const secondRefreshToken = await signIn(oauth, client, aliceMemberApproval)
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
+  })
+
+  it("revokes nothing when a client signs in for the first time", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+
+    const refreshToken = await signIn(oauth, seedClient(db), aliceMemberApproval)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
   })
 
   it("resolves the member's name for a client a member approved and none for any other", async () => {
