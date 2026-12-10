@@ -880,10 +880,32 @@ const propertiesToWrite = (params: {
   return { ...callerProperties, ...Object.fromEntries(defaultsLeftOut) }
 }
 
+/** Saves a note that must be new. The save is exclusive, so a note that
+ *  appeared since the existence check (Obsidian Sync delivering the same path)
+ *  is never replaced. */
+const saveNewNote = async (
+  params: { fullPath: string; path: string; content: string; hardLinksSupported: boolean },
+  logger: Logger,
+): Promise<void> => {
+  try {
+    await atomicWriteFileExclusive(
+      {
+        filePath: params.fullPath,
+        content: params.content,
+        hardLinksSupported: params.hardLinksSupported,
+      },
+      logger,
+    )
+  } catch (error) {
+    if (isErrnoException(error, "EEXIST")) {
+      throw new Error(`note already exists: "${params.path}"`, { cause: error })
+    }
+    throw error
+  }
+}
+
 /** Refuses an existing file unless overwrite is set. `newNoteProperties`
- *  apply only when no file stood at the path when the write read it under
- *  this server's lock; another writer, such as Obsidian Sync, can still create
- *  the note before atomicWriteFile renames its temp file over the path. */
+ *  apply only to a note this call creates. */
 const writeNote = async (
   params: {
     vaultPath: string
@@ -892,6 +914,7 @@ const writeNote = async (
     properties?: Record<string, unknown> | undefined
     newNoteProperties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
+    windowsBindMount: boolean
   },
   logger: Logger,
 ): Promise<void> => {
@@ -925,7 +948,20 @@ const writeNote = async (
       newNoteProperties: params.newNoteProperties,
     })
     const serialized = serializeNote(existing, params.body, properties)
-    await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+
+    if (existing === null) {
+      await saveNewNote(
+        {
+          fullPath,
+          path: params.path,
+          content: serialized,
+          hardLinksSupported: !params.windowsBindMount,
+        },
+        logger,
+      )
+    } else {
+      await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+    }
     logger.info("wrote note", {
       path: params.path,
       beforeBytes: existing ? Buffer.byteLength(existing, "utf8") : 0,

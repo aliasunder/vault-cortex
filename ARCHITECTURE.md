@@ -1381,7 +1381,8 @@ Docker hardening, and durability seatbelts above.
 - **Exclusive atomic creates** (`vault-filesystem.ts`, and `mover.ts` for a
   moved file): uses `link()` for POSIX no-clobber semantics — fails
   atomically with `EEXIST` if the target already exists, closing the TOCTOU
-  race on a move's destination and on a new file from `vault_write_file`.
+  race on a move's destination and on a new note or file from
+  `vault_write_note` or `vault_write_file`.
   Under `WINDOWS_MODE`, because a Windows-drive bind mount has no hard
   links, it reserves the target with a `'wx'` create, then renames the
   staged temp file over that empty placeholder, so only a newly created

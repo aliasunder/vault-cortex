@@ -4551,7 +4551,10 @@ describe("moveNote — concurrent write locking", () => {
     })
 
     await expect(
-      vaultFs.writeNote({ vaultPath: vault, path: "Bar.md", body: "squatter" }, logger),
+      vaultFs.writeNote(
+        { windowsBindMount: false, vaultPath: vault, path: "Bar.md", body: "squatter" },
+        logger,
+      ),
     ).rejects.toThrow(new Error("concurrent write in progress"))
 
     await movePromise
@@ -4663,11 +4666,12 @@ describe("moveNote — concurrent write locking", () => {
     // Every path the move locked (old path, destination, backlink source)
     // accepts writes again.
     await vaultFs.writeNote(
-      { vaultPath: vault, path: "Foo.md", body: "recreated after move" },
+      { windowsBindMount: false, vaultPath: vault, path: "Foo.md", body: "recreated after move" },
       logger,
     )
     await vaultFs.writeNote(
       {
+        windowsBindMount: false,
         vaultPath: vault,
         path: "Hub.md",
         body: "rewritten after move",
@@ -4677,6 +4681,7 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
+        windowsBindMount: false,
         vaultPath: vault,
         path: "Bar.md",
         body: "updated after move",
@@ -4709,6 +4714,7 @@ describe("moveNote — concurrent write locking", () => {
     // source) accepts writes again.
     await vaultFs.writeNote(
       {
+        windowsBindMount: false,
         vaultPath: vault,
         path: "Foo.md",
         body: "written after failed move",
@@ -4718,6 +4724,7 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
+        windowsBindMount: false,
         vaultPath: vault,
         path: "Bar.md",
         body: "destination writable",
@@ -4727,6 +4734,7 @@ describe("moveNote — concurrent write locking", () => {
     )
     await vaultFs.writeNote(
       {
+        windowsBindMount: false,
         vaultPath: vault,
         path: "Hub.md",
         body: "also writable",
