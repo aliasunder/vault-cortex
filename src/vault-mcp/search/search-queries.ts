@@ -130,8 +130,9 @@ export type SearchQueryContext = {
    *  content FTS leg. */
   readonly fileContentFts: {
     readonly searchStmt: Database.Statement<[number, string, string, number], FileContentFtsRow>
-    /** Files whose search row fails the query but one of whose deep parts satisfies it, each
-     *  by its best part. */
+    /** Files one of whose deep parts satisfies the deep query, each by its best part. It
+     *  excludes no file whose search row matches, so hybridSearch runs it only when the search
+     *  row statement returns no file. */
     readonly deepSearchStmt: Database.Statement<[DeepFileContentSearchParams], DeepFileContentRow>
     /** A fixed-length snippet of one deep part, for the reranker. */
     readonly deepRerankSnippetStmt: Database.Statement<[string, number], { snippet: string }>
@@ -161,8 +162,6 @@ type FileContentMetadataRow = {
 
 /** The named parameters of SearchQueryContext's deepSearchStmt. */
 export type DeepFileContentSearchParams = {
-  /** The query a file's search row must fail, as sanitizeFtsQuery writes it. */
-  query: string
   /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
   deepQuery: string
   folderPattern: string

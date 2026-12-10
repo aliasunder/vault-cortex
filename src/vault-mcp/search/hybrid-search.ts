@@ -290,7 +290,6 @@ const runFileContentFts = (
   if (searchRowMatches.length > 0) return searchRowMatches
 
   return context.fileContentFts.deepSearchStmt.all({
-    query: sanitizedQuery,
     deepQuery: toDeepMatchQuery(params.query),
     folderPattern,
     snippetTokens: params.snippetTokens,

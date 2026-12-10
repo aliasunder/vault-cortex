@@ -537,9 +537,8 @@ const prepareFileContentStatements = (db: Database.Database) => {
        ORDER BY rank, fc.path LIMIT ?`,
     ),
     // Strategy, in three steps:
-    // 1. matched_parts: every deep part that satisfies the deep query (its terms close
-    //    together), from a file in the folder whose search row fails the plain query,
-    //    numbered within its file from best rank to worst;
+    // 1. matched_parts: every deep part in the folder that satisfies the deep query (its terms
+    //    close together), numbered within its file from best rank to worst;
     // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
     // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
     //    snippet() runs on those parts only (it costs most on a large row).
@@ -554,9 +553,6 @@ const prepareFileContentStatements = (db: Database.Database) => {
          FROM file_content_deep_fts
          WHERE file_content_deep_fts MATCH @deepQuery
            AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
-           AND file_content_deep_fts.path NOT IN (
-             SELECT path FROM file_content_fts WHERE file_content_fts MATCH @query
-           )
        ),
        best_parts AS (
          SELECT part_rowid, path, part_rank FROM matched_parts

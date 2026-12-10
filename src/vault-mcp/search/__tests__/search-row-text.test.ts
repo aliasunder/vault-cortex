@@ -5,6 +5,7 @@ import {
   measureCpuMedians,
   TIMING_FLOOR_MS,
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
+import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
 import { isHtmlOrScriptTooLargeToRead, splitDeepTextParts } from "../search-row-text.js"
 
 describe("isHtmlOrScriptTooLargeToRead", () => {
@@ -107,6 +108,24 @@ describe("splitDeepTextParts", () => {
     // Each emoji would straddle a cut, so the part before it ends just before it
     expect(parts).toEqual([`${emoji}${partEndPadding}`, `${emoji}${"c".repeat(1_000)}`])
   })
+
+  // upsertFileContent cuts the search row with getUtf8BytePrefix, and the split finds the row's
+  // end itself, so these pin the two cuts to one boundary: a gap between them would leave the
+  // text at the boundary unsearchable
+  it.each([
+    { label: "a two-byte character", character: "é" },
+    { label: "a three-byte character", character: "€" },
+    { label: "a four-byte character", character: "\u{1F600}" },
+  ])(
+    "starts the first part where the search row's cut ends, with $label across byte 102,400",
+    ({ character }) => {
+      const text = `${"a".repeat(searchRowBytes - 1)}${character}${"z".repeat(10_000)}`
+
+      const searchRow = getUtf8BytePrefix(text, searchRowBytes)
+
+      expect(`${searchRow}${splitDeepTextParts(text).join("")}`).toBe(text)
+    },
+  )
 
   it("stops at the 4 MiB keyword limit", () => {
     const parts = splitDeepTextParts("a".repeat(5 * 1024 * 1024))
