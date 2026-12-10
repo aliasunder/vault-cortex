@@ -86,6 +86,9 @@ type SessionRemovalReason = "idle" | "capacity"
 type McpSession = {
   transport: StreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
+  /** The OAuth client whose token initialized the session ("static" for the
+   *  raw bearer). Only that client's requests reach the session. */
+  clientId: string | undefined
 }
 
 type SessionEntry = { sessionId: string; session: McpSession }
@@ -209,7 +212,12 @@ export const createMcpRouter = ({
   /** The only place a new session enters the map. Synchronous, so each
    *  admission runs to completion before another can start, and the map
    *  never holds more than MAX_MCP_SESSIONS. */
-  const admitSession = (sessionId: string, transport: StreamableHTTPServerTransport): void => {
+  const admitSession = (params: {
+    sessionId: string
+    transport: StreamableHTTPServerTransport
+    clientId: string | undefined
+  }): void => {
+    const { sessionId, transport, clientId } = params
     const now = DateTime.now()
 
     // Every entry is checked, never stopping at the first active one: a wall
@@ -236,8 +244,18 @@ export const createMcpRouter = ({
     // Stamped here rather than when its initialize started: initializes can
     // overlap, so an earlier time could be older than an entry already in the
     // map, and the map's order would no longer match the start times.
-    sessions.set(sessionId, { transport, lastRequestStartedAt: now })
+    sessions.set(sessionId, { transport, lastRequestStartedAt: now, clientId })
     logRemovedSessions([...idleRemovals, ...capacityRemovals])
+  }
+
+  /** The live session a request names, when the client that initialized it
+   *  sent the request. A session carries its initializer's MCP_AUTH_TOKENS
+   *  name, so another client's token gets the 404 an unknown session gets. */
+  const findSessionForClient = (sessionId: string, req: Request): McpSession | undefined => {
+    const session = sessions.get(sessionId)
+
+    if (!session || session.clientId !== req.auth?.clientId) return undefined
+    return session
   }
 
   /** Marks a request's start: the session becomes the most recently used. */
@@ -306,7 +324,7 @@ export const createMcpRouter = ({
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
-    const existingSession = sessionId ? sessions.get(sessionId) : undefined
+    const existingSession = sessionId ? findSessionForClient(sessionId, req) : undefined
 
     if (sessionId && existingSession) {
       // An expired session gets the same 404 an unknown session gets, so its
@@ -346,8 +364,8 @@ export const createMcpRouter = ({
       return
     }
 
-    // A session ID the server does not hold: the session closed or the
-    // server restarted.
+    // A session ID the server does not hold for this client: the session
+    // closed, the server restarted, or another client initialized it.
     if (sessionId) {
       logger.warn("mcp_response", {
         sessionId,
@@ -371,11 +389,19 @@ export const createMcpRouter = ({
       res.status(400).json({ error: "no session" })
       return
     }
+    // Resolved once: the session keeps the identity of the client that
+    // initialized it. bearerAuth has already set req.auth, whose clientId is
+    // "static" for the raw bearer, which no client row matches.
+    const clientId = req.auth?.clientId
+    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
+
     // The SDK calls onsessioninitialized only inside handleRequest, once it has
     // assigned the session ID, and never for a rejected initialize.
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (newSessionId) => admitSession(newSessionId, transport),
+      onsessioninitialized: (newSessionId) => {
+        admitSession({ sessionId: newSessionId, transport, clientId })
+      },
     })
     const { instructions, description } = buildServerMetadata(
       config,
@@ -393,11 +419,6 @@ export const createMcpRouter = ({
       { instructions },
     )
 
-    // Resolved once: the session keeps the identity of the client that
-    // initialized it. bearerAuth has already set req.auth, whose clientId is
-    // "static" for the raw bearer, which no client row matches.
-    const clientId = req.auth?.clientId
-    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
     const sessionLogger = logger.child({
       // Read on each emit, because the transport generates its session id
       // while handling the initialize request, after this child is created.
@@ -467,7 +488,7 @@ export const createMcpRouter = ({
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "DELETE" })
-    const session = sessionId ? sessions.get(sessionId) : undefined
+    const session = sessionId ? findSessionForClient(sessionId, req) : undefined
 
     if (!sessionId || !session) {
       logger.warn("mcp_response", {

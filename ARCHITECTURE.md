@@ -1093,7 +1093,8 @@ a named secret.
   revokes one. Removing, renaming or re-keying an entry therefore ends that
   person's sign-ins at the next start.
 - **Using the name:** the JWT carries no name. Each MCP session looks up its
-  client's name once; the session logger carries it as `approvedBy`, and
+  client's name once and answers only that client's tokens; the session logger
+  carries it as `approvedBy`, and
   `vault_write_note` defaults `AUTHOR_PROPERTY` to it on a note it creates.
 
 ### Optional hardening + customization

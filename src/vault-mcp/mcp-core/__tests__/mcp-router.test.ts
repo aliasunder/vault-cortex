@@ -858,6 +858,85 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
       })
 
+      describe("a request on the session from another client", () => {
+        /** Sets req.auth from a test header, so one harness serves two
+         *  clients' tokens. */
+        const authenticateFromHeader: express.RequestHandler = (req, _res, next) => {
+          const clientId = req.get("x-test-client-id") ?? "alice-client"
+          req.auth = { token: "test-token", clientId, scopes: ["vault"], expiresAt: 4102444800 }
+          next()
+        }
+
+        const sendAs = async (params: {
+          url: string
+          method: "POST" | "DELETE"
+          sessionId: string
+          clientId: string
+        }): Promise<{ status: number; body: string }> => {
+          const { url, method, sessionId, clientId } = params
+          const response = await fetch(url, {
+            method,
+            headers: { ...baseHeaders, "mcp-session-id": sessionId, "x-test-client-id": clientId },
+            ...(method === "POST"
+              ? { body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) }
+              : {}),
+          })
+          return { status: response.status, body: await response.text() }
+        }
+
+        it("gets the 404 an unknown session gets, and the session keeps serving its own client", async () => {
+          const harness = await setupHarness({
+            config: TRUSTED_PROXY_CONFIG,
+            authMiddleware: authenticateFromHeader,
+            resolveApprovedBy: resolveAliceOnly,
+          })
+          const { sessionId } = await createSession(harness)
+          vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+          const fromBob = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "bob-client",
+          })
+          const fromAlice = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "alice-client",
+          })
+
+          expect(fromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(fromAlice.status).toBe(202)
+        })
+
+        it("cannot delete the session", async () => {
+          const harness = await setupHarness({
+            config: TRUSTED_PROXY_CONFIG,
+            authMiddleware: authenticateFromHeader,
+            resolveApprovedBy: resolveAliceOnly,
+          })
+          const { sessionId } = await createSession(harness)
+          vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+          const deleteFromBob = await sendAs({
+            url: harness.url(),
+            method: "DELETE",
+            sessionId,
+            clientId: "bob-client",
+          })
+          const fromAlice = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "alice-client",
+          })
+
+          expect(deleteFromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(fromAlice.status).toBe(202)
+        })
+      })
+
       it("leaves the name out of the log lines when the client has none", async () => {
         const { sessionId } = await setupInitializedSession({
           config: TRUSTED_PROXY_CONFIG,
