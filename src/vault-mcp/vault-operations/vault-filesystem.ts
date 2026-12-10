@@ -613,10 +613,19 @@ export const renameToReservedName = async (
   }
 }
 
+/** Whether a `link` failure means the disk has no hard links. A disk without
+ *  them (FAT, exFAT) can hold a vault mounted without WINDOWS_MODE. Linux's
+ *  `link` reports such a disk as EPERM, other systems as ENOTSUP. */
+export const isHardLinkRefusal = (linkError: unknown): boolean => {
+  return (
+    isErrnoException(linkError, "EPERM") ||
+    isErrnoException(linkError, "ENOTSUP") ||
+    isErrnoException(linkError, "EOPNOTSUPP")
+  )
+}
+
 /** Hard-links `tmpPath` to `filePath`, and says whether it did: false when the
- *  disk has no hard links. A disk without them (FAT, exFAT) can hold a vault
- *  mounted without WINDOWS_MODE. Linux's `link` reports such a disk as EPERM,
- *  other systems as ENOTSUP. Any other failure, EEXIST included, is thrown. */
+ *  disk has no hard links. Any other failure, EEXIST included, is thrown. */
 const linkUnlessUnsupported = async (
   params: { tmpPath: string; filePath: string },
   logger: Logger,
@@ -625,12 +634,7 @@ const linkUnlessUnsupported = async (
     await link(params.tmpPath, params.filePath)
     return true
   } catch (linkError) {
-    const diskRefusedHardLink =
-      isErrnoException(linkError, "EPERM") ||
-      isErrnoException(linkError, "ENOTSUP") ||
-      isErrnoException(linkError, "EOPNOTSUPP")
-
-    if (!diskRefusedHardLink) throw linkError
+    if (!isHardLinkRefusal(linkError)) throw linkError
     logger.warn(
       "hard link refused, saving by rename; set WINDOWS_MODE=true on a disk without hard links",
       {

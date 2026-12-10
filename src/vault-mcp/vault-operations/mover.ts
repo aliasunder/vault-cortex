@@ -51,6 +51,7 @@ import {
   atomicWriteFile,
   atomicWriteFileExclusive,
   atomicCopyFileExclusive,
+  isHardLinkRefusal,
   carriedMode,
   assertNoSecondSpellingAndCreateParents,
   pruneEmptyParents,
@@ -869,8 +870,9 @@ const movedModeOption = (params: {
  *  - A hard link names the same bytes under the new name and fails with
  *    EEXIST when the destination appeared since the destination check inside
  *    the lock.
- *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
+ *  - Where a hard link is impossible (a Windows-drive bind mount, a
+ *    destination on another filesystem, EXDEV, or a disk without hard links
+ *    mounted without WINDOWS_MODE), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
  *    already there. An EXDEV copy takes the source's mode through
@@ -896,7 +898,11 @@ const placeFileBytes = async (
       await link(oldFullPath, newFullPath)
       return
     } catch (error) {
-      if (!isErrnoException(error, "EXDEV")) throw error
+      // Another filesystem, or a disk without hard links mounted without
+      // WINDOWS_MODE: the copy below saves without a link from the source.
+      const linkUnavailable = isErrnoException(error, "EXDEV") || isHardLinkRefusal(error)
+
+      if (!linkUnavailable) throw error
     }
   }
 

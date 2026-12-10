@@ -5324,8 +5324,8 @@ describe("moveFile — the moved file's bytes", () => {
   it("copies the bytes unchanged on a Windows-drive bind mount, where a hard link is unavailable", async () => {
     const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    // Every hard link fails, as across the Docker Desktop bridge, so the move
-    // succeeds only when Windows mode keeps it off the link route.
+    // Every hard link fails, as across the Docker Desktop bridge; Windows
+    // mode keeps the move off the link route entirely.
     vi.mocked(link).mockImplementation(async () => {
       throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
     })
@@ -5336,6 +5336,22 @@ describe("moveFile — the moved file's bytes", () => {
       newPath: "pictures/photo.png",
       windowsBindMount: true,
     })
+
+    expect(vi.mocked(link)).not.toHaveBeenCalled()
+    expect(await noteExists("assets/photo.png")).toBe(false)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+  })
+
+  it("copies the bytes unchanged on a disk without hard links mounted without Windows mode", async () => {
+    const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    // Every hard link fails with EPERM, as Linux's link does on FAT.
+    vi.mocked(link).mockImplementation(async () => {
+      throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+
+    await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
