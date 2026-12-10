@@ -938,9 +938,9 @@ What the names do and don't do:
   tags.
 
 - The server records one name on each client connection: the person who
-  approved it last. When a second person approves a connection, the first
-  person's sign-in on it ends, so two people who share one AI account sign
-  each other out. Each person connects from their own account.
+  approved it last. Two people who share one AI account share its connection,
+  so both act under that name, and removing the other person leaves it signed
+  in. Each person connects from their own account.
 - A member secret works only on the consent page, so the person connects with an
   OAuth client. `MCP_AUTH_TOKEN` still approves the consent page and is the only
   bearer token.
