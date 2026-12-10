@@ -353,9 +353,11 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Query pipeline:**
 
-1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF
-2. **Cut** — the cross-encoder scores at most the first 200 candidates; lexical
-   hits always stay, vector-only ones above an adaptive floor. The constants in
+1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF;
+   with `file`, both come from that file only
+2. **Cut** — the cross-encoder scores at most the first 200 candidates, since
+   each pair costs tens of milliseconds on the main thread; lexical hits always
+   stay, vector-only ones above an adaptive floor. The constants in
    `memory-recall.ts` carry the measurements
 3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
    without vectors, any-term matching before an empty result
