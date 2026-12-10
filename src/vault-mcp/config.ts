@@ -193,16 +193,16 @@ const parseNamedConsentTokenEntry = (entry: string, position: number): NamedCons
     )
   }
   if (!secret) {
-    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has an empty secret`)
+    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has an empty secret`)
   }
   if (WHITESPACE_RE.test(secret)) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has whitespace in its secret, which the consent page removes from a typed token`,
+      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
     )
   }
   if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
   }
   return { name, secret }

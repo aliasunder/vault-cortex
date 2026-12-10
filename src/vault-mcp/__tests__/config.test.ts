@@ -1055,7 +1055,7 @@ describe("parseNamedConsentTokens", () => {
 
   it("refuses an empty secret", () => {
     expect(() => parseNamedConsentTokens("alice: ", OWNER_TOKEN)).toThrow(
-      new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has an empty secret'),
+      new Error('env-var: "MCP_AUTH_TOKENS" entry 1 has an empty secret'),
     )
   })
 
@@ -1068,14 +1068,22 @@ describe("parseNamedConsentTokens", () => {
   it("refuses whitespace inside a secret, which the consent page would strip", () => {
     expect(() => parseNamedConsentTokens(`alice:alice alice ${ALICE_SECRET}`, OWNER_TOKEN)).toThrow(
       new Error(
-        'env-var: "MCP_AUTH_TOKENS" entry "alice" has whitespace in its secret, which the consent page removes from a typed token',
+        'env-var: "MCP_AUTH_TOKENS" entry 1 has whitespace in its secret, which the consent page removes from a typed token',
       ),
     )
   })
 
   it("refuses a secret shorter than 32 characters", () => {
     expect(() => parseNamedConsentTokens(`alice:${"a".repeat(31)}`, OWNER_TOKEN)).toThrow(
-      new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has a secret shorter than 32 characters'),
+      new Error('env-var: "MCP_AUTH_TOKENS" entry 1 has a secret shorter than 32 characters'),
+    )
+  })
+
+  it("refuses an entry written secret first without quoting the secret", () => {
+    expect(() =>
+      parseNamedConsentTokens(`bob:${BOB_SECRET},${ALICE_SECRET}:alice`, OWNER_TOKEN),
+    ).toThrow(
+      new Error('env-var: "MCP_AUTH_TOKENS" entry 2 has a secret shorter than 32 characters'),
     )
   })
 
