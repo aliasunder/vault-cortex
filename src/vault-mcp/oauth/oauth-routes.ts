@@ -31,7 +31,7 @@ const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
  *  named token, none for MCP_AUTH_TOKEN. */
 const approvalLogFields = (approval: ConsentApproval): { approvedBy?: string } => {
   switch (approval.kind) {
-    case "owner":
+    case "authToken":
       return {}
     case "named":
       return { approvedBy: approval.namedConsentToken.name }
@@ -55,7 +55,7 @@ export const createOAuthRoutes = ({
    *  one MCP_AUTH_TOKENS entry. An empty submission matches neither. */
   const matchConsentToken = (submittedToken: string): ConsentApproval | undefined => {
     if (!submittedToken) return undefined
-    if (safeEqual(submittedToken, authToken)) return { kind: "owner" }
+    if (safeEqual(submittedToken, authToken)) return { kind: "authToken" }
 
     const namedConsentToken = namedConsentTokens.find(({ secret }) => {
       return safeEqual(submittedToken, secret)

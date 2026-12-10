@@ -87,6 +87,16 @@ type PendingAuthRequest = {
  *  client from the database. */
 type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { clientId: string }
 
+/** Which token approved a consent: MCP_AUTH_TOKEN, or one person's
+ *  MCP_AUTH_TOKENS entry. */
+export type ConsentApproval =
+  { kind: "authToken" } | { kind: "named"; namedConsentToken: NamedConsentToken }
+
+/** What a client row records about a consent approved with a named entry:
+ *  the entry's name, and a keyed fingerprint of its secret, so a secret
+ *  replaced under the same name no longer matches. */
+type NamedApproval = { name: string; secretFingerprint: string }
+
 type StoredAuthCode = {
   clientId: string
   params: GrantedAuthorizationParams
@@ -95,16 +105,6 @@ type StoredAuthCode = {
    *  client redeems this code. */
   approval: NamedApproval | null
 }
-
-/** Which token approved a consent: MCP_AUTH_TOKEN, or one person's
- *  MCP_AUTH_TOKENS entry. */
-export type ConsentApproval =
-  { kind: "owner" } | { kind: "named"; namedConsentToken: NamedConsentToken }
-
-/** What a client row records about a consent approved with a named entry:
- *  the entry's name, and a keyed fingerprint of its secret, so a secret
- *  replaced under the same name no longer matches. */
-type NamedApproval = { name: string; key: string }
 
 type OAuthProviderOptions = {
   authToken: string
@@ -361,7 +361,11 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
   /** Records which named entry approved the client's latest consent; null
    *  clears it, for an approval with MCP_AUTH_TOKEN or a revoked grant. */
   recordApproval(clientId: string, approval: NamedApproval | null): void {
-    this.recordApprovalStmt.run(approval?.name ?? null, approval?.key ?? null, clientId)
+    this.recordApprovalStmt.run(
+      approval?.name ?? null,
+      approval?.secretFingerprint ?? null,
+      clientId,
+    )
   }
 
   /** The name of the entry that approved the client's latest consent, or
@@ -371,8 +375,12 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
   }
 
   listNamedApprovals(): ReadonlyArray<{ clientId: string } & NamedApproval> {
-    return this.selectNamedApprovalsStmt.all().map((row) => {
-      return { clientId: row.client_id, name: row.approved_by, key: row.approved_key }
+    return this.selectNamedApprovalsStmt.all().map((approvedClientRow) => {
+      return {
+        clientId: approvedClientRow.client_id,
+        name: approvedClientRow.approved_by,
+        secretFingerprint: approvedClientRow.approved_key,
+      }
     })
   }
 
@@ -528,11 +536,11 @@ export const createOAuthProvider = ({
   /** What a client row stores for an approval with a named entry. The secret
    *  is kept as an HMAC under the auth token, so the database never holds it,
    *  and rotating MCP_AUTH_TOKEN changes every fingerprint. */
-  const toNamedApproval = ({ name, secret }: NamedConsentToken): NamedApproval => {
+  const namedConsentTokenToNamedApproval = ({ name, secret }: NamedConsentToken): NamedApproval => {
     const digest = createHmac("sha256", authToken)
       .update(NAMED_TOKEN_KEY_LABEL + secret)
       .digest("hex")
-    return { name, key: HMAC_KEY_PREFIX + digest }
+    return { name, secretFingerprint: HMAC_KEY_PREFIX + digest }
   }
 
   const insertRefreshTokenStmt = db.prepare<
@@ -646,25 +654,27 @@ export const createOAuthProvider = ({
    *  entry MCP_AUTH_TOKENS no longer lists: a removed name, or a name whose
    *  secret changed. Runs once per boot, before any route is mounted. */
   const revokeGrantsOfRemovedNamedTokens = (): void => {
-    const currentApprovals = namedConsentTokens.map(toNamedApproval)
+    const currentApprovals = namedConsentTokens.map(namedConsentTokenToNamedApproval)
     const isStillListed = (approval: NamedApproval): boolean => {
-      return currentApprovals.some(
-        ({ name, key }) => name === approval.name && key === approval.key,
-      )
+      return currentApprovals.some(({ name, secretFingerprint }) => {
+        return name === approval.name && secretFingerprint === approval.secretFingerprint
+      })
     }
     const removedApprovals = store
       .listNamedApprovals()
       .filter((approval) => !isStillListed(approval))
 
     if (removedApprovals.length === 0) return
+
     const revokedAt = DateTime.now().toUnixInteger()
 
     for (const { clientId } of removedApprovals) {
       revokeNamedGrant(clientId, revokedAt)
     }
 
+    const removedNames = new Set(removedApprovals.map(({ name }) => name))
     oauthLogger.info("oauth_named_grants_revoked", {
-      names: [...new Set(removedApprovals.map(({ name }) => name))],
+      names: [...removedNames],
       revokedClientCount: removedApprovals.length,
     })
   }
@@ -1141,12 +1151,12 @@ export const createOAuthProvider = ({
     return { ...heldRequest, client }
   }
 
-  const toStoredApproval = (approval: ConsentApproval): NamedApproval | null => {
+  const consentApprovalToNamedApproval = (approval: ConsentApproval): NamedApproval | null => {
     switch (approval.kind) {
-      case "owner":
+      case "authToken":
         return null
       case "named":
-        return toNamedApproval(approval.namedConsentToken)
+        return namedConsentTokenToNamedApproval(approval.namedConsentToken)
     }
   }
 
@@ -1176,7 +1186,7 @@ export const createOAuthProvider = ({
       clientId: pending.client.client_id,
       params: pending.params,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
-      approval: toStoredApproval(approval),
+      approval: consentApprovalToNamedApproval(approval),
     })
     reqLogger.info("oauth_consent_approved")
     return code

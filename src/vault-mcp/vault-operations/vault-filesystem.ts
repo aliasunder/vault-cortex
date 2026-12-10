@@ -859,13 +859,13 @@ const readNoteProperties = async (
  *  with any value, null included. Writing over an existing note takes no
  *  defaults. */
 const propertiesToWrite = (params: {
-  existing: string | null
+  isNewNote: boolean
   properties: Record<string, unknown> | undefined
   newNoteProperties: Record<string, unknown> | undefined
 }): Record<string, unknown> | undefined => {
-  const { existing, properties, newNoteProperties } = params
+  const { isNewNote, properties, newNoteProperties } = params
 
-  if (existing !== null || !newNoteProperties) return properties
+  if (!isNewNote || !newNoteProperties) return properties
 
   const callerProperties = properties ?? {}
   const defaultsLeftOut = Object.entries(newNoteProperties).filter(([key]) => {
@@ -913,7 +913,7 @@ const writeNote = async (
       }
     }
     const properties = propertiesToWrite({
-      existing,
+      isNewNote: existing === null,
       properties: params.properties,
       newNoteProperties: params.newNoteProperties,
     })

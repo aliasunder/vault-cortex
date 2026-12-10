@@ -156,7 +156,7 @@ export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
  *  their sign-ins, and the secret that approves their consent. */
 export type NamedConsentToken = Readonly<{ name: string; secret: string }>
 
-const NAMED_TOKENS_SETTING = 'env-var: "MCP_AUTH_TOKENS"'
+const NAMED_TOKENS_ERROR_PREFIX = 'env-var: "MCP_AUTH_TOKENS"'
 
 /** Matches a control character, which would break the log lines and note
  *  properties a name is written into. */
@@ -173,29 +173,33 @@ const parseNamedConsentTokenEntry = (entry: string, position: number): NamedCons
   const separatorIndex = entry.indexOf(":")
 
   if (separatorIndex === -1) {
-    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} must be in the form name:secret`)
+    throw new Error(
+      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} must be in the form name:secret`,
+    )
   }
 
   const name = entry.slice(0, separatorIndex).trim()
   const secret = entry.slice(separatorIndex + 1).trim()
 
   if (!name) {
-    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} has an empty name`)
+    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has an empty name`)
   }
   if (CONTROL_CHARACTER_RE.test(name)) {
-    throw new Error(`${NAMED_TOKENS_SETTING} entry ${position} has a control character in its name`)
+    throw new Error(
+      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has a control character in its name`,
+    )
   }
   if (!secret) {
-    throw new Error(`${NAMED_TOKENS_SETTING} entry "${name}" has an empty secret`)
+    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has an empty secret`)
   }
   if (WHITESPACE_RE.test(secret)) {
     throw new Error(
-      `${NAMED_TOKENS_SETTING} entry "${name}" has whitespace in its secret, which the consent page removes from a typed token`,
+      `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has whitespace in its secret, which the consent page removes from a typed token`,
     )
   }
   if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
     throw new Error(
-      `${NAMED_TOKENS_SETTING} entry "${name}" has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+      `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
   }
   return { name, secret }
@@ -213,9 +217,9 @@ export const parseNamedConsentTokens = (
   authToken: string,
 ): ReadonlyArray<NamedConsentToken> => {
   const entries = splitCommaSeparatedValues(raw)
-  const namedConsentTokens = entries.map((entry, index) =>
-    parseNamedConsentTokenEntry(entry, index + 1),
-  )
+  const namedConsentTokens = entries.map((entry, index) => {
+    return parseNamedConsentTokenEntry(entry, index + 1)
+  })
 
   for (const [index, namedConsentToken] of namedConsentTokens.entries()) {
     const { name, secret } = namedConsentToken
@@ -224,15 +228,15 @@ export const parseNamedConsentTokens = (
 
     if (secret === authToken) {
       throw new Error(
-        `${NAMED_TOKENS_SETTING} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
+        `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
       )
     }
     if (earlierTokens.some((earlier) => earlier.name === name)) {
-      throw new Error(`${NAMED_TOKENS_SETTING} lists the name "${name}" twice`)
+      throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} lists the name "${name}" twice`)
     }
     if (tokenWithSameSecret) {
       throw new Error(
-        `${NAMED_TOKENS_SETTING} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
+        `${NAMED_TOKENS_ERROR_PREFIX} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
       )
     }
   }
@@ -494,6 +498,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
   const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
+  const authorProperty = parseAuthorProperty(env.AUTHOR_PROPERTY)
 
   return Object.freeze({
     memoryEnabled,
@@ -519,6 +524,6 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     trashRetentionDays,
     obsidianSyncEnabled,
     syncStateDbPath,
-    authorProperty: parseAuthorProperty(env.AUTHOR_PROPERTY),
+    authorProperty,
   })
 }

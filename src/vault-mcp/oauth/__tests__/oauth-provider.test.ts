@@ -61,7 +61,7 @@ const TEST_AUDIENCE = "http://localhost:8000/mcp"
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
 
 // An approval with MCP_AUTH_TOKEN, which records no name on the client row.
-const OWNER_APPROVAL = { kind: "owner" } as const
+const OWNER_APPROVAL = { kind: "authToken" } as const
 
 // Mirrors the provider's storage-key derivation so tests can seed and
 // inspect rows without importing production as its own oracle.
