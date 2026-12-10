@@ -1067,6 +1067,14 @@ describe("member secrets", () => {
       args: { folder: "Projects" },
     })
     expect(listing.isError).toBeUndefined()
+    expect(JSON.parse(textContent(listing))).toEqual([
+      "Projects/alpha.md",
+      "Projects/beta.md",
+      "Projects/board.md",
+      "Projects/body-tags.md",
+      "Projects/recurring.md",
+      "Projects/status-registry.md",
+    ])
     await aliceSession.close()
     await before.cleanup()
 
