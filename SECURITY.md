@@ -225,7 +225,8 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 ### Data corruption prevention
 
-- Atomic writes: temp-then-rename — readers never see partial content
+- Atomic writes: temp-then-rename — readers never see partial content;
+  without hard links, a newly created file can be seen empty for an instant
 - Per-file mutex: three modes (serializing, fail-fast, multi-file)
   prevent concurrent writes from corrupting each other
 - Properties-block guard: a write leaves the text of every property it does
