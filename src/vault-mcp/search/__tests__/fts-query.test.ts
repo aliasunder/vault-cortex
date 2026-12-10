@@ -3,7 +3,7 @@ import {
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { describe, it, expect } from "vitest"
-import { sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "../fts-query.js"
+import { sanitizeFtsNearQuery, sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "../fts-query.js"
 
 /** A quadratic scan of a word this long runs for minutes; a linear one takes
  *  milliseconds. */
@@ -300,5 +300,27 @@ describe("sanitizeFtsQueryAnyTerm", () => {
   it.each(scenarios)("$name", ({ input, expected }) => {
     const result = sanitizeFtsQueryAnyTerm(input)
     expect(result).toBe(expected)
+  })
+})
+
+describe("sanitizeFtsNearQuery", () => {
+  it.each([
+    {
+      label: "groups bare terms, kept unquoted for stemming, in one NEAR group",
+      input: "declination motor stall",
+      expected: "NEAR(declination motor stall, 30)",
+    },
+    {
+      label: "keeps a punctuated compound as a phrase inside the group",
+      input: "OBS-4417 stall",
+      expected: 'NEAR("OBS 4417" stall, 30)',
+    },
+    {
+      label: "matches nothing for a query with no terms",
+      input: "AND OR NOT",
+      expected: '""',
+    },
+  ])("$label", ({ input, expected }) => {
+    expect(sanitizeFtsNearQuery(input, 30)).toBe(expected)
   })
 })

@@ -161,7 +161,10 @@ type FileContentMetadataRow = {
 
 /** The named parameters of SearchQueryContext's deepSearchStmt. */
 export type DeepFileContentSearchParams = {
+  /** The query a file's search row must fail, as sanitizeFtsQuery writes it. */
   query: string
+  /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
+  deepQuery: string
   folderPattern: string
   snippetTokens: number
   limit: number

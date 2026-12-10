@@ -1602,12 +1602,11 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
   // Stated only while file content is searched (FILE_TOOLS_ENABLED on)
   const NAME_MATCH_RULE =
     "A file found by its name only needs every query term in its name, without the extension."
-  const KEYWORD_LIMIT =
-    "Files contribute their first 4 MiB of text to keyword search, where every query term must fall in the same part of at most 100 KiB"
+  const KEYWORD_LIMIT = "Files contribute their first 4 MiB of text to keyword search"
   // Stated only while embeddings are on
   const SEMANTIC_LIMIT = ", and their first 100 KiB to semantic matching"
   const OTHER_FILE_LIMITS =
-    "; PDFs stop at 100 KiB or 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
+    "; past the first 100 KiB, every query term must fall within 30 words of the others. PDFs stop at 100 KiB or 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
   it.each([
     {

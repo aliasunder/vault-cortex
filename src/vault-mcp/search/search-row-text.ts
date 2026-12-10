@@ -142,7 +142,7 @@ export const fileTextToIndexedText = (params: {
  *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part no
  *    larger than a search row keeps a returned file's snippet as cheap as today's;
  *  - every query term must fall within one row, so the window is the same wherever a match lies. */
-export const DEEP_PART_MAX_BYTES = 102_400
+const DEEP_PART_MAX_BYTES = 102_400
 
 /** A part ends at a line break only when one falls in its last quarter, so a part is never
  *  shorter than three quarters of the maximum and a file cannot produce many tiny parts. */

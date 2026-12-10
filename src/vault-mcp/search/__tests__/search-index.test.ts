@@ -16071,11 +16071,16 @@ describe("deep parts: a file's text past its search row", () => {
     expect(await hybridSearchPaths(fileIndex, "multiword")).toEqual(["multi.csv"])
   })
 
-  it("matches a query that pairs a word of the file's name with a word deep in the file", async () => {
+  it("finds a deep match only when the query's words fall within 30 words of each other", async () => {
     const fileIndex = createFileIndex()
-    upsertTextFile(fileIndex, "ledgers/acme-ledger.csv", `${filler(150_000)}\nzq1040 entry\n`)
+    upsertTextFile(
+      fileIndex,
+      "near.csv",
+      `${filler(150_000)}\nalphaword ${"word ".repeat(30)}betaword\ngammaword ${"word ".repeat(31)}deltaword\n`,
+    )
 
-    expect(await hybridSearchPaths(fileIndex, "ledger zq1040")).toEqual(["ledgers/acme-ledger.csv"])
+    expect(await hybridSearchPaths(fileIndex, "alphaword betaword")).toEqual(["near.csv"])
+    expect(await hybridSearchPaths(fileIndex, "gammaword deltaword")).toEqual([])
   })
 
   it("finds a phrase whose words are adjacent only in a deep part", async () => {

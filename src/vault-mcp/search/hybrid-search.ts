@@ -5,7 +5,7 @@ import type { Logger } from "../../logger.js"
 import { describeError } from "../../utils/describe-error.js"
 import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { getFileKind } from "../obsidian-markdown/file-kinds.js"
-import { sanitizeFtsQuery } from "./fts-query.js"
+import { sanitizeFtsNearQuery, sanitizeFtsQuery } from "./fts-query.js"
 import { computeRrfScores } from "./rrf.js"
 import { blendScores } from "./reranker.js"
 import type { Reranker } from "./reranker.js"
@@ -44,6 +44,13 @@ const toRankedList = (items: readonly { path: string }[]): { identifier: string 
  *    rank 1 in a single note leg; the path tie-break orders that pair.
  *  The harness overrides this per run via the ranking option. */
 const DEFAULT_FILE_LEG_WEIGHT = 0.5
+
+/** How many words may separate a query's terms in a match past a file's search row. A deep
+ *  part holds up to 100 KiB, where a natural-language query's common words often all appear
+ *  far apart; a match within about a sentence or a CSV record is the evidence worth ranking,
+ *  and the reranker's 64-word snippet then shows it whole. The vault_search description quotes
+ *  it. */
+export const DEEP_MATCH_MAX_TOKEN_GAP = 30
 
 /** Rows each search leg keeps at most. The vault_search description quotes
  *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
@@ -249,7 +256,8 @@ type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
  *  fullTextSearch, and returns [] when file tools are off:
  *  - the files whose search row matches come first, in today's order;
  *  - files found only in their deep parts fill the rest of the limit, after them, so a file
- *    that matches in its first part keeps its rank. */
+ *    that matches in its first part keeps its rank. A deep part matches only when it holds
+ *    every query term within DEEP_MATCH_MAX_TOKEN_GAP words of the others. */
 const runFileContentFts = (
   context: SearchQueryContext,
   params: {
@@ -275,6 +283,7 @@ const runFileContentFts = (
 
   const deepOnlyMatches = context.fileContentFts.deepSearchStmt.all({
     query: sanitizedQuery,
+    deepQuery: sanitizeFtsNearQuery(params.query, DEEP_MATCH_MAX_TOKEN_GAP),
     folderPattern,
     snippetTokens: params.snippetTokens,
     limit: params.limit - searchRowMatches.length,
@@ -300,7 +309,7 @@ const tryRerank = async (params: {
   logger: Logger
 }): Promise<SearchResult[] | null> => {
   try {
-    const sanitizedQuery = sanitizeFtsQuery(params.query)
+    const deepQuery = sanitizeFtsNearQuery(params.query, DEEP_MATCH_MAX_TOKEN_GAP)
 
     /** The reranker's text for a file found only in its deep parts: its title and a 64-word
      *  snippet of its best part, whatever snippet length the caller asked for. When a write
@@ -313,7 +322,7 @@ const tryRerank = async (params: {
       if (!fileKeywordRow?.deep_part_rowid) return null
 
       const partSnippet = params.fileContentFts?.deepRerankSnippetStmt.get(
-        sanitizedQuery,
+        deepQuery,
         fileKeywordRow.deep_part_rowid,
       )
 

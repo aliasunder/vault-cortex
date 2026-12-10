@@ -499,10 +499,8 @@ const prepareFileContentStatements = (db: Database.Database) => {
     deleteDeepParts: db.prepare<[number, number]>(
       `DELETE FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?`,
     ),
-    // Each part carries the file's title, so a query pairing a word of the name with a word
-    // deep in the file matches the part that holds the deep word
-    insertDeepPart: db.prepare<[number, string, string, string]>(
-      `INSERT INTO file_content_deep_fts (rowid, path, title, content) VALUES (?, ?, ?, ?)`,
+    insertDeepPart: db.prepare<[number, string, string]>(
+      `INSERT INTO file_content_deep_fts (rowid, path, content) VALUES (?, ?, ?)`,
     ),
     // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
     // sees every in-folder match, not just those that rank inside the candidate
@@ -527,8 +525,9 @@ const prepareFileContentStatements = (db: Database.Database) => {
        ORDER BY rank, fc.path LIMIT ?`,
     ),
     // Strategy, in three steps:
-    // 1. matched_parts: every deep part that satisfies the query, from a file in the folder
-    //    whose search row does not, numbered within its file from best rank to worst;
+    // 1. matched_parts: every deep part that satisfies the deep query (its terms close
+    //    together), from a file in the folder whose search row fails the plain query,
+    //    numbered within its file from best rank to worst;
     // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
     // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
     //    snippet() runs on those parts only (it costs most on a large row).
@@ -541,7 +540,7 @@ const prepareFileContentStatements = (db: Database.Database) => {
                   ORDER BY rank, file_content_deep_fts.rowid
                 ) AS part_order
          FROM file_content_deep_fts
-         WHERE file_content_deep_fts MATCH @query
+         WHERE file_content_deep_fts MATCH @deepQuery
            AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
            AND file_content_deep_fts.path NOT IN (
              SELECT path FROM file_content_fts WHERE file_content_fts MATCH @query
@@ -553,17 +552,17 @@ const prepareFileContentStatements = (db: Database.Database) => {
          ORDER BY part_rank, path LIMIT @limit
        )
        SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
-              snippet(file_content_deep_fts, 2, '', '', '...', @snippetTokens) AS snippet,
+              snippet(file_content_deep_fts, 1, '', '', '...', @snippetTokens) AS snippet,
               best_parts.part_rowid AS deep_part_rowid
        FROM best_parts
        JOIN file_content_deep_fts ON file_content_deep_fts.rowid = best_parts.part_rowid
        JOIN file_content fc ON fc.path = best_parts.path
-       WHERE file_content_deep_fts MATCH @query
+       WHERE file_content_deep_fts MATCH @deepQuery
        ORDER BY best_parts.part_rank, best_parts.path`,
     ),
     // 64 words is the longest snippet FTS5 builds
     selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
-      `SELECT snippet(file_content_deep_fts, 2, '', '', '...', 64) AS snippet
+      `SELECT snippet(file_content_deep_fts, 1, '', '', '...', 64) AS snippet
        FROM file_content_deep_fts
        WHERE file_content_deep_fts MATCH ? AND file_content_deep_fts.rowid = ?`,
     ),
@@ -1054,9 +1053,11 @@ export const createSearchIndex = (
       );
 
       -- A file's text past its search row, in parts (splitDeepTextParts). A separate table, so
-      -- its rows never change the row counts and lengths file_content_fts ranks by.
+      -- its rows never change the row counts and lengths file_content_fts ranks by. It holds no
+      -- title: a deep match's terms must be near each other in one column, and a match in the
+      -- title alone is a search-row match.
       CREATE VIRTUAL TABLE IF NOT EXISTS file_content_deep_fts USING fts5(
-        path UNINDEXED, title, content, tokenize='porter unicode61'
+        path UNINDEXED, content, tokenize='porter unicode61'
       );
     `)
   }
@@ -1792,7 +1793,6 @@ export const createSearchIndex = (
   const replaceDeepParts = (params: {
     fileRowid: number
     filePath: string
-    title: string
     indexedText: string
   }): number => {
     if (!fileContentStatements) return 0
@@ -1802,12 +1802,7 @@ export const createSearchIndex = (
 
     const deepParts = splitDeepTextParts(params.indexedText)
     for (const [partOffset, deepPart] of deepParts.entries()) {
-      fileContentStatements.insertDeepPart.run(
-        first + partOffset,
-        params.filePath,
-        params.title,
-        deepPart,
-      )
+      fileContentStatements.insertDeepPart.run(first + partOffset, params.filePath, deepPart)
     }
     return deepParts.length
   }
@@ -1876,7 +1871,6 @@ export const createSearchIndex = (
         const deepPartCount = replaceDeepParts({
           fileRowid: upsertedRow.rowid,
           filePath: params.filePath,
-          title,
           indexedText: contentToIndex,
         })
 
