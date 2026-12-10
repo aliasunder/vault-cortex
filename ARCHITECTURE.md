@@ -469,21 +469,22 @@ A file tool is a separate tool from its note counterpart (`vault_delete_file` be
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
-While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row. Each kind is indexed as follows:
+While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every other visible non-markdown file a name-only row. A file's first 100 KiB of indexed text is its search row, which keyword search ranks and embeddings come from; its text from 100 KiB to 4 MiB goes to the deep-part table (below). Each kind is indexed as follows:
 
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above)                                                                                                                          | Yes      |
 | PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
-| Text formats (item 3)        | The file's first 100 KiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                         | Yes      |
+| Text formats (item 3)        | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
 | HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Reading stops at the 100 KiB cap, extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row; at startup, the deep-part pass ([Indexing](#indexing) item 6) fills each large text file's parts after the rebuild. The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
-  - The search index's `getSearchRowReader` decides each kind's row, and `readSearchRowText` reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
+  - The search index's `getSearchRowReader` decides each kind's row, and `readFileSearchText` (`search/search-row-text.ts`) reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
@@ -594,7 +595,8 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active)
+2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active):
+   - When no file's search row matches, the leg returns the files whose [deep parts](#files) do
 3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
@@ -663,6 +665,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
+6. **Deep-part pass (background)** — read each text file larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads a text file only to its search row, never all 4 MiB of it
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
 
@@ -704,7 +707,8 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
-- `file_content` + `file_content_fts`: each indexed file's text and its FTS5 index, name-only rows included
+- `file_content` + `file_content_fts`: each indexed file's search row (its first 100 KiB of text) and its FTS5 index, name-only rows included
+- `file_content_deep_fts`: each file's text from 100 KiB to 4 MiB, in parts
 - `note_chunks`: chunk text, position index and content hash per note
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
@@ -724,6 +728,7 @@ flowchart TD
     FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
     P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
     FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
+    FC --> DPP[Deep-Part Pass\nread text files to 4 MiB\none at a time → deep parts]
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
     PX --> PP[Publish Every PDF's Text\nthen embed the published PDFs]
@@ -747,7 +752,7 @@ flowchart TD
     UFN --> |PDF| PG
     PP --> FFTS
     PP --> EFC
-    UFC --> FFTS[Update file_content_fts]
+    UFC --> FFTS[Update file_content_fts\nand its deep parts]
     UFC --> EFC[embedAndStoreFileChunks]
     EFC --> FCH{Content\nhash match?}
     FCH --> |unchanged| FSK[Skip]
@@ -778,6 +783,7 @@ flowchart TD
 | Module                                          | Responsibility                                                                                                                                                                                                                                                         |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
+| `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
 | `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
 | `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |

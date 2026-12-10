@@ -132,6 +132,12 @@ export type SearchQueryContext = {
    *  content FTS leg. */
   readonly fileContentFts: {
     readonly searchStmt: Database.Statement<[number, string, string, number], FileContentFtsRow>
+    /** Files one of whose deep parts satisfies the deep query, each by its best part. It
+     *  excludes no file whose search row matches, so hybridSearch runs it only when the search
+     *  row statement returns no file. */
+    readonly deepSearchStmt: Database.Statement<[DeepFileContentSearchParams], DeepFileContentRow>
+    /** A fixed-length snippet of one deep part, for the reranker. */
+    readonly deepRerankSnippetStmt: Database.Statement<[string, number], { snippet: string }>
   } | null
   /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
    *  the file content vector leg. */
@@ -158,6 +164,19 @@ type FileContentMetadataRow = {
   mtime: number
   bytes: number
 }
+
+/** The named parameters of SearchQueryContext's deepSearchStmt. */
+export type DeepFileContentSearchParams = {
+  /** The query a deep part must satisfy, as sanitizeFtsNearQuery writes it. */
+  deepQuery: string
+  folderPattern: string
+  snippetTokens: number
+  limit: number
+}
+
+/** A file found only in its deep parts: its search row's metadata, a snippet of its best part,
+ *  and that part's rowid, which the reranker reads a longer snippet from. */
+export type DeepFileContentRow = FileContentFtsRow & { deep_part_rowid: number }
 
 // ── Date filter validation ─────────────────────────────────────
 
@@ -256,6 +275,8 @@ export const buildNoteFilterSql = (filters: Readonly<SearchFilters> | undefined)
       // better-sqlite3 cannot bind a JS boolean, and SQLite's JSON functions
       // read true/false as integers 1/0, so the bound value uses the same.
       const boundValue = typeof value === "boolean" ? Number(value) : value
+      // One value per placeholder above: the key, the value a list member must equal, and the
+      // value a scalar must equal
       parameters.push(key, boundValue, boundValue)
     }
   }

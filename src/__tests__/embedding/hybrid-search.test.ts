@@ -28,6 +28,7 @@ import {
   startServer,
   textContent,
 } from "../integration/test-harness.js"
+import { MAX_SEARCH_ROW_TEXT_BYTES } from "../../vault-mcp/search/search-row-text.js"
 
 const FIXTURE_VAULT = resolve(import.meta.dirname, "fixtures/vault")
 const JUDGMENT_FILE = resolve(import.meta.dirname, "fixtures/judgment.json")
@@ -56,6 +57,14 @@ const WARM_UP_QUERY = "embedding tier warm-up probe"
 // ranks first by keywords and second by vectors, the other the reverse, so
 // their fusion scores tie exactly and the path order puts the jam log first.
 // The reranker breaks the tie for the procedure.
+// The CSV's first 100 KiB, its search row and the text its vectors come from, holds none of
+// these words but "the"; five unrelated tickets past it hold the others, more than 30 words apart. So keyword
+// search must not match the file, and the file-weight precision query must keep it out of its
+// top results.
+const DEEP_DECOY_FILE = "Observatory/mount-tickets.csv"
+const DEEP_DECOY_FOLDER = "Observatory"
+const DEEP_DECOY_QUERY = "battery charging rota for the night shift"
+
 const RERANK_QUERY = "reset the badge printer after a paper jam"
 const JAM_LOG_NOTE = "Guides/Badge printer jam log.md"
 const RESET_PROCEDURE_NOTE = "Guides/Resetting the badge printer.md"
@@ -232,7 +241,12 @@ const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
 
 const searchResponseSchema = z.object({
   results: z.array(
-    z.object({ path: z.string(), kind: z.enum(["note", "file"]), score: z.number() }),
+    z.object({
+      path: z.string(),
+      kind: z.enum(["note", "file"]),
+      score: z.number(),
+      snippet: z.string(),
+    }),
   ),
   search_mode: z.enum(["hybrid", "fts"]),
   reranked: z.boolean(),
@@ -329,6 +343,14 @@ const judgmentSearchArgs = (judgmentQuery: JudgmentQuery, limit: number): Search
   ...(judgmentQuery.filters ? { filters: judgmentQuery.filters } : {}),
 })
 
+// The deep-file-ticket judgment query tests the deep search only while its ticket sits past the
+// CSV's search row, so the bound follows the search row's size rather than a copy of it
+it("keeps the deep-file-ticket's ticket past the large CSV's search row", () => {
+  const csvBytes = readFileSync(join(FIXTURE_VAULT, DEEP_DECOY_FILE))
+
+  expect(csvBytes.indexOf("OBS-4417")).toBeGreaterThan(MAX_SEARCH_ROW_TEXT_BYTES)
+})
+
 describe("hybrid search with the embedding model and the reranker", () => {
   // let: beforeAll assigns both, and a server boot is too slow to repeat per test.
   let server: ServerHandle | undefined
@@ -411,6 +433,20 @@ describe("hybrid search with the embedding model and the reranker", () => {
       expect(response.results.map((result) => result.path)).toEqual([expectedPath])
     },
   )
+
+  it("leaves the precision decoy's scattered words in the large CSV unmatched by keyword", async () => {
+    const { response, problems } = await searchVault({
+      ...connected(),
+      args: { query: DEEP_DECOY_QUERY, limit: 5, filters: { folder: DEEP_DECOY_FOLDER } },
+    })
+    assertHealthyEvalResult({ queryId: "deep-decoy", searchResult: response, problems })
+
+    // The folder's file vectors still reach the CSV, with a snippet from its first 100 KiB,
+    // which holds none of the query's words but "the"; a deep part's snippet shows at least one
+    // of the others
+    expect(response.results.map((result) => result.path)).toEqual([DEEP_DECOY_FILE])
+    expect(response.results[0]?.snippet).not.toMatch(/\b(?:battery|charging|rota|night|shift)\b/iu)
+  })
 
   it("puts the reranker's pick first when two notes tie on fusion score", async () => {
     const { response, problems } = await searchVault({

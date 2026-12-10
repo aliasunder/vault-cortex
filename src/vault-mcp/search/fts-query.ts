@@ -118,6 +118,14 @@ export const sanitizeFtsQuery = (raw: string): string => {
   return parts.length === 0 ? MATCH_NOTHING_QUERY : parts.join(" ")
 }
 
+/** Sanitizes like sanitizeFtsQuery and also requires the parts to fall within maxTokenGap
+ *  tokens of each other, as one FTS5 NEAR group. A NEAR group matches within one column only.
+ *  https://www.sqlite.org/fts5.html#fts5_near_queries */
+export const sanitizeFtsNearQuery = (raw: string, maxTokenGap: number): string => {
+  const parts = sanitizedFtsParts(raw)
+  return parts.length === 0 ? MATCH_NOTHING_QUERY : `NEAR(${parts.join(" ")}, ${maxTokenGap})`
+}
+
 /** English function words that would let an OR query match most of the
  *  corpus ("on", "in", "the"). Applied only by sanitizeFtsQueryAnyTerm; the
  *  all-terms sanitizer keeps every token. */
