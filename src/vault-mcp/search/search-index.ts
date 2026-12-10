@@ -58,6 +58,7 @@ import {
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
+import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
 
 // ── File content indexing constants ─────────────────────────────
@@ -3760,7 +3761,7 @@ export const createSearchIndex = (
     deleteTrashEntry,
     fullTextSearch: bindQueryContext(queries.fullTextSearch),
     hybridSearch: bindQueryContext(hybridSearch),
-    memoryRecall: bindQueryContext(queries.memoryRecall),
+    memoryRecall: bindQueryContext(memoryRecall),
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
     listTasks: bindQueryContext(queries.listTasks),
