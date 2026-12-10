@@ -1213,7 +1213,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     { label: "a non-JSON Content-Type", contentType: "text/plain" },
     {
       label: "a Content-Type express.json does not read as JSON",
-      contentType: "application/json ",
+      contentType: "application/json\u00a0",
     },
   ])(
     "refuses a request on a session whose body was not parsed as JSON ($label)",
