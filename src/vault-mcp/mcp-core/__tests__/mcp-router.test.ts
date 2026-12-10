@@ -1333,7 +1333,7 @@ describe("createMcpRouter — failed sign-in limiter", () => {
       status: refused.status,
       body: await refused.json(),
       cacheControl: refused.headers.get("cache-control"),
-      rateLimitHeaders: [...refused.headers.keys()].filter((key) => key.startsWith("ratelimit")),
+      rateLimitHeaders: [...refused.headers.keys()].filter((key) => key.includes("ratelimit")),
     }).toEqual({
       status: 429,
       body: { error: "too many failed authentication attempts" },
