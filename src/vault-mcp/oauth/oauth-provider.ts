@@ -783,8 +783,9 @@ export const createOAuthProvider = ({
     }): void => {
       const { approval, ...refreshToken } = params
       const earlierGrant = store.findSignedInApproval(params.clientId)
-      const approverChanged =
-        earlierGrant !== undefined && !isSameApproval(earlierGrant.approval, approval)
+      const approverChanged = Boolean(
+        earlierGrant && !isSameApproval(earlierGrant.approval, approval),
+      )
 
       if (approverChanged) {
         purgeExpiredRevocations()
