@@ -182,7 +182,7 @@ These effects are by design:
 - `atomicWriteFileExclusive()`, which saves a new note, a new file and a
   moved note, creates the destination with `link()` on POSIX, so there is no
   check-then-write window. Where hard links are missing (under
-  `WINDOWS_MODE`, or when `link()` fails, as on a FAT disk), it reserves the
+  `WINDOWS_MODE`, or on a disk such as FAT that refuses `link()`), it reserves the
   path with an `O_EXCL` create and renames the staged file over it, so a file
   that lands between the reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing

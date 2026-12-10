@@ -524,13 +524,14 @@ export const atomicWriteFile = async (
 /**
  * Like {@link atomicWriteFile}, but **exclusive** (no-clobber): fails with
  * `EEXIST` if the target already exists instead of overwriting it, as POSIX
- * `O_EXCL` and Node's `'wx'` flag do. That closes the check-then-write race for
- * a destination that must be new, such as a moved note's new path.
- *
- * `hardLinksSupported` is `false` on a Windows-drive Docker bind mount, where
- * `link` isn't available. A disk that refuses the link anyway gets the same
- * reservation route, which a writer outside the server can beat in the instant
- * between the reservation and the rename.
+ * `O_EXCL` and Node's `'wx'` flag do, for a destination that must be new, such
+ * as a moved note's new path. publishStagedFileExclusive, below, does the work:
+ * - Where hard links work, the file is linked into place, so the check and the
+ *   write are one step and nothing can arrive in between.
+ * - Where they do not (`hardLinksSupported` is `false` on a Windows-drive Docker
+ *   bind mount, or the disk refuses the link), renameToReservedName reserves
+ *   the name first, and a writer outside the server that replaces the
+ *   reservation before the rename is overwritten.
  */
 export const atomicWriteFileExclusive = async (
   params: { filePath: string; content: string; hardLinksSupported: boolean; mode?: number },
@@ -591,8 +592,9 @@ const setStagedMode = async (
   }
 }
 
-/** Throws `EEXIST` when something is at `toPath`, where a plain rename replaces
- *  it. */
+/** Reserves `toPath` with an empty `'wx'` file, then renames `fromPath` over
+ *  it. Unlike a plain rename, which replaces what is there, it throws `EEXIST`
+ *  when something is at `toPath` before the reservation. */
 export const renameToReservedName = async (
   params: { fromPath: string; toPath: string },
   logger: Logger,
@@ -614,12 +616,13 @@ export const renameToReservedName = async (
 
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
  *  `filePath` without replacing a file already there.
- *  - It publishes by `link` where hard links work, and by a `'wx'`
- *    reservation plus `rename` where they do not: under WINDOWS_MODE, or
- *    when the link fails for any reason but a taken name.
+ *  - It publishes by `link` where hard links work, and by renameToReservedName
+ *    where they do not: when `hardLinksSupported` is false, or when the link
+ *    fails for any reason but a taken name.
  *  - With `mode`, the staged file is set to exactly that mode before the
  *    publish, because a create loses the bits the umask strips. No mode is
- *    ever set on the published name.
+ *    ever set on the published name, because another writer can replace that
+ *    name at any moment, and a chmod there would change that writer's file.
  *  - `stage` creates the temp name with the `createOption` it is given, so the
  *    temp file is never more open than `mode`, even before that chmod.
  *  - The temp name is always removed afterwards. */
@@ -870,9 +873,9 @@ const readNoteProperties = async (
   return parseNote(content).data
 }
 
-/** A new note is saved exclusively: a note that appears after the read
- *  (Obsidian Sync delivering the same path) is refused as existing, even with
- *  overwrite, instead of being replaced. */
+/** Refuses an existing note unless overwrite is set. A new note is saved
+ *  without replacing a file at its path, so a note Obsidian Sync delivers after
+ *  the existence check below is refused as existing, even with overwrite. */
 const writeNote = async (
   params: {
     vaultPath: string
@@ -898,7 +901,8 @@ const writeNote = async (
     if (existing !== null && !params.overwrite) throw new Error(noteExistsMessage)
     // readFileOrNull reads a folder, a symlink to one and a broken symlink as
     // no note. lstat sees the entry itself, so anything there but a file stops
-    // the write; the exclusive save below would call it an existing note.
+    // the write here. Without this check, the save below would fail with
+    // EEXIST and report "note already exists".
     if (existing === null) {
       const occupant = await lstatOrNull(fullPath)
 
