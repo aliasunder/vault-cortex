@@ -16,7 +16,7 @@ import {
   registerTools,
 } from "../src/vault-mcp/mcp-core/tool-definitions.js"
 import { registerPrompts } from "../src/vault-mcp/mcp-core/prompt-definitions.js"
-import { buildServerMetadata } from "../src/vault-mcp/mcp-core/mcp-router.js"
+import { buildServerMetadata } from "../src/vault-mcp/mcp-core/server-metadata.js"
 import type { Logger } from "../src/logger.js"
 
 type SurfaceAxis = {
