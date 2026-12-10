@@ -458,8 +458,10 @@ error:
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
   404 and starts a new session. A session answers only the client that
-  started it, so another signed-in client that learns its ID gets the same
-  404 and cannot act under the session's member name
+  started it, and only while that client's approval is unchanged, so another
+  signed-in client that learns its ID, or the same client after a different
+  member approved it, gets the same 404 and cannot act under the session's
+  member name
 
 ### OAuth client registrations
 

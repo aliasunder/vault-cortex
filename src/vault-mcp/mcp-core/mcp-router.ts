@@ -89,6 +89,10 @@ type McpSession = {
   /** The OAuth client whose token initialized the session ("static" for the
    *  raw bearer). Only that client's requests reach the session. */
   clientId: string | undefined
+  /** The member name the session's tools act under, resolved at initialize.
+   *  A request reaches the session only while the client's row still names
+   *  the same member. */
+  approvedBy: string | undefined
 }
 
 type SessionEntry = { sessionId: string; session: McpSession }
@@ -97,7 +101,13 @@ type SessionEntry = { sessionId: string; session: McpSession }
  *  logged with. Both misses answer the client the same way. */
 type SessionLookup =
   | ({ status: "found" } & SessionEntry)
-  | { status: "missing"; outcome: "session not found" | "session started by another client" }
+  | {
+      status: "missing"
+      outcome:
+        | "session not found"
+        | "session started by another client"
+        | "approval changed since the session started"
+    }
 
 type SessionRemoval = SessionEntry & { reason: SessionRemovalReason }
 
@@ -164,8 +174,9 @@ export const createMcpRouter = ({
     sessionId: string
     transport: StreamableHTTPServerTransport
     clientId: string | undefined
+    approvedBy: string | undefined
   }): void => {
-    const { sessionId, transport, clientId } = params
+    const { sessionId, transport, clientId, approvedBy } = params
     const now = DateTime.now()
 
     // Every entry is checked, never stopping at the first active one: a wall
@@ -192,20 +203,35 @@ export const createMcpRouter = ({
     // Stamped here rather than when its initialize started: initializes can
     // overlap, so an earlier time could be older than an entry already in the
     // map, and the map's order would no longer match the start times.
-    sessions.set(sessionId, { transport, lastRequestStartedAt: now, clientId })
+    sessions.set(sessionId, { transport, lastRequestStartedAt: now, clientId, approvedBy })
     logRemovedSessions([...idleRemovals, ...capacityRemovals])
   }
 
+  /** The member name the request's client row records now. bearerAuth has
+   *  already set req.auth, whose clientId is "static" for the raw bearer,
+   *  which no client row matches. */
+  const approvedByForRequest = (req: Request): string | undefined => {
+    const clientId = req.auth?.clientId
+    return clientId ? resolveApprovedBy(clientId) : undefined
+  }
+
   /** The session a request names, idle or not, when the client that
-   *  initialized it sent the request; another client's token gets the 404 an
-   *  unknown session gets. The session's tools act under its initializer's
-   *  member name, which another client must not borrow. */
+   *  initialized it sent the request and the client's row still names the
+   *  member the session started under. Otherwise the request gets the 404 an
+   *  unknown session gets, because the session's tools act under that
+   *  member's name:
+   *  - another client must not borrow it;
+   *  - after a different member approves the client, the tokens of the new
+   *    approval must not drive a session that still writes the old name. */
   const lookUpSessionForClient = (sessionId: string | undefined, req: Request): SessionLookup => {
     const session = sessionId ? sessions.get(sessionId) : undefined
 
     if (!sessionId || !session) return { status: "missing", outcome: "session not found" }
     if (session.clientId !== req.auth?.clientId) {
       return { status: "missing", outcome: "session started by another client" }
+    }
+    if (session.approvedBy !== approvedByForRequest(req)) {
+      return { status: "missing", outcome: "approval changed since the session started" }
     }
     return { status: "found", sessionId, session }
   }
@@ -283,18 +309,17 @@ export const createMcpRouter = ({
     res: Response
     clientIp: string
   }): Promise<void> => {
-    // Resolved once: the session keeps the identity of the client that
-    // initialized it. bearerAuth has already set req.auth, whose clientId is
-    // "static" for the raw bearer, which no client row matches.
+    // The session keeps the identity of the client that initialized it, and
+    // the name that client's row records now.
     const clientId = req.auth?.clientId
-    const approvedBy = clientId ? resolveApprovedBy(clientId) : undefined
+    const approvedBy = approvedByForRequest(req)
 
     // The SDK calls onsessioninitialized only inside handleRequest, once it has
     // assigned the session ID, and never for a rejected initialize.
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => {
-        admitSession({ sessionId: newSessionId, transport, clientId })
+        admitSession({ sessionId: newSessionId, transport, clientId, approvedBy })
       },
     })
     const { instructions, description } = buildServerMetadata(

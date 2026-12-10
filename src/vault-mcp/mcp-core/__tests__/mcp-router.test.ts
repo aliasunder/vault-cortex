@@ -837,7 +837,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         ])
       })
 
-      it("resolves the name once per session, not on follow-up requests", async () => {
+      it("serves a follow-up request while the client's row names the same member", async () => {
         const resolveApprovedBy = vi.fn(resolveAliceOnly)
         const harness = await setupHarness({
           config: TRUSTED_PROXY_CONFIG,
@@ -855,7 +855,38 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         await response.arrayBuffer()
 
         expect(response.status).toBe(202)
-        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
+        expect(resolveApprovedBy).toHaveBeenCalledTimes(2)
+        expect(resolveApprovedBy).toHaveBeenNthCalledWith(2, "alice-client")
+      })
+
+      it("gets the 404 an unknown session gets once another member approved the client", async () => {
+        // The client's row names alice when the session starts, then bob.
+        const resolveApprovedBy = vi.fn<(clientId: string) => string | undefined>()
+        resolveApprovedBy.mockReturnValueOnce("alice").mockReturnValue("bob")
+        const harness = await setupHarness({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+        const { sessionId } = await createSession(harness)
+        vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+        const response = await fetch(harness.url(), {
+          method: "POST",
+          headers: { ...baseHeaders, "mcp-session-id": sessionId },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+        })
+
+        expect({ status: response.status, body: await response.text() }).toEqual({
+          status: 404,
+          body: '{"error":"session not found"}',
+        })
+        expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+          sessionId,
+          clientIp: FORWARDED_IP,
+          status: 404,
+          outcome: "approval changed since the session started",
+        })
       })
 
       describe("a request on the session from another client", () => {

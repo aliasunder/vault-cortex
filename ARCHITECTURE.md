@@ -162,7 +162,7 @@ Each MCP `initialize` gets its own server instance and session in `mcp-core/mcp-
 - **it sits idle for 24 hours:** no request has started in that time.
 - **the server holds 300 sessions and admits another:** the session whose last request started earliest closes. A request still running on it gets no response, though a write it started still completes.
 
-A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the client whose token initialized it, with every raw-bearer request counting as one client; a request that names it with another client's token gets the same 404. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
+A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the client whose token initialized it, with every raw-bearer request counting as one client; a request that names it with another client's token gets the same 404, and so does a request after a different secret approved the client. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
 
 ### Note-content parsers
 
@@ -1095,7 +1095,8 @@ a member secret.
   revokes one. Removing, renaming or re-keying an entry therefore ends that
   person's sign-ins at the next start.
 - **Using the name:** the JWT carries no name. Each MCP session looks up its
-  client's name once; the session logger carries it as `approvedBy`, and
+  client's name when it starts and answers only while the row still records
+  it; the session logger carries it as `approvedBy`, and
   `vault_write_note` defaults `AUTHOR_PROPERTY` to it on a note it creates.
 
 ### Optional hardening + customization
