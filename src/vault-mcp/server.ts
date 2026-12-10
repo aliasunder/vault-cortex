@@ -27,7 +27,7 @@ import {
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
-import { createClientIpResolver } from "../auth.js"
+import { createClientIpResolver } from "../client-ip.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"

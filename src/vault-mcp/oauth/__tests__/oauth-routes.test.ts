@@ -12,7 +12,7 @@ import {
 } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
-import { createClientIpResolver } from "../../../auth.js"
+import { createClientIpResolver } from "../../../client-ip.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 import { renderAccessDeniedPage } from "../consent-page.js"

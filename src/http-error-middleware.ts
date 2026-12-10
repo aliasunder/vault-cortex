@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import { logger } from "./logger.js"
-import { headerAsString, type ClientIpResolver } from "./auth.js"
+import type { ClientIpResolver } from "./client-ip.js"
+import { headerAsString } from "./utils/header-as-string.js"
 import { describeError } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 

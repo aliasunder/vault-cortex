@@ -6,12 +6,8 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js"
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js"
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/shared/auth.js"
-import {
-  removeTypedTokenWhitespace,
-  safeEqual,
-  tokenBindingForServer,
-  type ClientIpResolver,
-} from "../../auth.js"
+import { removeTypedTokenWhitespace, safeEqual, tokenBindingForServer } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
 import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import { VAULT_SCOPE, type ConsentApproval, type OAuthProvider } from "./oauth-provider.js"

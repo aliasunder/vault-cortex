@@ -21,7 +21,9 @@ import type { ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./tool-availability.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString, mcpResourceUrl, type ClientIpResolver } from "../../auth.js"
+import { mcpResourceUrl } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
+import { headerAsString } from "../../utils/header-as-string.js"
 
 type McpRouterOptions = {
   vaultPath: string

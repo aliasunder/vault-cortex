@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import type { Request, Response, NextFunction } from "express"
-import { createClientIpResolver } from "../auth.js"
+import { createClientIpResolver } from "../client-ip.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { logger } from "../logger.js"
 
