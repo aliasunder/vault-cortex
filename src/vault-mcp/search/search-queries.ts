@@ -130,6 +130,11 @@ export type SearchQueryContext = {
    *  content FTS leg. */
   readonly fileContentFts: {
     readonly searchStmt: Database.Statement<[number, string, string, number], FileContentFtsRow>
+    /** Files whose search row fails the query but one of whose deep parts satisfies it, each
+     *  by its best part. */
+    readonly deepSearchStmt: Database.Statement<[DeepFileContentSearchParams], DeepFileContentRow>
+    /** A fixed-length snippet of one deep part, for the reranker. */
+    readonly deepRerankSnippetStmt: Database.Statement<[string, number], { snippet: string }>
   } | null
   /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
    *  the file content vector leg. */
@@ -153,6 +158,18 @@ type FileContentMetadataRow = {
   mtime: number
   bytes: number
 }
+
+/** The named parameters of SearchQueryContext's deepSearchStmt. */
+export type DeepFileContentSearchParams = {
+  query: string
+  folderPattern: string
+  snippetTokens: number
+  limit: number
+}
+
+/** A file found only in its deep parts: its search row's metadata, a snippet of its best part,
+ *  and that part's rowid, which the reranker reads a longer snippet from. */
+export type DeepFileContentRow = FileContentFtsRow & { deep_part_rowid: number }
 
 // ── Date filter validation ─────────────────────────────────────
 

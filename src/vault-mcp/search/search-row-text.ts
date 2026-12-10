@@ -1,5 +1,6 @@
-/** The text a file's search row holds: which reader fills the row, and how much of the file it
- *  keeps. The startup rebuild and the file watcher both read through it. */
+/** The text a non-markdown file contributes to search: which reader fills its search row, how
+ *  much of the file the row keeps, and the parts of the rest that the deep table stores. The
+ *  startup rebuild and the file watcher both read through it. */
 
 import { readFile } from "node:fs/promises"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
@@ -13,9 +14,14 @@ import { readFileTextPrefix } from "../../utils/fs.js"
  *  at once. */
 export const INDEXING_FILE_READ_CONCURRENCY = 16
 
-/** Cap on rendered content indexed into file_content_fts — prevents
- *  pathological FTS rows from large CSVs or verbose JSONs. */
+/** The text a file's search row holds (file_content_fts, and the text its embeddings come from).
+ *  The rest of the file's text, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, goes to the deep
+ *  table in parts. */
 export const MAX_INDEXED_CONTENT_BYTES = 102_400
+
+/** How much of a file's text keyword search reaches. It covers the large CSV and HTML exports
+ *  seen in real vaults whole, and bounds the text the startup rebuild holds and inserts per file. */
+export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
 
 /** An HTML page or script larger than this is indexed by its name only, like a
  *  scanned PDF. The limit bounds two costs:
@@ -86,12 +92,13 @@ export const readSearchRowText = async (params: {
     // like a text file.
     case "canvas":
       return { status: "text", text: await readFile(absolutePath, "utf8") }
-    // Search keeps a text file's first MAX_INDEXED_CONTENT_BYTES only, so no more is read. The
-    // read decodes leniently, so a stray invalid byte or NUL padding keeps the file in search.
+    // Search keeps a text file's first MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES only, so no more is
+    // read. The read decodes leniently, so a stray invalid byte or NUL padding keeps the file in
+    // search.
     case "text": {
       const textPrefix = await readFileTextPrefix({
         path: absolutePath,
-        maxBytes: MAX_INDEXED_CONTENT_BYTES,
+        maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
       })
 
       return { status: "text", text: textPrefix }
@@ -101,8 +108,8 @@ export const readSearchRowText = async (params: {
   }
 }
 
-/** The text file_content_fts holds for a file, built from the text its reader
- *  supplies:
+/** The text a file contributes to search, before its search row and deep parts are cut from
+ *  it, built from the text its reader supplies:
  *  - a canvas's JSON becomes its outline;
  *  - an HTML page's source becomes its visible text;
  *  - every other kind, a PDF's extracted text included, is indexed as supplied. */
@@ -120,7 +127,7 @@ export const fileTextToIndexedText = (params: {
       if (isHtmlOrScriptTooLargeToRead(params)) return ""
       return extractHtmlVisibleText({
         html: params.fileText,
-        maxBytes: MAX_INDEXED_CONTENT_BYTES,
+        maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
       })
     case "image":
     case "pdf":
@@ -129,4 +136,65 @@ export const fileTextToIndexedText = (params: {
     case "other":
       return params.fileText
   }
+}
+
+/** The largest part of the deep table. It equals the search row's size for two reasons:
+ *  - FTS5's snippet() cost grows with the square of a term's occurrences in a row, so a part no
+ *    larger than a search row keeps a returned file's snippet as cheap as today's;
+ *  - every query term must fall within one row, so the window is the same wherever a match lies. */
+export const DEEP_PART_MAX_BYTES = 102_400
+
+/** A part ends at a line break only when one falls in its last quarter, so a part is never
+ *  shorter than three quarters of the maximum and a file cannot produce many tiny parts. */
+const LINE_BREAK_SEARCH_BYTES = DEEP_PART_MAX_BYTES / 4
+
+const LINE_FEED_BYTE = 0x0a
+
+/** Moves a byte offset back to the start of the UTF-8 character it falls in. A Buffer encoded
+ *  from a JavaScript string is valid UTF-8, so a continuation byte (10xxxxxx) always follows the
+ *  first byte of its character. */
+const toCharacterStart = (textBytes: Buffer, byteOffset: number): number => {
+  // Walks back over the character's continuation bytes, at most three
+  let characterStart = byteOffset
+  while (characterStart > 0 && (textBytes[characterStart] ?? 0) >> 6 === 0b10) characterStart--
+  return characterStart
+}
+
+/** Where a part that may run to maxEnd ends: just after the last line break in its last
+ *  quarter, so a CSV record or log line stays in one part, otherwise at maxEnd. */
+const findPartEnd = (textBytes: Buffer, maxEnd: number): number => {
+  const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
+  const lineBreakInLastQuarter = lastLineBreak >= maxEnd - LINE_BREAK_SEARCH_BYTES
+
+  return lineBreakInLastQuarter ? lastLineBreak + 1 : maxEnd
+}
+
+/** The parts of a file's text past its search row that the deep table stores, in order:
+ *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
+ *  - the first part starts at the line that holds the search row's last byte when that line
+ *    starts in the row's last quarter, so a record cut by the row's end is whole in one part;
+ *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character.
+ *  Text that fits in the search row has no parts. */
+export const splitDeepTextParts = (text: string): string[] => {
+  const textBytes = Buffer.from(text, "utf8")
+
+  if (textBytes.length <= MAX_INDEXED_CONTENT_BYTES) return []
+
+  const deepTextEnd = toCharacterStart(
+    textBytes,
+    Math.min(textBytes.length, MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES),
+  )
+  const searchRowEnd = toCharacterStart(textBytes, MAX_INDEXED_CONTENT_BYTES)
+  const parts: string[] = []
+
+  // The next part's first byte, advanced past each part as it is cut
+  let partStart = findPartEnd(textBytes, searchRowEnd)
+  while (partStart < deepTextEnd) {
+    const maxEnd = toCharacterStart(textBytes, partStart + DEEP_PART_MAX_BYTES)
+    const partEnd = maxEnd >= deepTextEnd ? deepTextEnd : findPartEnd(textBytes, maxEnd)
+
+    parts.push(textBytes.toString("utf8", partStart, partEnd))
+    partStart = partEnd
+  }
+  return parts
 }

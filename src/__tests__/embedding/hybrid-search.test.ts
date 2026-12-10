@@ -56,6 +56,14 @@ const WARM_UP_QUERY = "embedding tier warm-up probe"
 // ranks first by keywords and second by vectors, the other the reverse, so
 // their fusion scores tie exactly and the path order puts the jam log first.
 // The reranker breaks the tie for the procedure.
+// The CSV's first 100 KiB, its search row and the text its vectors come from, holds none of
+// these words; tickets past it hold each one, in unrelated rows. So the file reaches the file
+// keyword leg only through its deep parts, and the file-weight precision query must keep it
+// out of its top results.
+const DEEP_DECOY_FILE = "Observatory/mount-tickets.csv"
+const DEEP_DECOY_FOLDER = "Observatory"
+const DEEP_DECOY_QUERY = "battery charging rota for the night shift"
+
 const RERANK_QUERY = "reset the badge printer after a paper jam"
 const JAM_LOG_NOTE = "Guides/Badge printer jam log.md"
 const RESET_PROCEDURE_NOTE = "Guides/Resetting the badge printer.md"
@@ -206,7 +214,12 @@ const waitForEmbeddingPass = async (server: ServerHandle): Promise<void> => {
 
 const searchResponseSchema = z.object({
   results: z.array(
-    z.object({ path: z.string(), kind: z.enum(["note", "file"]), score: z.number() }),
+    z.object({
+      path: z.string(),
+      kind: z.enum(["note", "file"]),
+      score: z.number(),
+      snippet: z.string(),
+    }),
   ),
   search_mode: z.enum(["hybrid", "fts"]),
   reranked: z.boolean(),
@@ -385,6 +398,19 @@ describe("hybrid search with the embedding model and the reranker", () => {
       expect(response.results.map((result) => result.path)).toEqual([expectedPath])
     },
   )
+
+  it("finds the precision decoy's words in the large CSV's deep parts", async () => {
+    const { response, problems } = await searchVault({
+      ...connected(),
+      args: { query: DEEP_DECOY_QUERY, limit: 5, filters: { folder: DEEP_DECOY_FOLDER } },
+    })
+    assertHealthyEvalResult({ queryId: "deep-decoy", searchResult: response, problems })
+
+    // A vector hit's snippet comes from the first 100 KiB, which lacks "rota", so a snippet
+    // holding it came from a deep part's keyword match
+    expect(response.results.map((result) => result.path)).toEqual([DEEP_DECOY_FILE])
+    expect(response.results[0]?.snippet).toMatch(/\brota\b/u)
+  })
 
   it("puts the reranker's pick first when two notes tie on fusion score", async () => {
     const { response, problems } = await searchVault({

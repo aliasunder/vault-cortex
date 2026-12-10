@@ -5,10 +5,12 @@ import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
 import { readEffectiveOrphanExcludeFolders } from "../../vault-operations/vault-folder-config.js"
 import { readDailyNotesConfig } from "../../vault-operations/daily-notes.js"
-import { MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
+import { MAX_INDEXED_PDF_BYTES, MAX_INDEXED_PDF_PAGES } from "../../obsidian-markdown/pdf.js"
 import {
+  DEEP_PART_MAX_BYTES,
   MAX_INDEXED_CONTENT_BYTES,
   MAX_INDEXED_HTML_OR_SCRIPT_BYTES,
+  MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
 } from "../../search/search-row-text.js"
 import { SEARCH_LEG_ROW_CAP } from "../../search/hybrid-search.js"
 import { assertLinkQueryPath } from "../../search/search-queries.js"
@@ -92,12 +94,19 @@ Example: vault_search({ query: "decision", filters: { modified: { after: "2026-0
   // are never embedded, which matters to a caller only while semantic matching runs.
   const scriptMatchClause = config.embeddingEnabled ? "; scripts match by keyword only" : ""
   const nameOnlyLimitMiB = MAX_INDEXED_HTML_OR_SCRIPT_BYTES / (1024 * 1024)
-  const indexedPrefixKiB = MAX_INDEXED_CONTENT_BYTES / 1024
+  const keywordLimitMiB = MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES / (1024 * 1024)
+  const keywordPartKiB = DEEP_PART_MAX_BYTES / 1024
+  const pdfLimitKiB = MAX_INDEXED_PDF_BYTES / 1024
+  // Embeddings come from a file's search row only, which matters to a caller only while
+  // semantic matching runs
+  const semanticPrefixClause = config.embeddingEnabled
+    ? `, and their first ${MAX_INDEXED_CONTENT_BYTES / 1024} KiB to semantic matching`
+    : ""
   const searchedContentText = config.fileToolsEnabled
     ? `vault notes, file names, and the content of ${SEARCHED_FILE_KINDS_TEXT}`
     : "vault notes"
   const fileContentLimitsSentence = config.fileToolsEnabled
-    ? ` Files contribute their first ${indexedPrefixKiB} KiB of text; PDFs also stop after ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
+    ? ` Files contribute their first ${keywordLimitMiB} MiB of text to keyword search, where every query term must fall in the same part of at most ${keywordPartKiB} KiB${semanticPrefixClause}; PDFs stop at ${pdfLimitKiB} KiB or ${MAX_INDEXED_PDF_PAGES} pages. PDFs over ${config.maxFileBytes} bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over ${nameOnlyLimitMiB} MiB, or one that is not UTF-8 text, is found by its name only${scriptMatchClause}. A file found by its name only needs every query term in its name, without the extension.`
     : ""
   const searchResultFieldsText = config.fileToolsEnabled
     ? `path, title, snippet, score, ${tagsFieldsText}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`

@@ -264,7 +264,7 @@ describe("extractPdfIndexText", () => {
     })
   })
 
-  it("measures the stop against the index's own content budget", () => {
+  it("stops at the size of a file's search row, so a PDF has no deep parts", () => {
     expect(MAX_INDEXED_PDF_BYTES).toBe(102_400)
     expect(MAX_INDEXED_CONTENT_BYTES).toBe(102_400)
   })

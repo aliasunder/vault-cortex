@@ -136,7 +136,7 @@ These effects are by design:
   folder (a `deploy.env` or `secrets.txt`) is readable by any signed-in client.
   A file named as an image or a PDF goes to the image or PDF reader instead.
   Hidden files such as `.env` stay refused by the hidden-path check above.
-- Search indexes the first 100 KiB of each visible text file in the formats
+- Search indexes the first 4 MiB of each visible text file in the formats
   [ARCHITECTURE.md → Files](./ARCHITECTURE.md#files) lists (`.txt`, `.json`
   and `.yaml` among them), so `vault_search` returns snippets of a credential
   kept in one.

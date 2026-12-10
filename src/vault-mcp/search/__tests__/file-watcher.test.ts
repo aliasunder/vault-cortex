@@ -1097,7 +1097,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
       })
 
       await expect(fire(event, "content.txt")).resolves.toBeUndefined()
-      expect(readSpy).toHaveBeenCalledWith({ path: filePath, maxBytes: 102_400 })
+      expect(readSpy).toHaveBeenCalledWith({ path: filePath, maxBytes: 4_194_304 })
       expect(warnSpy).toHaveBeenCalledExactlyOnceWith("file content indexing failed", {
         path: "content.txt",
         error: "[Error]: controlled content read failure",
@@ -2131,19 +2131,26 @@ describe("file watcher — obsolete events and embedding queues", () => {
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(scriptPath, expect.anything())
   })
 
-  it("reads only the first 100 KiB of a changed text file, all the text search keeps", async () => {
+  it("reads only the first 4 MiB of a changed text file, all the text keyword search keeps", async () => {
     const { testVault, search, fire } = await createControlledWatcher()
     const logPath = join(testVault, "prefixread.log")
-    // The opening word sits inside the first 100 KiB and the closing word past it
-    await writeFile(logPath, `openingtopaz\n${"x ".repeat(60_000)}\nclosingtopaz\n`, "utf8")
+    // The opening word sits in the search row, the middle word 3 MiB in, and the closing word
+    // past 4 MiB
+    const filler = "x ".repeat(1_572_864)
+    await writeFile(
+      logPath,
+      `openingtopaz\n${filler}\nmiddletopaz\n${filler.slice(0, 1_048_576)}\nclosingtopaz\n`,
+      "utf8",
+    )
 
     await fire("add", "prefixread.log")
 
     expect(await hybridSearchPaths(search, "openingtopaz")).toEqual(["prefixread.log"])
+    expect(await hybridSearchPaths(search, "middletopaz")).toEqual(["prefixread.log"])
     expect(await hybridSearchPaths(search, "closingtopaz")).toEqual([])
     expect(vi.mocked(readFileTextPrefix)).toHaveBeenCalledWith({
       path: logPath,
-      maxBytes: 102_400,
+      maxBytes: 4_194_304,
     })
     // These two cover a read as a buffer and a read given an encoding or options
     expect(vi.mocked(readFile)).not.toHaveBeenCalledWith(logPath)

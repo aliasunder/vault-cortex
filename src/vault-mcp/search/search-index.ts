@@ -56,12 +56,14 @@ import {
   type BodyTagParseResult,
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
+import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
 import { hybridSearch } from "./hybrid-search.js"
 import {
   fileTextToIndexedText,
   INDEXING_FILE_READ_CONCURRENCY,
   MAX_INDEXED_CONTENT_BYTES,
   readSearchRowText,
+  splitDeepTextParts,
   type SearchRowReader,
   type SearchRowText,
   type SearchRowTextReader,
@@ -451,9 +453,22 @@ const resolveNoteTitle = (params: {
 
 // ── File content statements ─────────────────────────────────────
 
+/** Rowids file_content_deep_fts sets aside for one file: part n of the file whose search row has
+ *  rowid r is stored at r × DEEP_PART_ROWIDS_PER_FILE + n, so one rowid range holds every part.
+ *  splitDeepTextParts makes at most 55 parts of 4 MiB, far under this. */
+const DEEP_PART_ROWIDS_PER_FILE = 1024
+
+/** The first and last rowid file_content_deep_fts sets aside for a file's parts. Part numbers
+ *  start at 1. */
+const getDeepPartRowidRange = (fileRowid: number): { first: number; last: number } => {
+  const rangeStart = fileRowid * DEEP_PART_ROWIDS_PER_FILE
+
+  return { first: rangeStart + 1, last: rangeStart + DEEP_PART_ROWIDS_PER_FILE - 1 }
+}
+
 /** The statements over the file_content tables, which exist only while file tools are on. Each
  *  file_content_fts row has its file_content row's rowid, as the comment above upsertNotesStmt
- *  explains. */
+ *  explains, and each file_content_deep_fts row a rowid in its file's range. */
 const prepareFileContentStatements = (db: Database.Database) => {
   return {
     upsertRow: db.prepare<
@@ -481,6 +496,14 @@ const prepareFileContentStatements = (db: Database.Database) => {
     insertFtsRow: db.prepare<[number, string, string, string]>(
       `INSERT INTO file_content_fts (rowid, path, title, content) VALUES (?, ?, ?, ?)`,
     ),
+    deleteDeepParts: db.prepare<[number, number]>(
+      `DELETE FROM file_content_deep_fts WHERE rowid BETWEEN ? AND ?`,
+    ),
+    // Each part carries the file's title, so a query pairing a word of the name with a word
+    // deep in the file matches the part that holds the deep word
+    insertDeepPart: db.prepare<[number, string, string, string]>(
+      `INSERT INTO file_content_deep_fts (rowid, path, title, content) VALUES (?, ?, ?, ?)`,
+    ),
     // The folder predicate runs before ORDER BY/LIMIT so a folder-scoped search
     // sees every in-folder match, not just those that rank inside the candidate
     // window vault-wide; callers bind "%" when no folder filter applies.
@@ -502,6 +525,47 @@ const prepareFileContentStatements = (db: Database.Database) => {
        WHERE file_content_fts MATCH ?
          AND fc.path LIKE ? ESCAPE '\\'
        ORDER BY rank, fc.path LIMIT ?`,
+    ),
+    // Strategy, in three steps:
+    // 1. matched_parts: every deep part that satisfies the query, from a file in the folder
+    //    whose search row does not, numbered within its file from best rank to worst;
+    // 2. best_parts: each file's best part, ranked, the limit counting files, not parts;
+    // 3. the outer query joins the kept parts back to the FTS table under the same MATCH, so
+    //    snippet() runs on those parts only (it costs most on a large row).
+    searchDeepFts: db.prepare<[DeepFileContentSearchParams], DeepFileContentRow>(
+      `WITH matched_parts AS (
+         SELECT file_content_deep_fts.rowid AS part_rowid, file_content_deep_fts.path AS path,
+                rank AS part_rank,
+                ROW_NUMBER() OVER (
+                  PARTITION BY file_content_deep_fts.path
+                  ORDER BY rank, file_content_deep_fts.rowid
+                ) AS part_order
+         FROM file_content_deep_fts
+         WHERE file_content_deep_fts MATCH @query
+           AND file_content_deep_fts.path LIKE @folderPattern ESCAPE '\\'
+           AND file_content_deep_fts.path NOT IN (
+             SELECT path FROM file_content_fts WHERE file_content_fts MATCH @query
+           )
+       ),
+       best_parts AS (
+         SELECT part_rowid, path, part_rank FROM matched_parts
+         WHERE part_order = 1
+         ORDER BY part_rank, path LIMIT @limit
+       )
+       SELECT fc.path, fc.title, fc.folder, fc.mtime, fc.bytes,
+              snippet(file_content_deep_fts, 2, '', '', '...', @snippetTokens) AS snippet,
+              best_parts.part_rowid AS deep_part_rowid
+       FROM best_parts
+       JOIN file_content_deep_fts ON file_content_deep_fts.rowid = best_parts.part_rowid
+       JOIN file_content fc ON fc.path = best_parts.path
+       WHERE file_content_deep_fts MATCH @query
+       ORDER BY best_parts.part_rank, best_parts.path`,
+    ),
+    // 64 words is the longest snippet FTS5 builds
+    selectDeepRerankSnippet: db.prepare<[string, number], { snippet: string }>(
+      `SELECT snippet(file_content_deep_fts, 2, '', '', '...', 64) AS snippet
+       FROM file_content_deep_fts
+       WHERE file_content_deep_fts MATCH ? AND file_content_deep_fts.rowid = ?`,
     ),
     selectMetadata: db.prepare<
       [string],
@@ -986,6 +1050,12 @@ export const createSearchIndex = (
       );
 
       CREATE VIRTUAL TABLE IF NOT EXISTS file_content_fts USING fts5(
+        path UNINDEXED, title, content, tokenize='porter unicode61'
+      );
+
+      -- A file's text past its search row, in parts (splitDeepTextParts). A separate table, so
+      -- its rows never change the row counts and lengths file_content_fts ranks by.
+      CREATE VIRTUAL TABLE IF NOT EXISTS file_content_deep_fts USING fts5(
         path UNINDEXED, title, content, tokenize='porter unicode61'
       );
     `)
@@ -1716,13 +1786,41 @@ export const createSearchIndex = (
     }
   }
 
+  /** Replaces a file's parts in file_content_deep_fts with the parts of its indexed text past
+   *  its search row, and returns how many it stored. Runs inside the caller's transaction, so
+   *  the old parts and the new commit or roll back together. */
+  const replaceDeepParts = (params: {
+    fileRowid: number
+    filePath: string
+    title: string
+    indexedText: string
+  }): number => {
+    if (!fileContentStatements) return 0
+
+    const { first, last } = getDeepPartRowidRange(params.fileRowid)
+    fileContentStatements.deleteDeepParts.run(first, last)
+
+    const deepParts = splitDeepTextParts(params.indexedText)
+    for (const [partOffset, deepPart] of deepParts.entries()) {
+      fileContentStatements.insertDeepPart.run(
+        first + partOffset,
+        params.filePath,
+        params.title,
+        deepPart,
+      )
+    }
+    return deepParts.length
+  }
+
   /** Indexes a file and returns its source version, a token embedFileContent checks so that an
    *  embed of this content is dropped once a later write replaces it.
    *  - Canvas JSON is linearized for FTS, and its graph links are parsed regardless of
    *    fileToolsEnabled.
    *  - An HTML page arrives as its source and is indexed as its visible text.
    *  - Other files supply rendered text.
-   *  - FTS storage requires fileToolsEnabled and caps UTF-8 bytes. */
+   *  - FTS storage requires fileToolsEnabled. The search row keeps the text's first
+   *    MAX_INDEXED_CONTENT_BYTES, the text embeddings come from; file_content_deep_fts keeps
+   *    the rest, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, in parts. */
   const upsertFileContent = (
     params: {
       filePath: string
@@ -1748,17 +1846,9 @@ export const createSearchIndex = (
 
         const contentBytes = Buffer.byteLength(contentToIndex, "utf8")
         const needsTruncation = contentBytes > MAX_INDEXED_CONTENT_BYTES
-        const truncatedContent = needsTruncation
+        const searchRowContent = needsTruncation
           ? getUtf8BytePrefix(contentToIndex, MAX_INDEXED_CONTENT_BYTES)
           : contentToIndex
-
-        if (needsTruncation) {
-          logger.debug("truncated file content for FTS indexing", {
-            path: params.filePath,
-            originalBytes: contentBytes,
-            cappedBytes: MAX_INDEXED_CONTENT_BYTES,
-          })
-        }
 
         // The FTS row indexes the title too, so a row with no content is still
         // found by the words of the file's name.
@@ -1766,7 +1856,7 @@ export const createSearchIndex = (
         const upsertedRow = fileContentStatements.upsertRow.get({
           path: params.filePath,
           title,
-          content: truncatedContent,
+          content: searchRowContent,
           folder: getParentFolder(params.filePath),
           mtime: Math.round(params.fileStat.mtimeMs),
           bytes: params.fileStat.size,
@@ -1779,8 +1869,25 @@ export const createSearchIndex = (
           upsertedRow.rowid,
           params.filePath,
           title,
-          truncatedContent,
+          searchRowContent,
         )
+
+        // Runs for every file, so a file that shrank below its earlier size loses its old parts
+        const deepPartCount = replaceDeepParts({
+          fileRowid: upsertedRow.rowid,
+          filePath: params.filePath,
+          title,
+          indexedText: contentToIndex,
+        })
+
+        if (needsTruncation) {
+          logger.debug("split file content into its search row and deep parts", {
+            path: params.filePath,
+            originalBytes: contentBytes,
+            searchRowBytes: MAX_INDEXED_CONTENT_BYTES,
+            deepParts: deepPartCount,
+          })
+        }
       }
 
       // A canvas's links feed backlinks and the graph, which do not depend on fileToolsEnabled.
@@ -1847,12 +1954,18 @@ export const createSearchIndex = (
     })()
   }
 
-  /** Removes a file's FTS content, graph links, chunks and vectors, invalidating pending embeds. */
+  /** Removes a file's FTS content and deep parts, graph links, chunks and vectors, invalidating
+   *  pending embeds. */
   const removeFileContent = (params: { filePath: string }, logger: Logger): void => {
     db.transaction(() => {
       const deletedRow = fileContentStatements?.deleteRow.get(params.filePath)
 
-      if (deletedRow) fileContentStatements?.deleteFtsRow.run(deletedRow.rowid)
+      if (deletedRow) {
+        const deepPartRowids = getDeepPartRowidRange(deletedRow.rowid)
+
+        fileContentStatements?.deleteFtsRow.run(deletedRow.rowid)
+        fileContentStatements?.deleteDeepParts.run(deepPartRowids.first, deepPartRowids.last)
+      }
       removeFileChunksAndVectors(params.filePath)
       deleteLinksStmt.run(params.filePath)
     })()
@@ -2858,6 +2971,7 @@ export const createSearchIndex = (
     db.exec("DELETE FROM tasks")
     if (fileToolsEnabled) {
       db.exec("DELETE FROM file_content_fts")
+      db.exec("DELETE FROM file_content_deep_fts")
       db.exec("DELETE FROM file_content")
     }
     // Chunk and vector tables are NOT wiped.
@@ -3604,7 +3718,13 @@ export const createSearchIndex = (
           knnInFileStmt: memoryKnnInFileStmt,
         }
       : null,
-    fileContentFts: fileContentStatements ? { searchStmt: fileContentStatements.searchFts } : null,
+    fileContentFts: fileContentStatements
+      ? {
+          searchStmt: fileContentStatements.searchFts,
+          deepSearchStmt: fileContentStatements.searchDeepFts,
+          deepRerankSnippetStmt: fileContentStatements.selectDeepRerankSnippet,
+        }
+      : null,
     fileContentVector:
       fileContentKnnSearchStmt && fileContentKnnSearchInFolderStmt
         ? {

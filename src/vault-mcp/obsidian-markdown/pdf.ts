@@ -6,9 +6,11 @@ import { createPdfDocumentProxy } from "./pdf-engine.js"
 // Page cap for index extraction. It binds only when this many pages stay under the byte cap
 // (sparse or image-heavy pages), so index time stays bounded for any page count.
 export const MAX_INDEXED_PDF_PAGES = 500
-// Byte cap for index extraction, measured on the markdown text. It equals the search index's cap
-// on a file's text (MAX_INDEXED_CONTENT_BYTES in search-row-text.ts), because reading past what the
-// index keeps is wasted work; a test pins the two together.
+// Byte cap for index extraction, measured on the markdown text. It equals a file's search row
+// (MAX_INDEXED_CONTENT_BYTES in search-row-text.ts), so a PDF has no deep parts, and stays below
+// the 4 MiB other text files keep: extractPdfIndexText renders every page read again after each
+// page, so a larger cap would run text-heavy PDFs into the extraction deadline, and a PDF that
+// misses it is found by its name only. A test pins the two together.
 export const MAX_INDEXED_PDF_BYTES = 102_400
 
 /** pdfjs refuses a Node Buffer, so it gets a plain view over the same bytes; the byte range

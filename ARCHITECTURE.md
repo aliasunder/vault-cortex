@@ -473,18 +473,23 @@ A file tool is a separate tool from its note counterpart (`vault_delete_file` be
 
 `vault_list_files` is the discovery surface (also `vault-operations/asset-operations.ts`): a filesystem walk (`vaultFs.listAssets` — filesystem truth, deliberately not the index), folder and case-insensitive extension filters, then the glob (matched as [Vault read/write](#vault-readwrite) describes), per-extension counts computed over the full filtered set, and byte sizes statted only for the returned slice.
 
-While `FILE_TOOLS_ENABLED` is on, search indexes file content, cut to 100 KiB before FTS insertion, and gives every other visible non-markdown file a name-only row. Each kind is indexed as follows:
+While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every other visible non-markdown file a name-only row. A file's first 100 KiB of indexed text is its search row, which keyword search ranks and embeddings come from; its text from 100 KiB to 4 MiB goes to the deep-part table (below). Each kind is indexed as follows:
 
 | Kind                         | Indexed text                                                                                                                                                                                                             | Embedded |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above)                                                                                                                          | Yes      |
 | PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
-| Text formats (item 3)        | The file's first 100 KiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                         | Yes      |
+| Text formats (item 3)        | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
 | HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Reading stops at the 100 KiB cap, extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
+- **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Reading stops at the 4 MiB keyword limit, extraction stays on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) hold each file's text from its search row's end to 4 MiB, in parts of at most 100 KiB that end at a line break where one falls in a part's last quarter. Each part carries the file's title. PDFs stop at their 100 KiB extraction limit, so they have none.
+  - The parts sit in their own FTS table because BM25 takes its row count and average row length from the whole table: in the search-row table they would move the rank of every file that matches today.
+  - The file keyword leg lists files found only in their deep parts after every search-row match, each ranked by its best part, and runs that search only when the search-row matches leave room under the leg's limit.
+  - Every query term must fall in one part, and `snippet()` runs only on each returned file's best part, because its cost grows with the square of a term's occurrences in a row (7.4 ms for a 100 KiB row against 7.3 s for a 4 MiB one, for the query `the`).
+  - The reranker reads a deep-only file's title and a 64-word snippet of its best part, because its vector chunks come from a search row that fails the query.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
   - The search index's `getSearchRowReader` decides each kind's row, and `readSearchRowText` (`search/search-row-text.ts`) reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
@@ -598,7 +603,7 @@ Both models lazy-load on first use (~1–2 s cold start each, kept in memory aft
 1. **Note FTS5** keyword search (synchronous, `fullTextSearch`):
    - Aliases are indexed beside the title ([aliases](https://obsidian.md/help/aliases)), so an alias match ranks like a title match.
    - A note whose title or alias equals the whole query sorts first, ignoring letter case and one pair of surrounding double quotes.
-2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included (skipped when note-specific filters are active)
+2. **File content FTS5** over the kinds the [Files](#files) table lists, name-only rows included, then files found only in their [deep parts](#files) (skipped when note-specific filters are active)
 3. **Note vector search** — embed the query → sqlite-vec KNN over `note_vectors` → deduplicate to best chunk per note
 4. **File content vector search** — same query embedding → KNN over `file_content_vectors` → deduplicate to best chunk per file (same skip condition as step 2)
 5. **RRF fusion** (`computeRrfScores`) — score = Σ(1/(k+rank)) across all available lists, k=60, with top-rank bonuses (+0.05 rank 1, +0.02 ranks 2–3):
@@ -708,7 +713,8 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 
 **Schema:** the file and vector tables live in the same SQLite database as FTS5; memory entry vectors are described under [Memory](#memory):
 
-- `file_content` + `file_content_fts`: each indexed file's text and its FTS5 index, name-only rows included
+- `file_content` + `file_content_fts`: each indexed file's search row (its first 100 KiB of text) and its FTS5 index, name-only rows included
+- `file_content_deep_fts`: each file's text from 100 KiB to 4 MiB, in parts
 - `note_chunks`: chunk text, position index and content hash per note
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
 - `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
@@ -751,7 +757,7 @@ flowchart TD
     UFN --> |PDF| PG
     PP --> FFTS
     PP --> EFC
-    UFC --> FFTS[Update file_content_fts]
+    UFC --> FFTS[Update file_content_fts\nand its deep parts]
     UFC --> EFC[embedAndStoreFileChunks]
     EFC --> FCH{Content\nhash match?}
     FCH --> |unchanged| FSK[Skip]

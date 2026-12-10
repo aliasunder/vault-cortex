@@ -1602,14 +1602,18 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
   // Stated only while file content is searched (FILE_TOOLS_ENABLED on)
   const NAME_MATCH_RULE =
     "A file found by its name only needs every query term in its name, without the extension."
-  const FILE_CONTENT_LIMITS =
-    "Files contribute their first 100 KiB of text; PDFs also stop after 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
+  const KEYWORD_LIMIT =
+    "Files contribute their first 4 MiB of text to keyword search, where every query term must fall in the same part of at most 100 KiB"
+  // Stated only while embeddings are on
+  const SEMANTIC_LIMIT = ", and their first 100 KiB to semantic matching"
+  const OTHER_FILE_LIMITS =
+    "; PDFs stop at 100 KiB or 500 pages. PDFs over 52428800 bytes or whose text extraction fails are found by name only; PDF content becomes searchable after startup. An HTML page or script over 16 MiB, or one that is not UTF-8 text, is found by its name only"
 
   it.each([
     {
       label: "bounds both modes for notes and files and states the file limits by default",
       env: {},
-      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${FILE_CONTENT_LIMITS}; scripts match by keyword only. ${NAME_MATCH_RULE}`,
+      expectedLine: `${BEHAVIOR_LEAD} With search_mode "fts", at most 100 notes and 100 files come back; with "hybrid", at most 200 notes and 200 files. ${KEYWORD_LIMIT}${SEMANTIC_LIMIT}${OTHER_FILE_LIMITS}; scripts match by keyword only. ${NAME_MATCH_RULE}`,
     },
     {
       label: "bounds both modes for notes only when file tools are off",
@@ -1620,7 +1624,7 @@ describe("vault_search Behavior line: result cap and file content limits", () =>
       label:
         "states only the keyword bound for notes and files, and the file limits, when embeddings are off",
       env: { EMBEDDING_ENABLED: "false" },
-      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${FILE_CONTENT_LIMITS}. ${NAME_MATCH_RULE}`,
+      expectedLine: `${BEHAVIOR_LEAD} At most 100 notes and 100 files come back. ${KEYWORD_LIMIT}${OTHER_FILE_LIMITS}. ${NAME_MATCH_RULE}`,
     },
     {
       label: "states only the keyword bound for notes when embeddings and file tools are off",

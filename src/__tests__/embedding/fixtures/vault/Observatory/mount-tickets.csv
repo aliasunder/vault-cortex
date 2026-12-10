@@ -1,0 +1,1527 @@
+Issue key,Summary,Status,Component
+OBS-1000,Declination axis stalls during slew on cold clear evenings,Open,Mount
+OBS-1001,Declination axis stalls during slew after firmware update,Closed,Dome
+OBS-1002,Declination axis stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1003,Declination axis stalls during slew near zenith,In review,Camera
+OBS-1004,Declination axis stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1005,Declination axis stalls during slew during autoguiding,Closed,Mount
+OBS-1006,Declination axis stalls during slew after a long park,Resolved,Dome
+OBS-1007,Declination axis stalls during slew when humidity is high,In review,Optics
+OBS-1008,Declination axis drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1009,Declination axis drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1010,Declination axis drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1011,Declination axis drifts after meridian flip near zenith,In review,Dome
+OBS-1012,Declination axis drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1013,Declination axis drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1014,Declination axis drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1015,Declination axis drifts after meridian flip when humidity is high,In review,Mount
+OBS-1016,Declination axis overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1017,Declination axis overheats in long exposures after firmware update,Closed,Optics
+OBS-1018,Declination axis overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1019,Declination axis overheats in long exposures near zenith,In review,Electronics
+OBS-1020,Declination axis overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1021,Declination axis overheats in long exposures during autoguiding,Closed,Dome
+OBS-1022,Declination axis overheats in long exposures after a long park,Resolved,Optics
+OBS-1023,Declination axis overheats in long exposures when humidity is high,In review,Camera
+OBS-1024,Declination axis loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1025,Declination axis loses position after power cycle after firmware update,Closed,Mount
+OBS-1026,Declination axis loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1027,Declination axis loses position after power cycle near zenith,In review,Optics
+OBS-1028,Declination axis loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1029,Declination axis loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1030,Declination axis loses position after power cycle after a long park,Resolved,Mount
+OBS-1031,Declination axis loses position after power cycle when humidity is high,In review,Dome
+OBS-1032,Declination axis vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1033,Declination axis vibrates in high wind after firmware update,Closed,Camera
+OBS-1034,Declination axis vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1035,Declination axis vibrates in high wind near zenith,In review,Mount
+OBS-1036,Declination axis vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1037,Declination axis vibrates in high wind during autoguiding,Closed,Optics
+OBS-1038,Declination axis vibrates in high wind after a long park,Resolved,Camera
+OBS-1039,Declination axis vibrates in high wind when humidity is high,In review,Electronics
+OBS-1040,Declination axis reports backlash on cold clear evenings,Open,Mount
+OBS-1041,Declination axis reports backlash after firmware update,Closed,Dome
+OBS-1042,Declination axis reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1043,Declination axis reports backlash near zenith,In review,Camera
+OBS-1044,Declination axis reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1045,Declination axis reports backlash during autoguiding,Closed,Mount
+OBS-1046,Declination axis reports backlash after a long park,Resolved,Dome
+OBS-1047,Declination axis reports backlash when humidity is high,In review,Optics
+OBS-1048,Declination axis jams at its limit on cold clear evenings,Open,Camera
+OBS-1049,Declination axis jams at its limit after firmware update,Closed,Electronics
+OBS-1050,Declination axis jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1051,Declination axis jams at its limit near zenith,In review,Dome
+OBS-1052,Declination axis jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1053,Declination axis jams at its limit during autoguiding,Closed,Camera
+OBS-1054,Declination axis jams at its limit after a long park,Resolved,Electronics
+OBS-1055,Declination axis jams at its limit when humidity is high,In review,Mount
+OBS-1056,Declination axis responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1057,Declination axis responds slowly to commands after firmware update,Closed,Optics
+OBS-1058,Declination axis responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1059,Declination axis responds slowly to commands near zenith,In review,Electronics
+OBS-1060,Declination axis responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1061,Declination axis responds slowly to commands during autoguiding,Closed,Dome
+OBS-1062,Declination axis responds slowly to commands after a long park,Resolved,Optics
+OBS-1063,Declination axis responds slowly to commands when humidity is high,In review,Camera
+OBS-1064,Declination axis creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1065,Declination axis creeps while tracking after firmware update,Closed,Mount
+OBS-1066,Declination axis creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1067,Declination axis creeps while tracking near zenith,In review,Optics
+OBS-1068,Declination axis creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1069,Declination axis creeps while tracking during autoguiding,Closed,Electronics
+OBS-1070,Declination axis creeps while tracking after a long park,Resolved,Mount
+OBS-1071,Declination axis creeps while tracking when humidity is high,In review,Dome
+OBS-1072,Declination axis trips its current limit on cold clear evenings,Open,Optics
+OBS-1073,Declination axis trips its current limit after firmware update,Closed,Camera
+OBS-1074,Declination axis trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1075,Declination axis trips its current limit near zenith,In review,Mount
+OBS-1076,Declination axis trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1077,Declination axis trips its current limit during autoguiding,Closed,Optics
+OBS-1078,Declination axis trips its current limit after a long park,Resolved,Camera
+OBS-1079,Declination axis trips its current limit when humidity is high,In review,Electronics
+OBS-1080,Right ascension motor stalls during slew on cold clear evenings,Open,Mount
+OBS-1081,Right ascension motor stalls during slew after firmware update,Closed,Dome
+OBS-1082,Right ascension motor stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1083,Right ascension motor stalls during slew near zenith,In review,Camera
+OBS-1084,Right ascension motor stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1085,Right ascension motor stalls during slew during autoguiding,Closed,Mount
+OBS-1086,Right ascension motor stalls during slew after a long park,Resolved,Dome
+OBS-1087,Right ascension motor stalls during slew when humidity is high,In review,Optics
+OBS-1088,Right ascension motor drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1089,Right ascension motor drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1090,Right ascension motor drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1091,Right ascension motor drifts after meridian flip near zenith,In review,Dome
+OBS-1092,Right ascension motor drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1093,Right ascension motor drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1094,Right ascension motor drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1095,Right ascension motor drifts after meridian flip when humidity is high,In review,Mount
+OBS-1096,Right ascension motor overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1097,Right ascension motor overheats in long exposures after firmware update,Closed,Optics
+OBS-1098,Right ascension motor overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1099,Right ascension motor overheats in long exposures near zenith,In review,Electronics
+OBS-1100,Right ascension motor overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1101,Right ascension motor overheats in long exposures during autoguiding,Closed,Dome
+OBS-1102,Right ascension motor overheats in long exposures after a long park,Resolved,Optics
+OBS-1103,Right ascension motor overheats in long exposures when humidity is high,In review,Camera
+OBS-1104,Right ascension motor loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1105,Right ascension motor loses position after power cycle after firmware update,Closed,Mount
+OBS-1106,Right ascension motor loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1107,Right ascension motor loses position after power cycle near zenith,In review,Optics
+OBS-1108,Right ascension motor loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1109,Right ascension motor loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1110,Right ascension motor loses position after power cycle after a long park,Resolved,Mount
+OBS-1111,Right ascension motor loses position after power cycle when humidity is high,In review,Dome
+OBS-1112,Right ascension motor vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1113,Right ascension motor vibrates in high wind after firmware update,Closed,Camera
+OBS-1114,Right ascension motor vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1115,Right ascension motor vibrates in high wind near zenith,In review,Mount
+OBS-1116,Right ascension motor vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1117,Right ascension motor vibrates in high wind during autoguiding,Closed,Optics
+OBS-1118,Right ascension motor vibrates in high wind after a long park,Resolved,Camera
+OBS-1119,Right ascension motor vibrates in high wind when humidity is high,In review,Electronics
+OBS-1120,Right ascension motor reports backlash on cold clear evenings,Open,Mount
+OBS-1121,Right ascension motor reports backlash after firmware update,Closed,Dome
+OBS-1122,Right ascension motor reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1123,Right ascension motor reports backlash near zenith,In review,Camera
+OBS-1124,Right ascension motor reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1125,Right ascension motor reports backlash during autoguiding,Closed,Mount
+OBS-1126,Right ascension motor reports backlash after a long park,Resolved,Dome
+OBS-1127,Right ascension motor reports backlash when humidity is high,In review,Optics
+OBS-1128,Right ascension motor jams at its limit on cold clear evenings,Open,Camera
+OBS-1129,Right ascension motor jams at its limit after firmware update,Closed,Electronics
+OBS-1130,Right ascension motor jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1131,Right ascension motor jams at its limit near zenith,In review,Dome
+OBS-1132,Right ascension motor jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1133,Right ascension motor jams at its limit during autoguiding,Closed,Camera
+OBS-1134,Right ascension motor jams at its limit after a long park,Resolved,Electronics
+OBS-1135,Right ascension motor jams at its limit when humidity is high,In review,Mount
+OBS-1136,Right ascension motor responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1137,Right ascension motor responds slowly to commands after firmware update,Closed,Optics
+OBS-1138,Right ascension motor responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1139,Right ascension motor responds slowly to commands near zenith,In review,Electronics
+OBS-1140,Right ascension motor responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1141,Right ascension motor responds slowly to commands during autoguiding,Closed,Dome
+OBS-1142,Right ascension motor responds slowly to commands after a long park,Resolved,Optics
+OBS-1143,Right ascension motor responds slowly to commands when humidity is high,In review,Camera
+OBS-1144,Right ascension motor creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1145,Right ascension motor creeps while tracking after firmware update,Closed,Mount
+OBS-1146,Right ascension motor creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1147,Right ascension motor creeps while tracking near zenith,In review,Optics
+OBS-1148,Right ascension motor creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1149,Right ascension motor creeps while tracking during autoguiding,Closed,Electronics
+OBS-1150,Right ascension motor creeps while tracking after a long park,Resolved,Mount
+OBS-1151,Right ascension motor creeps while tracking when humidity is high,In review,Dome
+OBS-1152,Right ascension motor trips its current limit on cold clear evenings,Open,Optics
+OBS-1153,Right ascension motor trips its current limit after firmware update,Closed,Camera
+OBS-1154,Right ascension motor trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1155,Right ascension motor trips its current limit near zenith,In review,Mount
+OBS-1156,Right ascension motor trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1157,Right ascension motor trips its current limit during autoguiding,Closed,Optics
+OBS-1158,Right ascension motor trips its current limit after a long park,Resolved,Camera
+OBS-1159,Right ascension motor trips its current limit when humidity is high,In review,Electronics
+OBS-1160,Dome slit shutter stalls during slew on cold clear evenings,Open,Mount
+OBS-1161,Dome slit shutter stalls during slew after firmware update,Closed,Dome
+OBS-1162,Dome slit shutter stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1163,Dome slit shutter stalls during slew near zenith,In review,Camera
+OBS-1164,Dome slit shutter stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1165,Dome slit shutter stalls during slew during autoguiding,Closed,Mount
+OBS-1166,Dome slit shutter stalls during slew after a long park,Resolved,Dome
+OBS-1167,Dome slit shutter stalls during slew when humidity is high,In review,Optics
+OBS-1168,Dome slit shutter drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1169,Dome slit shutter drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1170,Dome slit shutter drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1171,Dome slit shutter drifts after meridian flip near zenith,In review,Dome
+OBS-1172,Dome slit shutter drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1173,Dome slit shutter drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1174,Dome slit shutter drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1175,Dome slit shutter drifts after meridian flip when humidity is high,In review,Mount
+OBS-1176,Dome slit shutter overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1177,Dome slit shutter overheats in long exposures after firmware update,Closed,Optics
+OBS-1178,Dome slit shutter overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1179,Dome slit shutter overheats in long exposures near zenith,In review,Electronics
+OBS-1180,Dome slit shutter overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1181,Dome slit shutter overheats in long exposures during autoguiding,Closed,Dome
+OBS-1182,Dome slit shutter overheats in long exposures after a long park,Resolved,Optics
+OBS-1183,Dome slit shutter overheats in long exposures when humidity is high,In review,Camera
+OBS-1184,Dome slit shutter loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1185,Dome slit shutter loses position after power cycle after firmware update,Closed,Mount
+OBS-1186,Dome slit shutter loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1187,Dome slit shutter loses position after power cycle near zenith,In review,Optics
+OBS-1188,Dome slit shutter loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1189,Dome slit shutter loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1190,Dome slit shutter loses position after power cycle after a long park,Resolved,Mount
+OBS-1191,Dome slit shutter loses position after power cycle when humidity is high,In review,Dome
+OBS-1192,Dome slit shutter vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1193,Dome slit shutter vibrates in high wind after firmware update,Closed,Camera
+OBS-1194,Dome slit shutter vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1195,Dome slit shutter vibrates in high wind near zenith,In review,Mount
+OBS-1196,Dome slit shutter vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1197,Dome slit shutter vibrates in high wind during autoguiding,Closed,Optics
+OBS-1198,Dome slit shutter vibrates in high wind after a long park,Resolved,Camera
+OBS-1199,Dome slit shutter vibrates in high wind when humidity is high,In review,Electronics
+OBS-1200,Dome slit shutter reports backlash on cold clear evenings,Open,Mount
+OBS-1201,Dome slit shutter reports backlash after firmware update,Closed,Dome
+OBS-1202,Dome slit shutter reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1203,Dome slit shutter reports backlash near zenith,In review,Camera
+OBS-1204,Dome slit shutter reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1205,Dome slit shutter reports backlash during autoguiding,Closed,Mount
+OBS-1206,Dome slit shutter reports backlash after a long park,Resolved,Dome
+OBS-1207,Dome slit shutter reports backlash when humidity is high,In review,Optics
+OBS-1208,Dome slit shutter jams at its limit on cold clear evenings,Open,Camera
+OBS-1209,Dome slit shutter jams at its limit after firmware update,Closed,Electronics
+OBS-1210,Dome slit shutter jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1211,Dome slit shutter jams at its limit near zenith,In review,Dome
+OBS-1212,Dome slit shutter jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1213,Dome slit shutter jams at its limit during autoguiding,Closed,Camera
+OBS-1214,Dome slit shutter jams at its limit after a long park,Resolved,Electronics
+OBS-1215,Dome slit shutter jams at its limit when humidity is high,In review,Mount
+OBS-1216,Dome slit shutter responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1217,Dome slit shutter responds slowly to commands after firmware update,Closed,Optics
+OBS-1218,Dome slit shutter responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1219,Dome slit shutter responds slowly to commands near zenith,In review,Electronics
+OBS-1220,Dome slit shutter responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1221,Dome slit shutter responds slowly to commands during autoguiding,Closed,Dome
+OBS-1222,Dome slit shutter responds slowly to commands after a long park,Resolved,Optics
+OBS-1223,Dome slit shutter responds slowly to commands when humidity is high,In review,Camera
+OBS-1224,Dome slit shutter creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1225,Dome slit shutter creeps while tracking after firmware update,Closed,Mount
+OBS-1226,Dome slit shutter creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1227,Dome slit shutter creeps while tracking near zenith,In review,Optics
+OBS-1228,Dome slit shutter creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1229,Dome slit shutter creeps while tracking during autoguiding,Closed,Electronics
+OBS-1230,Dome slit shutter creeps while tracking after a long park,Resolved,Mount
+OBS-1231,Dome slit shutter creeps while tracking when humidity is high,In review,Dome
+OBS-1232,Dome slit shutter trips its current limit on cold clear evenings,Open,Optics
+OBS-1233,Dome slit shutter trips its current limit after firmware update,Closed,Camera
+OBS-1234,Dome slit shutter trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1235,Dome slit shutter trips its current limit near zenith,In review,Mount
+OBS-1236,Dome slit shutter trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1237,Dome slit shutter trips its current limit during autoguiding,Closed,Optics
+OBS-1238,Dome slit shutter trips its current limit after a long park,Resolved,Camera
+OBS-1239,Dome slit shutter trips its current limit when humidity is high,In review,Electronics
+OBS-1240,Focuser stalls during slew on cold clear evenings,Open,Mount
+OBS-1241,Focuser stalls during slew after firmware update,Closed,Dome
+OBS-1242,Focuser stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1243,Focuser stalls during slew near zenith,In review,Camera
+OBS-1244,Focuser stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1245,Focuser stalls during slew during autoguiding,Closed,Mount
+OBS-1246,Focuser stalls during slew after a long park,Resolved,Dome
+OBS-1247,Focuser stalls during slew when humidity is high,In review,Optics
+OBS-1248,Focuser drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1249,Focuser drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1250,Focuser drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1251,Focuser drifts after meridian flip near zenith,In review,Dome
+OBS-1252,Focuser drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1253,Focuser drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1254,Focuser drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1255,Focuser drifts after meridian flip when humidity is high,In review,Mount
+OBS-1256,Focuser overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1257,Focuser overheats in long exposures after firmware update,Closed,Optics
+OBS-1258,Focuser overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1259,Focuser overheats in long exposures near zenith,In review,Electronics
+OBS-1260,Focuser overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1261,Focuser overheats in long exposures during autoguiding,Closed,Dome
+OBS-1262,Focuser overheats in long exposures after a long park,Resolved,Optics
+OBS-1263,Focuser overheats in long exposures when humidity is high,In review,Camera
+OBS-1264,Focuser loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1265,Focuser loses position after power cycle after firmware update,Closed,Mount
+OBS-1266,Focuser loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1267,Focuser loses position after power cycle near zenith,In review,Optics
+OBS-1268,Focuser loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1269,Focuser loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1270,Focuser loses position after power cycle after a long park,Resolved,Mount
+OBS-1271,Focuser loses position after power cycle when humidity is high,In review,Dome
+OBS-1272,Focuser vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1273,Focuser vibrates in high wind after firmware update,Closed,Camera
+OBS-1274,Focuser vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1275,Focuser vibrates in high wind near zenith,In review,Mount
+OBS-1276,Focuser vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1277,Focuser vibrates in high wind during autoguiding,Closed,Optics
+OBS-1278,Focuser vibrates in high wind after a long park,Resolved,Camera
+OBS-1279,Focuser vibrates in high wind when humidity is high,In review,Electronics
+OBS-1280,Focuser reports backlash on cold clear evenings,Open,Mount
+OBS-1281,Focuser reports backlash after firmware update,Closed,Dome
+OBS-1282,Focuser reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1283,Focuser reports backlash near zenith,In review,Camera
+OBS-1284,Focuser reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1285,Focuser reports backlash during autoguiding,Closed,Mount
+OBS-1286,Focuser reports backlash after a long park,Resolved,Dome
+OBS-1287,Focuser reports backlash when humidity is high,In review,Optics
+OBS-1288,Focuser jams at its limit on cold clear evenings,Open,Camera
+OBS-1289,Focuser jams at its limit after firmware update,Closed,Electronics
+OBS-1290,Focuser jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1291,Focuser jams at its limit near zenith,In review,Dome
+OBS-1292,Focuser jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1293,Focuser jams at its limit during autoguiding,Closed,Camera
+OBS-1294,Focuser jams at its limit after a long park,Resolved,Electronics
+OBS-1295,Focuser jams at its limit when humidity is high,In review,Mount
+OBS-1296,Focuser responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1297,Focuser responds slowly to commands after firmware update,Closed,Optics
+OBS-1298,Focuser responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1299,Focuser responds slowly to commands near zenith,In review,Electronics
+OBS-1300,Focuser responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1301,Focuser responds slowly to commands during autoguiding,Closed,Dome
+OBS-1302,Focuser responds slowly to commands after a long park,Resolved,Optics
+OBS-1303,Focuser responds slowly to commands when humidity is high,In review,Camera
+OBS-1304,Focuser creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1305,Focuser creeps while tracking after firmware update,Closed,Mount
+OBS-1306,Focuser creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1307,Focuser creeps while tracking near zenith,In review,Optics
+OBS-1308,Focuser creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1309,Focuser creeps while tracking during autoguiding,Closed,Electronics
+OBS-1310,Focuser creeps while tracking after a long park,Resolved,Mount
+OBS-1311,Focuser creeps while tracking when humidity is high,In review,Dome
+OBS-1312,Focuser trips its current limit on cold clear evenings,Open,Optics
+OBS-1313,Focuser trips its current limit after firmware update,Closed,Camera
+OBS-1314,Focuser trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1315,Focuser trips its current limit near zenith,In review,Mount
+OBS-1316,Focuser trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1317,Focuser trips its current limit during autoguiding,Closed,Optics
+OBS-1318,Focuser trips its current limit after a long park,Resolved,Camera
+OBS-1319,Focuser trips its current limit when humidity is high,In review,Electronics
+OBS-1320,Guide camera stalls during slew on cold clear evenings,Open,Mount
+OBS-1321,Guide camera stalls during slew after firmware update,Closed,Dome
+OBS-1322,Guide camera stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1323,Guide camera stalls during slew near zenith,In review,Camera
+OBS-1324,Guide camera stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1325,Guide camera stalls during slew during autoguiding,Closed,Mount
+OBS-1326,Guide camera stalls during slew after a long park,Resolved,Dome
+OBS-1327,Guide camera stalls during slew when humidity is high,In review,Optics
+OBS-1328,Guide camera drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1329,Guide camera drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1330,Guide camera drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1331,Guide camera drifts after meridian flip near zenith,In review,Dome
+OBS-1332,Guide camera drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1333,Guide camera drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1334,Guide camera drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1335,Guide camera drifts after meridian flip when humidity is high,In review,Mount
+OBS-1336,Guide camera overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1337,Guide camera overheats in long exposures after firmware update,Closed,Optics
+OBS-1338,Guide camera overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1339,Guide camera overheats in long exposures near zenith,In review,Electronics
+OBS-1340,Guide camera overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1341,Guide camera overheats in long exposures during autoguiding,Closed,Dome
+OBS-1342,Guide camera overheats in long exposures after a long park,Resolved,Optics
+OBS-1343,Guide camera overheats in long exposures when humidity is high,In review,Camera
+OBS-1344,Guide camera loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1345,Guide camera loses position after power cycle after firmware update,Closed,Mount
+OBS-1346,Guide camera loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1347,Guide camera loses position after power cycle near zenith,In review,Optics
+OBS-1348,Guide camera loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1349,Guide camera loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1350,Guide camera loses position after power cycle after a long park,Resolved,Mount
+OBS-1351,Guide camera loses position after power cycle when humidity is high,In review,Dome
+OBS-1352,Guide camera vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1353,Guide camera vibrates in high wind after firmware update,Closed,Camera
+OBS-1354,Guide camera vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1355,Guide camera vibrates in high wind near zenith,In review,Mount
+OBS-1356,Guide camera vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1357,Guide camera vibrates in high wind during autoguiding,Closed,Optics
+OBS-1358,Guide camera vibrates in high wind after a long park,Resolved,Camera
+OBS-1359,Guide camera vibrates in high wind when humidity is high,In review,Electronics
+OBS-1360,Guide camera reports backlash on cold clear evenings,Open,Mount
+OBS-1361,Guide camera reports backlash after firmware update,Closed,Dome
+OBS-1362,Guide camera reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1363,Guide camera reports backlash near zenith,In review,Camera
+OBS-1364,Guide camera reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1365,Guide camera reports backlash during autoguiding,Closed,Mount
+OBS-1366,Guide camera reports backlash after a long park,Resolved,Dome
+OBS-1367,Guide camera reports backlash when humidity is high,In review,Optics
+OBS-1368,Guide camera jams at its limit on cold clear evenings,Open,Camera
+OBS-1369,Guide camera jams at its limit after firmware update,Closed,Electronics
+OBS-1370,Guide camera jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1371,Guide camera jams at its limit near zenith,In review,Dome
+OBS-1372,Guide camera jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1373,Guide camera jams at its limit during autoguiding,Closed,Camera
+OBS-1374,Guide camera jams at its limit after a long park,Resolved,Electronics
+OBS-1375,Guide camera jams at its limit when humidity is high,In review,Mount
+OBS-1376,Guide camera responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1377,Guide camera responds slowly to commands after firmware update,Closed,Optics
+OBS-1378,Guide camera responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1379,Guide camera responds slowly to commands near zenith,In review,Electronics
+OBS-1380,Guide camera responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1381,Guide camera responds slowly to commands during autoguiding,Closed,Dome
+OBS-1382,Guide camera responds slowly to commands after a long park,Resolved,Optics
+OBS-1383,Guide camera responds slowly to commands when humidity is high,In review,Camera
+OBS-1384,Guide camera creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1385,Guide camera creeps while tracking after firmware update,Closed,Mount
+OBS-1386,Guide camera creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1387,Guide camera creeps while tracking near zenith,In review,Optics
+OBS-1388,Guide camera creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1389,Guide camera creeps while tracking during autoguiding,Closed,Electronics
+OBS-1390,Guide camera creeps while tracking after a long park,Resolved,Mount
+OBS-1391,Guide camera creeps while tracking when humidity is high,In review,Dome
+OBS-1392,Guide camera trips its current limit on cold clear evenings,Open,Optics
+OBS-1393,Guide camera trips its current limit after firmware update,Closed,Camera
+OBS-1394,Guide camera trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1395,Guide camera trips its current limit near zenith,In review,Mount
+OBS-1396,Guide camera trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1397,Guide camera trips its current limit during autoguiding,Closed,Optics
+OBS-1398,Guide camera trips its current limit after a long park,Resolved,Camera
+OBS-1399,Guide camera trips its current limit when humidity is high,In review,Electronics
+OBS-1400,Polar alignment stalls during slew on cold clear evenings,Open,Mount
+OBS-1401,Polar alignment stalls during slew after firmware update,Closed,Dome
+OBS-1402,Polar alignment stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1403,Polar alignment stalls during slew near zenith,In review,Camera
+OBS-1404,Polar alignment stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1405,Polar alignment stalls during slew during autoguiding,Closed,Mount
+OBS-1406,Polar alignment stalls during slew after a long park,Resolved,Dome
+OBS-1407,Polar alignment stalls during slew when humidity is high,In review,Optics
+OBS-1408,Polar alignment drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1409,Polar alignment drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1410,Polar alignment drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1411,Polar alignment drifts after meridian flip near zenith,In review,Dome
+OBS-1412,Polar alignment drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1413,Polar alignment drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1414,Polar alignment drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1415,Polar alignment drifts after meridian flip when humidity is high,In review,Mount
+OBS-1416,Polar alignment overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1417,Polar alignment overheats in long exposures after firmware update,Closed,Optics
+OBS-1418,Polar alignment overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1419,Polar alignment overheats in long exposures near zenith,In review,Electronics
+OBS-1420,Polar alignment overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1421,Polar alignment overheats in long exposures during autoguiding,Closed,Dome
+OBS-1422,Polar alignment overheats in long exposures after a long park,Resolved,Optics
+OBS-1423,Polar alignment overheats in long exposures when humidity is high,In review,Camera
+OBS-1424,Polar alignment loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1425,Polar alignment loses position after power cycle after firmware update,Closed,Mount
+OBS-1426,Polar alignment loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1427,Polar alignment loses position after power cycle near zenith,In review,Optics
+OBS-1428,Polar alignment loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1429,Polar alignment loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1430,Polar alignment loses position after power cycle after a long park,Resolved,Mount
+OBS-1431,Polar alignment loses position after power cycle when humidity is high,In review,Dome
+OBS-1432,Polar alignment vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1433,Polar alignment vibrates in high wind after firmware update,Closed,Camera
+OBS-1434,Polar alignment vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1435,Polar alignment vibrates in high wind near zenith,In review,Mount
+OBS-1436,Polar alignment vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1437,Polar alignment vibrates in high wind during autoguiding,Closed,Optics
+OBS-1438,Polar alignment vibrates in high wind after a long park,Resolved,Camera
+OBS-1439,Polar alignment vibrates in high wind when humidity is high,In review,Electronics
+OBS-1440,Polar alignment reports backlash on cold clear evenings,Open,Mount
+OBS-1441,Polar alignment reports backlash after firmware update,Closed,Dome
+OBS-1442,Polar alignment reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1443,Polar alignment reports backlash near zenith,In review,Camera
+OBS-1444,Polar alignment reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1445,Polar alignment reports backlash during autoguiding,Closed,Mount
+OBS-1446,Polar alignment reports backlash after a long park,Resolved,Dome
+OBS-1447,Polar alignment reports backlash when humidity is high,In review,Optics
+OBS-1448,Polar alignment jams at its limit on cold clear evenings,Open,Camera
+OBS-1449,Polar alignment jams at its limit after firmware update,Closed,Electronics
+OBS-1450,Polar alignment jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1451,Polar alignment jams at its limit near zenith,In review,Dome
+OBS-1452,Polar alignment jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1453,Polar alignment jams at its limit during autoguiding,Closed,Camera
+OBS-1454,Polar alignment jams at its limit after a long park,Resolved,Electronics
+OBS-1455,Polar alignment jams at its limit when humidity is high,In review,Mount
+OBS-1456,Polar alignment responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1457,Polar alignment responds slowly to commands after firmware update,Closed,Optics
+OBS-1458,Polar alignment responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1459,Polar alignment responds slowly to commands near zenith,In review,Electronics
+OBS-1460,Polar alignment responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1461,Polar alignment responds slowly to commands during autoguiding,Closed,Dome
+OBS-1462,Polar alignment responds slowly to commands after a long park,Resolved,Optics
+OBS-1463,Polar alignment responds slowly to commands when humidity is high,In review,Camera
+OBS-1464,Polar alignment creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1465,Polar alignment creeps while tracking after firmware update,Closed,Mount
+OBS-1466,Polar alignment creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1467,Polar alignment creeps while tracking near zenith,In review,Optics
+OBS-1468,Polar alignment creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1469,Polar alignment creeps while tracking during autoguiding,Closed,Electronics
+OBS-1470,Polar alignment creeps while tracking after a long park,Resolved,Mount
+OBS-1471,Polar alignment creeps while tracking when humidity is high,In review,Dome
+OBS-1472,Polar alignment trips its current limit on cold clear evenings,Open,Optics
+OBS-1473,Polar alignment trips its current limit after firmware update,Closed,Camera
+OBS-1474,Polar alignment trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1475,Polar alignment trips its current limit near zenith,In review,Mount
+OBS-1476,Polar alignment trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1477,Polar alignment trips its current limit during autoguiding,Closed,Optics
+OBS-1478,Polar alignment trips its current limit after a long park,Resolved,Camera
+OBS-1479,Polar alignment trips its current limit when humidity is high,In review,Electronics
+OBS-1480,Pier stalls during slew on cold clear evenings,Open,Mount
+OBS-1481,Pier stalls during slew after firmware update,Closed,Dome
+OBS-1482,Pier stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1483,Pier stalls during slew near zenith,In review,Camera
+OBS-1484,Pier stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1485,Pier stalls during slew during autoguiding,Closed,Mount
+OBS-1486,Pier stalls during slew after a long park,Resolved,Dome
+OBS-1487,Pier stalls during slew when humidity is high,In review,Optics
+OBS-1488,Pier drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1489,Pier drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1490,Pier drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1491,Pier drifts after meridian flip near zenith,In review,Dome
+OBS-1492,Pier drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1493,Pier drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1494,Pier drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1495,Pier drifts after meridian flip when humidity is high,In review,Mount
+OBS-1496,Pier overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1497,Pier overheats in long exposures after firmware update,Closed,Optics
+OBS-1498,Pier overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1499,Pier overheats in long exposures near zenith,In review,Electronics
+OBS-1500,Pier overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1501,Pier overheats in long exposures during autoguiding,Closed,Dome
+OBS-1502,Pier overheats in long exposures after a long park,Resolved,Optics
+OBS-1503,Pier overheats in long exposures when humidity is high,In review,Camera
+OBS-1504,Pier loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1505,Pier loses position after power cycle after firmware update,Closed,Mount
+OBS-1506,Pier loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1507,Pier loses position after power cycle near zenith,In review,Optics
+OBS-1508,Pier loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1509,Pier loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1510,Pier loses position after power cycle after a long park,Resolved,Mount
+OBS-1511,Pier loses position after power cycle when humidity is high,In review,Dome
+OBS-1512,Pier vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1513,Pier vibrates in high wind after firmware update,Closed,Camera
+OBS-1514,Pier vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1515,Pier vibrates in high wind near zenith,In review,Mount
+OBS-1516,Pier vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1517,Pier vibrates in high wind during autoguiding,Closed,Optics
+OBS-1518,Pier vibrates in high wind after a long park,Resolved,Camera
+OBS-1519,Pier vibrates in high wind when humidity is high,In review,Electronics
+OBS-1520,Pier reports backlash on cold clear evenings,Open,Mount
+OBS-1521,Pier reports backlash after firmware update,Closed,Dome
+OBS-1522,Pier reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1523,Pier reports backlash near zenith,In review,Camera
+OBS-1524,Pier reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1525,Pier reports backlash during autoguiding,Closed,Mount
+OBS-1526,Pier reports backlash after a long park,Resolved,Dome
+OBS-1527,Pier reports backlash when humidity is high,In review,Optics
+OBS-1528,Pier jams at its limit on cold clear evenings,Open,Camera
+OBS-1529,Pier jams at its limit after firmware update,Closed,Electronics
+OBS-1530,Pier jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1531,Pier jams at its limit near zenith,In review,Dome
+OBS-1532,Pier jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1533,Pier jams at its limit during autoguiding,Closed,Camera
+OBS-1534,Pier jams at its limit after a long park,Resolved,Electronics
+OBS-1535,Pier jams at its limit when humidity is high,In review,Mount
+OBS-1536,Pier responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1537,Pier responds slowly to commands after firmware update,Closed,Optics
+OBS-1538,Pier responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1539,Pier responds slowly to commands near zenith,In review,Electronics
+OBS-1540,Pier responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1541,Pier responds slowly to commands during autoguiding,Closed,Dome
+OBS-1542,Pier responds slowly to commands after a long park,Resolved,Optics
+OBS-1543,Pier responds slowly to commands when humidity is high,In review,Camera
+OBS-1544,Pier creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1545,Pier creeps while tracking after firmware update,Closed,Mount
+OBS-1546,Pier creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1547,Pier creeps while tracking near zenith,In review,Optics
+OBS-1548,Pier creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1549,Pier creeps while tracking during autoguiding,Closed,Electronics
+OBS-1550,Pier creeps while tracking after a long park,Resolved,Mount
+OBS-1551,Pier creeps while tracking when humidity is high,In review,Dome
+OBS-1552,Pier trips its current limit on cold clear evenings,Open,Optics
+OBS-1553,Pier trips its current limit after firmware update,Closed,Camera
+OBS-1554,Pier trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1555,Pier trips its current limit near zenith,In review,Mount
+OBS-1556,Pier trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1557,Pier trips its current limit during autoguiding,Closed,Optics
+OBS-1558,Pier trips its current limit after a long park,Resolved,Camera
+OBS-1559,Pier trips its current limit when humidity is high,In review,Electronics
+OBS-1560,Axis encoder stalls during slew on cold clear evenings,Open,Mount
+OBS-1561,Axis encoder stalls during slew after firmware update,Closed,Dome
+OBS-1562,Axis encoder stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1563,Axis encoder stalls during slew near zenith,In review,Camera
+OBS-1564,Axis encoder stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1565,Axis encoder stalls during slew during autoguiding,Closed,Mount
+OBS-1566,Axis encoder stalls during slew after a long park,Resolved,Dome
+OBS-1567,Axis encoder stalls during slew when humidity is high,In review,Optics
+OBS-1568,Axis encoder drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1569,Axis encoder drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1570,Axis encoder drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1571,Axis encoder drifts after meridian flip near zenith,In review,Dome
+OBS-1572,Axis encoder drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1573,Axis encoder drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1574,Axis encoder drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1575,Axis encoder drifts after meridian flip when humidity is high,In review,Mount
+OBS-1576,Axis encoder overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1577,Axis encoder overheats in long exposures after firmware update,Closed,Optics
+OBS-1578,Axis encoder overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1579,Axis encoder overheats in long exposures near zenith,In review,Electronics
+OBS-1580,Axis encoder overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1581,Axis encoder overheats in long exposures during autoguiding,Closed,Dome
+OBS-1582,Axis encoder overheats in long exposures after a long park,Resolved,Optics
+OBS-1583,Axis encoder overheats in long exposures when humidity is high,In review,Camera
+OBS-1584,Axis encoder loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1585,Axis encoder loses position after power cycle after firmware update,Closed,Mount
+OBS-1586,Axis encoder loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1587,Axis encoder loses position after power cycle near zenith,In review,Optics
+OBS-1588,Axis encoder loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1589,Axis encoder loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1590,Axis encoder loses position after power cycle after a long park,Resolved,Mount
+OBS-1591,Axis encoder loses position after power cycle when humidity is high,In review,Dome
+OBS-1592,Axis encoder vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1593,Axis encoder vibrates in high wind after firmware update,Closed,Camera
+OBS-1594,Axis encoder vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1595,Axis encoder vibrates in high wind near zenith,In review,Mount
+OBS-1596,Axis encoder vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1597,Axis encoder vibrates in high wind during autoguiding,Closed,Optics
+OBS-1598,Axis encoder vibrates in high wind after a long park,Resolved,Camera
+OBS-1599,Axis encoder vibrates in high wind when humidity is high,In review,Electronics
+OBS-1600,Axis encoder reports backlash on cold clear evenings,Open,Mount
+OBS-1601,Axis encoder reports backlash after firmware update,Closed,Dome
+OBS-1602,Axis encoder reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1603,Axis encoder reports backlash near zenith,In review,Camera
+OBS-1604,Axis encoder reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1605,Axis encoder reports backlash during autoguiding,Closed,Mount
+OBS-1606,Axis encoder reports backlash after a long park,Resolved,Dome
+OBS-1607,Axis encoder reports backlash when humidity is high,In review,Optics
+OBS-1608,Axis encoder jams at its limit on cold clear evenings,Open,Camera
+OBS-1609,Axis encoder jams at its limit after firmware update,Closed,Electronics
+OBS-1610,Axis encoder jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1611,Axis encoder jams at its limit near zenith,In review,Dome
+OBS-1612,Axis encoder jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1613,Axis encoder jams at its limit during autoguiding,Closed,Camera
+OBS-1614,Axis encoder jams at its limit after a long park,Resolved,Electronics
+OBS-1615,Axis encoder jams at its limit when humidity is high,In review,Mount
+OBS-1616,Axis encoder responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1617,Axis encoder responds slowly to commands after firmware update,Closed,Optics
+OBS-1618,Axis encoder responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1619,Axis encoder responds slowly to commands near zenith,In review,Electronics
+OBS-1620,Axis encoder responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1621,Axis encoder responds slowly to commands during autoguiding,Closed,Dome
+OBS-1622,Axis encoder responds slowly to commands after a long park,Resolved,Optics
+OBS-1623,Axis encoder responds slowly to commands when humidity is high,In review,Camera
+OBS-1624,Axis encoder creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1625,Axis encoder creeps while tracking after firmware update,Closed,Mount
+OBS-1626,Axis encoder creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1627,Axis encoder creeps while tracking near zenith,In review,Optics
+OBS-1628,Axis encoder creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1629,Axis encoder creeps while tracking during autoguiding,Closed,Electronics
+OBS-1630,Axis encoder creeps while tracking after a long park,Resolved,Mount
+OBS-1631,Axis encoder creeps while tracking when humidity is high,In review,Dome
+OBS-1632,Axis encoder trips its current limit on cold clear evenings,Open,Optics
+OBS-1633,Axis encoder trips its current limit after firmware update,Closed,Camera
+OBS-1634,Axis encoder trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1635,Axis encoder trips its current limit near zenith,In review,Mount
+OBS-1636,Axis encoder trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1637,Axis encoder trips its current limit during autoguiding,Closed,Optics
+OBS-1638,Axis encoder trips its current limit after a long park,Resolved,Camera
+OBS-1639,Axis encoder trips its current limit when humidity is high,In review,Electronics
+OBS-1640,Flat field panel stalls during slew on cold clear evenings,Open,Mount
+OBS-1641,Flat field panel stalls during slew after firmware update,Closed,Dome
+OBS-1642,Flat field panel stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1643,Flat field panel stalls during slew near zenith,In review,Camera
+OBS-1644,Flat field panel stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1645,Flat field panel stalls during slew during autoguiding,Closed,Mount
+OBS-1646,Flat field panel stalls during slew after a long park,Resolved,Dome
+OBS-1647,Flat field panel stalls during slew when humidity is high,In review,Optics
+OBS-1648,Flat field panel drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1649,Flat field panel drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1650,Flat field panel drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1651,Flat field panel drifts after meridian flip near zenith,In review,Dome
+OBS-1652,Flat field panel drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1653,Flat field panel drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1654,Flat field panel drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1655,Flat field panel drifts after meridian flip when humidity is high,In review,Mount
+OBS-1656,Flat field panel overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1657,Flat field panel overheats in long exposures after firmware update,Closed,Optics
+OBS-1658,Flat field panel overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1659,Flat field panel overheats in long exposures near zenith,In review,Electronics
+OBS-1660,Flat field panel overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1661,Flat field panel overheats in long exposures during autoguiding,Closed,Dome
+OBS-1662,Flat field panel overheats in long exposures after a long park,Resolved,Optics
+OBS-1663,Flat field panel overheats in long exposures when humidity is high,In review,Camera
+OBS-1664,Flat field panel loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1665,Flat field panel loses position after power cycle after firmware update,Closed,Mount
+OBS-1666,Flat field panel loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1667,Flat field panel loses position after power cycle near zenith,In review,Optics
+OBS-1668,Flat field panel loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1669,Flat field panel loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1670,Flat field panel loses position after power cycle after a long park,Resolved,Mount
+OBS-1671,Flat field panel loses position after power cycle when humidity is high,In review,Dome
+OBS-1672,Flat field panel vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1673,Flat field panel vibrates in high wind after firmware update,Closed,Camera
+OBS-1674,Flat field panel vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1675,Flat field panel vibrates in high wind near zenith,In review,Mount
+OBS-1676,Flat field panel vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1677,Flat field panel vibrates in high wind during autoguiding,Closed,Optics
+OBS-1678,Flat field panel vibrates in high wind after a long park,Resolved,Camera
+OBS-1679,Flat field panel vibrates in high wind when humidity is high,In review,Electronics
+OBS-1680,Flat field panel reports backlash on cold clear evenings,Open,Mount
+OBS-1681,Flat field panel reports backlash after firmware update,Closed,Dome
+OBS-1682,Flat field panel reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1683,Flat field panel reports backlash near zenith,In review,Camera
+OBS-1684,Flat field panel reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1685,Flat field panel reports backlash during autoguiding,Closed,Mount
+OBS-1686,Flat field panel reports backlash after a long park,Resolved,Dome
+OBS-1687,Flat field panel reports backlash when humidity is high,In review,Optics
+OBS-1688,Flat field panel jams at its limit on cold clear evenings,Open,Camera
+OBS-1689,Flat field panel jams at its limit after firmware update,Closed,Electronics
+OBS-1690,Flat field panel jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1691,Flat field panel jams at its limit near zenith,In review,Dome
+OBS-1692,Flat field panel jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1693,Flat field panel jams at its limit during autoguiding,Closed,Camera
+OBS-1694,Flat field panel jams at its limit after a long park,Resolved,Electronics
+OBS-1695,Flat field panel jams at its limit when humidity is high,In review,Mount
+OBS-1696,Flat field panel responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1697,Flat field panel responds slowly to commands after firmware update,Closed,Optics
+OBS-1698,Flat field panel responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1699,Flat field panel responds slowly to commands near zenith,In review,Electronics
+OBS-1700,Flat field panel responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1701,Flat field panel responds slowly to commands during autoguiding,Closed,Dome
+OBS-1702,Flat field panel responds slowly to commands after a long park,Resolved,Optics
+OBS-1703,Flat field panel responds slowly to commands when humidity is high,In review,Camera
+OBS-1704,Flat field panel creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1705,Flat field panel creeps while tracking after firmware update,Closed,Mount
+OBS-1706,Flat field panel creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1707,Flat field panel creeps while tracking near zenith,In review,Optics
+OBS-1708,Flat field panel creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1709,Flat field panel creeps while tracking during autoguiding,Closed,Electronics
+OBS-1710,Flat field panel creeps while tracking after a long park,Resolved,Mount
+OBS-1711,Flat field panel creeps while tracking when humidity is high,In review,Dome
+OBS-1712,Flat field panel trips its current limit on cold clear evenings,Open,Optics
+OBS-1713,Flat field panel trips its current limit after firmware update,Closed,Camera
+OBS-1714,Flat field panel trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1715,Flat field panel trips its current limit near zenith,In review,Mount
+OBS-1716,Flat field panel trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1717,Flat field panel trips its current limit during autoguiding,Closed,Optics
+OBS-1718,Flat field panel trips its current limit after a long park,Resolved,Camera
+OBS-1719,Flat field panel trips its current limit when humidity is high,In review,Electronics
+OBS-1720,Filter wheel stalls during slew on cold clear evenings,Open,Mount
+OBS-1721,Filter wheel stalls during slew after firmware update,Closed,Dome
+OBS-1722,Filter wheel stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1723,Filter wheel stalls during slew near zenith,In review,Camera
+OBS-1724,Filter wheel stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1725,Filter wheel stalls during slew during autoguiding,Closed,Mount
+OBS-1726,Filter wheel stalls during slew after a long park,Resolved,Dome
+OBS-1727,Filter wheel stalls during slew when humidity is high,In review,Optics
+OBS-1728,Filter wheel drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1729,Filter wheel drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1730,Filter wheel drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1731,Filter wheel drifts after meridian flip near zenith,In review,Dome
+OBS-1732,Filter wheel drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1733,Filter wheel drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1734,Filter wheel drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1735,Filter wheel drifts after meridian flip when humidity is high,In review,Mount
+OBS-1736,Filter wheel overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1737,Filter wheel overheats in long exposures after firmware update,Closed,Optics
+OBS-1738,Filter wheel overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1739,Filter wheel overheats in long exposures near zenith,In review,Electronics
+OBS-1740,Filter wheel overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1741,Filter wheel overheats in long exposures during autoguiding,Closed,Dome
+OBS-1742,Filter wheel overheats in long exposures after a long park,Resolved,Optics
+OBS-1743,Filter wheel overheats in long exposures when humidity is high,In review,Camera
+OBS-1744,Filter wheel loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1745,Filter wheel loses position after power cycle after firmware update,Closed,Mount
+OBS-1746,Filter wheel loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1747,Filter wheel loses position after power cycle near zenith,In review,Optics
+OBS-1748,Filter wheel loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1749,Filter wheel loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1750,Filter wheel loses position after power cycle after a long park,Resolved,Mount
+OBS-1751,Filter wheel loses position after power cycle when humidity is high,In review,Dome
+OBS-1752,Filter wheel vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1753,Filter wheel vibrates in high wind after firmware update,Closed,Camera
+OBS-1754,Filter wheel vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1755,Filter wheel vibrates in high wind near zenith,In review,Mount
+OBS-1756,Filter wheel vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1757,Filter wheel vibrates in high wind during autoguiding,Closed,Optics
+OBS-1758,Filter wheel vibrates in high wind after a long park,Resolved,Camera
+OBS-1759,Filter wheel vibrates in high wind when humidity is high,In review,Electronics
+OBS-1760,Filter wheel reports backlash on cold clear evenings,Open,Mount
+OBS-1761,Filter wheel reports backlash after firmware update,Closed,Dome
+OBS-1762,Filter wheel reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1763,Filter wheel reports backlash near zenith,In review,Camera
+OBS-1764,Filter wheel reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1765,Filter wheel reports backlash during autoguiding,Closed,Mount
+OBS-1766,Filter wheel reports backlash after a long park,Resolved,Dome
+OBS-1767,Filter wheel reports backlash when humidity is high,In review,Optics
+OBS-1768,Filter wheel jams at its limit on cold clear evenings,Open,Camera
+OBS-1769,Filter wheel jams at its limit after firmware update,Closed,Electronics
+OBS-1770,Filter wheel jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1771,Filter wheel jams at its limit near zenith,In review,Dome
+OBS-1772,Filter wheel jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1773,Filter wheel jams at its limit during autoguiding,Closed,Camera
+OBS-1774,Filter wheel jams at its limit after a long park,Resolved,Electronics
+OBS-1775,Filter wheel jams at its limit when humidity is high,In review,Mount
+OBS-1776,Filter wheel responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1777,Filter wheel responds slowly to commands after firmware update,Closed,Optics
+OBS-1778,Filter wheel responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1779,Filter wheel responds slowly to commands near zenith,In review,Electronics
+OBS-1780,Filter wheel responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1781,Filter wheel responds slowly to commands during autoguiding,Closed,Dome
+OBS-1782,Filter wheel responds slowly to commands after a long park,Resolved,Optics
+OBS-1783,Filter wheel responds slowly to commands when humidity is high,In review,Camera
+OBS-1784,Filter wheel creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1785,Filter wheel creeps while tracking after firmware update,Closed,Mount
+OBS-1786,Filter wheel creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1787,Filter wheel creeps while tracking near zenith,In review,Optics
+OBS-1788,Filter wheel creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1789,Filter wheel creeps while tracking during autoguiding,Closed,Electronics
+OBS-1790,Filter wheel creeps while tracking after a long park,Resolved,Mount
+OBS-1791,Filter wheel creeps while tracking when humidity is high,In review,Dome
+OBS-1792,Filter wheel trips its current limit on cold clear evenings,Open,Optics
+OBS-1793,Filter wheel trips its current limit after firmware update,Closed,Camera
+OBS-1794,Filter wheel trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1795,Filter wheel trips its current limit near zenith,In review,Mount
+OBS-1796,Filter wheel trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1797,Filter wheel trips its current limit during autoguiding,Closed,Optics
+OBS-1798,Filter wheel trips its current limit after a long park,Resolved,Camera
+OBS-1799,Filter wheel trips its current limit when humidity is high,In review,Electronics
+OBS-1800,Primary mirror cover stalls during slew on cold clear evenings,Open,Mount
+OBS-1801,Primary mirror cover stalls during slew after firmware update,Closed,Dome
+OBS-1802,Primary mirror cover stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1803,Primary mirror cover stalls during slew near zenith,In review,Camera
+OBS-1804,Primary mirror cover stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1805,Primary mirror cover stalls during slew during autoguiding,Closed,Mount
+OBS-1806,Primary mirror cover stalls during slew after a long park,Resolved,Dome
+OBS-1807,Primary mirror cover stalls during slew when humidity is high,In review,Optics
+OBS-1808,Primary mirror cover drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1809,Primary mirror cover drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1810,Primary mirror cover drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1811,Primary mirror cover drifts after meridian flip near zenith,In review,Dome
+OBS-1812,Primary mirror cover drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1813,Primary mirror cover drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1814,Primary mirror cover drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1815,Primary mirror cover drifts after meridian flip when humidity is high,In review,Mount
+OBS-1816,Primary mirror cover overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1817,Primary mirror cover overheats in long exposures after firmware update,Closed,Optics
+OBS-1818,Primary mirror cover overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1819,Primary mirror cover overheats in long exposures near zenith,In review,Electronics
+OBS-1820,Primary mirror cover overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1821,Primary mirror cover overheats in long exposures during autoguiding,Closed,Dome
+OBS-1822,Primary mirror cover overheats in long exposures after a long park,Resolved,Optics
+OBS-1823,Primary mirror cover overheats in long exposures when humidity is high,In review,Camera
+OBS-1824,Primary mirror cover loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1825,Primary mirror cover loses position after power cycle after firmware update,Closed,Mount
+OBS-1826,Primary mirror cover loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1827,Primary mirror cover loses position after power cycle near zenith,In review,Optics
+OBS-1828,Primary mirror cover loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1829,Primary mirror cover loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1830,Primary mirror cover loses position after power cycle after a long park,Resolved,Mount
+OBS-1831,Primary mirror cover loses position after power cycle when humidity is high,In review,Dome
+OBS-1832,Primary mirror cover vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1833,Primary mirror cover vibrates in high wind after firmware update,Closed,Camera
+OBS-1834,Primary mirror cover vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1835,Primary mirror cover vibrates in high wind near zenith,In review,Mount
+OBS-1836,Primary mirror cover vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1837,Primary mirror cover vibrates in high wind during autoguiding,Closed,Optics
+OBS-1838,Primary mirror cover vibrates in high wind after a long park,Resolved,Camera
+OBS-1839,Primary mirror cover vibrates in high wind when humidity is high,In review,Electronics
+OBS-1840,Primary mirror cover reports backlash on cold clear evenings,Open,Mount
+OBS-1841,Primary mirror cover reports backlash after firmware update,Closed,Dome
+OBS-1842,Primary mirror cover reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1843,Primary mirror cover reports backlash near zenith,In review,Camera
+OBS-1844,Primary mirror cover reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1845,Primary mirror cover reports backlash during autoguiding,Closed,Mount
+OBS-1846,Primary mirror cover reports backlash after a long park,Resolved,Dome
+OBS-1847,Primary mirror cover reports backlash when humidity is high,In review,Optics
+OBS-1848,Primary mirror cover jams at its limit on cold clear evenings,Open,Camera
+OBS-1849,Primary mirror cover jams at its limit after firmware update,Closed,Electronics
+OBS-1850,Primary mirror cover jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1851,Primary mirror cover jams at its limit near zenith,In review,Dome
+OBS-1852,Primary mirror cover jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1853,Primary mirror cover jams at its limit during autoguiding,Closed,Camera
+OBS-1854,Primary mirror cover jams at its limit after a long park,Resolved,Electronics
+OBS-1855,Primary mirror cover jams at its limit when humidity is high,In review,Mount
+OBS-1856,Primary mirror cover responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1857,Primary mirror cover responds slowly to commands after firmware update,Closed,Optics
+OBS-1858,Primary mirror cover responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1859,Primary mirror cover responds slowly to commands near zenith,In review,Electronics
+OBS-1860,Primary mirror cover responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1861,Primary mirror cover responds slowly to commands during autoguiding,Closed,Dome
+OBS-1862,Primary mirror cover responds slowly to commands after a long park,Resolved,Optics
+OBS-1863,Primary mirror cover responds slowly to commands when humidity is high,In review,Camera
+OBS-1864,Primary mirror cover creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1865,Primary mirror cover creeps while tracking after firmware update,Closed,Mount
+OBS-1866,Primary mirror cover creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1867,Primary mirror cover creeps while tracking near zenith,In review,Optics
+OBS-1868,Primary mirror cover creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1869,Primary mirror cover creeps while tracking during autoguiding,Closed,Electronics
+OBS-1870,Primary mirror cover creeps while tracking after a long park,Resolved,Mount
+OBS-1871,Primary mirror cover creeps while tracking when humidity is high,In review,Dome
+OBS-1872,Primary mirror cover trips its current limit on cold clear evenings,Open,Optics
+OBS-1873,Primary mirror cover trips its current limit after firmware update,Closed,Camera
+OBS-1874,Primary mirror cover trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1875,Primary mirror cover trips its current limit near zenith,In review,Mount
+OBS-1876,Primary mirror cover trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1877,Primary mirror cover trips its current limit during autoguiding,Closed,Optics
+OBS-1878,Primary mirror cover trips its current limit after a long park,Resolved,Camera
+OBS-1879,Primary mirror cover trips its current limit when humidity is high,In review,Electronics
+OBS-1880,Secondary mirror stalls during slew on cold clear evenings,Open,Mount
+OBS-1881,Secondary mirror stalls during slew after firmware update,Closed,Dome
+OBS-1882,Secondary mirror stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1883,Secondary mirror stalls during slew near zenith,In review,Camera
+OBS-1884,Secondary mirror stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1885,Secondary mirror stalls during slew during autoguiding,Closed,Mount
+OBS-1886,Secondary mirror stalls during slew after a long park,Resolved,Dome
+OBS-1887,Secondary mirror stalls during slew when humidity is high,In review,Optics
+OBS-1888,Secondary mirror drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1889,Secondary mirror drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1890,Secondary mirror drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1891,Secondary mirror drifts after meridian flip near zenith,In review,Dome
+OBS-1892,Secondary mirror drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1893,Secondary mirror drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1894,Secondary mirror drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1895,Secondary mirror drifts after meridian flip when humidity is high,In review,Mount
+OBS-1896,Secondary mirror overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1897,Secondary mirror overheats in long exposures after firmware update,Closed,Optics
+OBS-1898,Secondary mirror overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1899,Secondary mirror overheats in long exposures near zenith,In review,Electronics
+OBS-1900,Secondary mirror overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1901,Secondary mirror overheats in long exposures during autoguiding,Closed,Dome
+OBS-1902,Secondary mirror overheats in long exposures after a long park,Resolved,Optics
+OBS-1903,Secondary mirror overheats in long exposures when humidity is high,In review,Camera
+OBS-1904,Secondary mirror loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1905,Secondary mirror loses position after power cycle after firmware update,Closed,Mount
+OBS-1906,Secondary mirror loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1907,Secondary mirror loses position after power cycle near zenith,In review,Optics
+OBS-1908,Secondary mirror loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1909,Secondary mirror loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1910,Secondary mirror loses position after power cycle after a long park,Resolved,Mount
+OBS-1911,Secondary mirror loses position after power cycle when humidity is high,In review,Dome
+OBS-1912,Secondary mirror vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1913,Secondary mirror vibrates in high wind after firmware update,Closed,Camera
+OBS-1914,Secondary mirror vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1915,Secondary mirror vibrates in high wind near zenith,In review,Mount
+OBS-1916,Secondary mirror vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1917,Secondary mirror vibrates in high wind during autoguiding,Closed,Optics
+OBS-1918,Secondary mirror vibrates in high wind after a long park,Resolved,Camera
+OBS-1919,Secondary mirror vibrates in high wind when humidity is high,In review,Electronics
+OBS-1920,Secondary mirror reports backlash on cold clear evenings,Open,Mount
+OBS-1921,Secondary mirror reports backlash after firmware update,Closed,Dome
+OBS-1922,Secondary mirror reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-1923,Secondary mirror reports backlash near zenith,In review,Camera
+OBS-1924,Secondary mirror reports backlash below twenty degrees altitude,Open,Electronics
+OBS-1925,Secondary mirror reports backlash during autoguiding,Closed,Mount
+OBS-1926,Secondary mirror reports backlash after a long park,Resolved,Dome
+OBS-1927,Secondary mirror reports backlash when humidity is high,In review,Optics
+OBS-1928,Secondary mirror jams at its limit on cold clear evenings,Open,Camera
+OBS-1929,Secondary mirror jams at its limit after firmware update,Closed,Electronics
+OBS-1930,Secondary mirror jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-1931,Secondary mirror jams at its limit near zenith,In review,Dome
+OBS-1932,Secondary mirror jams at its limit below twenty degrees altitude,Open,Optics
+OBS-1933,Secondary mirror jams at its limit during autoguiding,Closed,Camera
+OBS-1934,Secondary mirror jams at its limit after a long park,Resolved,Electronics
+OBS-1935,Secondary mirror jams at its limit when humidity is high,In review,Mount
+OBS-1936,Secondary mirror responds slowly to commands on cold clear evenings,Open,Dome
+OBS-1937,Secondary mirror responds slowly to commands after firmware update,Closed,Optics
+OBS-1938,Secondary mirror responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-1939,Secondary mirror responds slowly to commands near zenith,In review,Electronics
+OBS-1940,Secondary mirror responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-1941,Secondary mirror responds slowly to commands during autoguiding,Closed,Dome
+OBS-1942,Secondary mirror responds slowly to commands after a long park,Resolved,Optics
+OBS-1943,Secondary mirror responds slowly to commands when humidity is high,In review,Camera
+OBS-1944,Secondary mirror creeps while tracking on cold clear evenings,Open,Electronics
+OBS-1945,Secondary mirror creeps while tracking after firmware update,Closed,Mount
+OBS-1946,Secondary mirror creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-1947,Secondary mirror creeps while tracking near zenith,In review,Optics
+OBS-1948,Secondary mirror creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-1949,Secondary mirror creeps while tracking during autoguiding,Closed,Electronics
+OBS-1950,Secondary mirror creeps while tracking after a long park,Resolved,Mount
+OBS-1951,Secondary mirror creeps while tracking when humidity is high,In review,Dome
+OBS-1952,Secondary mirror trips its current limit on cold clear evenings,Open,Optics
+OBS-1953,Secondary mirror trips its current limit after firmware update,Closed,Camera
+OBS-1954,Secondary mirror trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-1955,Secondary mirror trips its current limit near zenith,In review,Mount
+OBS-1956,Secondary mirror trips its current limit below twenty degrees altitude,Open,Dome
+OBS-1957,Secondary mirror trips its current limit during autoguiding,Closed,Optics
+OBS-1958,Secondary mirror trips its current limit after a long park,Resolved,Camera
+OBS-1959,Secondary mirror trips its current limit when humidity is high,In review,Electronics
+OBS-1960,Dew heater stalls during slew on cold clear evenings,Open,Mount
+OBS-1961,Dew heater stalls during slew after firmware update,Closed,Dome
+OBS-1962,Dew heater stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-1963,Dew heater stalls during slew near zenith,In review,Camera
+OBS-1964,Dew heater stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-1965,Dew heater stalls during slew during autoguiding,Closed,Mount
+OBS-1966,Dew heater stalls during slew after a long park,Resolved,Dome
+OBS-1967,Dew heater stalls during slew when humidity is high,In review,Optics
+OBS-1968,Dew heater drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-1969,Dew heater drifts after meridian flip after firmware update,Closed,Electronics
+OBS-1970,Dew heater drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-1971,Dew heater drifts after meridian flip near zenith,In review,Dome
+OBS-1972,Dew heater drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-1973,Dew heater drifts after meridian flip during autoguiding,Closed,Camera
+OBS-1974,Dew heater drifts after meridian flip after a long park,Resolved,Electronics
+OBS-1975,Dew heater drifts after meridian flip when humidity is high,In review,Mount
+OBS-1976,Dew heater overheats in long exposures on cold clear evenings,Open,Dome
+OBS-1977,Dew heater overheats in long exposures after firmware update,Closed,Optics
+OBS-1978,Dew heater overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-1979,Dew heater overheats in long exposures near zenith,In review,Electronics
+OBS-1980,Dew heater overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-1981,Dew heater overheats in long exposures during autoguiding,Closed,Dome
+OBS-1982,Dew heater overheats in long exposures after a long park,Resolved,Optics
+OBS-1983,Dew heater overheats in long exposures when humidity is high,In review,Camera
+OBS-1984,Dew heater loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-1985,Dew heater loses position after power cycle after firmware update,Closed,Mount
+OBS-1986,Dew heater loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-1987,Dew heater loses position after power cycle near zenith,In review,Optics
+OBS-1988,Dew heater loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-1989,Dew heater loses position after power cycle during autoguiding,Closed,Electronics
+OBS-1990,Dew heater loses position after power cycle after a long park,Resolved,Mount
+OBS-1991,Dew heater loses position after power cycle when humidity is high,In review,Dome
+OBS-1992,Dew heater vibrates in high wind on cold clear evenings,Open,Optics
+OBS-1993,Dew heater vibrates in high wind after firmware update,Closed,Camera
+OBS-1994,Dew heater vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-1995,Dew heater vibrates in high wind near zenith,In review,Mount
+OBS-1996,Dew heater vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-1997,Dew heater vibrates in high wind during autoguiding,Closed,Optics
+OBS-1998,Dew heater vibrates in high wind after a long park,Resolved,Camera
+OBS-1999,Dew heater vibrates in high wind when humidity is high,In review,Electronics
+OBS-2000,Dew heater reports backlash on cold clear evenings,Open,Mount
+OBS-2001,Dew heater reports backlash after firmware update,Closed,Dome
+OBS-2002,Dew heater reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2003,Dew heater reports backlash near zenith,In review,Camera
+OBS-2004,Dew heater reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2005,Dew heater reports backlash during autoguiding,Closed,Mount
+OBS-2006,Dew heater reports backlash after a long park,Resolved,Dome
+OBS-2007,Dew heater reports backlash when humidity is high,In review,Optics
+OBS-2008,Dew heater jams at its limit on cold clear evenings,Open,Camera
+OBS-2009,Dew heater jams at its limit after firmware update,Closed,Electronics
+OBS-2010,Dew heater jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2011,Dew heater jams at its limit near zenith,In review,Dome
+OBS-2012,Dew heater jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2013,Dew heater jams at its limit during autoguiding,Closed,Camera
+OBS-2014,Dew heater jams at its limit after a long park,Resolved,Electronics
+OBS-2015,Dew heater jams at its limit when humidity is high,In review,Mount
+OBS-2016,Dew heater responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2017,Dew heater responds slowly to commands after firmware update,Closed,Optics
+OBS-2018,Dew heater responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2019,Dew heater responds slowly to commands near zenith,In review,Electronics
+OBS-2020,Dew heater responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2021,Dew heater responds slowly to commands during autoguiding,Closed,Dome
+OBS-2022,Dew heater responds slowly to commands after a long park,Resolved,Optics
+OBS-2023,Dew heater responds slowly to commands when humidity is high,In review,Camera
+OBS-2024,Dew heater creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2025,Dew heater creeps while tracking after firmware update,Closed,Mount
+OBS-2026,Dew heater creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2027,Dew heater creeps while tracking near zenith,In review,Optics
+OBS-2028,Dew heater creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2029,Dew heater creeps while tracking during autoguiding,Closed,Electronics
+OBS-2030,Dew heater creeps while tracking after a long park,Resolved,Mount
+OBS-2031,Dew heater creeps while tracking when humidity is high,In review,Dome
+OBS-2032,Dew heater trips its current limit on cold clear evenings,Open,Optics
+OBS-2033,Dew heater trips its current limit after firmware update,Closed,Camera
+OBS-2034,Dew heater trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2035,Dew heater trips its current limit near zenith,In review,Mount
+OBS-2036,Dew heater trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2037,Dew heater trips its current limit during autoguiding,Closed,Optics
+OBS-2038,Dew heater trips its current limit after a long park,Resolved,Camera
+OBS-2039,Dew heater trips its current limit when humidity is high,In review,Electronics
+OBS-2040,Mount controller stalls during slew on cold clear evenings,Open,Mount
+OBS-2041,Mount controller stalls during slew after firmware update,Closed,Dome
+OBS-2042,Mount controller stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2043,Mount controller stalls during slew near zenith,In review,Camera
+OBS-2044,Mount controller stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2045,Mount controller stalls during slew during autoguiding,Closed,Mount
+OBS-2046,Mount controller stalls during slew after a long park,Resolved,Dome
+OBS-2047,Mount controller stalls during slew when humidity is high,In review,Optics
+OBS-2048,Mount controller drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2049,Mount controller drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2050,Mount controller drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2051,Mount controller drifts after meridian flip near zenith,In review,Dome
+OBS-2052,Mount controller drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2053,Mount controller drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2054,Mount controller drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2055,Mount controller drifts after meridian flip when humidity is high,In review,Mount
+OBS-2056,Mount controller overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2057,Mount controller overheats in long exposures after firmware update,Closed,Optics
+OBS-2058,Mount controller overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2059,Mount controller overheats in long exposures near zenith,In review,Electronics
+OBS-2060,Mount controller overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2061,Mount controller overheats in long exposures during autoguiding,Closed,Dome
+OBS-2062,Mount controller overheats in long exposures after a long park,Resolved,Optics
+OBS-2063,Mount controller overheats in long exposures when humidity is high,In review,Camera
+OBS-2064,Mount controller loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2065,Mount controller loses position after power cycle after firmware update,Closed,Mount
+OBS-2066,Mount controller loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2067,Mount controller loses position after power cycle near zenith,In review,Optics
+OBS-2068,Mount controller loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2069,Mount controller loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2070,Mount controller loses position after power cycle after a long park,Resolved,Mount
+OBS-2071,Mount controller loses position after power cycle when humidity is high,In review,Dome
+OBS-2072,Mount controller vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2073,Mount controller vibrates in high wind after firmware update,Closed,Camera
+OBS-2074,Mount controller vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2075,Mount controller vibrates in high wind near zenith,In review,Mount
+OBS-2076,Mount controller vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2077,Mount controller vibrates in high wind during autoguiding,Closed,Optics
+OBS-2078,Mount controller vibrates in high wind after a long park,Resolved,Camera
+OBS-2079,Mount controller vibrates in high wind when humidity is high,In review,Electronics
+OBS-2080,Mount controller reports backlash on cold clear evenings,Open,Mount
+OBS-2081,Mount controller reports backlash after firmware update,Closed,Dome
+OBS-2082,Mount controller reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2083,Mount controller reports backlash near zenith,In review,Camera
+OBS-2084,Mount controller reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2085,Mount controller reports backlash during autoguiding,Closed,Mount
+OBS-2086,Mount controller reports backlash after a long park,Resolved,Dome
+OBS-2087,Mount controller reports backlash when humidity is high,In review,Optics
+OBS-2088,Mount controller jams at its limit on cold clear evenings,Open,Camera
+OBS-2089,Mount controller jams at its limit after firmware update,Closed,Electronics
+OBS-2090,Mount controller jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2091,Mount controller jams at its limit near zenith,In review,Dome
+OBS-2092,Mount controller jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2093,Mount controller jams at its limit during autoguiding,Closed,Camera
+OBS-2094,Mount controller jams at its limit after a long park,Resolved,Electronics
+OBS-2095,Mount controller jams at its limit when humidity is high,In review,Mount
+OBS-2096,Mount controller responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2097,Mount controller responds slowly to commands after firmware update,Closed,Optics
+OBS-2098,Mount controller responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2099,Mount controller responds slowly to commands near zenith,In review,Electronics
+OBS-2100,Mount controller responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2101,Mount controller responds slowly to commands during autoguiding,Closed,Dome
+OBS-2102,Mount controller responds slowly to commands after a long park,Resolved,Optics
+OBS-2103,Mount controller responds slowly to commands when humidity is high,In review,Camera
+OBS-2104,Mount controller creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2105,Mount controller creeps while tracking after firmware update,Closed,Mount
+OBS-2106,Mount controller creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2107,Mount controller creeps while tracking near zenith,In review,Optics
+OBS-2108,Mount controller creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2109,Mount controller creeps while tracking during autoguiding,Closed,Electronics
+OBS-2110,Mount controller creeps while tracking after a long park,Resolved,Mount
+OBS-2111,Mount controller creeps while tracking when humidity is high,In review,Dome
+OBS-2112,Mount controller trips its current limit on cold clear evenings,Open,Optics
+OBS-2113,Mount controller trips its current limit after firmware update,Closed,Camera
+OBS-2114,Mount controller trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2115,Mount controller trips its current limit near zenith,In review,Mount
+OBS-2116,Mount controller trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2117,Mount controller trips its current limit during autoguiding,Closed,Optics
+OBS-2118,Mount controller trips its current limit after a long park,Resolved,Camera
+OBS-2119,Mount controller trips its current limit when humidity is high,In review,Electronics
+OBS-2120,Dome rotation drive stalls during slew on cold clear evenings,Open,Mount
+OBS-2121,Dome rotation drive stalls during slew after firmware update,Closed,Dome
+OBS-2122,Dome rotation drive stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2123,Dome rotation drive stalls during slew near zenith,In review,Camera
+OBS-2124,Dome rotation drive stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2125,Dome rotation drive stalls during slew during autoguiding,Closed,Mount
+OBS-2126,Dome rotation drive stalls during slew after a long park,Resolved,Dome
+OBS-2127,Dome rotation drive stalls during slew when humidity is high,In review,Optics
+OBS-2128,Dome rotation drive drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2129,Dome rotation drive drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2130,Dome rotation drive drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2131,Dome rotation drive drifts after meridian flip near zenith,In review,Dome
+OBS-2132,Dome rotation drive drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2133,Dome rotation drive drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2134,Dome rotation drive drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2135,Dome rotation drive drifts after meridian flip when humidity is high,In review,Mount
+OBS-2136,Dome rotation drive overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2137,Dome rotation drive overheats in long exposures after firmware update,Closed,Optics
+OBS-2138,Dome rotation drive overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2139,Dome rotation drive overheats in long exposures near zenith,In review,Electronics
+OBS-2140,Dome rotation drive overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2141,Dome rotation drive overheats in long exposures during autoguiding,Closed,Dome
+OBS-2142,Dome rotation drive overheats in long exposures after a long park,Resolved,Optics
+OBS-2143,Dome rotation drive overheats in long exposures when humidity is high,In review,Camera
+OBS-2144,Dome rotation drive loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2145,Dome rotation drive loses position after power cycle after firmware update,Closed,Mount
+OBS-2146,Dome rotation drive loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2147,Dome rotation drive loses position after power cycle near zenith,In review,Optics
+OBS-2148,Dome rotation drive loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2149,Dome rotation drive loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2150,Dome rotation drive loses position after power cycle after a long park,Resolved,Mount
+OBS-2151,Dome rotation drive loses position after power cycle when humidity is high,In review,Dome
+OBS-2152,Dome rotation drive vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2153,Dome rotation drive vibrates in high wind after firmware update,Closed,Camera
+OBS-2154,Dome rotation drive vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2155,Dome rotation drive vibrates in high wind near zenith,In review,Mount
+OBS-2156,Dome rotation drive vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2157,Dome rotation drive vibrates in high wind during autoguiding,Closed,Optics
+OBS-2158,Dome rotation drive vibrates in high wind after a long park,Resolved,Camera
+OBS-2159,Dome rotation drive vibrates in high wind when humidity is high,In review,Electronics
+OBS-2160,Dome rotation drive reports backlash on cold clear evenings,Open,Mount
+OBS-2161,Dome rotation drive reports backlash after firmware update,Closed,Dome
+OBS-2162,Dome rotation drive reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2163,Dome rotation drive reports backlash near zenith,In review,Camera
+OBS-2164,Dome rotation drive reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2165,Dome rotation drive reports backlash during autoguiding,Closed,Mount
+OBS-2166,Dome rotation drive reports backlash after a long park,Resolved,Dome
+OBS-2167,Dome rotation drive reports backlash when humidity is high,In review,Optics
+OBS-2168,Dome rotation drive jams at its limit on cold clear evenings,Open,Camera
+OBS-2169,Dome rotation drive jams at its limit after firmware update,Closed,Electronics
+OBS-2170,Dome rotation drive jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2171,Dome rotation drive jams at its limit near zenith,In review,Dome
+OBS-2172,Dome rotation drive jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2173,Dome rotation drive jams at its limit during autoguiding,Closed,Camera
+OBS-2174,Dome rotation drive jams at its limit after a long park,Resolved,Electronics
+OBS-2175,Dome rotation drive jams at its limit when humidity is high,In review,Mount
+OBS-2176,Dome rotation drive responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2177,Dome rotation drive responds slowly to commands after firmware update,Closed,Optics
+OBS-2178,Dome rotation drive responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2179,Dome rotation drive responds slowly to commands near zenith,In review,Electronics
+OBS-2180,Dome rotation drive responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2181,Dome rotation drive responds slowly to commands during autoguiding,Closed,Dome
+OBS-2182,Dome rotation drive responds slowly to commands after a long park,Resolved,Optics
+OBS-2183,Dome rotation drive responds slowly to commands when humidity is high,In review,Camera
+OBS-2184,Dome rotation drive creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2185,Dome rotation drive creeps while tracking after firmware update,Closed,Mount
+OBS-2186,Dome rotation drive creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2187,Dome rotation drive creeps while tracking near zenith,In review,Optics
+OBS-2188,Dome rotation drive creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2189,Dome rotation drive creeps while tracking during autoguiding,Closed,Electronics
+OBS-2190,Dome rotation drive creeps while tracking after a long park,Resolved,Mount
+OBS-2191,Dome rotation drive creeps while tracking when humidity is high,In review,Dome
+OBS-2192,Dome rotation drive trips its current limit on cold clear evenings,Open,Optics
+OBS-2193,Dome rotation drive trips its current limit after firmware update,Closed,Camera
+OBS-2194,Dome rotation drive trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2195,Dome rotation drive trips its current limit near zenith,In review,Mount
+OBS-2196,Dome rotation drive trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2197,Dome rotation drive trips its current limit during autoguiding,Closed,Optics
+OBS-2198,Dome rotation drive trips its current limit after a long park,Resolved,Camera
+OBS-2199,Dome rotation drive trips its current limit when humidity is high,In review,Electronics
+OBS-2200,Declination axis stalls during slew on cold clear evenings,Open,Mount
+OBS-2201,Declination axis stalls during slew after firmware update,Closed,Dome
+OBS-2202,Declination axis stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2203,Declination axis stalls during slew near zenith,In review,Camera
+OBS-2204,Declination axis stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2205,Declination axis stalls during slew during autoguiding,Closed,Mount
+OBS-2206,Declination axis stalls during slew after a long park,Resolved,Dome
+OBS-2207,Declination axis stalls during slew when humidity is high,In review,Optics
+OBS-2208,Declination axis drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2209,Declination axis drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2210,Declination axis drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2211,Declination axis drifts after meridian flip near zenith,In review,Dome
+OBS-2212,Declination axis drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2213,Declination axis drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2214,Declination axis drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2215,Declination axis drifts after meridian flip when humidity is high,In review,Mount
+OBS-2216,Declination axis overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2217,Declination axis overheats in long exposures after firmware update,Closed,Optics
+OBS-2218,Declination axis overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2219,Declination axis overheats in long exposures near zenith,In review,Electronics
+OBS-2220,Declination axis overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2221,Declination axis overheats in long exposures during autoguiding,Closed,Dome
+OBS-2222,Declination axis overheats in long exposures after a long park,Resolved,Optics
+OBS-2223,Declination axis overheats in long exposures when humidity is high,In review,Camera
+OBS-2224,Declination axis loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2225,Declination axis loses position after power cycle after firmware update,Closed,Mount
+OBS-2226,Declination axis loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2227,Declination axis loses position after power cycle near zenith,In review,Optics
+OBS-2228,Declination axis loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2229,Declination axis loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2230,Declination axis loses position after power cycle after a long park,Resolved,Mount
+OBS-2231,Declination axis loses position after power cycle when humidity is high,In review,Dome
+OBS-2232,Declination axis vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2233,Declination axis vibrates in high wind after firmware update,Closed,Camera
+OBS-2234,Declination axis vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2235,Declination axis vibrates in high wind near zenith,In review,Mount
+OBS-2236,Declination axis vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2237,Declination axis vibrates in high wind during autoguiding,Closed,Optics
+OBS-2238,Declination axis vibrates in high wind after a long park,Resolved,Camera
+OBS-2239,Declination axis vibrates in high wind when humidity is high,In review,Electronics
+OBS-2240,Declination axis reports backlash on cold clear evenings,Open,Mount
+OBS-2241,Declination axis reports backlash after firmware update,Closed,Dome
+OBS-2242,Declination axis reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2243,Declination axis reports backlash near zenith,In review,Camera
+OBS-2244,Declination axis reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2245,Declination axis reports backlash during autoguiding,Closed,Mount
+OBS-2246,Declination axis reports backlash after a long park,Resolved,Dome
+OBS-2247,Declination axis reports backlash when humidity is high,In review,Optics
+OBS-2248,Declination axis jams at its limit on cold clear evenings,Open,Camera
+OBS-2249,Declination axis jams at its limit after firmware update,Closed,Electronics
+OBS-2250,Declination axis jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2251,Declination axis jams at its limit near zenith,In review,Dome
+OBS-2252,Declination axis jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2253,Declination axis jams at its limit during autoguiding,Closed,Camera
+OBS-2254,Declination axis jams at its limit after a long park,Resolved,Electronics
+OBS-2255,Declination axis jams at its limit when humidity is high,In review,Mount
+OBS-2256,Declination axis responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2257,Declination axis responds slowly to commands after firmware update,Closed,Optics
+OBS-2258,Declination axis responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2259,Declination axis responds slowly to commands near zenith,In review,Electronics
+OBS-2260,Declination axis responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2261,Declination axis responds slowly to commands during autoguiding,Closed,Dome
+OBS-2262,Declination axis responds slowly to commands after a long park,Resolved,Optics
+OBS-2263,Declination axis responds slowly to commands when humidity is high,In review,Camera
+OBS-2264,Declination axis creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2265,Declination axis creeps while tracking after firmware update,Closed,Mount
+OBS-2266,Declination axis creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2267,Declination axis creeps while tracking near zenith,In review,Optics
+OBS-2268,Declination axis creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2269,Declination axis creeps while tracking during autoguiding,Closed,Electronics
+OBS-2270,Declination axis creeps while tracking after a long park,Resolved,Mount
+OBS-2271,Declination axis creeps while tracking when humidity is high,In review,Dome
+OBS-2272,Declination axis trips its current limit on cold clear evenings,Open,Optics
+OBS-2273,Declination axis trips its current limit after firmware update,Closed,Camera
+OBS-2274,Declination axis trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2275,Declination axis trips its current limit near zenith,In review,Mount
+OBS-2276,Declination axis trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2277,Declination axis trips its current limit during autoguiding,Closed,Optics
+OBS-2278,Declination axis trips its current limit after a long park,Resolved,Camera
+OBS-2279,Declination axis trips its current limit when humidity is high,In review,Electronics
+OBS-2280,Right ascension motor stalls during slew on cold clear evenings,Open,Mount
+OBS-2281,Right ascension motor stalls during slew after firmware update,Closed,Dome
+OBS-2282,Right ascension motor stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2283,Right ascension motor stalls during slew near zenith,In review,Camera
+OBS-2284,Right ascension motor stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2285,Right ascension motor stalls during slew during autoguiding,Closed,Mount
+OBS-2286,Right ascension motor stalls during slew after a long park,Resolved,Dome
+OBS-2287,Right ascension motor stalls during slew when humidity is high,In review,Optics
+OBS-2288,Right ascension motor drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2289,Right ascension motor drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2290,Right ascension motor drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2291,Right ascension motor drifts after meridian flip near zenith,In review,Dome
+OBS-2292,Right ascension motor drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2293,Right ascension motor drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2294,Right ascension motor drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2295,Right ascension motor drifts after meridian flip when humidity is high,In review,Mount
+OBS-2296,Right ascension motor overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2297,Right ascension motor overheats in long exposures after firmware update,Closed,Optics
+OBS-2298,Right ascension motor overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2299,Right ascension motor overheats in long exposures near zenith,In review,Electronics
+OBS-2300,Right ascension motor overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2301,Right ascension motor overheats in long exposures during autoguiding,Closed,Dome
+OBS-2302,Right ascension motor overheats in long exposures after a long park,Resolved,Optics
+OBS-2303,Right ascension motor overheats in long exposures when humidity is high,In review,Camera
+OBS-2304,Right ascension motor loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2305,Right ascension motor loses position after power cycle after firmware update,Closed,Mount
+OBS-2306,Right ascension motor loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2307,Right ascension motor loses position after power cycle near zenith,In review,Optics
+OBS-2308,Right ascension motor loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2309,Right ascension motor loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2310,Right ascension motor loses position after power cycle after a long park,Resolved,Mount
+OBS-2311,Right ascension motor loses position after power cycle when humidity is high,In review,Dome
+OBS-4417,Declination motor stalls during slew past the meridian,Open,Mount
+OBS-5101,Spare battery for the handset is missing,Closed,Electronics
+OBS-5102,Charging cable at the pier is frayed,Open,Electronics
+OBS-5103,Update the observer rota after the winter break,Open,Scheduling
+OBS-5104,Red night lamps in the control room flicker,Closed,Facility
+OBS-5105,Shift the dome home position by two degrees,Resolved,Dome
+OBS-2312,Right ascension motor vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2313,Right ascension motor vibrates in high wind after firmware update,Closed,Camera
+OBS-2314,Right ascension motor vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2315,Right ascension motor vibrates in high wind near zenith,In review,Mount
+OBS-2316,Right ascension motor vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2317,Right ascension motor vibrates in high wind during autoguiding,Closed,Optics
+OBS-2318,Right ascension motor vibrates in high wind after a long park,Resolved,Camera
+OBS-2319,Right ascension motor vibrates in high wind when humidity is high,In review,Electronics
+OBS-2320,Right ascension motor reports backlash on cold clear evenings,Open,Mount
+OBS-2321,Right ascension motor reports backlash after firmware update,Closed,Dome
+OBS-2322,Right ascension motor reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2323,Right ascension motor reports backlash near zenith,In review,Camera
+OBS-2324,Right ascension motor reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2325,Right ascension motor reports backlash during autoguiding,Closed,Mount
+OBS-2326,Right ascension motor reports backlash after a long park,Resolved,Dome
+OBS-2327,Right ascension motor reports backlash when humidity is high,In review,Optics
+OBS-2328,Right ascension motor jams at its limit on cold clear evenings,Open,Camera
+OBS-2329,Right ascension motor jams at its limit after firmware update,Closed,Electronics
+OBS-2330,Right ascension motor jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2331,Right ascension motor jams at its limit near zenith,In review,Dome
+OBS-2332,Right ascension motor jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2333,Right ascension motor jams at its limit during autoguiding,Closed,Camera
+OBS-2334,Right ascension motor jams at its limit after a long park,Resolved,Electronics
+OBS-2335,Right ascension motor jams at its limit when humidity is high,In review,Mount
+OBS-2336,Right ascension motor responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2337,Right ascension motor responds slowly to commands after firmware update,Closed,Optics
+OBS-2338,Right ascension motor responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2339,Right ascension motor responds slowly to commands near zenith,In review,Electronics
+OBS-2340,Right ascension motor responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2341,Right ascension motor responds slowly to commands during autoguiding,Closed,Dome
+OBS-2342,Right ascension motor responds slowly to commands after a long park,Resolved,Optics
+OBS-2343,Right ascension motor responds slowly to commands when humidity is high,In review,Camera
+OBS-2344,Right ascension motor creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2345,Right ascension motor creeps while tracking after firmware update,Closed,Mount
+OBS-2346,Right ascension motor creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2347,Right ascension motor creeps while tracking near zenith,In review,Optics
+OBS-2348,Right ascension motor creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2349,Right ascension motor creeps while tracking during autoguiding,Closed,Electronics
+OBS-2350,Right ascension motor creeps while tracking after a long park,Resolved,Mount
+OBS-2351,Right ascension motor creeps while tracking when humidity is high,In review,Dome
+OBS-2352,Right ascension motor trips its current limit on cold clear evenings,Open,Optics
+OBS-2353,Right ascension motor trips its current limit after firmware update,Closed,Camera
+OBS-2354,Right ascension motor trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2355,Right ascension motor trips its current limit near zenith,In review,Mount
+OBS-2356,Right ascension motor trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2357,Right ascension motor trips its current limit during autoguiding,Closed,Optics
+OBS-2358,Right ascension motor trips its current limit after a long park,Resolved,Camera
+OBS-2359,Right ascension motor trips its current limit when humidity is high,In review,Electronics
+OBS-2360,Dome slit shutter stalls during slew on cold clear evenings,Open,Mount
+OBS-2361,Dome slit shutter stalls during slew after firmware update,Closed,Dome
+OBS-2362,Dome slit shutter stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2363,Dome slit shutter stalls during slew near zenith,In review,Camera
+OBS-2364,Dome slit shutter stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2365,Dome slit shutter stalls during slew during autoguiding,Closed,Mount
+OBS-2366,Dome slit shutter stalls during slew after a long park,Resolved,Dome
+OBS-2367,Dome slit shutter stalls during slew when humidity is high,In review,Optics
+OBS-2368,Dome slit shutter drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2369,Dome slit shutter drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2370,Dome slit shutter drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2371,Dome slit shutter drifts after meridian flip near zenith,In review,Dome
+OBS-2372,Dome slit shutter drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2373,Dome slit shutter drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2374,Dome slit shutter drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2375,Dome slit shutter drifts after meridian flip when humidity is high,In review,Mount
+OBS-2376,Dome slit shutter overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2377,Dome slit shutter overheats in long exposures after firmware update,Closed,Optics
+OBS-2378,Dome slit shutter overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2379,Dome slit shutter overheats in long exposures near zenith,In review,Electronics
+OBS-2380,Dome slit shutter overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2381,Dome slit shutter overheats in long exposures during autoguiding,Closed,Dome
+OBS-2382,Dome slit shutter overheats in long exposures after a long park,Resolved,Optics
+OBS-2383,Dome slit shutter overheats in long exposures when humidity is high,In review,Camera
+OBS-2384,Dome slit shutter loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2385,Dome slit shutter loses position after power cycle after firmware update,Closed,Mount
+OBS-2386,Dome slit shutter loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2387,Dome slit shutter loses position after power cycle near zenith,In review,Optics
+OBS-2388,Dome slit shutter loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2389,Dome slit shutter loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2390,Dome slit shutter loses position after power cycle after a long park,Resolved,Mount
+OBS-2391,Dome slit shutter loses position after power cycle when humidity is high,In review,Dome
+OBS-2392,Dome slit shutter vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2393,Dome slit shutter vibrates in high wind after firmware update,Closed,Camera
+OBS-2394,Dome slit shutter vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2395,Dome slit shutter vibrates in high wind near zenith,In review,Mount
+OBS-2396,Dome slit shutter vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2397,Dome slit shutter vibrates in high wind during autoguiding,Closed,Optics
+OBS-2398,Dome slit shutter vibrates in high wind after a long park,Resolved,Camera
+OBS-2399,Dome slit shutter vibrates in high wind when humidity is high,In review,Electronics
+OBS-2400,Dome slit shutter reports backlash on cold clear evenings,Open,Mount
+OBS-2401,Dome slit shutter reports backlash after firmware update,Closed,Dome
+OBS-2402,Dome slit shutter reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2403,Dome slit shutter reports backlash near zenith,In review,Camera
+OBS-2404,Dome slit shutter reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2405,Dome slit shutter reports backlash during autoguiding,Closed,Mount
+OBS-2406,Dome slit shutter reports backlash after a long park,Resolved,Dome
+OBS-2407,Dome slit shutter reports backlash when humidity is high,In review,Optics
+OBS-2408,Dome slit shutter jams at its limit on cold clear evenings,Open,Camera
+OBS-2409,Dome slit shutter jams at its limit after firmware update,Closed,Electronics
+OBS-2410,Dome slit shutter jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2411,Dome slit shutter jams at its limit near zenith,In review,Dome
+OBS-2412,Dome slit shutter jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2413,Dome slit shutter jams at its limit during autoguiding,Closed,Camera
+OBS-2414,Dome slit shutter jams at its limit after a long park,Resolved,Electronics
+OBS-2415,Dome slit shutter jams at its limit when humidity is high,In review,Mount
+OBS-2416,Dome slit shutter responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2417,Dome slit shutter responds slowly to commands after firmware update,Closed,Optics
+OBS-2418,Dome slit shutter responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2419,Dome slit shutter responds slowly to commands near zenith,In review,Electronics
+OBS-2420,Dome slit shutter responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2421,Dome slit shutter responds slowly to commands during autoguiding,Closed,Dome
+OBS-2422,Dome slit shutter responds slowly to commands after a long park,Resolved,Optics
+OBS-2423,Dome slit shutter responds slowly to commands when humidity is high,In review,Camera
+OBS-2424,Dome slit shutter creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2425,Dome slit shutter creeps while tracking after firmware update,Closed,Mount
+OBS-2426,Dome slit shutter creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2427,Dome slit shutter creeps while tracking near zenith,In review,Optics
+OBS-2428,Dome slit shutter creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2429,Dome slit shutter creeps while tracking during autoguiding,Closed,Electronics
+OBS-2430,Dome slit shutter creeps while tracking after a long park,Resolved,Mount
+OBS-2431,Dome slit shutter creeps while tracking when humidity is high,In review,Dome
+OBS-2432,Dome slit shutter trips its current limit on cold clear evenings,Open,Optics
+OBS-2433,Dome slit shutter trips its current limit after firmware update,Closed,Camera
+OBS-2434,Dome slit shutter trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2435,Dome slit shutter trips its current limit near zenith,In review,Mount
+OBS-2436,Dome slit shutter trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2437,Dome slit shutter trips its current limit during autoguiding,Closed,Optics
+OBS-2438,Dome slit shutter trips its current limit after a long park,Resolved,Camera
+OBS-2439,Dome slit shutter trips its current limit when humidity is high,In review,Electronics
+OBS-2440,Focuser stalls during slew on cold clear evenings,Open,Mount
+OBS-2441,Focuser stalls during slew after firmware update,Closed,Dome
+OBS-2442,Focuser stalls during slew with the heavy camera fitted,Resolved,Optics
+OBS-2443,Focuser stalls during slew near zenith,In review,Camera
+OBS-2444,Focuser stalls during slew below twenty degrees altitude,Open,Electronics
+OBS-2445,Focuser stalls during slew during autoguiding,Closed,Mount
+OBS-2446,Focuser stalls during slew after a long park,Resolved,Dome
+OBS-2447,Focuser stalls during slew when humidity is high,In review,Optics
+OBS-2448,Focuser drifts after meridian flip on cold clear evenings,Open,Camera
+OBS-2449,Focuser drifts after meridian flip after firmware update,Closed,Electronics
+OBS-2450,Focuser drifts after meridian flip with the heavy camera fitted,Resolved,Mount
+OBS-2451,Focuser drifts after meridian flip near zenith,In review,Dome
+OBS-2452,Focuser drifts after meridian flip below twenty degrees altitude,Open,Optics
+OBS-2453,Focuser drifts after meridian flip during autoguiding,Closed,Camera
+OBS-2454,Focuser drifts after meridian flip after a long park,Resolved,Electronics
+OBS-2455,Focuser drifts after meridian flip when humidity is high,In review,Mount
+OBS-2456,Focuser overheats in long exposures on cold clear evenings,Open,Dome
+OBS-2457,Focuser overheats in long exposures after firmware update,Closed,Optics
+OBS-2458,Focuser overheats in long exposures with the heavy camera fitted,Resolved,Camera
+OBS-2459,Focuser overheats in long exposures near zenith,In review,Electronics
+OBS-2460,Focuser overheats in long exposures below twenty degrees altitude,Open,Mount
+OBS-2461,Focuser overheats in long exposures during autoguiding,Closed,Dome
+OBS-2462,Focuser overheats in long exposures after a long park,Resolved,Optics
+OBS-2463,Focuser overheats in long exposures when humidity is high,In review,Camera
+OBS-2464,Focuser loses position after power cycle on cold clear evenings,Open,Electronics
+OBS-2465,Focuser loses position after power cycle after firmware update,Closed,Mount
+OBS-2466,Focuser loses position after power cycle with the heavy camera fitted,Resolved,Dome
+OBS-2467,Focuser loses position after power cycle near zenith,In review,Optics
+OBS-2468,Focuser loses position after power cycle below twenty degrees altitude,Open,Camera
+OBS-2469,Focuser loses position after power cycle during autoguiding,Closed,Electronics
+OBS-2470,Focuser loses position after power cycle after a long park,Resolved,Mount
+OBS-2471,Focuser loses position after power cycle when humidity is high,In review,Dome
+OBS-2472,Focuser vibrates in high wind on cold clear evenings,Open,Optics
+OBS-2473,Focuser vibrates in high wind after firmware update,Closed,Camera
+OBS-2474,Focuser vibrates in high wind with the heavy camera fitted,Resolved,Electronics
+OBS-2475,Focuser vibrates in high wind near zenith,In review,Mount
+OBS-2476,Focuser vibrates in high wind below twenty degrees altitude,Open,Dome
+OBS-2477,Focuser vibrates in high wind during autoguiding,Closed,Optics
+OBS-2478,Focuser vibrates in high wind after a long park,Resolved,Camera
+OBS-2479,Focuser vibrates in high wind when humidity is high,In review,Electronics
+OBS-2480,Focuser reports backlash on cold clear evenings,Open,Mount
+OBS-2481,Focuser reports backlash after firmware update,Closed,Dome
+OBS-2482,Focuser reports backlash with the heavy camera fitted,Resolved,Optics
+OBS-2483,Focuser reports backlash near zenith,In review,Camera
+OBS-2484,Focuser reports backlash below twenty degrees altitude,Open,Electronics
+OBS-2485,Focuser reports backlash during autoguiding,Closed,Mount
+OBS-2486,Focuser reports backlash after a long park,Resolved,Dome
+OBS-2487,Focuser reports backlash when humidity is high,In review,Optics
+OBS-2488,Focuser jams at its limit on cold clear evenings,Open,Camera
+OBS-2489,Focuser jams at its limit after firmware update,Closed,Electronics
+OBS-2490,Focuser jams at its limit with the heavy camera fitted,Resolved,Mount
+OBS-2491,Focuser jams at its limit near zenith,In review,Dome
+OBS-2492,Focuser jams at its limit below twenty degrees altitude,Open,Optics
+OBS-2493,Focuser jams at its limit during autoguiding,Closed,Camera
+OBS-2494,Focuser jams at its limit after a long park,Resolved,Electronics
+OBS-2495,Focuser jams at its limit when humidity is high,In review,Mount
+OBS-2496,Focuser responds slowly to commands on cold clear evenings,Open,Dome
+OBS-2497,Focuser responds slowly to commands after firmware update,Closed,Optics
+OBS-2498,Focuser responds slowly to commands with the heavy camera fitted,Resolved,Camera
+OBS-2499,Focuser responds slowly to commands near zenith,In review,Electronics
+OBS-2500,Focuser responds slowly to commands below twenty degrees altitude,Open,Mount
+OBS-2501,Focuser responds slowly to commands during autoguiding,Closed,Dome
+OBS-2502,Focuser responds slowly to commands after a long park,Resolved,Optics
+OBS-2503,Focuser responds slowly to commands when humidity is high,In review,Camera
+OBS-2504,Focuser creeps while tracking on cold clear evenings,Open,Electronics
+OBS-2505,Focuser creeps while tracking after firmware update,Closed,Mount
+OBS-2506,Focuser creeps while tracking with the heavy camera fitted,Resolved,Dome
+OBS-2507,Focuser creeps while tracking near zenith,In review,Optics
+OBS-2508,Focuser creeps while tracking below twenty degrees altitude,Open,Camera
+OBS-2509,Focuser creeps while tracking during autoguiding,Closed,Electronics
+OBS-2510,Focuser creeps while tracking after a long park,Resolved,Mount
+OBS-2511,Focuser creeps while tracking when humidity is high,In review,Dome
+OBS-2512,Focuser trips its current limit on cold clear evenings,Open,Optics
+OBS-2513,Focuser trips its current limit after firmware update,Closed,Camera
+OBS-2514,Focuser trips its current limit with the heavy camera fitted,Resolved,Electronics
+OBS-2515,Focuser trips its current limit near zenith,In review,Mount
+OBS-2516,Focuser trips its current limit below twenty degrees altitude,Open,Dome
+OBS-2517,Focuser trips its current limit during autoguiding,Closed,Optics
+OBS-2518,Focuser trips its current limit after a long park,Resolved,Camera
+OBS-2519,Focuser trips its current limit when humidity is high,In review,Electronics

@@ -24,8 +24,9 @@ import type { NoteFilterSql, SearchQueryContext, VectorHitRow } from "./search-q
 
 /** Maps one search leg's results to the identifier shape computeRrfScores
  *  fuses on — path is the identity all four hybrid-search legs share. */
-const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] =>
-  items.map((item) => ({ identifier: item.path }))
+const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] => {
+  return items.map((item) => ({ identifier: item.path }))
+}
 
 /** Weight on the file-content legs (FTS + KNN) in RRF fusion, relative to
  *  the note legs' implicit 1. Below 1, a thin file match cannot reach the
@@ -240,9 +241,15 @@ const fileContentVectorSearch = (
 
 // ── File content FTS (internal) ────────────────────────────────
 
-/** Runs the file_content_fts query (canvas content, etc.) with the folder
- *  filter applied in SQL before the limit, mirroring fullTextSearch — returns
- *  [] when the feature is disabled. */
+/** A row of the file keyword leg: a file whose search row matched (deep_part_rowid null), or a
+ *  file found only in its deep parts, with the rowid of its best part. */
+type FileKeywordRow = FileContentFtsRow & { deep_part_rowid: number | null }
+
+/** Runs the file keyword leg with the folder filter applied in SQL before the limit, mirroring
+ *  fullTextSearch, and returns [] when file tools are off:
+ *  - the files whose search row matches come first, in today's order;
+ *  - files found only in their deep parts fill the rest of the limit, after them, so a file
+ *    that matches in its first part keeps its rank. */
 const runFileContentFts = (
   context: SearchQueryContext,
   params: {
@@ -251,19 +258,28 @@ const runFileContentFts = (
     limit: number
     folderPathPattern: string | undefined
   },
-): FileContentFtsRow[] => {
+): FileKeywordRow[] => {
   if (!context.fileContentFts) return []
   const sanitizedQuery = sanitizeFtsQuery(params.query)
 
   // With no folder filter, bind "%" so the LIKE predicate matches every path —
   // one prepared statement covers both cases instead of needing a second,
   // filter-free one.
-  return context.fileContentFts.searchStmt.all(
-    params.snippetTokens,
-    sanitizedQuery,
-    params.folderPathPattern ?? "%",
-    params.limit,
-  )
+  const folderPattern = params.folderPathPattern ?? "%"
+  const searchRowMatches = context.fileContentFts.searchStmt
+    .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
+    .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
+
+  // The deep search costs a snippet per file it returns, so it runs only for open slots
+  if (searchRowMatches.length >= params.limit) return searchRowMatches
+
+  const deepOnlyMatches = context.fileContentFts.deepSearchStmt.all({
+    query: sanitizedQuery,
+    folderPattern,
+    snippetTokens: params.snippetTokens,
+    limit: params.limit - searchRowMatches.length,
+  })
+  return [...searchRowMatches, ...deepOnlyMatches]
 }
 
 // ── Reranking helper ──────────────────────────────────────────
@@ -279,11 +295,39 @@ const tryRerank = async (params: {
   rerankKindPrefix: boolean
   selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
+  fileKeywordRowsByPath: ReadonlyMap<string, FileKeywordRow>
+  fileContentFts: SearchQueryContext["fileContentFts"]
   logger: Logger
 }): Promise<SearchResult[] | null> => {
   try {
+    const sanitizedQuery = sanitizeFtsQuery(params.query)
+
+    /** The reranker's text for a file found only in its deep parts: its title and a 64-word
+     *  snippet of its best part, whatever snippet length the caller asked for. When a write
+     *  replaced or removed that part since the search, the result's own snippet stands in.
+     *  Null for every other result. */
+    const readDeepMatchText = (path: string): string | null => {
+      const fileKeywordRow = params.fileKeywordRowsByPath.get(path)
+
+      // A part's rowid is never 0, so a falsy one means a search-row match
+      if (!fileKeywordRow?.deep_part_rowid) return null
+
+      const partSnippet = params.fileContentFts?.deepRerankSnippetStmt.get(
+        sanitizedQuery,
+        fileKeywordRow.deep_part_rowid,
+      )
+
+      return `${fileKeywordRow.title}\n${partSnippet?.snippet ?? fileKeywordRow.snippet}`
+    }
+
     // Cascade through sources to find the best document text for reranking
     const collectDocumentText = (result: SearchResult): string => {
+      // A file found only in its deep parts: its vector chunks are cut from a search row that
+      // fails the query, so none of them holds the match
+      const deepMatchText = readDeepMatchText(result.path)
+
+      if (deepMatchText) return deepMatchText
+
       // Prefer note vector chunk text (best semantic match for this note)
       const vectorHit = params.vectorHitsByPath.get(result.path)
 
@@ -605,6 +649,8 @@ export const hybridSearch = async (
           rerankKindPrefix,
           selectFirstChunkStmt: context.selectFirstChunkStmt,
           selectFirstFileChunkStmt: context.fileContentVector?.selectFirstFileChunkStmt ?? null,
+          fileKeywordRowsByPath: fileContentByPath,
+          fileContentFts: context.fileContentFts,
           logger,
         })
       : null
