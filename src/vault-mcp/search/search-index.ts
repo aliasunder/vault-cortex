@@ -57,6 +57,7 @@ import {
 } from "./body-tag-parser.js"
 import * as queries from "./search-queries.js"
 import type { DeepFileContentRow, DeepFileContentSearchParams } from "./search-queries.js"
+import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
 import {
   fileTextToIndexedText,
@@ -298,8 +299,8 @@ export type MemoryRecallEntry = {
 }
 
 /** memoryRecall response: entries is the limit-capped evidence set in
- *  ascending date order; total counts every entry that survived the
- *  relevance cut, so truncated = total > entries.length tells the client the
+ *  ascending date order; total counts every entry the recall kept before the
+ *  limit, so truncated = total > entries.length tells the client the
  *  set is incomplete (the least-relevant matches were dropped — never a date
  *  range). */
 export type MemoryRecallResult = {
@@ -836,8 +837,8 @@ const readDeepPartFileText = async (
  *  - Opening the database creates the schema, or migrates an older one.
  *  - The returned write methods keep the rows for notes, files, deep parts and vectors
  *    current, and rebuildFromVault fills them at startup.
- *  - The returned read methods bind the queries in search-queries.ts and hybrid-search.ts to
- *    this database. */
+ *  - The returned read methods bind the queries in search-queries.ts, hybrid-search.ts and
+ *    memory-recall.ts to this database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
@@ -1562,7 +1563,7 @@ export const createSearchIndex = (
     : null
   const memoryKnnStmt =
     memoryDir && embedder
-      ? db.prepare<unknown[], queries.MemoryEntryVectorHitRow>(
+      ? db.prepare<[Buffer, number], queries.MemoryEntryVectorHitRow>(
           `SELECT me.id, me.file, me.section, me.entry_date, me.entry_text, me.entry_index, mev.distance
            FROM memory_entry_vectors mev
            JOIN memory_entries me ON me.id = mev.entry_id
@@ -1577,7 +1578,7 @@ export const createSearchIndex = (
    *  - Without it, closer entries from other files could take all k rows. */
   const memoryKnnInFileStmt =
     memoryDir && embedder
-      ? db.prepare<unknown[], queries.MemoryEntryVectorHitRow>(
+      ? db.prepare<[Buffer, number, string], queries.MemoryEntryVectorHitRow>(
           `SELECT me.id, me.file, me.section, me.entry_date, me.entry_text, me.entry_index, mev.distance
            FROM memory_entry_vectors mev
            JOIN memory_entries me ON me.id = mev.entry_id
@@ -1593,7 +1594,7 @@ export const createSearchIndex = (
   // ── Vector query statements ─────────────────────────────────────
   /** KNN search — finds the k nearest chunks to a query embedding. */
   const knnSearchStmt = embedder
-    ? db.prepare<unknown[], { note_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<[Buffer, number], { note_path: string; chunk_text: string; distance: number }>(
         `SELECT nc.note_path, nc.chunk_text, nv.distance
          FROM note_vectors nv
          JOIN note_chunks nc ON nc.id = nv.chunk_id
@@ -1607,7 +1608,10 @@ export const createSearchIndex = (
   // - chunk_id is the vec0 rowid, so sqlite-vec applies the constraint inside the KNN query.
   // - Without it, closer chunks outside the folder could take all k rows.
   const knnSearchInFolderStmt = embedder
-    ? db.prepare<unknown[], { note_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<
+        [Buffer, number, string],
+        { note_path: string; chunk_text: string; distance: number }
+      >(
         `SELECT nc.note_path, nc.chunk_text, nv.distance
          FROM note_vectors nv
          JOIN note_chunks nc ON nc.id = nv.chunk_id
@@ -1630,7 +1634,7 @@ export const createSearchIndex = (
 
   /** KNN search over file content vectors — finds the k nearest file chunks. */
   const fileContentKnnSearchStmt = fileContentVectorEnabled
-    ? db.prepare<unknown[], { file_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<[Buffer, number], { file_path: string; chunk_text: string; distance: number }>(
         `SELECT fc.file_path, fc.chunk_text, fv.distance
          FROM file_content_vectors fv
          JOIN file_content_chunks fc ON fc.id = fv.chunk_id
@@ -1642,7 +1646,10 @@ export const createSearchIndex = (
 
   // Folder-scoped variant, limited to the folder's chunks like knnSearchInFolderStmt.
   const fileContentKnnSearchInFolderStmt = fileContentVectorEnabled
-    ? db.prepare<unknown[], { file_path: string; chunk_text: string; distance: number }>(
+    ? db.prepare<
+        [Buffer, number, string],
+        { file_path: string; chunk_text: string; distance: number }
+      >(
         `SELECT fc.file_path, fc.chunk_text, fv.distance
          FROM file_content_vectors fv
          JOIN file_content_chunks fc ON fc.id = fv.chunk_id
@@ -3845,7 +3852,6 @@ export const createSearchIndex = (
     // (lexical-only recall).
     memory: memoryFtsSearchStmt
       ? {
-          embedder,
           ftsSearchStmt: memoryFtsSearchStmt,
           knnStmt: memoryKnnStmt,
           knnInFileStmt: memoryKnnInFileStmt,
@@ -3895,7 +3901,7 @@ export const createSearchIndex = (
     deleteTrashEntry,
     fullTextSearch: bindQueryContext(queries.fullTextSearch),
     hybridSearch: bindQueryContext(hybridSearch),
-    memoryRecall: bindQueryContext(queries.memoryRecall),
+    memoryRecall: bindQueryContext(memoryRecall),
     searchByTag: bindQueryContext(queries.searchByTag),
     searchByFolder: bindQueryContext(queries.searchByFolder),
     listTasks: bindQueryContext(queries.listTasks),

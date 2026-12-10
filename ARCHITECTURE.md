@@ -351,20 +351,16 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 - Entries reconcile by content-hash identity, not position — a newest-first
   append re-embeds exactly one entry
 
-**Query pipeline:**
+**Query pipeline:** a recall runs four steps, and the constants in
+`memory-recall.ts` carry the measurements behind their numbers:
 
-1. **Retrieve** — union all lexical matches with the vector top 100
-   (`MEMORY_VECTOR_CANDIDATE_LIMIT`), fuse by RRF. With `file`, lexical matches
-   are filtered to that file, and the vector candidates are drawn from that
-   file's entries only
-2. **Cut** — an adaptive cross-encoder relevance floor: 10% of the best score
-   (`MEMORY_RECALL_RELATIVE_RATIO`), clamped between a 0.001 sanity floor
-   (`MEMORY_RECALL_SANITY_FLOOR`) and a 0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`);
-   the constants in `search-queries.ts` carry the measurements behind them.
-   Lexical hits always survive the cut
-3. **Fallbacks** — degrades to a distance-margin cut without the reranker, and
-   lexical-only without vectors. An empty result retries with any-term (OR)
-   keyword matching (stopwords dropped) before giving up
+1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF;
+   with `file`, both come from that file only
+2. **Cut** — the cross-encoder scores a window of the first 200 candidates,
+   because each pair costs tens of milliseconds; lexical hits always stay, and a
+   vector-only one stays only above an adaptive relevance floor
+3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
+   without vectors, and any-term matching when the result would be empty
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
@@ -788,8 +784,9 @@ flowchart TD
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `search-index.ts`                               | `createSearchIndex` factory: schema, migrations, index writes (`upsertNote`, `removeNote`, `rebuildFromVault`, `upsertFileContent`, `upsertFileNameOnly`, `removeFileContent`), embedder and reranker wiring; binds the queries through a `SearchQueryContext` closure |
 | `search-row-text.ts`                            | A file's text for search: which reader supplies it, how much the search row keeps and the parts of the rest, for the startup rebuild and the file watcher alike                                                                                                        |
-| `search-queries.ts`                             | Every read query (search, tags, properties, tasks, links, orphans, memory recall, vault stats) and the shared note-filter SQL (`buildNoteFilterSql`)                                                                                                                   |
+| `search-queries.ts`                             | The read queries other than hybrid search and memory recall (keyword search, tags, properties, tasks, links, orphans, vault stats), the `SearchQueryContext` type, and the shared note-filter SQL (`buildNoteFilterSql`)                                               |
 | `hybrid-search.ts`                              | `hybridSearch`: the four retrieval legs, RRF fusion and reranking, with the FTS-only fallback                                                                                                                                                                          |
+| `memory-recall.ts`                              | `memoryRecall`: the lexical and vector legs over memory entries, RRF fusion, the cross-encoder window and relevance floor, and the fallbacks                                                                                                                           |
 | `search-helpers.ts`                             | Pure row mappers and tag comparison                                                                                                                                                                                                                                    |
 | `fts-query.ts`                                  | FTS5 query sanitization                                                                                                                                                                                                                                                |
 | `rrf.ts`, `reranker.ts`                         | `computeRrfScores`; the cross-encoder and the position-aware blend                                                                                                                                                                                                     |

@@ -10,6 +10,7 @@ import { computeRrfScores } from "./rrf.js"
 import { blendScores } from "./reranker.js"
 import type { Reranker } from "./reranker.js"
 import { truncateModelInput } from "./chunker.js"
+import { embedQueryForKnn } from "./embedder.js"
 import {
   noteRowToSearchResult,
   fileContentRowToSearchResult,
@@ -84,25 +85,6 @@ const fileKindLabel = (filePath: string): string => {
 }
 
 // ── Vector search (internal) ───────────────────────────────────
-
-/** Embeds the query text and returns the Buffer for KNN queries. Null when
- *  no embedder is available or the embedding fails. */
-const getQueryEmbeddingBuffer = async (
-  context: SearchQueryContext,
-  query: string,
-  logger: Logger,
-): Promise<Buffer | null> => {
-  const { embedder } = context.vector
-
-  if (!embedder) return null
-  try {
-    const queryEmbedding = await embedder.embedQuery(query)
-    return Buffer.from(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength)
-  } catch (error) {
-    logger.warn("query embedding failed", { error: describeError(error) })
-    return null
-  }
-}
 
 /** Picks the nearest chunks from notes that pass the filters, then keeps each
  *  note's closest chunk. */
@@ -489,7 +471,7 @@ export const hybridSearch = async (
       })
 
   // Embed the query once — shared by note and file content vector searches
-  const queryEmbeddingBuffer = await getQueryEmbeddingBuffer(context, params.query, logger)
+  const queryEmbeddingBuffer = await embedQueryForKnn(context.vector.embedder, params.query, logger)
 
   // Attempt vector search — returns [] when embedding or KNN is unavailable
   const vectorHits = queryEmbeddingBuffer

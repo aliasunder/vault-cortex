@@ -50,12 +50,12 @@
     },
     {
       "title": "Search and Indexing",
-      "purpose": "The SQLite FTS5 + sqlite-vec search system in search/. Modules: search-index.ts (factory, schema, write operations); search-row-text.ts (a file's search text: its search row, its deep parts and their readers); search-queries.ts (query methods and the SearchQueryContext shape); hybrid-search.ts (the hybrid search pipeline); search-helpers.ts (pure transforms); fts-query.ts (FTS5 sanitization); rrf.ts (RRF fusion); reranker.ts (cross-encoder reranking and score blending); embedder.ts and chunker.ts (embedding pipeline); search-models.ts (builds the configured models, applies the commits pinned in embedder.ts and reranker.ts, and sets the download folder); body-tag-parser.ts and body-tag-worker.ts (body-tag parsing in a worker thread); file-watcher.ts (chokidar). Covers hybrid search and its FTS-only fallback, the memory-entry index, the non_md_files table, and the tasks table. Derive ranking details, models, and defaults from ARCHITECTURE.md's Hybrid Search section.",
+      "purpose": "The SQLite FTS5 + sqlite-vec search system in search/. Modules: search-index.ts (factory, schema, write operations); search-row-text.ts (a file's search text: its search row, its deep parts and their readers); search-queries.ts (query methods and the SearchQueryContext shape); hybrid-search.ts (the hybrid search pipeline); memory-recall.ts (the memory recall pipeline); search-helpers.ts (pure transforms); fts-query.ts (FTS5 sanitization); rrf.ts (RRF fusion); reranker.ts (cross-encoder reranking and score blending); embedder.ts and chunker.ts (embedding pipeline); search-models.ts (builds the configured models, applies the commits pinned in embedder.ts and reranker.ts, and sets the download folder); body-tag-parser.ts and body-tag-worker.ts (body-tag parsing in a worker thread); file-watcher.ts (chokidar). Covers hybrid search and its FTS-only fallback, the memory-entry index, the non_md_files table, and the tasks table. Derive hybrid search's ranking details, models, and defaults from ARCHITECTURE.md's Hybrid Search section, and memory recall's from its Memory section.",
       "parent": "Architecture"
     },
     {
       "title": "Memory Layer",
-      "purpose": "The About Me/ memory system: memory-store.ts, the memory-entry grammar in obsidian-markdown/memory-entries.ts, the entry-granular recall index, and the templates/memory/ bootstrap templates. The layer is opt-out via MEMORY_ENABLED.",
+      "purpose": "The About Me/ memory system: memory-store.ts, the memory-entry grammar in obsidian-markdown/memory-entries.ts, the entry-granular recall index and its recall pipeline (search/memory-recall.ts), and the templates/memory/ bootstrap templates. The layer is opt-out via MEMORY_ENABLED.",
       "parent": "Architecture"
     },
     {

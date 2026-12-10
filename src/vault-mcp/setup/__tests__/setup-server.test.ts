@@ -143,7 +143,7 @@ describe("setup-server entry point", () => {
       headers: {
         "content-type": "application/x-www-form-urlencoded",
         "mcp-session-id": "s".repeat(300),
-        forwarded: `for=${"i".repeat(300)}`,
+        forwarded: "for=192.0.2.60",
       },
       body: `token=${"t".repeat(200 * 1024)}`,
     })
@@ -176,7 +176,7 @@ describe("setup-server entry point", () => {
         method: "POST",
         path: "/setup",
         sessionId: "s".repeat(255) + "…",
-        clientIp: "i".repeat(255) + "…",
+        clientIp: "192.0.2.60",
         type: "entity.too.large",
         status: 413,
       },

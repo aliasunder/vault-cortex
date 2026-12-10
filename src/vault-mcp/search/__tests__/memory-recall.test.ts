@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
+import { DateTime } from "luxon"
 vi.mock("sqlite-vec", { spy: true })
 import { createSearchIndex } from "../search-index.js"
 import { sigmoid, type Reranker } from "../reranker.js"
@@ -121,14 +122,60 @@ const DEFAULT_FILES = {
   Routines: ROUTINES_FIXTURE,
 }
 
+const REST_BLOCKS_ENTRY = {
+  file: "Opinions",
+  section: "Working style (newest first)",
+  date: "2026-06-20",
+  text: "- **2026-06-20**: Sustainable rhythm means rest blocks between sprints.",
+}
+
+const CRUNCH_ENTRY = {
+  file: "Opinions",
+  section: "Working style (newest first)",
+  date: "2026-07-02",
+  text: "- **2026-07-02**: Pacing beats crunch; protect the recovery window.",
+}
+
+const TESTING_ENTRY = {
+  file: "Opinions",
+  section: "Code patterns (newest first)",
+  date: "2026-05-07",
+  text: "- **2026-05-07**: Table-driven testing keeps specs readable.",
+}
+
+const WALK_ENTRY = {
+  file: "Routines",
+  section: "Daily rhythm (newest first)",
+  date: "2026-07-10",
+  text: "- **2026-07-10**: Recovery walk every afternoon keeps pacing sane.",
+}
+
+const PACKAGING_FILES = {
+  Opinions: `# Opinions
+
+## Working style (newest first)
+
+- **2026-07-02**: Pacing beats crunch; protect the recovery window.
+
+## Logistics (newest first)
+
+- **2026-03-01**: Sustainable packaging chosen for the move.
+`,
+}
+
 describe("memoryRecall", () => {
   it("returns a semantic-only match that shares no query keywords", async () => {
     const index = await createRecallIndex()
     // "rest blocks between sprints" phrases the topic with no stem overlap
     // with the query — FTS cannot match it, only the vector leg can.
-    const { entries, search_mode } = await index.memoryRecall({ query: "pacing recovery" }, logger)
-    expect(search_mode).toBe("hybrid")
-    expect(entries.map((entry) => entry.date)).toContain("2026-06-20")
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
+    expect(result).toEqual({
+      entries: [REST_BLOCKS_ENTRY, CRUNCH_ENTRY, WALK_ENTRY],
+      total: 3,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 
   it("keeps a lexical hit whose vector is distant from the query", async () => {
@@ -193,25 +240,19 @@ describe("memoryRecall", () => {
   it("drops candidates below the cross-encoder probability floor", async () => {
     const index = await createRecallIndex({
       reranker: createTopicMockReranker(),
-      files: {
-        Opinions: `# Opinions
-
-## Working style (newest first)
-
-- **2026-07-02**: Pacing beats crunch; protect the recovery window.
-
-## Logistics (newest first)
-
-- **2026-03-01**: Sustainable packaging chosen for the move.
-`,
-      },
+      files: PACKAGING_FILES,
     })
     // "Sustainable packaging" is a semantic neighbor (same topic seed via
     // "sustainable") and no lexical hit — exactly the plausible-but-wrong
     // candidate only cross-attention can reject (mock logit -8).
-    const { entries, reranked } = await index.memoryRecall({ query: "pacing recovery" }, logger)
-    expect(reranked).toBe(true)
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-07-02"])
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
+    expect(result).toEqual({
+      entries: [CRUNCH_ENTRY],
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 
   it("falls back to the distance-margin cut when the reranker throws", async () => {
@@ -220,28 +261,26 @@ describe("memoryRecall", () => {
     }
     const index = await createRecallIndex({
       reranker: throwingReranker,
-      files: {
-        Opinions: `# Opinions
-
-## Working style (newest first)
-
-- **2026-07-02**: Pacing beats crunch; protect the recovery window.
-
-## Logistics (newest first)
-
-- **2026-03-01**: Sustainable packaging chosen for the move.
-`,
-      },
+      files: PACKAGING_FILES,
     })
-    const { entries, reranked, search_mode } = await index.memoryRecall(
-      { query: "pacing recovery" },
-      logger,
-    )
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
     // The margin cut keeps the semantic neighbor the reranker would have
     // dropped — proof the fallback path ran, not a silently-empty rerank.
-    expect(reranked).toBe(false)
-    expect(search_mode).toBe("hybrid")
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-03-01", "2026-07-02"])
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Opinions",
+          section: "Logistics (newest first)",
+          date: "2026-03-01",
+          text: "- **2026-03-01**: Sustainable packaging chosen for the move.",
+        },
+        CRUNCH_ENTRY,
+      ],
+      total: 2,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 
   it("cuts a long entry to 32,768 code points before the embedder and the reranker read it", async () => {
@@ -289,13 +328,14 @@ describe("memoryRecall", () => {
     // kept by the cut (sigmoid ≈ 0.27) but least relevant, so limit: 2
     // drops it even though it is the NEWEST entry — truncation follows
     // relevance, never a date end.
-    const { entries, total, truncated } = await index.memoryRecall(
-      { query: "pacing recovery", limit: 2 },
-      logger,
-    )
-    expect(total).toBe(3)
-    expect(truncated).toBe(true)
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-06-20", "2026-07-02"])
+    const result = await index.memoryRecall({ query: "pacing recovery", limit: 2 }, logger)
+    expect(result).toEqual({
+      entries: [REST_BLOCKS_ENTRY, CRUNCH_ENTRY],
+      total: 3,
+      truncated: true,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 
   it("restricts recall to one file when file is given", async () => {
@@ -457,13 +497,17 @@ describe("memoryRecall", () => {
     // The Routines walk entry is the least relevant match vault-wide (logit
     // -1 against the Opinions entries' 6), so a limit applied before the file
     // filter would keep an Opinions entry and then filter it out.
-    const { entries, total, truncated } = await index.memoryRecall(
+    const result = await index.memoryRecall(
       { query: "pacing recovery", file: "Routines", limit: 1 },
       logger,
     )
-    expect(entries.map((entry) => [entry.file, entry.date])).toEqual([["Routines", "2026-07-10"]])
-    expect(total).toBe(1)
-    expect(truncated).toBe(false)
+    expect(result).toEqual({
+      entries: [WALK_ENTRY],
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 
   it("returns an empty result rather than an error when nothing matches", async () => {
@@ -480,11 +524,13 @@ describe("memoryRecall", () => {
     // present in fixture entries) are dropped from the rescue, so the
     // any-term rescue also finds nothing — a genuine no-match keeps the
     // pre-rescue wire shape and never logs the rescue fingerprint.
-    expect(result.entries).toEqual([])
-    expect(result.total).toBe(0)
-    expect(result.truncated).toBe(false)
-    expect(result.search_mode).toBe("hybrid")
-    expect(result.reranked).toBe(true)
+    expect(result).toEqual({
+      entries: [],
+      total: 0,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
     const rescueLogCalls = infoSpy.mock.calls.filter(
       ([, data]) => data !== undefined && Object.hasOwn(data, "anyTermRescue"),
     )
@@ -499,16 +545,17 @@ describe("memoryRecall", () => {
 
   it("serves lexical-only recall with search_mode fts when no embedder exists", async () => {
     const index = await createRecallIndex({ withEmbedder: false })
-    const { entries, search_mode, reranked } = await index.memoryRecall(
-      { query: "pacing recovery" },
-      logger,
-    )
-    expect(search_mode).toBe("fts")
-    expect(reranked).toBe(false)
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
     // Lexical matches only — the drifted-vocabulary entry (2026-06-20,
     // "rest blocks") is invisible without vectors, the documented cost of
     // embeddings-off mode.
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-07-02", "2026-07-10"])
+    expect(result).toEqual({
+      entries: [CRUNCH_ENTRY, WALK_ENTRY],
+      total: 2,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
   })
 
   it("degrades to fts mode when the embedder fails during the query", async () => {
@@ -530,25 +577,90 @@ describe("memoryRecall", () => {
       await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
     }
 
-    // Break the embedder for the recall query — memoryVectorSearch catches
-    // the error and returns [], triggering the lexical-only early return.
+    // Break the embedder for the recall query — embedQueryForKnn catches the
+    // error and returns null, so recall takes the lexical-only early return.
     failingEmbedder.embedQuery.mockRejectedValue(new Error("ONNX runtime error"))
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
 
     const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
-    expect(result.search_mode).toBe("fts")
-    expect(result.reranked).toBe(false)
+
+    expect(failingEmbedder.embedQuery).toHaveBeenCalledWith("pacing recovery")
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith("query embedding failed", {
+      error: "[Error]: ONNX runtime error",
+    })
     // Only keyword hits survive — the semantic-only entry (2026-06-20,
     // "rest blocks") is invisible without vectors, same as embeddings-off.
-    expect(result.entries.map((entry) => entry.date)).toEqual(["2026-07-02", "2026-07-10"])
+    expect(result).toEqual({
+      entries: [CRUNCH_ENTRY, WALK_ENTRY],
+      total: 2,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
+  })
+
+  it("degrades to fts mode when the vector read fails after the query embeds", async () => {
+    const embedder = createTopicMockEmbedder()
+    const index = createSearchIndex(":memory:", embedder, undefined, { memoryDir: "About Me" })
+    for (const [fileName, content] of Object.entries(DEFAULT_FILES)) {
+      const filePath = `About Me/${fileName}.md`
+      const sourceVersion = index.upsertNote(
+        withBodyTags({ filePath, rawContent: content, fileStat: { mtimeMs: 1000, size: 100 } }),
+        logger,
+      )
+      await index.embedNote({ sourceVersion, notePath: filePath, rawContent: content }, logger)
+    }
+    // The query embeds, but with 8 dimensions against the index's 384, so sqlite-vec rejects
+    // the KNN read.
+    embedder.embedQuery.mockResolvedValue(new Float32Array(8).fill(1))
+    const warnSpy = vi.spyOn(logger, "warn")
+    onTestFinished(() => warnSpy.mockRestore())
+
+    const result = await index.memoryRecall({ query: "pacing recovery" }, logger)
+
+    expect(embedder.embedQuery).toHaveBeenCalledWith("pacing recovery")
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(warnSpy).toHaveBeenCalledWith(
+      "memory vector search failed, falling back to lexical-only",
+      {
+        error:
+          '[SqliteError]: Dimension mismatch for query vector for the "embedding" column. Expected 384 dimensions but received 8.',
+      },
+    )
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Opinions",
+          section: "Working style (newest first)",
+          date: "2026-07-02",
+          text: "- **2026-07-02**: Pacing beats crunch; protect the recovery window.",
+        },
+        {
+          file: "Routines",
+          section: "Daily rhythm (newest first)",
+          date: "2026-07-10",
+          text: "- **2026-07-10**: Recovery walk every afternoon keeps pacing sane.",
+        },
+      ],
+      total: 2,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
   })
 
   it("floors limit to 1 so the result is never artificially empty", async () => {
     const index = await createRecallIndex()
     const result = await index.memoryRecall({ query: "pacing recovery", limit: 0 }, logger)
     // Three entries match but limit: 0 floors to 1 — exactly 1 survives.
-    expect(result.entries).toHaveLength(1)
-    expect(result.total).toBe(3)
-    expect(result.truncated).toBe(true)
+    expect(result).toEqual({
+      entries: [CRUNCH_ENTRY],
+      total: 3,
+      truncated: true,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 
   it("ranks tied FTS matches by file and entry position, not insertion order", async () => {
@@ -625,12 +737,19 @@ describe("memoryRecall", () => {
     // limit 101 lifts the output cap past the KNN window, so the returned
     // entries expose which side of the 100-entry window the tie drop took.
     const result = await index.memoryRecall({ query: "recovery rhythm", limit: 101 }, logger)
-    expect(result.total).toBe(100)
-    const survivingEntryTexts = Array.from(
-      { length: 100 },
-      (_, entryNumber) => `- **2026-07-02**: Pacing beats crunch entry ${String(entryNumber)}.`,
-    )
-    expect(result.entries.map((entry) => entry.text)).toEqual(survivingEntryTexts)
+    const survivingEntries = Array.from({ length: 100 }, (_, entryNumber) => ({
+      file: "Ledger",
+      section: "Working style (newest first)",
+      date: "2026-07-02",
+      text: `- **2026-07-02**: Pacing beats crunch entry ${String(entryNumber)}.`,
+    }))
+    expect(result).toEqual({
+      entries: survivingEntries,
+      total: 100,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 
   it("keeps the first 100 of 101 equally distant entries in entry order when file is set", async () => {
@@ -814,18 +933,13 @@ describe("memoryRecall", () => {
     // rerankPairs ran once: proof the hybrid rerank path rejected the
     // candidates — not the vector-empty early return producing "fts" mode.
     expect(vi.mocked(reranker.rerankPairs)).toHaveBeenCalledTimes(1)
-    expect(result.entries).toEqual([
-      {
-        file: "Opinions",
-        section: "Code patterns (newest first)",
-        date: "2026-05-07",
-        text: "- **2026-05-07**: Table-driven testing keeps specs readable.",
-      },
-    ])
-    expect(result.total).toBe(1)
-    expect(result.truncated).toBe(false)
-    expect(result.search_mode).toBe("fts")
-    expect(result.reranked).toBe(false)
+    expect(result).toEqual({
+      entries: [TESTING_ENTRY],
+      total: 1,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
     // The ops fingerprint: exactly one log line carries anyTermRescue, with
     // the full rescue shape — monitoring keys on this flag.
     const rescueLogCalls = infoSpy.mock.calls.filter(
@@ -884,11 +998,10 @@ describe("memoryRecall", () => {
     })
     const infoSpy = vi.spyOn(logger, "info")
     onTestFinished(() => infoSpy.mockRestore())
-    const { entries, reranked } = await index.memoryRecall(
+    const result = await index.memoryRecall(
       { query: "how I like agents to communicate with me" },
       logger,
     )
-    expect(reranked).toBe(true)
     // Verify the adaptive floor computed correctly — not just that entries
     // survived. Without this, the test would also pass if the computation
     // degenerated to the sanity floor (0.001).
@@ -907,7 +1020,26 @@ describe("memoryRecall", () => {
     // Both communication entries survive: "structured" at sigmoid(-3) ≈ 0.047
     // would be cut by the old absolute floor (0.05) but the adaptive floor
     // lowers to ~0.027 when the best probability is only ~0.27.
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-06-15", "2026-07-01"])
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Communication",
+          section: "Style (newest first)",
+          date: "2026-06-15",
+          text: "- **2026-06-15**: Structured status updates help me track progress.",
+        },
+        {
+          file: "Communication",
+          section: "Style (newest first)",
+          date: "2026-07-01",
+          text: "- **2026-07-01**: Direct feedback preferred over diplomatic hedging.",
+        },
+      ],
+      total: 2,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
     // The reranker must receive file-prefixed documents matching the
     // embedding format — a regression that drops the file name from
     // the reranker input silently degrades relevance scoring.
@@ -955,23 +1087,25 @@ describe("memoryRecall", () => {
 `,
       },
     })
-    const { entries, reranked } = await index.memoryRecall(
-      { query: "how agents should communicate" },
-      logger,
-    )
-    expect(reranked).toBe(true)
+    const result = await index.memoryRecall({ query: "how agents should communicate" }, logger)
     // Only the Agents entry survives — the Opinions entry has identical
     // text but scores below the floor because its file name doesn't
     // match the query topic. Without the file name prefix, both entries
     // would receive the same logit and both would survive or both be cut.
-    expect(entries).toEqual([
-      {
-        file: "Agents",
-        section: "Communication (newest first)",
-        date: "2026-07-01",
-        text: "- **2026-07-01**: Prefer terse responses over verbose explanations.",
-      },
-    ])
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Agents",
+          section: "Communication (newest first)",
+          date: "2026-07-01",
+          text: "- **2026-07-01**: Prefer terse responses over verbose explanations.",
+        },
+      ],
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 
   it("clips the adaptive floor to the max floor for high-confidence queries", async () => {
@@ -1009,15 +1143,24 @@ describe("memoryRecall", () => {
     })
     const infoSpy = vi.spyOn(logger, "info")
     onTestFinished(() => infoSpy.mockRestore())
-    const { entries, reranked } = await index.memoryRecall(
-      { query: "deep work and focus habits" },
-      logger,
-    )
-    expect(reranked).toBe(true)
+    const result = await index.memoryRecall({ query: "deep work and focus habits" }, logger)
     // "borderline" at sigmoid(-3) ≈ 0.047 is below MAX_FLOOR (0.05) — the
     // ceiling binds, so the entry is cut just as it would be under the old
     // absolute floor. Only the strong "focused" entry survives.
-    expect(entries.map((entry) => entry.date)).toEqual(["2026-07-02"])
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Principles",
+          section: "Working style (newest first)",
+          date: "2026-07-02",
+          text: "- **2026-07-02**: Focused deep work in the morning is non-negotiable.",
+        },
+      ],
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
     const rerankLogCalls = infoSpy.mock.calls.filter(
       ([message]) => message === "memory recall rerank",
     )
@@ -1062,9 +1205,13 @@ describe("memoryRecall", () => {
     // fire: the decoy is an any-term hit on "pacing" and would appear if it
     // did.
     const result = await index.memoryRecall({ query: "pacing recuperation" }, logger)
-    expect(result.entries.map((entry) => entry.date)).toEqual(["2026-07-02"])
-    expect(result.search_mode).toBe("hybrid")
-    expect(result.reranked).toBe(true)
+    expect(result).toEqual({
+      entries: [CRUNCH_ENTRY],
+      total: 1,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
   })
 
   it("restricts the any-term rescue to one file when file is given", async () => {
@@ -1088,11 +1235,20 @@ describe("memoryRecall", () => {
     // Both files hold an any-term hit on "testing" — the filter must
     // exclude Beta, not just include Alpha.
     const result = await index.memoryRecall({ query: "opinions on testing", file: "Alpha" }, logger)
-    expect(result.entries.map((entry) => [entry.file, entry.date])).toEqual([
-      ["Alpha", "2026-05-01"],
-    ])
-    expect(result.total).toBe(1)
-    expect(result.search_mode).toBe("fts")
+    expect(result).toEqual({
+      entries: [
+        {
+          file: "Alpha",
+          section: "Code patterns (newest first)",
+          date: "2026-05-01",
+          text: "- **2026-05-01**: Unit testing keeps specs readable in Alpha.",
+        },
+      ],
+      total: 1,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
   })
 
   it("stays empty without the rescue fingerprint when any-term hits exist only in excluded files", async () => {
@@ -1121,10 +1277,13 @@ describe("memoryRecall", () => {
     const result = await index.memoryRecall({ query: "opinions on testing", file: "Alpha" }, logger)
     // The filter empties the rescue set — a filtered-to-empty result keeps
     // the genuine no-match shape and never logs the rescue fingerprint.
-    expect(result.entries).toEqual([])
-    expect(result.total).toBe(0)
-    expect(result.search_mode).toBe("hybrid")
-    expect(result.reranked).toBe(true)
+    expect(result).toEqual({
+      entries: [],
+      total: 0,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
     const rescueLogCalls = infoSpy.mock.calls.filter(
       ([, data]) => data !== undefined && Object.hasOwn(data, "anyTermRescue"),
     )
@@ -1138,16 +1297,13 @@ describe("memoryRecall", () => {
     // Without vectors the all-terms leg is the only leg — an empty result
     // there must degrade to any-term matching too.
     const result = await index.memoryRecall({ query: "opinions on testing" }, logger)
-    expect(result.entries).toEqual([
-      {
-        file: "Opinions",
-        section: "Code patterns (newest first)",
-        date: "2026-05-07",
-        text: "- **2026-05-07**: Table-driven testing keeps specs readable.",
-      },
-    ])
-    expect(result.search_mode).toBe("fts")
-    expect(result.reranked).toBe(false)
+    expect(result).toEqual({
+      entries: [TESTING_ENTRY],
+      total: 1,
+      truncated: false,
+      search_mode: "fts",
+      reranked: false,
+    })
     // The lexical-only path emits the same ops fingerprint as the hybrid one.
     const rescueLogCalls = infoSpy.mock.calls.filter(
       ([, data]) => data !== undefined && Object.hasOwn(data, "anyTermRescue"),
@@ -1167,5 +1323,219 @@ describe("memoryRecall", () => {
         },
       ],
     ])
+  })
+})
+
+describe("memoryRecall rerank window", () => {
+  const SECTION = "Notes (newest first)"
+
+  /** Entry `itemNumber` is dated that many days before 2026-12-31, so a file's entries run
+   *  newest first and the evidence set's date order is the reverse of entry order. */
+  const entryDate = (itemNumber: number): string => {
+    const date = DateTime.fromISO("2026-12-31").minus({ days: itemNumber }).toISODate()
+
+    if (!date) throw new Error("2026-12-31 minus whole days is always a valid date")
+    return date
+  }
+
+  /** Every entry has the same length and the same words but its item number, so the keyword
+   *  leg ranks them in entry order and equally distant vectors tie in entry order too. */
+  const entryText = (params: { words: string; itemNumber: number }): string => {
+    const paddedItemNumber = String(params.itemNumber).padStart(5, "0")
+    return `- **${entryDate(params.itemNumber)}**: ${params.words} item${paddedItemNumber}`
+  }
+
+  const buildMemoryFile = (params: { title: string; words: string; count: number }): string => {
+    const entryLines = Array.from({ length: params.count }, (_, itemNumber) => {
+      return entryText({ words: params.words, itemNumber })
+    })
+    return `# ${params.title}\n\n## ${SECTION}\n\n${entryLines.join("\n")}\n`
+  }
+
+  const recallEntry = (params: { file: string; words: string; itemNumber: number }) => ({
+    file: params.file,
+    section: SECTION,
+    date: entryDate(params.itemNumber),
+    text: entryText(params),
+  })
+
+  /** The text the reranker reads for an entry: its file and section, then the entry. */
+  const modelText = (params: { file: string; words: string; itemNumber: number }): string => {
+    return `${params.file} > ${SECTION}\n${entryText(params)}`
+  }
+
+  /** The digits after "item" in an entry's text or model text: its item number. */
+  const ITEM_NUMBER_PATTERN = /item(?<itemNumber>\d+)/
+
+  const itemNumberOf = (document: string): number => {
+    return Number(ITEM_NUMBER_PATTERN.exec(document)?.groups?.itemNumber)
+  }
+
+  const createScoringReranker = (logitFor: (document: string) => number): Reranker => ({
+    rerankPairs: vi.fn().mockImplementation((_query: string, documents: string[]) => {
+      return Promise.resolve(documents.map(logitFor))
+    }),
+  })
+
+  const itemNumbers = (params: { from: number; count: number }): number[] => {
+    return Array.from({ length: params.count }, (_, offset) => params.from + offset)
+  }
+
+  /** Keyword entries on another embedding topic than the query ("testing"), and 100 entries
+   *  on the query's topic that hold no query word. The vector leg then returns only the
+   *  Vectors entries, and the two legs interleave in fused order: Keywords 0, Vectors 0,
+   *  Keywords 1, Vectors 1, and so on. */
+  const keywordAndVectorFiles = (params: { keywordEntryCount: number }) => ({
+    Keywords: buildMemoryFile({
+      title: "Keywords",
+      words: "zephyr testing",
+      count: params.keywordEntryCount,
+    }),
+    Vectors: buildMemoryFile({ title: "Vectors", words: "breeze", count: 100 }),
+  })
+
+  /** What the reranker reads for a "zephyr" recall over keywordAndVectorFiles with at least
+   *  140 keyword entries: 60 interleaved pairs fill the 120 admission slots, then only keyword
+   *  entries are admitted, and the window ends 80 entries later. */
+  const firstTwoHundredInFusedOrder = (): string[] => [
+    ...itemNumbers({ from: 0, count: 60 }).flatMap((itemNumber) => [
+      modelText({ file: "Keywords", words: "zephyr testing", itemNumber }),
+      modelText({ file: "Vectors", words: "breeze", itemNumber }),
+    ]),
+    ...itemNumbers({ from: 60, count: 80 }).map((itemNumber) => {
+      return modelText({ file: "Keywords", words: "zephyr testing", itemNumber })
+    }),
+  ]
+
+  it(
+    "sends at most 200 documents to the reranker when 20,000 entries match",
+    { timeout: 30_000 },
+    async () => {
+      const reranker = createScoringReranker((document) => (document.startsWith("Vectors") ? 6 : 0))
+      const index = await createRecallIndex({
+        reranker,
+        files: keywordAndVectorFiles({ keywordEntryCount: 20_000 }),
+      })
+
+      const result = await index.memoryRecall({ query: "zephyr" }, logger)
+
+      expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+      expect(reranker.rerankPairs).toHaveBeenCalledWith("zephyr", firstTwoHundredInFusedOrder())
+      // Every keyword hit and the 60 scored vector-only entries are kept. The vector-only
+      // entries score highest, so the first 50 of them are selected, then dated oldest first.
+      expect(result).toEqual({
+        entries: itemNumbers({ from: 0, count: 50 })
+          .toReversed()
+          .map((itemNumber) => recallEntry({ file: "Vectors", words: "breeze", itemNumber })),
+        total: 20_060,
+        truncated: true,
+        search_mode: "hybrid",
+        reranked: true,
+      })
+    },
+  )
+
+  it("selects every scored entry before the unscored keyword hits past position 200", async () => {
+    // Entries 0–199 are scored, 150–199 above 0–149, and every probability is below 0.01. The
+    // 50 entries past the window would outscore both if they were scored.
+    const reranker = createScoringReranker((document) => {
+      const itemNumber = itemNumberOf(document)
+
+      if (itemNumber >= 200) return 8
+      return itemNumber >= 150 ? -5 : -9
+    })
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 230 }, logger)
+
+    // All 200 scored entries, then the first 30 unscored ones in fused order, dated oldest first.
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 230 })
+        .toReversed()
+        .map((itemNumber) => recallEntry({ file: "Ledger", words: "zephyr", itemNumber })),
+      total: 250,
+      truncated: true,
+      search_mode: "hybrid",
+      reranked: true,
+    })
+  })
+
+  it("admits no vector-only entry once 120 candidates are admitted, and scores every one before", async () => {
+    const reranker = createScoringReranker((document) => (document.startsWith("Vectors") ? 6 : 0))
+    const index = await createRecallIndex({
+      reranker,
+      files: keywordAndVectorFiles({ keywordEntryCount: 150 }),
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 500 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+    expect(reranker.rerankPairs).toHaveBeenCalledWith("zephyr", firstTwoHundredInFusedOrder())
+    // 150 keyword hits, 10 of them unscored, and the 60 admitted vector-only entries, dated
+    // oldest first. Same-date entries sort by file, Keywords before Vectors.
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 150 })
+        .toReversed()
+        .flatMap((itemNumber) => {
+          const keywordEntry = recallEntry({
+            file: "Keywords",
+            words: "zephyr testing",
+            itemNumber,
+          })
+
+          if (itemNumber >= 60) return [keywordEntry]
+          return [keywordEntry, recallEntry({ file: "Vectors", words: "breeze", itemNumber })]
+        }),
+      total: 210,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: true,
+    })
+  })
+
+  it("logs the unscored keyword hit count and no best probability when only keyword hits are scored", async () => {
+    const reranker = createScoringReranker(() => 0)
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+    const infoSpy = vi.spyOn(logger, "info")
+    onTestFinished(() => infoSpy.mockRestore())
+
+    await index.memoryRecall({ query: "zephyr" }, logger)
+
+    const rerankLogCalls = infoSpy.mock.calls.filter(
+      ([message]) => message === "memory recall rerank",
+    )
+    // Without a vector-only candidate, the floor is a tenth of the 0.05 maximum floor.
+    expect(rerankLogCalls).toEqual([
+      ["memory recall rerank", { effectiveFloor: 0.05 * 0.1, unscoredKeywordHits: 50 }],
+    ])
+  })
+
+  it("keeps every keyword hit past position 200 when the reranker fails", async () => {
+    const reranker: Reranker = {
+      rerankPairs: vi.fn().mockRejectedValue(new Error("model load failed")),
+    }
+    const index = await createRecallIndex({
+      reranker,
+      files: { Ledger: buildMemoryFile({ title: "Ledger", words: "zephyr", count: 250 }) },
+    })
+
+    const result = await index.memoryRecall({ query: "zephyr", limit: 500 }, logger)
+
+    expect(reranker.rerankPairs).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({
+      entries: itemNumbers({ from: 0, count: 250 })
+        .toReversed()
+        .map((itemNumber) => recallEntry({ file: "Ledger", words: "zephyr", itemNumber })),
+      total: 250,
+      truncated: false,
+      search_mode: "hybrid",
+      reranked: false,
+    })
   })
 })

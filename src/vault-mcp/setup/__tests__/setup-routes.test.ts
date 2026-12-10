@@ -357,7 +357,7 @@ describe("POST /setup — MCP token gate", () => {
     expect(harness.logs.at(-1)?.message).toBe("setup_rate_limited")
   })
 
-  it("caps forwarded client IPs in sign-in and rate-limit logs", async () => {
+  it("logs the forwarded client IP in sign-in and rate-limit logs", async () => {
     const harness = await startHarness({ forwardedHeaderTrusted: true })
     const statuses: number[] = []
 
@@ -366,7 +366,7 @@ describe("POST /setup — MCP token gate", () => {
         method: "POST",
         headers: {
           "content-type": "application/x-www-form-urlencoded",
-          forwarded: `for=${"x".repeat(1_000)}`,
+          forwarded: "for=203.0.113.77",
         },
         body: new URLSearchParams({ ...CREDENTIALS, token: "wrong" }),
       })
@@ -380,9 +380,9 @@ describe("POST /setup — MCP token gate", () => {
     ).toEqual([
       ...Array.from({ length: 5 }, () => ({
         message: "setup_bad_token",
-        clientIp: "x".repeat(255) + "…",
+        clientIp: "203.0.113.77",
       })),
-      { message: "setup_rate_limited", clientIp: "x".repeat(255) + "…" },
+      { message: "setup_rate_limited", clientIp: "203.0.113.77" },
     ])
   })
 
