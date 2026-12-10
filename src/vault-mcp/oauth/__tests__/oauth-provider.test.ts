@@ -951,6 +951,27 @@ describe("OAuth audit logging", () => {
     ])
   })
 
+  it("saves no token for a client whose registration was deleted before the exchange", async () => {
+    const { logs, testLogger, oauth, db, client } = await setupAuditTest()
+    const requestId = await startAuthFlow(oauth, client)
+    const code = oauth.approveRequest(requestId, testLogger, OWNER_APPROVAL)
+    db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
+    logs.length = 0
+
+    await expect(exchangeAuthorizationCode(oauth, client, code)).rejects.toThrow(
+      new InvalidGrantError("Client is no longer registered"),
+    )
+
+    expect(db.prepare("SELECT * FROM refresh_tokens").all()).toEqual([])
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_token_not_saved",
+        data: { component: "oauth", reason: "client_removed", clientId: "test-client" },
+      },
+    ])
+  })
+
   it("logs oauth_token_refreshed on successful refresh", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
     seedRefreshToken(

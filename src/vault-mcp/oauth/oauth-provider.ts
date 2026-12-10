@@ -350,10 +350,11 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     })
   }
 
-  /** Stamps the time of the client's latest saved refresh token. The sweep
-   *  reads only whether signed_in_at is set. */
-  markSignedIn(clientId: string): void {
-    this.markSignedInStmt.run(DateTime.now().toUnixInteger(), clientId)
+  /** Stamps the time of the client's latest saved refresh token, and says
+   *  whether the client's row still exists. The sweep reads only whether
+   *  signed_in_at is set. */
+  markSignedIn(clientId: string): boolean {
+    return this.markSignedInStmt.run(DateTime.now().toUnixInteger(), clientId).changes > 0
   }
 
   /** Records which member approved the client's latest consent; null
@@ -715,7 +716,16 @@ export const createOAuthProvider = ({
         scopes: scopes.join(" "),
         expiresAt: now.plus({ seconds: REFRESH_TOKEN_TTL_S }).toUnixInteger(),
       })
-      store.markSignedIn(clientId)
+      const clientStillRegistered = store.markSignedIn(clientId)
+
+      // The client sweep can delete a registration while the SDK awaits its
+      // PKCE check, after the client was authenticated. Saving a token for it
+      // would leave a sign-in no row records, so no member name and no
+      // revocation reaches it; throwing rolls the insert back.
+      if (!clientStillRegistered) {
+        oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
+        throw new InvalidGrantError("Client is no longer registered")
+      }
     },
   )
 
