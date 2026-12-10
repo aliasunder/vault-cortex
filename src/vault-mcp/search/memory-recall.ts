@@ -36,8 +36,7 @@ const MEMORY_VECTOR_ONLY_ADMISSION_LIMIT = 120
  *    bounds a broad one-word query at about 8 s instead of scoring every entry that holds the
  *    word. A window of pairs at the model's 512-token input limit costs four to six times that.
  *  - It is at least MEMORY_VECTOR_ONLY_ADMISSION_LIMIT, so every vector-only candidate is
- *    scored: the relevance floor sees the same candidates whatever the window cuts, and only
- *    keyword hits stay unscored. */
+ *    scored and the relevance floor sees the same candidates whatever the window cuts. */
 const MEMORY_RERANK_WINDOW = 200
 
 /** A keyword hit past MEMORY_RERANK_WINDOW gets this relevance, which is below every
@@ -209,7 +208,7 @@ const tryRerankMemoryCandidates = async (
   const vectorOnlyCandidates = scoredCandidates.filter((candidate) => !candidate.matchesAllTerms)
   // The window holds at most MEMORY_RERANK_WINDOW candidates, so spreading them into
   // Math.max stays far below the stack limit. Without a vector-only candidate the floor cuts
-  // nothing, so the fallback only keeps it defined.
+  // nothing, so the stand-in value only keeps the floor defined.
   const bestProbability =
     vectorOnlyCandidates.length > 0
       ? Math.max(...vectorOnlyCandidates.map(getRerankProbability))

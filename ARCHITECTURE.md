@@ -358,7 +358,8 @@ behind these numbers):
    with `file`, both come from that file only
 2. **Cut** — the cross-encoder scores a window of at most the first 200
    candidates, since each pair costs tens of milliseconds on the main thread;
-   lexical hits always stay, vector-only ones above an adaptive floor
+   lexical hits always stay, and vector-only ones stay only above an adaptive
+   floor
 3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
    without vectors, and any-term matching when the result would be empty
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
