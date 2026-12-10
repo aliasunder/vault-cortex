@@ -179,7 +179,8 @@ and claude.ai web still need the [remote quickstart](../remote/).
      without it.
 
 Anyone on that network can now open the server's OAuth consent page, and your
-`MCP_AUTH_TOKEN` and any member secrets are what keep them out.
+`MCP_AUTH_TOKEN` and any [member secrets](#sharing-a-vault-with-several-people)
+are what keep them out.
 Connections are plain `http`, so do this only on a network you trust.
 
 ## Verify
@@ -565,8 +566,8 @@ What the names do and don't do:
 
 - The server records the name on the client connection the person approved. Two
   people who share one AI account share its connection: its name is whoever
-  approved last, and removing one of them does not sign it out. So each person
-  connects from their own account.
+  approved last, and removing the other person leaves it signed in. So each
+  person connects from their own account.
 - A member secret works only on the consent page, so the person connects with an
   OAuth client such as Claude Code or Cursor. `MCP_AUTH_TOKEN` still approves
   the consent page and is the only bearer token.

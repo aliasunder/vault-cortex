@@ -152,19 +152,21 @@ and the volume. Four steps close that, all from the dashboard:
 
 1. **Seal the secrets** once you have copied `MCP_AUTH_TOKEN`. Values are
    masked in the dashboard, but anyone with access can reveal them with the
-   eye icon; sealing makes that impossible. Open the **⋮** menu beside
-   `MCP_AUTH_TOKEN` — plus `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD` if you
-   filled them in on the deploy form, and `MEMBER_SECRETS` if you add it later —
-   and choose **Seal**.
+   eye icon; sealing makes that impossible. Open the **⋮** menu beside each of
+   these and choose **Seal**:
+   - `MCP_AUTH_TOKEN`
+   - `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD`, if you filled them in on the
+     deploy form
+   - `MEMBER_SECRETS`, if you add it later to
+     [share the vault](../remote/README.md#sharing-a-vault-with-several-people).
+     Keep your own copy first: adding a person means entering the whole list
+     again, and an entry you change signs that person out at the next start.
 
    ![Railway variable context menu showing the Seal option](img/railway-seal.jpg)
 
    A sealed value still reaches the
    container but can never be viewed again — to rotate it later, set a new
-   value. Keep your own copy of `MEMBER_SECRETS` before you seal it: adding a
-   person means entering the whole list again, and an entry you change signs
-   that person out at the next start. These are the credentials that grant
-   access to your vault.
+   value. These are the credentials that grant access to your vault.
 
 2. **Turn on two-factor authentication** for your Railway account
    (profile photo → **Account Settings → Account Security**).
