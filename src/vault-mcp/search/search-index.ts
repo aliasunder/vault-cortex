@@ -832,11 +832,12 @@ const readDeepPartFileText = async (
 
 // ── Factory ─────────────────────────────────────────────────────
 
-/** The whole search index lives in one SQLite database file.
- *  - Opening it creates or migrates the schema.
- *  - Its writes keep notes, files, deep parts and vectors current, and its rebuild fills them
- *    at startup.
- *  - It binds the read queries in search-queries.ts to the database. */
+/** All of the search index's tables live in one SQLite database file.
+ *  - Opening the database creates the schema, or migrates an older one.
+ *  - The returned write methods keep the rows for notes, files, deep parts and vectors
+ *    current, and rebuildFromVault fills them at startup.
+ *  - The returned read methods bind the queries in search-queries.ts and hybrid-search.ts to
+ *    this database. */
 export const createSearchIndex = (
   dbPath: string,
   embedder?: Embedder,
@@ -1328,18 +1329,6 @@ export const createSearchIndex = (
    *  - removeNote and removeFileContent remove it after successful deletes.
    *  - rebuildFromVault clears every symbol before rebuilding and on transaction rollback. */
   const sourceVersions = new Map<string, symbol>()
-  const isCurrentSourceVersion = (
-    params: { sourcePath: string; sourceVersion: symbol },
-    logger: Logger,
-  ): boolean => {
-    const { sourcePath, sourceVersion } = params
-    const currentVersion = sourceVersions.get(sourcePath)
-
-    if (currentVersion === sourceVersion) return true
-
-    logger.debug("skipped obsolete embedding", { path: sourcePath })
-    return false
-  }
 
   /** Whether a path still holds the version a background pass scheduled it with.
    *  - A later write or removal of the path replaces its version, so that change wins over the pass.
@@ -1352,6 +1341,18 @@ export const createSearchIndex = (
 
     if (!scheduledVersion) return false
     return sourceVersions.get(sourcePath) === scheduledVersion
+  }
+
+  const isCurrentSourceVersion = (
+    params: { sourcePath: string; sourceVersion: symbol },
+    logger: Logger,
+  ): boolean => {
+    const { sourcePath, sourceVersion } = params
+
+    if (isScheduledVersionCurrent({ sourcePath, scheduledVersion: sourceVersion })) return true
+
+    logger.debug("skipped obsolete embedding", { path: sourcePath })
+    return false
   }
 
   // ── Vector prepared statements (conditional on embedder) ──────
