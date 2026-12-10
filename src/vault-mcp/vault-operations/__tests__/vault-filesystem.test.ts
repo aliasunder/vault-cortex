@@ -1277,6 +1277,17 @@ describe("writeNote new-note properties", () => {
     )
   })
 
+  it("adds no default to a new note whose body opens with its own properties block", async () => {
+    const bodyWithBlock = "---\ntitle: Plan\ntags: [project]\n---\n# Plan\n"
+
+    await writeNote(
+      { vaultPath: vault, path: "made.md", body: bodyWithBlock, newNoteProperties: AUTHOR_DEFAULT },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe(bodyWithBlock)
+  })
+
   it("keeps the call's own value for that property", async () => {
     await writeNote(
       {

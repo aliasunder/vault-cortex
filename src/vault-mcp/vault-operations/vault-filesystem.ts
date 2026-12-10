@@ -860,12 +860,18 @@ const readNoteProperties = async (
  *  defaults. */
 const propertiesToWrite = (params: {
   isNewNote: boolean
+  body: string
   properties: Record<string, unknown> | undefined
   newNoteProperties: Record<string, unknown> | undefined
 }): Record<string, unknown> | undefined => {
-  const { isNewNote, properties, newNoteProperties } = params
+  const { isNewNote, body, properties, newNoteProperties } = params
 
-  if (!isNewNote || !newNoteProperties) return properties
+  // A body that opens with its own properties block becomes the new note's
+  // block, so a default written above it would push that block down into the
+  // body as text.
+  const bodyHasOwnBlock = splitNoteKeepingBlock(body).textBeforeBody !== ""
+
+  if (!isNewNote || !newNoteProperties || bodyHasOwnBlock) return properties
 
   const callerProperties = properties ?? {}
   const defaultsLeftOut = Object.entries(newNoteProperties).filter(([key]) => {
@@ -914,6 +920,7 @@ const writeNote = async (
     }
     const properties = propertiesToWrite({
       isNewNote: existing === null,
+      body: params.body,
       properties: params.properties,
       newNoteProperties: params.newNoteProperties,
     })
