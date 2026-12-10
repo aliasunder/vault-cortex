@@ -1,4 +1,6 @@
-// ── Query methods bound by createSearchIndex ─────────────────
+// The search index's read queries (full-text, discovery, tasks, tags, properties, links and
+// vault aggregates), with the query context every query takes and the note-filter SQL that
+// hybrid search shares.
 
 import { posix } from "node:path"
 import type Database from "better-sqlite3"
