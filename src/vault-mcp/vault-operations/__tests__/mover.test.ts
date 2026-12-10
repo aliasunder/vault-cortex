@@ -5378,11 +5378,13 @@ describe("moveFile — the moved file's bytes", () => {
       sourceFullPath: join(vault, "assets/photo.png"),
       error: linkRefusal,
     })
+    vi.mocked(writeFile).mockClear()
 
     await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(writeFile).not.toHaveBeenCalled()
     expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
       "could not hard-link the moved file, so it is copied instead",
@@ -5409,6 +5411,7 @@ describe("moveFile — the moved file's bytes", () => {
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(2)
     expect(vi.mocked(logger.warn)).toHaveBeenNthCalledWith(
