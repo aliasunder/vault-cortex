@@ -3553,6 +3553,35 @@ describe("OAuth member secrets", () => {
     ])
   })
 
+  it("revokes a renamed entry's grants though its secret is unchanged", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+    const renamedAlice = { name: "alicia", secret: ALICE.secret }
+
+    bootProvider({
+      dbPath,
+      memberSecrets: [renamedAlice, BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual(["alice-client"])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
   it("names a removed member once in the log however many of their clients it revokes", async () => {
     const dbPath = await createOAuthDbPath()
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
