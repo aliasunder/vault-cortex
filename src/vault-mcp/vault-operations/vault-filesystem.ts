@@ -528,7 +528,9 @@ export const atomicWriteFile = async (
  * a destination that must be new, such as a moved note's new path.
  *
  * `hardLinksSupported` is `false` on a Windows-drive Docker bind mount, where
- * `link` isn't available.
+ * `link` isn't available. A disk that refuses the link anyway gets the same
+ * reservation route, which a writer outside the server can beat in the instant
+ * between the reservation and the rename.
  */
 export const atomicWriteFileExclusive = async (
   params: { filePath: string; content: string; hardLinksSupported: boolean; mode?: number },
@@ -613,7 +615,8 @@ export const renameToReservedName = async (
 /** Runs `stage` to fill a temp name beside `filePath`, then publishes it at
  *  `filePath` without replacing a file already there.
  *  - It publishes by `link` where hard links work, and by a `'wx'`
- *    reservation plus `rename` where they do not.
+ *    reservation plus `rename` where they do not: under WINDOWS_MODE, or
+ *    when the link fails for any reason but a taken name.
  *  - With `mode`, the staged file is set to exactly that mode before the
  *    publish, because a create loses the bits the umask strips. No mode is
  *    ever set on the published name.
@@ -641,9 +644,22 @@ const publishStagedFileExclusive = async (
     }
 
     if (hardLinksSupported) {
-      // Atomic no-clobber create — link throws EEXIST if filePath exists.
-      await link(tmpPath, params.filePath)
-      return
+      try {
+        // Atomic no-clobber create — link throws EEXIST if filePath exists.
+        await link(tmpPath, params.filePath)
+        return
+      } catch (linkError) {
+        if (isErrnoException(linkError, "EEXIST")) throw linkError
+
+        // Any other failure means the link could not be made here, as on a
+        // disk without hard links (FAT, exFAT, some network mounts). The
+        // reservation below needs no link, and it fails with its own error
+        // when the cause was something else, such as the folder's permissions.
+        logger.warn("could not hard-link the saved file, so it is reserved and renamed instead", {
+          path: params.filePath,
+          error: describeError(linkError),
+        })
+      }
     }
 
     await renameToReservedName({ fromPath: tmpPath, toPath: params.filePath }, logger)
@@ -854,7 +870,9 @@ const readNoteProperties = async (
   return parseNote(content).data
 }
 
-/** Creates a note. Rejects if the file already exists unless overwrite is set. */
+/** A new note is saved exclusively: a note that appears after the read
+ *  (Obsidian Sync delivering the same path) is refused as existing, even with
+ *  overwrite, instead of being replaced. */
 const writeNote = async (
   params: {
     vaultPath: string
@@ -862,12 +880,14 @@ const writeNote = async (
     body: string
     properties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
+    windowsBindMount: boolean
   },
   logger: Logger,
 ): Promise<void> => {
   assertPathHasExtension(params.path, ".md")
   assertNoControlCharacters(params.body, "body")
   const fullPath = resolveSafePath(params.vaultPath, params.path)
+  const noteExistsMessage = `note already exists: "${params.path}"`
   return withExclusiveFileLock(fullPath, async () => {
     // The hidden check runs first, so a refused path creates no folders
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
@@ -875,21 +895,41 @@ const writeNote = async (
 
     const existing = await readFileOrNull(fullPath)
 
-    if (existing !== null && !params.overwrite) {
-      throw new Error(`note already exists: "${params.path}"`)
-    }
-    // readFileOrNull reads a folder at the path as no file. The write below
-    // renames over the path, which would replace a symlink that points at a
-    // folder, so the write stops when the path leads to anything but a file.
+    if (existing !== null && !params.overwrite) throw new Error(noteExistsMessage)
+    // readFileOrNull reads a folder, a symlink to one and a broken symlink as
+    // no note. lstat sees the entry itself, so anything there but a file stops
+    // the write; the exclusive save below would call it an existing note.
     if (existing === null) {
-      const occupant = await statOrNull(fullPath)
+      const occupant = await lstatOrNull(fullPath)
 
       if (occupant && !occupant.isFile()) {
         throw new Error(`cannot write note "${params.path}": that path is not a file`)
       }
     }
     const serialized = serializeNote(existing, params.body, params.properties)
-    await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+
+    if (existing === null) {
+      try {
+        await atomicWriteFileExclusive(
+          {
+            filePath: fullPath,
+            content: serialized,
+            hardLinksSupported: !params.windowsBindMount,
+          },
+          logger,
+        )
+      } catch (error) {
+        // Obsidian Sync can deliver the note between the read and the save.
+        // It is refused even with overwrite: the content was built for a new
+        // note, and an overwrite keeps the existing note's properties.
+        if (isErrnoException(error, "EEXIST")) {
+          throw new Error(noteExistsMessage, { cause: error })
+        }
+        throw error
+      }
+    } else {
+      await atomicWriteFile({ filePath: fullPath, content: serialized }, logger)
+    }
     logger.info("wrote note", {
       path: params.path,
       beforeBytes: existing ? Buffer.byteLength(existing, "utf8") : 0,

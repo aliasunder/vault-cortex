@@ -869,8 +869,8 @@ const movedModeOption = (params: {
  *  - A hard link names the same bytes under the new name and fails with
  *    EEXIST when the destination appeared since the destination check inside
  *    the lock.
- *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
+ *  - Where the link is not made (a Windows-drive bind mount, or a link that
+ *    fails for any reason but a taken name), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
  *    already there. An EXDEV copy takes the source's mode through
@@ -895,8 +895,18 @@ const placeFileBytes = async (
     try {
       await link(oldFullPath, newFullPath)
       return
-    } catch (error) {
-      if (!isErrnoException(error, "EXDEV")) throw error
+    } catch (linkError) {
+      if (isErrnoException(linkError, "EEXIST")) throw linkError
+
+      // EXDEV, a destination on another filesystem, is the ordinary reason to
+      // copy. Any other failure is logged: a disk without hard links, or Linux's
+      // fs.protected_hardlinks refusing a file the server reads but does not own.
+      if (!isErrnoException(linkError, "EXDEV")) {
+        logger.warn("could not hard-link the moved file, so it is copied instead", {
+          path: newFullPath,
+          error: describeError(linkError),
+        })
+      }
     }
   }
 

@@ -860,6 +860,20 @@ describe("path is not a file", () => {
     })
     expectToolError(result, `cannot write note "${folderPath}": that path is not a file`)
   })
+
+  it("vault_write_note refuses a path that a broken symlink occupies", async () => {
+    const linkPath = "Broken Link Named Like A Note.md"
+    const linkFullPath = join(serverVaultPath, linkPath)
+    await symlink(join(serverVaultPath, "Missing Note Target.md"), linkFullPath)
+    onTestFinished(() => rm(linkFullPath))
+
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: linkPath, body: "refused", overwrite: true },
+    })
+    expectToolError(result, `cannot write note "${linkPath}": that path is not a file`)
+  })
 })
 
 // ── Filesystem errors ────────────────────────────────────────
