@@ -1093,8 +1093,8 @@ a member secret.
   grant.
 - **Revoking:** at boot, before any route mounts, each row whose name and
   secret match no `MEMBER_SECRETS` entry has its grant revoked as reuse
-  detection revokes one. Removing, renaming or re-keying an entry therefore ends that
-  person's sign-ins at the next start.
+  detection revokes one. Removing, renaming or re-keying an entry therefore
+  ends that person's sign-ins at the next start.
 - **Using the name:** the JWT carries no name. Each MCP session looks up its
   client's name when it starts ([MCP sessions](#mcp-sessions) says when it
   stops answering); the session logger carries it as `approvedBy`, and
@@ -1640,9 +1640,10 @@ Docker hardening, and durability seatbelts above.
   "not found" error the tools document instead of Node's ENOENT text.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
   JSON up to 5 MB only after the token check, so a request without a valid
-  token is refused before its body is read, and checks the token again once the body
-  has arrived, so a token revoked during a slow upload runs nothing. A malformed or oversized body gets its
-  4xx and a one-line warning; other failures answer 500 and log their stack.
+  token is refused before its body is read, and checks the token again once
+  the body has arrived, so a token revoked during a slow upload runs nothing.
+  A malformed or oversized body gets its 4xx and a one-line warning; other
+  failures answer 500 and log their stack.
 
 #### Memory layer safety
 

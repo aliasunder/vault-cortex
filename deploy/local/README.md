@@ -595,10 +595,12 @@ fresh:
 **"Invalid token" on the consent page even with the correct token.** The
 consent form trims surrounding whitespace and line breaks from the token before
 checking it, so a value copied out of a terminal (where a long token can wrap
-across lines) still works. If you still see this error, double-check you copied
-the full `MCP_AUTH_TOKEN` from your `.env`, or for a person who shares the vault
-the full member secret from their `MEMBER_SECRETS` entry — a missing or extra
-character is the usual cause.
+across lines) still works. If you still see this error, check that the whole
+secret was copied, because a missing or extra character is the usual cause:
+
+- your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
+- a person who shares the vault: their secret, the part after the colon in their
+  `MEMBER_SECRETS` entry.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
