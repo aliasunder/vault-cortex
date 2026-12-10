@@ -6,7 +6,12 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js"
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js"
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { safeEqual, tokenBindingForServer, type ClientIpResolver } from "../../auth.js"
+import {
+  removeTypedTokenWhitespace,
+  safeEqual,
+  tokenBindingForServer,
+  type ClientIpResolver,
+} from "../../auth.js"
 import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import { VAULT_SCOPE, type ConsentApproval, type OAuthProvider } from "./oauth-provider.js"
@@ -248,16 +253,12 @@ export const createOAuthRoutes = ({
         return
       }
 
-      // Tolerate whitespace introduced when the token is copied from a
-      // terminal: a 64-character token wraps across lines in a narrow
-      // terminal, and selecting it captures the wrap as an embedded
-      // newline (plus possible leading/trailing spaces). A valid
-      // MCP_AUTH_TOKEN never contains whitespace, and parseNamedConsentTokens
-      // (config.ts) stops the server from starting with an MCP_AUTH_TOKENS
-      // secret that does, so stripping all of it is safe and keeps the
-      // consent flow forgiving. parseBearer() trims only the ends of a bearer
-      // header, which carries no line wrap.
-      const submittedToken = token.replace(/\s+/g, "")
+      // A valid MCP_AUTH_TOKEN never contains whitespace, and the server
+      // refuses to start with an MCP_AUTH_TOKENS secret that does, so
+      // stripping all of it is safe and keeps the consent flow forgiving.
+      // parseBearer() trims only the ends of a bearer header, which carries
+      // no line wrap.
+      const submittedToken = removeTypedTokenWhitespace(token)
       const approval = matchConsentToken(submittedToken)
 
       if (!approval) {

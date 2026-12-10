@@ -10,6 +10,7 @@ import {
   toPlainSpaces,
 } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
+import { removeTypedTokenWhitespace } from "../auth.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
@@ -163,11 +164,6 @@ const NAMED_TOKENS_ERROR_PREFIX = 'env-var: "MCP_AUTH_TOKENS"'
  *  properties a name is written into. */
 const CONTROL_CHARACTER_RE = /\p{Cc}/u
 
-/** Matches the whitespace the /oauth/decide handler (oauth-routes.ts) strips
- *  from a submitted token, so a secret holding any could never match; keep the
- *  two patterns matching the same characters. */
-const WHITESPACE_RE = /\s/
-
 /** Parses one `name:secret` entry, split at its first colon so a secret may
  *  hold colons. Neither part can hold a comma, because parseNamedConsentTokens
  *  splits the setting at commas first. `position` counts from 1 and names the entry in a refusal,
@@ -195,7 +191,7 @@ const parseNamedConsentTokenEntry = (entry: string, position: number): NamedCons
   if (!secret) {
     throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has an empty secret`)
   }
-  if (WHITESPACE_RE.test(secret)) {
+  if (removeTypedTokenWhitespace(secret) !== secret) {
     throw new Error(
       `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
     )

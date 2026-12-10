@@ -6,6 +6,7 @@ import {
   mcpResourceUrl,
   safeEqual,
   parseBearer,
+  removeTypedTokenWhitespace,
   tokenBindingForServer,
   type ClientIpResolver,
 } from "../auth.js"
@@ -496,5 +497,15 @@ describe("createClientIpResolver", () => {
 
       expect(resolveClientIp(requestWithCdnHeader(CDN_HEADER_IP))).toBe(expectedIp)
     })
+  })
+})
+
+describe("removeTypedTokenWhitespace", () => {
+  it("removes every whitespace character, at the ends and inside the token", () => {
+    expect(removeTypedTokenWhitespace(" \tabc\r\ndef\u00a0ghi \n")).toBe("abcdefghi")
+  })
+
+  it("leaves a token without whitespace unchanged", () => {
+    expect(removeTypedTokenWhitespace("a1:b2-c3")).toBe("a1:b2-c3")
   })
 })

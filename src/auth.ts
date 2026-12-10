@@ -1,9 +1,17 @@
-/** Shared bearer-token auth utilities — used by both the Lambda authorizer and Express middleware. */
+/** Shared token auth utilities — used by both the Lambda authorizer and Express middleware. */
 
 import { timingSafeEqual } from "node:crypto"
 import { isIP } from "node:net"
 import type { Request } from "express"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
+
+/** A token typed on the consent page with all its whitespace removed. A
+ *  64-character token wraps across lines in a narrow terminal, and selecting
+ *  it captures the wrap as an embedded newline (plus possible leading and
+ *  trailing spaces). A secret this would change could never match. */
+export const removeTypedTokenWhitespace = (token: string): string => {
+  return token.replace(/\s+/g, "")
+}
 
 /** Constant-time string comparison. Compares against itself on length mismatch to avoid timing leaks. */
 export const safeEqual = (a: string, b: string): boolean => {
