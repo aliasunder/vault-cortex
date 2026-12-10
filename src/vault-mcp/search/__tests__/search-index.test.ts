@@ -16255,6 +16255,25 @@ describe("deep parts: a file's text past its search row", () => {
     expect(results.map((result) => result.path)).toEqual(["multi.csv", "single.csv"])
   })
 
+  it("returns the snippet of a file's best-ranked deep part, not its first matching part", async () => {
+    const fileIndex = createFileIndex()
+    // The first deep part mentions the word once; a later part holds it 50 times
+    upsertTextFile(
+      fileIndex,
+      "best.csv",
+      `${filler(102_400)}\nbestword lone mention\n${filler(150_000)}\n${"bestword ".repeat(50)}\n`,
+    )
+
+    const { results } = await fileIndex.hybridSearch({ query: "bestword" }, logger)
+
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      {
+        path: "best.csv",
+        snippet: `...${Array.from({ length: 30 }, () => "bestword").join(" ")}...`,
+      },
+    ])
+  })
+
   it("finds a deep match only when the query's words fall within 30 words of each other", async () => {
     const fileIndex = createFileIndex()
     upsertTextFile(
