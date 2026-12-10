@@ -551,8 +551,9 @@ name.
 What the names do and don't do:
 
 - Every person has full access to the vault, as with `MCP_AUTH_TOKEN`.
-- The name appears as `approvedBy` on the server's log lines for that person's
-  connection, so pick a label you are happy to see there.
+- The name appears as `approvedBy` on the server's log lines for the tool calls
+  and prompts that person's connection makes, so pick a label you are happy to
+  see there.
 - With `AUTHOR_PROPERTY` set, a note the person's agent creates gets that
   property set to their name, unless the agent sets it itself. The server
   leaves these as they are:
