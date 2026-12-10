@@ -234,7 +234,7 @@ describe("OAuth client authentication metadata", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -315,7 +315,7 @@ describe("OAuth refresh token sliding expiry", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -468,7 +468,7 @@ describe("OAuth refresh token schema migration", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -514,7 +514,7 @@ describe("OAuth refresh token schema migration", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -531,7 +531,7 @@ describe("OAuth refresh token schema migration", () => {
     const { dbPath } = await createMigrationTest()
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -559,7 +559,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -597,7 +597,7 @@ describe("OAuth refresh token schema migration", () => {
     const testLogger = recordingLogger(logs)
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -615,7 +615,7 @@ describe("OAuth refresh token schema migration", () => {
     const { dbPath } = await createMigrationTest()
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -635,7 +635,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -655,7 +655,7 @@ describe("verifyAccessToken", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -822,7 +822,7 @@ const setupAuditTest = async (
   const testLogger = recordingLogger(logs)
   const oauth = createOAuthProvider({
     serverUrl,
-    namedConsentTokens: [],
+    memberSecrets: [],
     authToken: AUTH_TOKEN,
     dbPath,
     logger: testLogger,
@@ -2091,7 +2091,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2119,7 +2119,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const secondToken = await issuedRefreshToken(oauth, client)
     const rotated = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: OTHER_AUTH_TOKEN,
       dbPath,
       logger,
@@ -2181,7 +2181,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2203,7 +2203,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2240,7 +2240,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2387,7 +2387,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const testLogger = recordingLogger(logs)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -2500,7 +2500,7 @@ describe("OAuth client sign-in stamp", () => {
     const dbPath = await createOAuthDbPath()
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2545,7 +2545,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2573,7 +2573,7 @@ describe("OAuth client sign-in stamp", () => {
     oldDb.close()
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2585,7 +2585,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2612,7 +2612,7 @@ describe("OAuth client sign-in stamp", () => {
     const bootOnBlockedStamp = (): void => {
       createOAuthProvider({
         ...TEST_URLS,
-        namedConsentTokens: [],
+        memberSecrets: [],
         authToken: AUTH_TOKEN,
         dbPath,
         logger,
@@ -2631,7 +2631,7 @@ describe("OAuth client sign-in stamp", () => {
     db.exec("DROP TRIGGER block_stamp")
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2658,7 +2658,7 @@ describe("OAuth never-signed-in client sweep", () => {
     // boot under test.
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2673,7 +2673,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2695,7 +2695,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2718,7 +2718,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2732,7 +2732,7 @@ describe("OAuth never-signed-in client sweep", () => {
     const db = openDb(dbPath)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2786,7 +2786,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
       createOAuthProvider({
         ...TEST_URLS,
-        namedConsentTokens: [],
+        memberSecrets: [],
         authToken: AUTH_TOKEN,
         dbPath,
         logger,
@@ -2838,7 +2838,7 @@ describe("OAuth registrations SQLite cannot read", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2867,7 +2867,7 @@ describe("OAuth registrations SQLite cannot read", () => {
     const dbPath = await createOAuthDbPath()
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2900,7 +2900,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2934,7 +2934,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2964,7 +2964,7 @@ const storedBytesWithEmptyName = async (): Promise<number> => {
   const dbPath = await createOAuthDbPath()
   const oauth = createOAuthProvider({
     ...TEST_URLS,
-    namedConsentTokens: [],
+    memberSecrets: [],
     authToken: AUTH_TOKEN,
     dbPath,
     logger,
@@ -2982,7 +2982,7 @@ describe("OAuth registration stored-size cap", () => {
     const dbPath = await createOAuthDbPath()
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -3004,7 +3004,7 @@ describe("OAuth registration stored-size cap", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: [],
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -3033,15 +3033,15 @@ describe("OAuth registration stored-size cap", () => {
   })
 })
 
-describe("OAuth named consent tokens", () => {
+describe("OAuth member secrets", () => {
   // Fake fixtures, long enough to pass the length check.
   const ALICE = { name: "alice", secret: "alice".repeat(8) }
   const BOB = { name: "bob", secret: "bob".repeat(12) }
 
   // Mirrors the provider's fingerprint derivation, so tests read the stored
   // value without importing production as its own oracle.
-  const namedApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
-    return createHmac("sha256", authToken).update(`named-token:${secret}`).digest("hex")
+  const memberApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
+    return createHmac("sha256", authToken).update(`member-secret:${secret}`).digest("hex")
   }
 
   type StoredApproval = {
@@ -3060,13 +3060,13 @@ describe("OAuth named consent tokens", () => {
 
   const bootProvider = (params: {
     dbPath: string
-    namedConsentTokens: ReadonlyArray<{ name: string; secret: string }>
+    memberSecrets: ReadonlyArray<{ name: string; secret: string }>
     authToken?: string
     logger?: Logger
   }): OAuthProvider => {
     return createOAuthProvider({
       ...TEST_URLS,
-      namedConsentTokens: params.namedConsentTokens,
+      memberSecrets: params.memberSecrets,
       authToken: params.authToken ?? AUTH_TOKEN,
       dbPath: params.dbPath,
       logger: params.logger ?? logger,
@@ -3105,8 +3105,8 @@ describe("OAuth named consent tokens", () => {
     )
   }
 
-  const namedAliceApproval: ConsentApproval = { kind: "named", namedConsentToken: ALICE }
-  const namedBobApproval: ConsentApproval = { kind: "named", namedConsentToken: BOB }
+  const aliceMemberApproval: ConsentApproval = { kind: "member", memberSecret: ALICE }
+  const bobMemberApproval: ConsentApproval = { kind: "member", memberSecret: BOB }
 
   it("adds empty approval columns to a database created before them", async () => {
     const dbPath = await createOAuthDbPath()
@@ -3114,7 +3114,7 @@ describe("OAuth named consent tokens", () => {
     seedClientIssuedAt(oldDb, "present-at-upgrade", SIX_DAYS_AGO)
     oldDb.close()
 
-    bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    bootProvider({ dbPath, memberSecrets: [ALICE] })
 
     const db = openDb(dbPath)
     const columns = db
@@ -3132,34 +3132,34 @@ describe("OAuth named consent tokens", () => {
     ])
   })
 
-  it("records the entry's name and a keyed fingerprint of its secret on a named approval", async () => {
+  it("records the entry's name and a keyed fingerprint of its secret on a member approval", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
 
-    await signIn(oauth, client, namedAliceApproval)
+    await signIn(oauth, client, aliceMemberApproval)
 
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
         approved_by: "alice",
-        approved_key: namedApprovalKey(ALICE.secret),
+        approved_key: memberApprovalKey(ALICE.secret),
       },
     ])
   })
 
-  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier named approval", async () => {
+  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, namedAliceApproval)
+    await signIn(oauth, client, aliceMemberApproval)
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
         approved_by: "alice",
-        approved_key: namedApprovalKey(ALICE.secret),
+        approved_key: memberApprovalKey(ALICE.secret),
       },
     ])
 
@@ -3172,7 +3172,7 @@ describe("OAuth named consent tokens", () => {
 
   it("saves no refresh token when recording the approval fails", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
     db.exec(`
@@ -3180,7 +3180,7 @@ describe("OAuth named consent tokens", () => {
       BEGIN SELECT RAISE(ABORT, 'approval blocked'); END;
     `)
 
-    await expect(signIn(oauth, client, namedAliceApproval)).rejects.toThrow(
+    await expect(signIn(oauth, client, aliceMemberApproval)).rejects.toThrow(
       new Database.SqliteError("approval blocked", "SQLITE_CONSTRAINT_TRIGGER"),
     )
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -3188,30 +3188,30 @@ describe("OAuth named consent tokens", () => {
 
   it("records a name only when the client redeems the approved code", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB] })
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn(oauth, client, namedAliceApproval)
+    await signIn(oauth, client, aliceMemberApproval)
 
     // Bob approves a consent for Alice's client, but the code goes to her
     // client's callback, which never redeems it.
     const requestId = await startAuthFlow(oauth, client)
-    oauth.approveRequest(requestId, logger, namedBobApproval)
+    oauth.approveRequest(requestId, logger, bobMemberApproval)
 
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
         approved_by: "alice",
-        approved_key: namedApprovalKey(ALICE.secret),
+        approved_key: memberApprovalKey(ALICE.secret),
       },
     ])
   })
 
   it("resolves the approving name for a named client and none for any other", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn(oauth, seedClient(db, "alice-client"), namedAliceApproval)
+    await signIn(oauth, seedClient(db, "alice-client"), aliceMemberApproval)
     await signIn(oauth, seedClient(db, "owner-client"), OWNER_APPROVAL)
 
     expect({
@@ -3226,11 +3226,11 @@ describe("OAuth named consent tokens", () => {
    *  next boot. */
   const signInThreeClients = async () => {
     const dbPath = await createOAuthDbPath()
-    const firstBoot = bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB] })
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const refreshTokens = {
-      alice: await signIn(firstBoot, seedClient(db, "alice-client"), namedAliceApproval),
-      bob: await signIn(firstBoot, seedClient(db, "bob-client"), namedBobApproval),
+      alice: await signIn(firstBoot, seedClient(db, "alice-client"), aliceMemberApproval),
+      bob: await signIn(firstBoot, seedClient(db, "bob-client"), bobMemberApproval),
       owner: await signIn(firstBoot, seedClient(db, "owner-client"), OWNER_APPROVAL),
     }
     const accessTokens = {
@@ -3247,7 +3247,7 @@ describe("OAuth named consent tokens", () => {
 
     const secondBoot = bootProvider({
       dbPath,
-      namedConsentTokens: [BOB],
+      memberSecrets: [BOB],
       logger: recordingLogger(logs),
     })
 
@@ -3267,13 +3267,13 @@ describe("OAuth named consent tokens", () => {
     ])
     expect(storedApprovals(db)).toEqual([
       { client_id: "alice-client", approved_by: null, approved_key: null },
-      { client_id: "bob-client", approved_by: "bob", approved_key: namedApprovalKey(BOB.secret) },
+      { client_id: "bob-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
       { client_id: "owner-client", approved_by: null, approved_key: null },
     ])
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
       {
         level: "info",
-        message: "oauth_named_grants_revoked",
+        message: "oauth_member_grants_revoked",
         data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
       },
     ])
@@ -3281,7 +3281,7 @@ describe("OAuth named consent tokens", () => {
 
   it("revokes nothing more on a later boot with the same list", async () => {
     const { dbPath, db } = await signInThreeClients()
-    bootProvider({ dbPath, namedConsentTokens: [BOB] })
+    bootProvider({ dbPath, memberSecrets: [BOB] })
     const approvalsAfterRevocation = storedApprovals(db)
     const revokedClientsAfterRevocation = storedRevokedClients(db)
     expect(revokedClientsAfterRevocation.map((revoked) => revoked.client_id)).toEqual([
@@ -3289,18 +3289,18 @@ describe("OAuth named consent tokens", () => {
     ])
     const logs: LogCall[] = []
 
-    bootProvider({ dbPath, namedConsentTokens: [BOB], logger: recordingLogger(logs) })
+    bootProvider({ dbPath, memberSecrets: [BOB], logger: recordingLogger(logs) })
 
     expect(storedApprovals(db)).toEqual(approvalsAfterRevocation)
     expect(storedRevokedClients(db)).toEqual(revokedClientsAfterRevocation)
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([])
   })
 
   it("revokes nothing when every approving entry is still listed", async () => {
     const { dbPath, db, refreshTokens } = await signInThreeClients()
     const logs: LogCall[] = []
 
-    bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB], logger: recordingLogger(logs) })
+    bootProvider({ dbPath, memberSecrets: [ALICE, BOB], logger: recordingLogger(logs) })
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokens.alice, refreshTokens.bob, refreshTokens.owner]
@@ -3308,7 +3308,7 @@ describe("OAuth named consent tokens", () => {
         .toSorted(),
     )
     expect(storedRevokedClients(db)).toEqual([])
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([])
   })
 
   it("revokes a name's grants when its secret changed", async () => {
@@ -3318,7 +3318,7 @@ describe("OAuth named consent tokens", () => {
 
     bootProvider({
       dbPath,
-      namedConsentTokens: [replacedAlice, BOB],
+      memberSecrets: [replacedAlice, BOB],
       logger: recordingLogger(logs),
     })
 
@@ -3326,10 +3326,10 @@ describe("OAuth named consent tokens", () => {
       [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
     )
     expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual(["alice-client"])
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
       {
         level: "info",
-        message: "oauth_named_grants_revoked",
+        message: "oauth_member_grants_revoked",
         data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
       },
     ])
@@ -3337,35 +3337,35 @@ describe("OAuth named consent tokens", () => {
 
   it("names a removed entry once in the log however many of its clients it revokes", async () => {
     const dbPath = await createOAuthDbPath()
-    const firstBoot = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn(firstBoot, seedClient(db, "alice-desktop"), namedAliceApproval)
-    await signIn(firstBoot, seedClient(db, "alice-phone"), namedAliceApproval)
+    await signIn(firstBoot, seedClient(db, "alice-desktop"), aliceMemberApproval)
+    await signIn(firstBoot, seedClient(db, "alice-phone"), aliceMemberApproval)
     const logs: LogCall[] = []
 
-    bootProvider({ dbPath, namedConsentTokens: [], logger: recordingLogger(logs) })
+    bootProvider({ dbPath, memberSecrets: [], logger: recordingLogger(logs) })
 
     expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
       "alice-desktop",
       "alice-phone",
     ])
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
       {
         level: "info",
-        message: "oauth_named_grants_revoked",
+        message: "oauth_member_grants_revoked",
         data: { component: "oauth", names: ["alice"], revokedClientCount: 2 },
       },
     ])
   })
 
-  it("shows the same consent page, which needs no sign-in, whether or not named tokens are listed", async () => {
+  it("shows the same consent page, which needs no sign-in, whether or not member secrets are listed", async () => {
     /** The page one provider renders for a fresh request, with its random
      *  request id masked so two renders compare whole. */
     const renderConsentPage = async (
-      namedConsentTokens: ReadonlyArray<typeof ALICE>,
+      memberSecrets: ReadonlyArray<typeof ALICE>,
     ): Promise<string> => {
       const dbPath = await createOAuthDbPath()
-      const oauth = bootProvider({ dbPath, namedConsentTokens })
+      const oauth = bootProvider({ dbPath, memberSecrets })
       const client = seedClient(openDb(dbPath))
       const { response, getHtml } = createMockResponse()
 
@@ -3377,20 +3377,20 @@ describe("OAuth named consent tokens", () => {
       return getHtml().replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
     }
 
-    const pageWithoutNamedTokens = await renderConsentPage([])
-    const pageWithNamedToken = await renderConsentPage([ALICE])
+    const pageWithoutMemberSecrets = await renderConsentPage([])
+    const pageWithMemberSecret = await renderConsentPage([ALICE])
 
-    expect(pageWithoutNamedTokens).toContain('name="request_id" value=""')
-    expect(pageWithNamedToken).toBe(pageWithoutNamedTokens)
+    expect(pageWithoutMemberSecrets).toContain('name="request_id" value=""')
+    expect(pageWithMemberSecret).toBe(pageWithoutMemberSecrets)
   })
 
-  it("revokes every named grant when MCP_AUTH_TOKEN changes", async () => {
+  it("revokes every member's grant when MCP_AUTH_TOKEN changes", async () => {
     const { dbPath, db, refreshTokens } = await signInThreeClients()
     const logs: LogCall[] = []
 
     bootProvider({
       dbPath,
-      namedConsentTokens: [ALICE, BOB],
+      memberSecrets: [ALICE, BOB],
       authToken: OTHER_AUTH_TOKEN,
       logger: recordingLogger(logs),
     })
@@ -3407,10 +3407,10 @@ describe("OAuth named consent tokens", () => {
       { client_id: "bob-client", approved_by: null, approved_key: null },
       { client_id: "owner-client", approved_by: null, approved_key: null },
     ])
-    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
       {
         level: "info",
-        message: "oauth_named_grants_revoked",
+        message: "oauth_member_grants_revoked",
         data: { component: "oauth", names: ["alice", "bob"], revokedClientCount: 2 },
       },
     ])

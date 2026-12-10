@@ -2397,9 +2397,9 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
   })
 })
 
-// ── MCP_AUTH_TOKENS + AUTHOR_PROPERTY (36 tools, no gating) ──
+// ── MEMBER_SECRETS + AUTHOR_PROPERTY (36 tools, no gating) ──
 
-describe("MCP_AUTH_TOKENS and AUTHOR_PROPERTY", () => {
+describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
   // One server for the combo, booted once and shared by its tests.
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
@@ -2408,7 +2408,7 @@ describe("MCP_AUTH_TOKENS and AUTHOR_PROPERTY", () => {
   beforeAll(async () => {
     const server = await startServer(await freePort(), {
       // A fake fixture, long enough to pass the length check.
-      MCP_AUTH_TOKENS: `alice:${"alice".repeat(8)}`,
+      MEMBER_SECRETS: `alice:${"alice".repeat(8)}`,
       AUTHOR_PROPERTY: "author",
     })
     cleanup = server.cleanup

@@ -28,7 +28,7 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   provider: OAuthServerProvider
-  /** The MCP_AUTH_TOKENS name that approved a client's consent, or undefined
+  /** The name of the member who approved a client's consent, or undefined
    *  for MCP_AUTH_TOKEN and the static bearer. */
   resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
@@ -249,7 +249,7 @@ export const createMcpRouter = ({
   }
 
   /** The live session a request names, when the client that initialized it
-   *  sent the request. A session carries its initializer's MCP_AUTH_TOKENS
+   *  sent the request. A session carries its initializer's MEMBER_SECRETS
    *  name, so another client's token gets the 404 an unknown session gets. */
   const findSessionForClient = (sessionId: string, req: Request): McpSession | undefined => {
     const session = sessions.get(sessionId)

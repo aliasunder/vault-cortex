@@ -45,10 +45,10 @@ PUBLIC_URL=http://localhost:8000
 # sign-ins once the container is re-created. Everyone still has full access
 # to the vault. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people
-# MCP_AUTH_TOKENS=alex:<secret>,sam:<secret>
+# MEMBER_SECRETS=alex:<secret>,sam:<secret>
 
-# Property set to the person's name when someone signed in with an
-# MCP_AUTH_TOKENS secret creates a note and leaves the property out
+# Property set to the person's name when someone signed in with a
+# member secret creates a note and leaves the property out
 # (default: none). Notes they overwrite, and notes created with
 # MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
 # the note's tags.
@@ -268,10 +268,10 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # sign-ins once the container is re-created. Everyone still has full access
 # to the vault. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people
-# MCP_AUTH_TOKENS=alex:<secret>,sam:<secret>
+# MEMBER_SECRETS=alex:<secret>,sam:<secret>
 
-# Property set to the person's name when someone signed in with an
-# MCP_AUTH_TOKENS secret creates a note and leaves the property out
+# Property set to the person's name when someone signed in with a
+# member secret creates a note and leaves the property out
 # (default: none). Notes they overwrite, and notes created with
 # MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
 # the note's tags.

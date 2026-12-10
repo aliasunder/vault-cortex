@@ -1023,9 +1023,9 @@ describe("scope-widening refresh", () => {
   }, 60_000)
 })
 
-// ── Named consent tokens ──────────────────────────────────────
+// ── Member secrets ──────────────────────────────────────
 
-describe("named consent tokens", () => {
+describe("member secrets", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE_SECRET = "alice".repeat(8)
 
@@ -1050,7 +1050,7 @@ describe("named consent tokens", () => {
     const indexDbPath = join(dataDir, "search.db")
     const before = await startServer(port, {
       MCP_AUTH_TOKEN: TOKEN_A,
-      MCP_AUTH_TOKENS: `alice:${ALICE_SECRET}`,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
       INDEX_DB_PATH: indexDbPath,
     })
     onTestFinished(before.cleanup)
@@ -1097,11 +1097,11 @@ describe("named consent tokens", () => {
       refreshToken: ownerTokens.refresh_token,
     })
     expect(ownerRefresh.status).toBe(200)
-    expect(loggedLines(after.stdout(), "oauth_named_grants_revoked")).toEqual([
+    expect(loggedLines(after.stdout(), "oauth_member_grants_revoked")).toEqual([
       {
         level: "info",
         name: "vault-cortex",
-        message: "oauth_named_grants_revoked",
+        message: "oauth_member_grants_revoked",
         component: "oauth",
         names: ["alice"],
         revokedClientCount: 1,
@@ -1113,7 +1113,7 @@ describe("named consent tokens", () => {
     const port = await freePort()
     const server = await startServer(port, {
       MCP_AUTH_TOKEN: TOKEN_A,
-      MCP_AUTH_TOKENS: `alice:${ALICE_SECRET}`,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
     })
     onTestFinished(server.cleanup)
 
@@ -1126,7 +1126,7 @@ describe("named consent tokens", () => {
       const port = await freePort()
       const server = await startServer(port, {
         MCP_AUTH_TOKEN: TOKEN_A,
-        MCP_AUTH_TOKENS: `alice:${ALICE_SECRET}`,
+        MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
         AUTHOR_PROPERTY: "author",
       })
       onTestFinished(server.cleanup)

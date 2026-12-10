@@ -154,26 +154,26 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
 // stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
-/** One person's entry in MCP_AUTH_TOKENS: the label the server records for
+/** One person's entry in MEMBER_SECRETS: the label the server records for
  *  their sign-ins, and the secret that approves their consent. */
-export type NamedConsentToken = Readonly<{ name: string; secret: string }>
+export type MemberSecret = Readonly<{ name: string; secret: string }>
 
-const NAMED_TOKENS_ERROR_PREFIX = 'env-var: "MCP_AUTH_TOKENS"'
+const MEMBER_SECRETS_ERROR_PREFIX = 'env-var: "MEMBER_SECRETS"'
 
 /** Matches a control character, which would break the log lines and note
  *  properties a name is written into. */
 const CONTROL_CHARACTER_RE = /\p{Cc}/u
 
 /** Parses one `name:secret` entry, split at its first colon so a secret may
- *  hold colons. Neither part can hold a comma, because parseNamedConsentTokens
+ *  hold colons. Neither part can hold a comma, because parseMemberSecrets
  *  splits the setting at commas first. `position` counts from 1 and names the entry in a refusal,
  *  which never quotes a secret. */
-const parseNamedConsentTokenEntry = (entry: string, position: number): NamedConsentToken => {
+const parseMemberSecretEntry = (entry: string, position: number): MemberSecret => {
   const separatorIndex = entry.indexOf(":")
 
   if (separatorIndex === -1) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} must be in the form name:secret`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} must be in the form name:secret`,
     )
   }
 
@@ -181,77 +181,74 @@ const parseNamedConsentTokenEntry = (entry: string, position: number): NamedCons
   const secret = entry.slice(separatorIndex + 1).trim()
 
   if (!name) {
-    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has an empty name`)
+    throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an empty name`)
   }
   if (CONTROL_CHARACTER_RE.test(name)) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has a control character in its name`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a control character in its name`,
     )
   }
   if (!secret) {
-    throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has an empty secret`)
+    throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an empty secret`)
   }
   if (removeTypedTokenWhitespace(secret) !== secret) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
     )
   }
   if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
   }
   return { name, secret }
 }
 
 /**
- * Parses MCP_AUTH_TOKENS, comma-separated `name:secret` entries. A blank value
+ * Parses MEMBER_SECRETS, comma-separated `name:secret` entries. A blank value
  * is an empty list. Besides each entry's own checks, it refuses:
  * - a name listed twice, since the name is the identity a sign-in records;
  * - a secret equal to `authToken` or to another entry's, which would give one
  *   secret two identities;
  * - any entry while `authToken` is shorter than MIN_UNGUESSABLE_TOKEN_LENGTH.
- *   Every access token is signed with `authToken`, so each named person holds
+ *   Every access token is signed with `authToken`, so each member holds
  *   one, and a short key could be guessed from it offline.
  */
-export const parseNamedConsentTokens = (
-  raw: string,
-  authToken: string,
-): ReadonlyArray<NamedConsentToken> => {
+export const parseMemberSecrets = (raw: string, authToken: string): ReadonlyArray<MemberSecret> => {
   const entries = splitCommaSeparatedValues(raw)
-  const namedConsentTokens = entries.map((entry, index) => {
-    return parseNamedConsentTokenEntry(entry, index + 1)
+  const memberSecrets = entries.map((entry, index) => {
+    return parseMemberSecretEntry(entry, index + 1)
   })
 
-  if (namedConsentTokens.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+  if (memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
     throw new Error(
-      `${NAMED_TOKENS_ERROR_PREFIX} needs an MCP_AUTH_TOKEN of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+      `${MEMBER_SECRETS_ERROR_PREFIX} needs an MCP_AUTH_TOKEN of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
     )
   }
-  for (const [index, namedConsentToken] of namedConsentTokens.entries()) {
-    const { name, secret } = namedConsentToken
-    const earlierTokens = namedConsentTokens.slice(0, index)
+  for (const [index, memberSecret] of memberSecrets.entries()) {
+    const { name, secret } = memberSecret
+    const earlierTokens = memberSecrets.slice(0, index)
     const tokenWithSameSecret = earlierTokens.find((earlier) => earlier.secret === secret)
 
     if (secret === authToken) {
       throw new Error(
-        `${NAMED_TOKENS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
+        `${MEMBER_SECRETS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
       )
     }
     if (earlierTokens.some((earlier) => earlier.name === name)) {
-      throw new Error(`${NAMED_TOKENS_ERROR_PREFIX} lists the name "${name}" twice`)
+      throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} lists the name "${name}" twice`)
     }
     if (tokenWithSameSecret) {
       throw new Error(
-        `${NAMED_TOKENS_ERROR_PREFIX} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
+        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${tokenWithSameSecret.name}" and "${name}" have the same secret`,
       )
     }
   }
-  return namedConsentTokens
+  return memberSecrets
 }
 
-/** Reads AUTHOR_PROPERTY, the property a new note gets set to its creator's
- *  MCP_AUTH_TOKENS name; a blank or unset value turns it off. */
+/** Reads AUTHOR_PROPERTY, the property a new note gets set to the name of the
+ *  member who created it; a blank or unset value turns it off. */
 const parseAuthorProperty = (raw: string | undefined): string | undefined => {
   return raw?.trim() || undefined
 }
@@ -376,7 +373,7 @@ export type VaultConfig = Readonly<{
    *  trash setting are swept — Obsidian's own trash entries are never
    *  touched. */
   trashRetentionDays: number | null
-  /** The property vault_write_note sets to the session's MCP_AUTH_TOKENS name
+  /** The property vault_write_note sets to the session's member name
    *  when it creates a note whose call left the property out; undefined turns
    *  the default off. Set via AUTHOR_PROPERTY. */
   authorProperty: string | undefined

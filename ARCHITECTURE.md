@@ -890,7 +890,7 @@ sequenceDiagram
 
     C->>E: GET /authorize (opens browser, code_challenge)
     E-->>C: Consent page HTML
-    Note over C: User enters MCP_AUTH_TOKEN<br/>or their MCP_AUTH_TOKENS secret
+    Note over C: User enters MCP_AUTH_TOKEN<br/>or their member secret
     C->>E: POST /oauth/decide (token + approve)
     E-->>C: 302 redirect with auth code
 
@@ -969,8 +969,8 @@ token and every refresh carry the same authority as the static token.
 
 - **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
   drops any code not yet redeemed. A code is redeemable only by the client
-  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or an
-  `MCP_AUTH_TOKENS` secret creates a code, so codes cannot pile up from
+  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or a
+  member secret creates a code, so codes cannot pile up from
   unauthenticated requests; no sweep runs, and expired codes stay until a
   restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
@@ -1053,8 +1053,8 @@ is stored:
   answers an unknown one in the browser, where the client never sees the
   error, with a page that tells the user how to clear the sign-in saved in
   the client app
-- Signing a client in requires entering `MCP_AUTH_TOKEN` or an
-  `MCP_AUTH_TOKENS` secret on the consent page, so only people the operator
+- Signing a client in requires entering `MCP_AUTH_TOKEN` or a
+  member secret on the consent page, so only people the operator
   gave a token add rows that stay
 - The per-IP `/register` rate limit bounds how fast rows that never sign in
   can appear, the sweep bounds how long they stay, and a request body cap of
@@ -1078,11 +1078,11 @@ OAuth session:
   which clients don't treat as a sign-in prompt, so each client goes back
   through the consent page once you reconnect it.
 
-**Named consent tokens (`MCP_AUTH_TOKENS`)** are extra secrets that approve
+**Member secrets (`MEMBER_SECRETS`)** are extra secrets that approve
 the consent page only, so a server shared by several people can tell them
 apart. `MCP_AUTH_TOKEN` keeps every other role (the raw bearer, the JWT
 signing key, the refresh-token HMAC key), so the Lambda authorizer never sees
-a named secret.
+a member secret.
 
 - **Recording:** the authorization code carries which token approved it.
   Redeeming a code approved with an entry stores the entry's name and an HMAC

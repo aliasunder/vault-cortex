@@ -50,7 +50,7 @@ services:
       PUBLIC_URL: "${PUBLIC_URL:?Set PUBLIC_URL to your server's public URL}"
       # Sign-in tokens for other people who share this vault, and the property
       # their name fills on the notes they create (see .env.example). Empty is off.
-      MCP_AUTH_TOKENS: ${MCP_AUTH_TOKENS:-}
+      MEMBER_SECRETS: ${MEMBER_SECRETS:-}
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1

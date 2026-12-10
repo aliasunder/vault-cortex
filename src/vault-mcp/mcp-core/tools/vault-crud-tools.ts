@@ -79,7 +79,7 @@ const describeDisplacedLeadingContent = ({
 }
 
 /** The properties vault_write_note gives a note it creates: the session's
- *  MCP_AUTH_TOKENS name under AUTHOR_PROPERTY, when both are set. */
+ *  member name under AUTHOR_PROPERTY, when both are set. */
 const authorPropertyDefault = (params: {
   authorProperty: string | undefined
   approvedBy: string | undefined

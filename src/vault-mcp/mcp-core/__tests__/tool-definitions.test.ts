@@ -5002,7 +5002,7 @@ describe("vault_write_note author property", () => {
   it("describes the author default, naming the property, when AUTHOR_PROPERTY is set", () => {
     expect(writeNoteBehaviorSection({ AUTHOR_PROPERTY: "author" })).toBe(
       `${BEHAVIOR_WITHOUT_AUTHOR}
-- When this session's sign-in was approved with a named token, a new note's "author" property is set to that token's name unless properties includes "author" (set it to null to leave it out).`,
+- When this session's sign-in was approved with a member secret, a new note's "author" property is set to that member's name unless properties includes "author" (set it to null to leave it out).`,
     )
   })
 

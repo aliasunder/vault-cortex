@@ -206,37 +206,37 @@ describe("startServer", () => {
       return { infoSpy }
     }
 
-    it("refuses to start when an MCP_AUTH_TOKENS secret is MCP_AUTH_TOKEN", async () => {
+    it("refuses to start when a member secret is MCP_AUTH_TOKEN", async () => {
       await stubStartupEnvironment()
       vi.stubEnv("MCP_AUTH_TOKEN", OWNER_TOKEN)
-      vi.stubEnv("MCP_AUTH_TOKENS", `alice:${OWNER_TOKEN}`)
+      vi.stubEnv("MEMBER_SECRETS", `alice:${OWNER_TOKEN}`)
 
       await expect(startServer()).rejects.toThrow(
-        new Error('env-var: "MCP_AUTH_TOKENS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
+        new Error('env-var: "MEMBER_SECRETS" entry "alice" has the same secret as MCP_AUTH_TOKEN'),
       )
       expect(createSearchModels).not.toHaveBeenCalled()
     })
 
-    it("logs no named tokens and no author property when both are unset", async () => {
+    it("logs no member secrets and no author property when both are unset", async () => {
       const { infoSpy } = await startUntilSearchModels({})
 
       expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
         "config loaded",
         // The line also logs every other feature's settings, which are not this test's concern.
-        expect.objectContaining({ namedTokenCount: 0, authorProperty: "none" }),
+        expect.objectContaining({ memberSecretCount: 0, authorProperty: "none" }),
       )
     })
 
-    it("logs how many named tokens are listed and the author property, never a secret", async () => {
+    it("logs how many member secrets are listed and the author property, never a secret", async () => {
       const { infoSpy } = await startUntilSearchModels({
-        MCP_AUTH_TOKENS: `alice:${ALICE_SECRET},bob:${BOB_SECRET}`,
+        MEMBER_SECRETS: `alice:${ALICE_SECRET},bob:${BOB_SECRET}`,
         AUTHOR_PROPERTY: "author",
       })
 
       expect(infoSpy).toHaveBeenCalledExactlyOnceWith(
         "config loaded",
         // The other settings on the line are not this test's concern.
-        expect.objectContaining({ namedTokenCount: 2, authorProperty: "author" }),
+        expect.objectContaining({ memberSecretCount: 2, authorProperty: "author" }),
       )
       const loggedText = JSON.stringify(infoSpy.mock.calls)
       expect([loggedText.includes(ALICE_SECRET), loggedText.includes(BOB_SECRET)]).toEqual([

@@ -179,7 +179,7 @@ and claude.ai web still need the [remote quickstart](../remote/).
      without it.
 
 Anyone on that network can now open the server's OAuth consent page, and your
-`MCP_AUTH_TOKEN` and any `MCP_AUTH_TOKENS` secrets are what keep them out.
+`MCP_AUTH_TOKEN` and any member secrets are what keep them out.
 Connections are plain `http`, so do this only on a network you trust.
 
 ## Verify
@@ -443,8 +443,8 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                                                                       |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                     |
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
-| `MCP_AUTH_TOKENS`           | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
-| `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their `MCP_AUTH_TOKENS` secret and leave the property out                                                                                                                                                                                                                                                                                                  |
+| `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
+| `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                        |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                              |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
@@ -519,14 +519,14 @@ removing one person signs out only that person, where changing
 To add a person:
 
 1. Make a secret: `openssl rand -hex 32`.
-2. Add `name:secret` to `MCP_AUTH_TOKENS` in your `.env`, with a comma between
+2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
    people. A name may hold spaces and letters in any language, but no comma or
    colon. `AUTHOR_PROPERTY` is optional; it puts the person's name on the notes
    they create, as the `AUTHOR_PROPERTY` bullet in this section's last list
    says:
 
    ```bash
-   MCP_AUTH_TOKENS=alex:<alex's secret>,sam:<sam's secret>
+   MEMBER_SECRETS=alex:<alex's secret>,sam:<sam's secret>
    AUTHOR_PROPERTY=author
    ```
 
@@ -538,13 +538,13 @@ To add a person:
 5. Send the person their secret and the server's address, `<PUBLIC_URL>/mcp`.
    They type their secret on the consent page in place of `MCP_AUTH_TOKEN`.
 6. Check the [server logs](#verify): the `config loaded` line counts the
-   entries as `namedTokenCount`.
+   entries as `memberSecretCount`.
 
-To remove a person, delete their entry, or leave `MCP_AUTH_TOKENS=` empty when
+To remove a person, delete their entry, or leave `MEMBER_SECRETS=` empty when
 they were the last, and apply the edit the same way. That person is signed out,
 and everyone else stays signed in. Renaming an entry or replacing its secret
 signs that person out too, so they sign in again with the new secret. The
-[server logs](#verify) show an `oauth_named_grants_revoked` line with their
+[server logs](#verify) show an `oauth_member_grants_revoked` line with their
 name.
 
 What the names do and don't do:
@@ -566,7 +566,7 @@ What the names do and don't do:
 - The server records the name on the client connection the person approved. Two
   people who share one AI account share its connection, and its name is whoever
   approved last, so each person connects from their own account.
-- A named secret works only on the consent page, so the person connects with an
+- A member secret works only on the consent page, so the person connects with an
   OAuth client such as Claude Code or Cursor. `MCP_AUTH_TOKEN` still approves
   the consent page and is the only bearer token.
 

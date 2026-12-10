@@ -16,11 +16,11 @@ import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import { VAULT_SCOPE, type ConsentApproval, type OAuthProvider } from "./oauth-provider.js"
 import type { Logger } from "../../logger.js"
-import type { NamedConsentToken } from "../config.js"
+import type { MemberSecret } from "../config.js"
 
 type OAuthRoutesOptions = {
   authToken: string
-  namedConsentTokens: ReadonlyArray<NamedConsentToken>
+  memberSecrets: ReadonlyArray<MemberSecret>
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
@@ -32,20 +32,20 @@ type OAuthRoutesOptions = {
 // cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
-/** The consent log fields that name who approved: the entry's name for a
- *  named token, none for MCP_AUTH_TOKEN. */
+/** The consent log fields that name who approved: the member's name for a
+ *  member secret, none for MCP_AUTH_TOKEN. */
 const approvalLogFields = (approval: ConsentApproval): { approvedBy?: string } => {
   switch (approval.kind) {
     case "authToken":
       return {}
-    case "named":
-      return { approvedBy: approval.namedConsentToken.name }
+    case "member":
+      return { approvedBy: approval.memberSecret.name }
   }
 }
 
 export const createOAuthRoutes = ({
   authToken,
-  namedConsentTokens,
+  memberSecrets,
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
@@ -57,17 +57,17 @@ export const createOAuthRoutes = ({
   const router = Router()
 
   /** Which token a consent submission is: MCP_AUTH_TOKEN, checked first, or
-   *  one MCP_AUTH_TOKENS entry. An empty submission matches neither. */
+   *  one MEMBER_SECRETS entry. An empty submission matches neither. */
   const matchConsentToken = (submittedToken: string): ConsentApproval | undefined => {
     if (!submittedToken) return undefined
     if (safeEqual(submittedToken, authToken)) return { kind: "authToken" }
 
-    const namedConsentToken = namedConsentTokens.find(({ secret }) => {
+    const memberSecret = memberSecrets.find(({ secret }) => {
       return safeEqual(submittedToken, secret)
     })
 
-    if (!namedConsentToken) return undefined
-    return { kind: "named", namedConsentToken }
+    if (!memberSecret) return undefined
+    return { kind: "member", memberSecret }
   }
 
   // 5 req/min per client IP on each flow endpoint (/authorize, /token,
@@ -254,7 +254,7 @@ export const createOAuthRoutes = ({
       }
 
       // A valid MCP_AUTH_TOKEN never contains whitespace, and the server
-      // refuses to start with an MCP_AUTH_TOKENS secret that does, so
+      // refuses to start with a member secret that does, so
       // stripping all of it is safe and keeps the consent flow forgiving.
       // parseBearer() trims only the ends of a bearer header, which carries
       // no line wrap.

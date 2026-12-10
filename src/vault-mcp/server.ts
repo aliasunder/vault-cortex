@@ -22,8 +22,8 @@ import { renderSetupPage } from "./setup/setup-page.js"
 import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
-  parseNamedConsentTokens,
-  type NamedConsentToken,
+  parseMemberSecrets,
+  type MemberSecret,
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
@@ -125,10 +125,10 @@ const GLOB_CHARS = /[*?[]/
 /** The `config loaded` fields for the settings that let several people share
  *  the server. The count stands in for the list, whose entries hold secrets. */
 const sharingSettingsLogFields = (
-  namedConsentTokens: ReadonlyArray<NamedConsentToken>,
+  memberSecrets: ReadonlyArray<MemberSecret>,
   authorProperty: string | undefined,
-): { namedTokenCount: number; authorProperty: string } => {
-  return { namedTokenCount: namedConsentTokens.length, authorProperty: authorProperty ?? "none" }
+): { memberSecretCount: number; authorProperty: string } => {
+  return { memberSecretCount: memberSecrets.length, authorProperty: authorProperty ?? "none" }
 }
 
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
@@ -141,8 +141,8 @@ export const startServer = async (): Promise<void> => {
   // Read here, not in loadConfig, because each secret is checked against
   // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
   // receives.
-  const namedConsentTokens = parseNamedConsentTokens(
-    env.get("MCP_AUTH_TOKENS").default("").asString(),
+  const memberSecrets = parseMemberSecrets(
+    env.get("MEMBER_SECRETS").default("").asString(),
     authToken,
   )
   const vaultPath = env.get("VAULT_PATH").required().asString()
@@ -202,7 +202,7 @@ export const startServer = async (): Promise<void> => {
     trustForwardedHops: config.trustForwardedHops,
     trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
-    ...sharingSettingsLogFields(namedConsentTokens, config.authorProperty),
+    ...sharingSettingsLogFields(memberSecrets, config.authorProperty),
   })
 
   const { embedder, reranker } = await createSearchModels(
@@ -281,7 +281,7 @@ export const startServer = async (): Promise<void> => {
 
     const oauthProvider = createOAuthProvider({
       authToken,
-      namedConsentTokens,
+      memberSecrets,
       dbPath: oauthDbPath,
       serverUrl,
       logger,
@@ -324,7 +324,7 @@ export const startServer = async (): Promise<void> => {
     app.use(
       createOAuthRoutes({
         authToken,
-        namedConsentTokens,
+        memberSecrets,
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
@@ -337,9 +337,9 @@ export const startServer = async (): Promise<void> => {
     // lets anyone sharing the owner's client IP lock the owner's clients out.
     // So /mcp rate-limits failed sign-in attempts only for a token short enough
     // to guess, where the lockout cost is worth paying. Length stands in for
-    // randomness, since the server cannot measure randomness. MCP_AUTH_TOKENS
+    // randomness, since the server cannot measure randomness. MEMBER_SECRETS
     // secrets never reach this check, because /mcp accepts none of them as a
-    // bearer and parseNamedConsentTokens refuses one shorter than this.
+    // bearer and parseMemberSecrets refuses one shorter than this.
     const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 
     if (failedAuthLimiterEnabled) {

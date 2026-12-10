@@ -124,13 +124,13 @@ describe("OAuth consent token submission", () => {
     oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -321,13 +321,13 @@ describe("OAuth consent token submission", () => {
   })
 })
 
-describe("OAuth named consent token submission", () => {
+describe("OAuth member secret submission", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE = { name: "alice", secret: "alice".repeat(8) }
 
   /** Starts routes that accept MCP_AUTH_TOKEN and ALICE's secret, logging
    *  into the returned list, and closes them when the test finishes. */
-  const startNamedTokenServer = async () => {
+  const startMemberSecretServer = async () => {
     const dir = await mkdtemp(join(tmpdir(), "oauth-named-routes-"))
     onTestFinished(async () => {
       await rm(dir, { recursive: true, force: true })
@@ -337,13 +337,13 @@ describe("OAuth named consent token submission", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [ALICE],
+      memberSecrets: [ALICE],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [ALICE],
+      memberSecrets: [ALICE],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -386,7 +386,7 @@ describe("OAuth named consent token submission", () => {
   }
 
   it("approves a listed secret and puts its name on the consent lines", async () => {
-    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
+    const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({
       oauth,
       baseUrl,
@@ -412,7 +412,7 @@ describe("OAuth named consent token submission", () => {
   })
 
   it("approves a listed secret wrapped across lines by a terminal", async () => {
-    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
+    const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Wrap" })
     logs.length = 0
 
@@ -436,7 +436,7 @@ describe("OAuth named consent token submission", () => {
   })
 
   it("refuses a secret one character off with the page a wrong owner token gets", async () => {
-    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
+    const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Near" })
     logs.length = 0
     const nearMiss = `${ALICE.secret.slice(0, -1)}x`
@@ -468,7 +468,7 @@ describe("OAuth named consent token submission", () => {
   })
 
   it("approves MCP_AUTH_TOKEN with no name on the consent lines", async () => {
-    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
+    const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
     logs.length = 0
 
@@ -498,13 +498,13 @@ describe("OAuth consent body validation", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -627,13 +627,13 @@ describe("OAuth consent audit logging", () => {
     oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -827,13 +827,13 @@ describe("OAuth endpoint rate limiting", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1162,13 +1162,13 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger: testLogger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1280,13 +1280,13 @@ describe("OAuth registration body cap", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1379,13 +1379,13 @@ describe("OAuth protected resource metadata", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1537,13 +1537,13 @@ describe("OAuth refresh over HTTP", () => {
     const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       dbPath: join(dir, "oauth.db"),
       logger,
     })
     const router = createOAuthRoutes({
       authToken: AUTH_TOKEN,
-      namedConsentTokens: [],
+      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
