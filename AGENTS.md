@@ -8,12 +8,12 @@ Remote MCP server exposing an Obsidian vault over HTTPS. One two-target
 Dockerfile builds the `ghcr.io/aliasunder/vault-cortex` image: `local`
 (`:latest`, the default stage) is tini plus the MCP server, and `remote`
 (`:remote`) adds s6-overlay supervising obsidian-sync beside it (service
-definitions in `rootfs/`). Both processes run as UID 1000. The reference
-deployment (Lightsail, API Gateway, a Lambda authorizer, SST v4), the
-search pipeline and the memory layer are described in
-[ARCHITECTURE.md](./ARCHITECTURE.md).
-The image's Debian base (`node:24-trixie-slim`) is fixed by the glibc
-versions its native packages need; the `Dockerfile` comments give them.
+definitions in `rootfs/`). Both processes run as UID 1000 (`PUID`/`PGID`
+adjust it). The reference deployment (Lightsail, API Gateway, a Lambda
+authorizer, SST v4), the search pipeline and the memory layer are described
+in [ARCHITECTURE.md](./ARCHITECTURE.md). The image's Debian base
+(`node:24-trixie-slim`) is fixed by the glibc versions its native packages
+need; the `Dockerfile` comments give them.
 
 All solutions must be portable — they can't rely on one-off manual fixes,
 hardcoded paths, or user-specific configuration. If it works only on
