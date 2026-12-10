@@ -596,8 +596,9 @@ fresh:
 consent form trims surrounding whitespace and line breaks from the token before
 checking it, so a value copied out of a terminal (where a long token can wrap
 across lines) still works. If you still see this error, double-check you copied
-the full `MCP_AUTH_TOKEN` from your `.env` — a missing or extra character is the
-usual cause.
+the full `MCP_AUTH_TOKEN` from your `.env`, or for a person who shares the vault
+the full member secret from their `MEMBER_SECRETS` entry — a missing or extra
+character is the usual cause.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
