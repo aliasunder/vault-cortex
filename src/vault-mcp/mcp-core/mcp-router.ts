@@ -298,6 +298,11 @@ export const createMcpRouter = ({
   const guards = failedAuthLimiterEnabled ? [originCheck, failedAuthLimiter] : [originCheck]
 
   const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
+  // The token is checked twice: before the body parser, so a caller who is
+  // not signed in never makes the server read a 5 MB body, and again once the
+  // body has arrived, because a body can take minutes to arrive and a token
+  // revoked meanwhile must not run the call.
+  const authenticatedJsonBody = [bearerAuth, parseMcpJson, bearerAuth]
 
   /** Starts a session for an initialize request with no session ID, and answers it. */
   const startSession = async ({
@@ -383,7 +388,7 @@ export const createMcpRouter = ({
     })
   }
 
-  router.post("/mcp", ...guards, bearerAuth, parseMcpJson, async (req: Request, res: Response) => {
+  router.post("/mcp", ...guards, ...authenticatedJsonBody, async (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })

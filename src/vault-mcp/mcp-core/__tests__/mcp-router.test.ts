@@ -1208,6 +1208,29 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     expect(harness.transportInstances).toHaveLength(0)
     expect(mockedLogger.info).not.toHaveBeenCalled()
   })
+
+  it("checks the token again once the body has arrived, so a token revoked meanwhile runs nothing", async () => {
+    // Accepts the token while the body is unread, then refuses it, as when
+    // the token is revoked while a slow body arrives.
+    const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
+      if (!req.body) {
+        next()
+        return
+      }
+      res.status(401).json({ error: "unauthorized" })
+    }
+    const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: baseHeaders,
+      body: JSON.stringify(initializeBody),
+    })
+
+    expect(response.status).toBe(401)
+    expect(harness.transportInstances).toHaveLength(0)
+    expect(mockedLogger.info).not.toHaveBeenCalled()
+  })
 })
 
 describe("createMcpRouter — Origin check", () => {
