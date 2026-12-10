@@ -1,22 +1,20 @@
-// ── Query methods bound by createSearchIndex ─────────────────
+// The search index's read queries (full-text, discovery, tasks, tags, properties, links and
+// vault aggregates), with the query context every query takes and the note-filter SQL that
+// hybrid search shares.
 
 import { posix } from "node:path"
 import type Database from "better-sqlite3"
 import type { Logger } from "../../logger.js"
 import { classifyIsoDate } from "../../utils/classify-iso-date.js"
 import { describeError } from "../../utils/describe-error.js"
-import { compareByUtf8Bytes } from "../../utils/compare-utf8-bytes.js"
 import { assertPathHasExtension } from "../../utils/assert-path-has-extension.js"
 import { isCanvasPath } from "../obsidian-markdown/file-kinds.js"
 import {
   dailyNoteFormatToNameFormat,
   matchesDailyNoteName,
 } from "../obsidian-markdown/moment-format.js"
-import { sanitizeFtsQuery, sanitizeFtsQueryAnyTerm } from "./fts-query.js"
-import { computeRrfScores } from "./rrf.js"
-import { sigmoid } from "./reranker.js"
+import { sanitizeFtsQuery } from "./fts-query.js"
 import type { Reranker } from "./reranker.js"
-import { memoryEntryModelText } from "./chunker.js"
 import {
   rowToMetadata,
   rowToTaskEntry,
@@ -37,8 +35,6 @@ import type { FileContentFtsRow } from "./search-helpers.js"
 import { stripTrailingSlashes } from "../../utils/strip-trailing-slashes.js"
 import type {
   SearchResult,
-  MemoryRecallEntry,
-  MemoryRecallResult,
   NoteMetadata,
   NoteRow,
   TagCount,
@@ -106,25 +102,31 @@ export type SearchQueryContext = {
   readonly db: Database.Database
   readonly vector: {
     readonly embedder: Embedder | undefined
-    readonly knnSearchStmt: Database.Statement<unknown[], VectorHitRow> | null
+    readonly knnSearchStmt: Database.Statement<[Buffer, number], VectorHitRow> | null
     /** Searches only chunks whose note path matches a folder LIKE pattern;
      *  hybridSearch uses it when the folder is the only filter. */
-    readonly knnSearchInFolderStmt: Database.Statement<unknown[], VectorHitRow> | null
+    readonly knnSearchInFolderStmt: Database.Statement<
+      [Buffer, number, string],
+      VectorHitRow
+    > | null
     readonly selectNoteMetadataStmt: Database.Statement<[string], NoteRow>
   }
   readonly reranker: Reranker | undefined
   /** Ranking tuning for hybridSearch — undefined means the shipped
-   *  defaults in hybrid-search.ts. Set by the search-eval harness to
-   *  measure candidate values against the judgment set. */
+   *  defaults in hybrid-search.ts. Set by the search eval
+   *  (scripts/search-eval.ts, `npm run eval:search`) to measure candidate
+   *  values against the judgment set. */
   readonly ranking?: RankingTuning | undefined
   readonly selectFirstChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   /** Null when no memory dir is configured. Both KNN statements are null
    *  without an embedder — recall degrades to its lexical leg. */
   readonly memory: {
-    readonly embedder: Embedder | undefined
     readonly ftsSearchStmt: Database.Statement<[string], MemoryEntryRow>
-    readonly knnStmt: Database.Statement<unknown[], MemoryEntryVectorHitRow> | null
-    readonly knnInFileStmt: Database.Statement<unknown[], MemoryEntryVectorHitRow> | null
+    readonly knnStmt: Database.Statement<[Buffer, number], MemoryEntryVectorHitRow> | null
+    readonly knnInFileStmt: Database.Statement<
+      [Buffer, number, string],
+      MemoryEntryVectorHitRow
+    > | null
   } | null
   /** Null when FILE_TOOLS_ENABLED is off — hybridSearch skips the file
    *  content FTS leg. */
@@ -134,9 +136,12 @@ export type SearchQueryContext = {
   /** Null when FILE_TOOLS_ENABLED or embedder is off — hybridSearch skips
    *  the file content vector leg. */
   readonly fileContentVector: {
-    readonly knnSearchStmt: Database.Statement<unknown[], FileContentVectorHitRow>
+    readonly knnSearchStmt: Database.Statement<[Buffer, number], FileContentVectorHitRow>
     /** Folder-scoped variant — see vector.knnSearchInFolderStmt. */
-    readonly knnSearchInFolderStmt: Database.Statement<unknown[], FileContentVectorHitRow>
+    readonly knnSearchInFolderStmt: Database.Statement<
+      [Buffer, number, string],
+      FileContentVectorHitRow
+    >
     readonly selectFirstFileChunkStmt: Database.Statement<[string], { chunk_text: string }> | null
   } | null
   /** Metadata lookup for files found only via vector search (no FTS hit). */
@@ -417,433 +422,6 @@ export const fullTextSearch = (
     resultCount: results.length,
   })
   return results
-}
-
-// ── Memory recall ──────────────────────────────────────────────
-
-/** The vector leg keeps this many candidates per recall.
- *  - An entry outside a topic's 100 nearest that shares no query word is effectively
- *    unrelated, and the cross-encoder cannot rescue an entry it never scores.
- *  - memoryVectorSearch fetches twice this many, which sqlite-vec scans in about 1ms at
- *    memory-layer scale. */
-const MEMORY_VECTOR_CANDIDATE_LIMIT = 100
-
-/** Latency safety valve on the cross-encoder pass (~10ms/pair, so ~1–2s at
- *  the cap). Lexical hits are never the ones cut — only the lowest-fused
- *  vector-only candidates fall off. */
-const MEMORY_RERANK_CANDIDATE_LIMIT = 120
-
-/** Hard lower bound on the adaptive relevance floor — sigmoid(-6.9).
- *  Blocks genuinely irrelevant content even when a vague query produces
- *  universally low cross-encoder scores. Without it, a query whose best
- *  probability is 0.0003 would set the floor at 0.00003, letting noise
- *  through. */
-const MEMORY_RECALL_SANITY_FLOOR = 0.001
-
-/** Maximum value the adaptive floor can take — caps the floor so
- *  high-confidence queries (best probability near 1.0) don't push it above
- *  the absolute cut that already works for strong-signal queries. */
-const MEMORY_RECALL_MAX_FLOOR = 0.05
-
-/** Relative margin: keep an entry scoring at least this fraction of the
- *  best non-ftsHit probability. 0.1 (10%) tracks the empirical cluster
- *  gap: on "how I like agents to communicate with me", genuine entries
- *  score 0.03–0.30 while irrelevant content scores < 0.001 — a 10:1
- *  ratio cleanly separates the two. */
-const MEMORY_RECALL_RELATIVE_RATIO = 0.1
-
-/** Fallback cut when no reranker is available: keep vector hits within this
- *  cosine distance of the best hit.
- *  - Tuned to the default embedding model, whose on-topic distances cluster
- *    within ~0.10–0.25 of the best match. A model whose distances sit closer
- *    together keeps more off-topic entries.
- *  - Known weaker on drifted-vocabulary origins (a bi-encoder can't distinguish
- *    paraphrase from different-topic), which is the documented cost of running
- *    without the reranker. */
-const MEMORY_RECALL_DISTANCE_MARGIN = 0.15
-
-/** Default limit — ~2.5k tokens of returned entries, comfortably holding
- *  any realistic evolution arc. */
-const DEFAULT_MEMORY_RECALL_LIMIT = 50
-
-/** One recall candidate: the hydrated row, how it was found, and its scores.
- *  ftsHit entries survive every cut — a lexical match on a short entry is
- *  near-proof of relevance (the cross-encoder can't know a distinctive term
- *  like a project name is what the query is about). */
-type MemoryRecallCandidate = {
-  row: MemoryEntryRow
-  /** True when this candidate came from the strict all-terms AND query;
-   *  false for any-term rescue hits that bypass relevance cuts. */
-  ftsHit: boolean
-  fusedScore: number
-  distance: number | undefined
-}
-
-/** KNN over memory-entry vectors. Any failure (model load, embed error)
- *  returns [] so recall degrades to its lexical leg instead of failing the
- *  call. */
-const memoryVectorSearch = async (
-  memory: NonNullable<SearchQueryContext["memory"]>,
-  params: { query: string; file?: string | undefined },
-  logger: Logger,
-): Promise<MemoryEntryVectorHitRow[]> => {
-  const selectedKnnStmt = params.file === undefined ? memory.knnStmt : memory.knnInFileStmt
-  const fileBindings = params.file === undefined ? [] : [params.file]
-
-  if (!memory.embedder || !selectedKnnStmt) return []
-  try {
-    const queryEmbedding = await memory.embedder.embedQuery(params.query)
-    const queryEmbeddingBuffer = Buffer.from(
-      queryEmbedding.buffer,
-      queryEmbedding.byteOffset,
-      queryEmbedding.byteLength,
-    )
-    // sqlite-vec picks its k rows before ORDER BY sorts them. With k at twice the limit, ties at
-    // the slice below sort by (file, entry_index). A tie that runs past row k keeps scan order.
-    const overFetchedK = MEMORY_VECTOR_CANDIDATE_LIMIT * 2
-    const overFetchedRows = selectedKnnStmt.all(queryEmbeddingBuffer, overFetchedK, ...fileBindings)
-    return overFetchedRows.slice(0, MEMORY_VECTOR_CANDIDATE_LIMIT)
-  } catch (error) {
-    logger.warn("memory vector search failed, falling back to lexical-only", {
-      error: describeError(error),
-    })
-    return []
-  }
-}
-
-/** Relaxed lexical leg for the zero-result exits: any-term (OR) FTS over the
- *  entry index, bm25-ordered best-first. Rescue rows carry ftsHit: false — an
- *  any-term hit on a ubiquitous token ("on") is not an anchor and never earns
- *  the always-survive guarantee; these candidates bypass the relevance cuts
- *  only because they are the last resort before an empty result. */
-const anyTermLexicalCandidates = (
-  memory: NonNullable<SearchQueryContext["memory"]>,
-  query: string,
-  matchesFileFilter: (row: MemoryEntryRow) => boolean,
-): MemoryRecallCandidate[] =>
-  memory.ftsSearchStmt
-    .all(sanitizeFtsQueryAnyTerm(query))
-    .filter(matchesFileFilter)
-    .map((row, bm25Position) => ({
-      row,
-      ftsHit: false,
-      // The rescue path sorts by fusedScore, highest first, so the negated
-      // position keeps the bm25 order.
-      fusedScore: -bm25Position,
-      distance: undefined,
-    }))
-
-/** Attempts cross-encoder reranking of memory recall candidates. Returns the
- *  kept candidates and a relevance scorer, or null on failure — the caller
- *  falls back to the distance-margin cut. Logs adaptive floor diagnostics
- *  (bestProbability, effectiveFloor) so the caller doesn't need them. */
-const tryRerankMemoryCandidates = async (
-  reranker: Reranker,
-  query: string,
-  candidates: readonly MemoryRecallCandidate[],
-  logger: Logger,
-): Promise<{
-  kept: MemoryRecallCandidate[]
-  relevance: (candidate: MemoryRecallCandidate) => number
-} | null> => {
-  try {
-    const rerankScores = await reranker.rerankPairs(
-      query,
-      candidates.map((candidate) => memoryEntryModelText(candidate.row)),
-    )
-    // Convert raw reranker scores to probabilities (0–1) via sigmoid —
-    // raw scores are unbounded (-10 to +10 typical); sigmoid maps them to
-    // a 0–1 scale where the adaptive floor comparisons work.
-    const probabilityByEntryId = new Map<number, number>(
-      candidates.flatMap((candidate, candidateIndex) => {
-        const score = rerankScores[candidateIndex]
-        return score === undefined ? [] : [[candidate.row.id, sigmoid(score)] as const]
-      }),
-    )
-
-    // Missing probability (a scores/candidates length mismatch that cannot
-    // normally happen) sorts as least relevant, not as an error.
-    const getRerankProbability = (candidate: MemoryRecallCandidate): number => {
-      return probabilityByEntryId.get(candidate.row.id) ?? 0
-    }
-
-    // Adaptive floor: FTS hits always survive (lexical match = strong
-    // evidence), so the floor only governs vector-only candidates. Find
-    // the best score among those, then scale it down — entries scoring at
-    // least 10% of the best are relevant enough to keep. Clamp the result
-    // between 0.001 (block noise) and 0.05 (don't exceed what already
-    // works for strong queries).
-    const vectorOnlyCandidates = candidates.filter((candidate) => !candidate.ftsHit)
-    // memoryRecall keeps at most MEMORY_RERANK_CANDIDATE_LIMIT vector-only
-    // candidates, so spreading them into Math.max stays far below the stack limit.
-    const bestProbability =
-      vectorOnlyCandidates.length > 0
-        ? Math.max(...vectorOnlyCandidates.map(getRerankProbability))
-        : MEMORY_RECALL_MAX_FLOOR
-    const scaledFloor = bestProbability * MEMORY_RECALL_RELATIVE_RATIO
-    const effectiveFloor = Math.min(
-      MEMORY_RECALL_MAX_FLOOR,
-      Math.max(MEMORY_RECALL_SANITY_FLOOR, scaledFloor),
-    )
-
-    const kept = candidates.filter(
-      (candidate) => candidate.ftsHit || getRerankProbability(candidate) >= effectiveFloor,
-    )
-
-    logger.info("memory recall rerank", { bestProbability, effectiveFloor })
-
-    return { kept, relevance: getRerankProbability }
-  } catch (error) {
-    logger.warn("memory recall rerank failed, using distance margin", {
-      error: describeError(error),
-    })
-    return null
-  }
-}
-
-/** Ascending chronological order for the final evidence set: lexicographic
- *  ISO date (chronological for YYYY-MM-DD), then file and document position
- *  for same-date determinism — same-date entries have no knowable order. */
-const compareMemoryEntriesChronologically = (a: MemoryEntryRow, b: MemoryEntryRow): number =>
-  compareByUtf8Bytes(a.entry_date, b.entry_date) ||
-  compareByUtf8Bytes(a.file, b.file) ||
-  a.entry_index - b.entry_index
-
-/** Fusion identifier for RRF and its lookup maps: a stable content key.
- *  Rowids are reassigned when the index is rebuilt, and computeRrfScores
- *  breaks equal-score ties by identifier — a rowid key would let a rebuild
- *  reorder tied entries. NUL cannot appear in file names, so the key never
- *  collides across files. The index is zero-padded to six digits so the
- *  identifier's byte order equals numeric entry order (unpadded, entry 10
- *  would sort before entry 9) for up to 999,999 entries in a file. */
-const memoryEntryFusionKey = (row: MemoryEntryRow): string =>
-  `${row.file}\u0000${String(row.entry_index).padStart(6, "0")}`
-
-const memoryEntryRowToWireEntry = (row: MemoryEntryRow): MemoryRecallEntry => ({
-  file: row.file,
-  section: row.section,
-  date: row.entry_date,
-  text: row.entry_text,
-})
-
-/** Orders kept candidates most-relevant-first, truncates to limit, and
- *  sorts the survivors chronologically. Selection is relevance-based but
- *  output is chronological — truncation must drop the LEAST-RELEVANT
- *  entries, never a date end: cutting oldest silently destroys arc origins,
- *  cutting newest destroys current state, and both do it invisibly. */
-const buildMemoryRecallResult = ({
-  keptCandidates,
-  relevance,
-  limit,
-  searchMode,
-  reranked,
-}: {
-  keptCandidates: readonly MemoryRecallCandidate[]
-  relevance: (candidate: MemoryRecallCandidate) => number
-  limit: number
-  searchMode: "hybrid" | "fts"
-  reranked: boolean
-}): MemoryRecallResult => {
-  const byRelevanceDescending = keptCandidates.toSorted((a, b) => relevance(b) - relevance(a))
-  const survivors = byRelevanceDescending.slice(0, limit)
-  const entries = survivors
-    .map((candidate) => candidate.row)
-    .toSorted(compareMemoryEntriesChronologically)
-    .map(memoryEntryRowToWireEntry)
-  return {
-    entries,
-    total: keptCandidates.length,
-    truncated: keptCandidates.length > entries.length,
-    search_mode: searchMode,
-    reranked,
-  }
-}
-
-/**
- * Entry-granular hybrid recall over the memory layer — the evidence set
- * behind vault_memory_recall.
- *
- * Pipeline: lexical (FTS5) + vector (KNN) → RRF fusion → rerank or
- * distance-margin cut → chronological output. Lexical hits always survive
- * the cut. Truncation drops the least relevant entries, never a date end.
- * A result that would otherwise be empty degrades to any-term (OR) keyword
- * matching before giving up — an empty rescue stays empty.
- */
-export const memoryRecall = async (
-  context: SearchQueryContext,
-  params: {
-    query: string
-    file?: string | undefined
-    limit?: number | undefined
-  },
-  logger: Logger,
-): Promise<MemoryRecallResult> => {
-  const memory = context.memory
-
-  if (memory === null) {
-    throw new Error(
-      "memory recall is not available: the memory layer is disabled (MEMORY_ENABLED=false)",
-    )
-  }
-  const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_MEMORY_RECALL_LIMIT))
-  const matchesFileFilter = (row: MemoryEntryRow): boolean =>
-    params.file === undefined || row.file === params.file
-
-  // The vector query already searches only the requested file, so only the lexical
-  // rows below need matchesFileFilter.
-  const vectorRows = await memoryVectorSearch(memory, params, logger)
-
-  // Lexical leg: ALL matches, no limit — implicit AND keeps multi-word
-  // queries tight, and a lexical hit on a short entry is strong evidence.
-  // Read after the vector leg's await so both legs observe one index state —
-  // a write landing during the embed would otherwise give the same entry two
-  // fusion keys (its entry_index shifts) and it would be returned twice.
-  const ftsRows = memory.ftsSearchStmt.all(sanitizeFtsQuery(params.query)).filter(matchesFileFilter)
-
-  const logRecallResult = (
-    result: MemoryRecallResult,
-    { anyTermRescue }: { anyTermRescue: boolean },
-  ): void => {
-    logger.info("memory recall", {
-      query: params.query,
-      searchMode: result.search_mode,
-      reranked: result.reranked,
-      ftsHits: ftsRows.length,
-      vectorHits: vectorRows.length,
-      matched: result.total,
-      returned: result.entries.length,
-      ...(anyTermRescue ? { anyTermRescue: true } : {}),
-    })
-  }
-
-  // No vectors available — keep every lexical match, FTS-rank ordered. When
-  // the all-terms leg is empty, degrade to any-term matching before returning
-  // empty. (A single-token query re-runs identically and still finds nothing
-  // — one redundant FTS query on an already-empty path.)
-  if (vectorRows.length === 0) {
-    const allTermsCandidates = ftsRows.map((row, ftsRank) => ({
-      row,
-      ftsHit: true,
-      fusedScore: -ftsRank,
-      distance: undefined,
-    }))
-    const lexicalCandidates =
-      allTermsCandidates.length > 0
-        ? allTermsCandidates
-        : anyTermLexicalCandidates(memory, params.query, matchesFileFilter)
-    const anyTermRescueUsed = allTermsCandidates.length === 0 && lexicalCandidates.length > 0
-    const result = buildMemoryRecallResult({
-      keptCandidates: lexicalCandidates,
-      relevance: (candidate) => candidate.fusedScore,
-      limit,
-      searchMode: "fts",
-      reranked: false,
-    })
-    logRecallResult(result, { anyTermRescue: anyTermRescueUsed })
-    return result
-  }
-
-  // RRF fusion dedupes by content key and orders most-agreed-first.
-  const fusedScores = computeRrfScores({
-    rankedLists: [
-      {
-        items: ftsRows.map((row) => ({
-          identifier: memoryEntryFusionKey(row),
-        })),
-      },
-      {
-        items: vectorRows.map((row) => ({
-          identifier: memoryEntryFusionKey(row),
-        })),
-      },
-    ],
-  })
-  const rowsByKey = new Map<string, MemoryEntryRow>([
-    ...ftsRows.map((row): [string, MemoryEntryRow] => [memoryEntryFusionKey(row), row]),
-    ...vectorRows.map((row): [string, MemoryEntryRow] => [memoryEntryFusionKey(row), row]),
-  ])
-  const distancesByKey = new Map(vectorRows.map((row) => [memoryEntryFusionKey(row), row.distance]))
-  const ftsKeys = new Set(ftsRows.map((row) => memoryEntryFusionKey(row)))
-
-  /**
-   * - Lexical hits consume rerank slots because their scores select the final
-   *   limit-capped entries, even though they bypass relevance rejection.
-   * - Once the window fills, omit only lower-fused vector-only candidates;
-   *   dropping lexical hits would lose matches on distinctive names.
-   */
-  const candidates: MemoryRecallCandidate[] = []
-  for (const { identifier: entryKey, score } of fusedScores) {
-    const row = rowsByKey.get(entryKey)
-
-    if (!row) continue
-    const ftsHit = ftsKeys.has(entryKey)
-
-    if (!ftsHit && candidates.length >= MEMORY_RERANK_CANDIDATE_LIMIT) continue
-    candidates.push({
-      row,
-      ftsHit,
-      fusedScore: score,
-      distance: distancesByKey.get(entryKey),
-    })
-  }
-
-  // Primary cut: cross-encoder relevance floor (keeps drifted-vocabulary
-  // arc origins that cosine distance would lose).
-  const rerankOutcome = context.reranker
-    ? await tryRerankMemoryCandidates(context.reranker, params.query, candidates, logger)
-    : null
-
-  if (rerankOutcome) {
-    // Zero-anchor hole: an empty keep-set implies the all-terms lexical leg
-    // was empty (a lexical hit always survives the cut) and the cross-encoder
-    // rejected every vector candidate — typical of meta-phrased queries
-    // ("opinions on testing"). Degrade to any-term keyword matching rather
-    // than returning nothing; an empty rescue keeps today's exact empty shape.
-    const rescueCandidates =
-      rerankOutcome.kept.length === 0
-        ? anyTermLexicalCandidates(memory, params.query, matchesFileFilter)
-        : []
-
-    if (rescueCandidates.length > 0) {
-      const result = buildMemoryRecallResult({
-        keptCandidates: rescueCandidates,
-        relevance: (candidate) => candidate.fusedScore,
-        limit,
-        searchMode: "fts",
-        reranked: false,
-      })
-      logRecallResult(result, { anyTermRescue: true })
-      return result
-    }
-    const result = buildMemoryRecallResult({
-      keptCandidates: rerankOutcome.kept,
-      relevance: rerankOutcome.relevance,
-      limit,
-      searchMode: "hybrid",
-      reranked: true,
-    })
-    logRecallResult(result, { anyTermRescue: false })
-    return result
-  }
-
-  // Without a rerank outcome, the cut keeps lexical hits and vector hits within the distance
-  // margin. At most MEMORY_VECTOR_CANDIDATE_LIMIT distances exist, so the Math.min spread is safe.
-  const keepableDistance = Math.min(...distancesByKey.values()) + MEMORY_RECALL_DISTANCE_MARGIN
-  const marginCutCandidates = candidates.filter((candidate) => {
-    return (
-      candidate.ftsHit ||
-      (candidate.distance !== undefined && candidate.distance <= keepableDistance)
-    )
-  })
-  const result = buildMemoryRecallResult({
-    keptCandidates: marginCutCandidates,
-    relevance: (candidate) => candidate.fusedScore,
-    limit,
-    searchMode: "hybrid",
-    reranked: false,
-  })
-  logRecallResult(result, { anyTermRescue: false })
-  return result
 }
 
 // ── Discovery queries ──────────────────────────────────────────

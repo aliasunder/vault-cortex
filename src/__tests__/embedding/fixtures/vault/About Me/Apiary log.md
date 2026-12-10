@@ -1,0 +1,245 @@
+---
+title: Apiary log
+type: memory
+tags:
+  - memory
+created: 2026-01-01T09:00:00-05:00
+---
+
+> [!info] Scope of this file
+> Synthetic memory file for the embedding tests: more keyword hits than the memory reranker scores.
+
+# Apiary log
+
+## Inspections (newest first)
+
+- **2026-02-27**: Quillfeather apiary, hive 1: 2 frames of brood, queen seen, calm colony
+- **2026-02-26**: Quillfeather apiary, hive 2: 9 frames of brood, queen cells capped, swarm watch
+- **2026-02-25**: Quillfeather apiary, hive 3: 7 frames of brood, new comb drawn on two frames
+- **2026-02-24**: Quillfeather apiary, hive 4: 5 frames of brood, mite count low after the sugar roll
+- **2026-02-23**: Quillfeather apiary, hive 5: 3 frames of brood, stores heavy, no feeding needed
+- **2026-02-22**: Quillfeather apiary, hive 6: 10 frames of brood, brood pattern patchy, recheck next visit
+- **2026-02-21**: Quillfeather apiary, hive 7: 8 frames of brood, added a super for the flow
+- **2026-02-20**: Quillfeather apiary, hive 8: 6 frames of brood, wax moth traces cleared
+- **2026-02-19**: Quillfeather apiary, hive 9: 4 frames of brood, colony defensive in the heat
+- **2026-02-18**: Quillfeather apiary, hive 10: 2 frames of brood, pollen coming in yellow and orange
+- **2026-02-17**: Quillfeather apiary, hive 11: 9 frames of brood, queen seen, calm colony
+- **2026-02-16**: Quillfeather apiary, hive 12: 7 frames of brood, queen cells capped, swarm watch
+- **2026-02-15**: Quillfeather apiary, hive 1: 5 frames of brood, new comb drawn on two frames
+- **2026-02-14**: Quillfeather apiary, hive 2: 3 frames of brood, mite count low after the sugar roll
+- **2026-02-13**: Quillfeather apiary, hive 3: 10 frames of brood, stores heavy, no feeding needed
+- **2026-02-12**: Quillfeather apiary, hive 4: 8 frames of brood, brood pattern patchy, recheck next visit
+- **2026-02-11**: Quillfeather apiary, hive 5: 6 frames of brood, added a super for the flow
+- **2026-02-10**: Quillfeather apiary, hive 6: 4 frames of brood, wax moth traces cleared
+- **2026-02-09**: Quillfeather apiary, hive 7: 2 frames of brood, colony defensive in the heat
+- **2026-02-08**: Quillfeather apiary, hive 8: 9 frames of brood, pollen coming in yellow and orange
+- **2026-02-07**: Quillfeather apiary, hive 9: 7 frames of brood, queen seen, calm colony
+- **2026-02-06**: Quillfeather apiary, hive 10: 5 frames of brood, queen cells capped, swarm watch
+- **2026-02-05**: Quillfeather apiary, hive 11: 3 frames of brood, new comb drawn on two frames
+- **2026-02-04**: Quillfeather apiary, hive 12: 10 frames of brood, mite count low after the sugar roll
+- **2026-02-03**: Quillfeather apiary, hive 1: 8 frames of brood, stores heavy, no feeding needed
+- **2026-02-02**: Quillfeather apiary, hive 2: 6 frames of brood, brood pattern patchy, recheck next visit
+- **2026-02-01**: Quillfeather apiary, hive 3: 4 frames of brood, added a super for the flow
+- **2026-01-31**: Quillfeather apiary, hive 4: 2 frames of brood, wax moth traces cleared
+- **2026-01-30**: Quillfeather apiary, hive 5: 9 frames of brood, colony defensive in the heat
+- **2026-01-29**: Quillfeather apiary, hive 6: 7 frames of brood, pollen coming in yellow and orange
+- **2026-01-28**: Quillfeather apiary, hive 7: 5 frames of brood, queen seen, calm colony
+- **2026-01-27**: Quillfeather apiary, hive 8: 3 frames of brood, queen cells capped, swarm watch
+- **2026-01-26**: Quillfeather apiary, hive 9: 10 frames of brood, new comb drawn on two frames
+- **2026-01-25**: Quillfeather apiary, hive 10: 8 frames of brood, mite count low after the sugar roll
+- **2026-01-24**: Quillfeather apiary, hive 11: 6 frames of brood, stores heavy, no feeding needed
+- **2026-01-23**: Quillfeather apiary, hive 12: 4 frames of brood, brood pattern patchy, recheck next visit
+- **2026-01-22**: Quillfeather apiary, hive 1: 2 frames of brood, added a super for the flow
+- **2026-01-21**: Quillfeather apiary, hive 2: 9 frames of brood, wax moth traces cleared
+- **2026-01-20**: Quillfeather apiary, hive 3: 7 frames of brood, colony defensive in the heat
+- **2026-01-19**: Quillfeather apiary, hive 4: 5 frames of brood, pollen coming in yellow and orange
+- **2026-01-18**: Quillfeather apiary, hive 5: 3 frames of brood, queen seen, calm colony
+- **2026-01-17**: Quillfeather apiary, hive 6: 10 frames of brood, queen cells capped, swarm watch
+- **2026-01-16**: Quillfeather apiary, hive 7: 8 frames of brood, new comb drawn on two frames
+- **2026-01-15**: Quillfeather apiary, hive 8: 6 frames of brood, mite count low after the sugar roll
+- **2026-01-14**: Quillfeather apiary, hive 9: 4 frames of brood, stores heavy, no feeding needed
+- **2026-01-13**: Quillfeather apiary, hive 10: 2 frames of brood, brood pattern patchy, recheck next visit
+- **2026-01-12**: Quillfeather apiary, hive 11: 9 frames of brood, added a super for the flow
+- **2026-01-11**: Quillfeather apiary, hive 12: 7 frames of brood, wax moth traces cleared
+- **2026-01-10**: Quillfeather apiary, hive 1: 5 frames of brood, colony defensive in the heat
+- **2026-01-09**: Quillfeather apiary, hive 2: 3 frames of brood, pollen coming in yellow and orange
+- **2026-01-08**: Quillfeather apiary, hive 3: 10 frames of brood, queen seen, calm colony
+- **2026-01-07**: Quillfeather apiary, hive 4: 8 frames of brood, queen cells capped, swarm watch
+- **2026-01-06**: Quillfeather apiary, hive 5: 6 frames of brood, new comb drawn on two frames
+- **2026-01-05**: Quillfeather apiary, hive 6: 4 frames of brood, mite count low after the sugar roll
+- **2026-01-04**: Quillfeather apiary, hive 7: 2 frames of brood, stores heavy, no feeding needed
+- **2026-01-03**: Quillfeather apiary, hive 8: 9 frames of brood, brood pattern patchy, recheck next visit
+- **2026-01-02**: Quillfeather apiary, hive 9: 7 frames of brood, added a super for the flow
+- **2026-01-01**: Quillfeather apiary, hive 10: 5 frames of brood, wax moth traces cleared
+- **2025-12-31**: Quillfeather apiary, hive 11: 3 frames of brood, colony defensive in the heat
+- **2025-12-30**: Quillfeather apiary, hive 12: 10 frames of brood, pollen coming in yellow and orange
+- **2025-12-29**: Quillfeather apiary, hive 1: 8 frames of brood, queen seen, calm colony
+- **2025-12-28**: Quillfeather apiary, hive 2: 6 frames of brood, queen cells capped, swarm watch
+- **2025-12-27**: Quillfeather apiary, hive 3: 4 frames of brood, new comb drawn on two frames
+- **2025-12-26**: Quillfeather apiary, hive 4: 2 frames of brood, mite count low after the sugar roll
+- **2025-12-25**: Quillfeather apiary, hive 5: 9 frames of brood, stores heavy, no feeding needed
+- **2025-12-24**: Quillfeather apiary, hive 6: 7 frames of brood, brood pattern patchy, recheck next visit
+- **2025-12-23**: Quillfeather apiary, hive 7: 5 frames of brood, added a super for the flow
+- **2025-12-22**: Quillfeather apiary, hive 8: 3 frames of brood, wax moth traces cleared
+- **2025-12-21**: Quillfeather apiary, hive 9: 10 frames of brood, colony defensive in the heat
+- **2025-12-20**: Quillfeather apiary, hive 10: 8 frames of brood, pollen coming in yellow and orange
+- **2025-12-19**: Quillfeather apiary, hive 11: 6 frames of brood, queen seen, calm colony
+- **2025-12-18**: Quillfeather apiary, hive 12: 4 frames of brood, queen cells capped, swarm watch
+- **2025-12-17**: Quillfeather apiary, hive 1: 2 frames of brood, new comb drawn on two frames
+- **2025-12-16**: Quillfeather apiary, hive 2: 9 frames of brood, mite count low after the sugar roll
+- **2025-12-15**: Quillfeather apiary, hive 3: 7 frames of brood, stores heavy, no feeding needed
+- **2025-12-14**: Quillfeather apiary, hive 4: 5 frames of brood, brood pattern patchy, recheck next visit
+- **2025-12-13**: Quillfeather apiary, hive 5: 3 frames of brood, added a super for the flow
+- **2025-12-12**: Quillfeather apiary, hive 6: 10 frames of brood, wax moth traces cleared
+- **2025-12-11**: Quillfeather apiary, hive 7: 8 frames of brood, colony defensive in the heat
+- **2025-12-10**: Quillfeather apiary, hive 8: 6 frames of brood, pollen coming in yellow and orange
+- **2025-12-09**: Quillfeather apiary, hive 9: 4 frames of brood, queen seen, calm colony
+- **2025-12-08**: Quillfeather apiary, hive 10: 2 frames of brood, queen cells capped, swarm watch
+- **2025-12-07**: Quillfeather apiary, hive 11: 9 frames of brood, new comb drawn on two frames
+- **2025-12-06**: Quillfeather apiary, hive 12: 7 frames of brood, mite count low after the sugar roll
+- **2025-12-05**: Quillfeather apiary, hive 1: 5 frames of brood, stores heavy, no feeding needed
+- **2025-12-04**: Quillfeather apiary, hive 2: 3 frames of brood, brood pattern patchy, recheck next visit
+- **2025-12-03**: Quillfeather apiary, hive 3: 10 frames of brood, added a super for the flow
+- **2025-12-02**: Quillfeather apiary, hive 4: 8 frames of brood, wax moth traces cleared
+- **2025-12-01**: Quillfeather apiary, hive 5: 6 frames of brood, colony defensive in the heat
+- **2025-11-30**: Quillfeather apiary, hive 6: 4 frames of brood, pollen coming in yellow and orange
+- **2025-11-29**: Quillfeather apiary, hive 7: 2 frames of brood, queen seen, calm colony
+- **2025-11-28**: Quillfeather apiary, hive 8: 9 frames of brood, queen cells capped, swarm watch
+- **2025-11-27**: Quillfeather apiary, hive 9: 7 frames of brood, new comb drawn on two frames
+- **2025-11-26**: Quillfeather apiary, hive 10: 5 frames of brood, mite count low after the sugar roll
+- **2025-11-25**: Quillfeather apiary, hive 11: 3 frames of brood, stores heavy, no feeding needed
+- **2025-11-24**: Quillfeather apiary, hive 12: 10 frames of brood, brood pattern patchy, recheck next visit
+- **2025-11-23**: Quillfeather apiary, hive 1: 8 frames of brood, added a super for the flow
+- **2025-11-22**: Quillfeather apiary, hive 2: 6 frames of brood, wax moth traces cleared
+- **2025-11-21**: Quillfeather apiary, hive 3: 4 frames of brood, colony defensive in the heat
+- **2025-11-20**: Quillfeather apiary, hive 4: 2 frames of brood, pollen coming in yellow and orange
+- **2025-11-19**: Quillfeather apiary, hive 5: 9 frames of brood, queen seen, calm colony
+- **2025-11-18**: Quillfeather apiary, hive 6: 7 frames of brood, queen cells capped, swarm watch
+- **2025-11-17**: Quillfeather apiary, hive 7: 5 frames of brood, new comb drawn on two frames
+- **2025-11-16**: Quillfeather apiary, hive 8: 3 frames of brood, mite count low after the sugar roll
+- **2025-11-15**: Quillfeather apiary, hive 9: 10 frames of brood, stores heavy, no feeding needed
+- **2025-11-14**: Quillfeather apiary, hive 10: 8 frames of brood, brood pattern patchy, recheck next visit
+- **2025-11-13**: Quillfeather apiary, hive 11: 6 frames of brood, added a super for the flow
+- **2025-11-12**: Quillfeather apiary, hive 12: 4 frames of brood, wax moth traces cleared
+- **2025-11-11**: Quillfeather apiary, hive 1: 2 frames of brood, colony defensive in the heat
+- **2025-11-10**: Quillfeather apiary, hive 2: 9 frames of brood, pollen coming in yellow and orange
+- **2025-11-09**: Quillfeather apiary, hive 3: 7 frames of brood, queen seen, calm colony
+- **2025-11-08**: Quillfeather apiary, hive 4: 5 frames of brood, queen cells capped, swarm watch
+- **2025-11-07**: Quillfeather apiary, hive 5: 3 frames of brood, new comb drawn on two frames
+- **2025-11-06**: Quillfeather apiary, hive 6: 10 frames of brood, mite count low after the sugar roll
+- **2025-11-05**: Quillfeather apiary, hive 7: 8 frames of brood, stores heavy, no feeding needed
+- **2025-11-04**: Quillfeather apiary, hive 8: 6 frames of brood, brood pattern patchy, recheck next visit
+- **2025-11-03**: Quillfeather apiary, hive 9: 4 frames of brood, added a super for the flow
+- **2025-11-02**: Quillfeather apiary, hive 10: 2 frames of brood, wax moth traces cleared
+- **2025-11-01**: Quillfeather apiary, hive 11: 9 frames of brood, colony defensive in the heat
+- **2025-10-31**: Quillfeather apiary, hive 12: 7 frames of brood, pollen coming in yellow and orange
+- **2025-10-30**: Quillfeather apiary, hive 1: 5 frames of brood, queen seen, calm colony
+- **2025-10-29**: Quillfeather apiary, hive 2: 3 frames of brood, queen cells capped, swarm watch
+- **2025-10-28**: Quillfeather apiary, hive 3: 10 frames of brood, new comb drawn on two frames
+- **2025-10-27**: Quillfeather apiary, hive 4: 8 frames of brood, mite count low after the sugar roll
+- **2025-10-26**: Quillfeather apiary, hive 5: 6 frames of brood, stores heavy, no feeding needed
+- **2025-10-25**: Quillfeather apiary, hive 6: 4 frames of brood, brood pattern patchy, recheck next visit
+- **2025-10-24**: Quillfeather apiary, hive 7: 2 frames of brood, added a super for the flow
+- **2025-10-23**: Quillfeather apiary, hive 8: 9 frames of brood, wax moth traces cleared
+- **2025-10-22**: Quillfeather apiary, hive 9: 7 frames of brood, colony defensive in the heat
+- **2025-10-21**: Quillfeather apiary, hive 10: 5 frames of brood, pollen coming in yellow and orange
+- **2025-10-20**: Quillfeather apiary, hive 11: 3 frames of brood, queen seen, calm colony
+- **2025-10-19**: Quillfeather apiary, hive 12: 10 frames of brood, queen cells capped, swarm watch
+- **2025-10-18**: Quillfeather apiary, hive 1: 8 frames of brood, new comb drawn on two frames
+- **2025-10-17**: Quillfeather apiary, hive 2: 6 frames of brood, mite count low after the sugar roll
+- **2025-10-16**: Quillfeather apiary, hive 3: 4 frames of brood, stores heavy, no feeding needed
+- **2025-10-15**: Quillfeather apiary, hive 4: 2 frames of brood, brood pattern patchy, recheck next visit
+- **2025-10-14**: Quillfeather apiary, hive 5: 9 frames of brood, added a super for the flow
+- **2025-10-13**: Quillfeather apiary, hive 6: 7 frames of brood, wax moth traces cleared
+- **2025-10-12**: Quillfeather apiary, hive 7: 5 frames of brood, colony defensive in the heat
+- **2025-10-11**: Quillfeather apiary, hive 8: 3 frames of brood, pollen coming in yellow and orange
+- **2025-10-10**: Quillfeather apiary, hive 9: 10 frames of brood, queen seen, calm colony
+- **2025-10-09**: Quillfeather apiary, hive 10: 8 frames of brood, queen cells capped, swarm watch
+- **2025-10-08**: Quillfeather apiary, hive 11: 6 frames of brood, new comb drawn on two frames
+- **2025-10-07**: Quillfeather apiary, hive 12: 4 frames of brood, mite count low after the sugar roll
+- **2025-10-06**: Quillfeather apiary, hive 1: 2 frames of brood, stores heavy, no feeding needed
+- **2025-10-05**: Quillfeather apiary, hive 2: 9 frames of brood, brood pattern patchy, recheck next visit
+- **2025-10-04**: Quillfeather apiary, hive 3: 7 frames of brood, added a super for the flow
+- **2025-10-03**: Quillfeather apiary, hive 4: 5 frames of brood, wax moth traces cleared
+- **2025-10-02**: Quillfeather apiary, hive 5: 3 frames of brood, colony defensive in the heat
+- **2025-10-01**: Quillfeather apiary, hive 6: 10 frames of brood, pollen coming in yellow and orange
+- **2025-09-30**: Quillfeather apiary, hive 7: 8 frames of brood, queen seen, calm colony
+- **2025-09-29**: Quillfeather apiary, hive 8: 6 frames of brood, queen cells capped, swarm watch
+- **2025-09-28**: Quillfeather apiary, hive 9: 4 frames of brood, new comb drawn on two frames
+- **2025-09-27**: Quillfeather apiary, hive 10: 2 frames of brood, mite count low after the sugar roll
+- **2025-09-26**: Quillfeather apiary, hive 11: 9 frames of brood, stores heavy, no feeding needed
+- **2025-09-25**: Quillfeather apiary, hive 12: 7 frames of brood, brood pattern patchy, recheck next visit
+- **2025-09-24**: Quillfeather apiary, hive 1: 5 frames of brood, added a super for the flow
+- **2025-09-23**: Quillfeather apiary, hive 2: 3 frames of brood, wax moth traces cleared
+- **2025-09-22**: Quillfeather apiary, hive 3: 10 frames of brood, colony defensive in the heat
+- **2025-09-21**: Quillfeather apiary, hive 4: 8 frames of brood, pollen coming in yellow and orange
+- **2025-09-20**: Quillfeather apiary, hive 5: 6 frames of brood, queen seen, calm colony
+- **2025-09-19**: Quillfeather apiary, hive 6: 4 frames of brood, queen cells capped, swarm watch
+- **2025-09-18**: Quillfeather apiary, hive 7: 2 frames of brood, new comb drawn on two frames
+- **2025-09-17**: Quillfeather apiary, hive 8: 9 frames of brood, mite count low after the sugar roll
+- **2025-09-16**: Quillfeather apiary, hive 9: 7 frames of brood, stores heavy, no feeding needed
+- **2025-09-15**: Quillfeather apiary, hive 10: 5 frames of brood, brood pattern patchy, recheck next visit
+- **2025-09-14**: Quillfeather apiary, hive 11: 3 frames of brood, added a super for the flow
+- **2025-09-13**: Quillfeather apiary, hive 12: 10 frames of brood, wax moth traces cleared
+- **2025-09-12**: Quillfeather apiary, hive 1: 8 frames of brood, colony defensive in the heat
+- **2025-09-11**: Quillfeather apiary, hive 2: 6 frames of brood, pollen coming in yellow and orange
+- **2025-09-10**: Quillfeather apiary, hive 3: 4 frames of brood, queen seen, calm colony
+- **2025-09-09**: Quillfeather apiary, hive 4: 2 frames of brood, queen cells capped, swarm watch
+- **2025-09-08**: Quillfeather apiary, hive 5: 9 frames of brood, new comb drawn on two frames
+- **2025-09-07**: Quillfeather apiary, hive 6: 7 frames of brood, mite count low after the sugar roll
+- **2025-09-06**: Quillfeather apiary, hive 7: 5 frames of brood, stores heavy, no feeding needed
+- **2025-09-05**: Quillfeather apiary, hive 8: 3 frames of brood, brood pattern patchy, recheck next visit
+- **2025-09-04**: Quillfeather apiary, hive 9: 10 frames of brood, added a super for the flow
+- **2025-09-03**: Quillfeather apiary, hive 10: 8 frames of brood, wax moth traces cleared
+- **2025-09-02**: Quillfeather apiary, hive 11: 6 frames of brood, colony defensive in the heat
+- **2025-09-01**: Quillfeather apiary, hive 12: 4 frames of brood, pollen coming in yellow and orange
+- **2025-08-31**: Quillfeather apiary, hive 1: 2 frames of brood, queen seen, calm colony
+- **2025-08-30**: Quillfeather apiary, hive 2: 9 frames of brood, queen cells capped, swarm watch
+- **2025-08-29**: Quillfeather apiary, hive 3: 7 frames of brood, new comb drawn on two frames
+- **2025-08-28**: Quillfeather apiary, hive 4: 5 frames of brood, mite count low after the sugar roll
+- **2025-08-27**: Quillfeather apiary, hive 5: 3 frames of brood, stores heavy, no feeding needed
+- **2025-08-26**: Quillfeather apiary, hive 6: 10 frames of brood, brood pattern patchy, recheck next visit
+- **2025-08-25**: Quillfeather apiary, hive 7: 8 frames of brood, added a super for the flow
+- **2025-08-24**: Quillfeather apiary, hive 8: 6 frames of brood, wax moth traces cleared
+- **2025-08-23**: Quillfeather apiary, hive 9: 4 frames of brood, colony defensive in the heat
+- **2025-08-22**: Quillfeather apiary, hive 10: 2 frames of brood, pollen coming in yellow and orange
+- **2025-08-21**: Quillfeather apiary, hive 11: 9 frames of brood, queen seen, calm colony
+- **2025-08-20**: Quillfeather apiary, hive 12: 7 frames of brood, queen cells capped, swarm watch
+- **2025-08-19**: Quillfeather apiary, hive 1: 5 frames of brood, new comb drawn on two frames
+- **2025-08-18**: Quillfeather apiary, hive 2: 3 frames of brood, mite count low after the sugar roll
+- **2025-08-17**: Quillfeather apiary, hive 3: 10 frames of brood, stores heavy, no feeding needed
+- **2025-08-16**: Quillfeather apiary, hive 4: 8 frames of brood, brood pattern patchy, recheck next visit
+- **2025-08-15**: Quillfeather apiary, hive 5: 6 frames of brood, added a super for the flow
+- **2025-08-14**: Quillfeather apiary, hive 6: 4 frames of brood, wax moth traces cleared
+- **2025-08-13**: Quillfeather apiary, hive 7: 2 frames of brood, colony defensive in the heat
+- **2025-08-12**: Quillfeather apiary, hive 8: 9 frames of brood, pollen coming in yellow and orange
+- **2025-08-11**: Quillfeather apiary, hive 9: 7 frames of brood, queen seen, calm colony
+- **2025-08-10**: Quillfeather apiary, hive 10: 5 frames of brood, queen cells capped, swarm watch
+- **2025-08-09**: Quillfeather apiary, hive 11: 3 frames of brood, new comb drawn on two frames
+- **2025-08-08**: Quillfeather apiary, hive 12: 10 frames of brood, mite count low after the sugar roll
+- **2025-08-07**: Quillfeather apiary, hive 1: 8 frames of brood, stores heavy, no feeding needed
+- **2025-08-06**: Quillfeather apiary, hive 2: 6 frames of brood, brood pattern patchy, recheck next visit
+- **2025-08-05**: Quillfeather apiary, hive 3: 4 frames of brood, added a super for the flow
+- **2025-08-04**: Quillfeather apiary, hive 4: 2 frames of brood, wax moth traces cleared
+- **2025-08-03**: Quillfeather apiary, hive 5: 9 frames of brood, colony defensive in the heat
+- **2025-08-02**: Quillfeather apiary, hive 6: 7 frames of brood, pollen coming in yellow and orange
+- **2025-08-01**: Quillfeather apiary, hive 7: 5 frames of brood, queen seen, calm colony
+- **2025-07-31**: Quillfeather apiary, hive 8: 3 frames of brood, queen cells capped, swarm watch
+- **2025-07-30**: Quillfeather apiary, hive 9: 10 frames of brood, new comb drawn on two frames
+- **2025-07-29**: Quillfeather apiary, hive 10: 8 frames of brood, mite count low after the sugar roll
+- **2025-07-28**: Quillfeather apiary, hive 11: 6 frames of brood, stores heavy, no feeding needed
+- **2025-07-27**: Quillfeather apiary, hive 12: 4 frames of brood, brood pattern patchy, recheck next visit
+- **2025-07-26**: Quillfeather apiary, hive 1: 2 frames of brood, added a super for the flow
+- **2025-07-25**: Quillfeather apiary, hive 2: 9 frames of brood, wax moth traces cleared
+- **2025-07-24**: Quillfeather apiary, hive 3: 7 frames of brood, colony defensive in the heat
+- **2025-07-23**: Quillfeather apiary, hive 4: 5 frames of brood, pollen coming in yellow and orange
+- **2025-07-22**: Quillfeather apiary, hive 5: 3 frames of brood, queen seen, calm colony
+- **2025-07-21**: Quillfeather apiary, hive 6: 10 frames of brood, queen cells capped, swarm watch
+- **2025-07-20**: Quillfeather apiary, hive 7: 8 frames of brood, new comb drawn on two frames
+- **2025-07-19**: Quillfeather apiary, hive 8: 6 frames of brood, mite count low after the sugar roll
+- **2025-07-18**: Quillfeather apiary, hive 9: 4 frames of brood, stores heavy, no feeding needed
+- **2025-07-17**: Quillfeather apiary, hive 10: 2 frames of brood, brood pattern patchy, recheck next visit
+- **2025-07-16**: Quillfeather apiary, hive 11: 9 frames of brood, added a super for the flow
+- **2025-07-15**: Quillfeather apiary, hive 12: 7 frames of brood, wax moth traces cleared
+- **2025-07-14**: Quillfeather apiary, hive 1: 5 frames of brood, colony defensive in the heat
+- **2025-07-13**: Quillfeather apiary, hive 2: 3 frames of brood, pollen coming in yellow and orange
