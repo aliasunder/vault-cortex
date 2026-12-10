@@ -149,7 +149,8 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
 }
 
 // 32 hex characters carry 128 bits, past guessing. Every documented install
-// path generates 256 random bits: 64 hex characters, or 44 in base64.
+// path generates 256 random bits: 64 hex characters, or 44 in base64. Length
+// stands in for randomness, which the server cannot measure.
 export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
 
 /** One person's entry in MCP_AUTH_TOKENS: the label the server records for
@@ -162,12 +163,14 @@ const NAMED_TOKENS_ERROR_PREFIX = 'env-var: "MCP_AUTH_TOKENS"'
  *  properties a name is written into. */
 const CONTROL_CHARACTER_RE = /\p{Cc}/u
 
-/** Matches the whitespace the consent page removes from a submitted token, so
- *  a secret holding any could never match. */
+/** Matches the whitespace the /oauth/decide handler (oauth-routes.ts) strips
+ *  from a submitted token, so a secret holding any could never match; keep the
+ *  two patterns matching the same characters. */
 const WHITESPACE_RE = /\s/
 
 /** Parses one `name:secret` entry, split at its first colon so a secret may
- *  hold colons. `position` counts from 1 and names the entry in a refusal,
+ *  hold colons. Neither part can hold a comma, because parseNamedConsentTokens
+ *  splits the setting at commas first. `position` counts from 1 and names the entry in a refusal,
  *  which never quotes a secret. */
 const parseNamedConsentTokenEntry = (entry: string, position: number): NamedConsentToken => {
   const separatorIndex = entry.indexOf(":")
@@ -243,7 +246,8 @@ export const parseNamedConsentTokens = (
   return namedConsentTokens
 }
 
-/** Reads AUTHOR_PROPERTY; a blank or unset value turns the author default off. */
+/** Reads AUTHOR_PROPERTY, the property a new note gets set to its creator's
+ *  MCP_AUTH_TOKENS name; a blank or unset value turns it off. */
 const parseAuthorProperty = (raw: string | undefined): string | undefined => {
   return raw?.trim() || undefined
 }

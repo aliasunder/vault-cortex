@@ -430,7 +430,7 @@ Two methods:
 
 Access tokens are bound to your server's URL, so a token minted for one deployment is never accepted by another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
 
-A vault shared by several people can give each person their own consent-page secret with `MCP_AUTH_TOKENS`: the server logs who approved each connection, removing one person ends only their sessions, and `AUTHOR_PROPERTY` records their name on the notes their agent creates ([local](./deploy/local/README.md#sharing-a-vault-with-several-people) and [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people) guides).
+A vault shared by several people can give each person their own secret for the OAuth consent page with `MCP_AUTH_TOKENS`: the server logs who approved each connection, removing one person signs out only that person, and `AUTHOR_PROPERTY` records their name on the notes their agent creates ([local](./deploy/local/README.md#sharing-a-vault-with-several-people) and [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people) guides).
 
 See [ARCHITECTURE.md → Auth](./ARCHITECTURE.md#auth-oauth-21--defense-in-depth) for the full flow diagram.
 

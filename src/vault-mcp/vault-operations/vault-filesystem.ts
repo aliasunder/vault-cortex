@@ -877,7 +877,7 @@ const propertiesToWrite = (params: {
 /** Refuses an existing file unless overwrite is set. `newNoteProperties`
  *  apply only when no file stood at the path when the write read it under
  *  this server's lock; another writer, such as Obsidian Sync, can still create
- *  the note before the rename. */
+ *  the note before atomicWriteFile renames its temp file over the path. */
 const writeNote = async (
   params: {
     vaultPath: string

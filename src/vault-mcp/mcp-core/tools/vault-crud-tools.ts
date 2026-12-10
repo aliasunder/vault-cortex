@@ -454,6 +454,8 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     .filter(Boolean)
     .map((line) => `\n${line}`)
     .join("")
+  // Computed once per session, because mcp-router.ts registers the tools on a
+  // new McpServer for each initialize request; approvedBy is this session's name.
   const newNoteProperties = authorPropertyDefault({
     authorProperty: config.authorProperty,
     approvedBy,

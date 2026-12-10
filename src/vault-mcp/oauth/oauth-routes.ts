@@ -252,10 +252,11 @@ export const createOAuthRoutes = ({
       // terminal: a 64-character token wraps across lines in a narrow
       // terminal, and selecting it captures the wrap as an embedded
       // newline (plus possible leading/trailing spaces). A valid
-      // MCP_AUTH_TOKEN never contains whitespace, and the server refuses to
-      // start with an MCP_AUTH_TOKENS secret that does, so stripping all of
-      // it is safe and keeps the consent flow forgiving. parseBearer() trims
-      // only the ends of a bearer header, which carries no line wrap.
+      // MCP_AUTH_TOKEN never contains whitespace, and parseNamedConsentTokens
+      // (config.ts) stops the server from starting with an MCP_AUTH_TOKENS
+      // secret that does, so stripping all of it is safe and keeps the
+      // consent flow forgiving. parseBearer() trims only the ends of a bearer
+      // header, which carries no line wrap.
       const submittedToken = token.replace(/\s+/g, "")
       const approval = matchConsentToken(submittedToken)
 

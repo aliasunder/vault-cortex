@@ -138,6 +138,9 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
+  // Read here, not in loadConfig, because each secret is checked against
+  // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
+  // receives.
   const namedConsentTokens = parseNamedConsentTokens(
     env.get("MCP_AUTH_TOKENS").default("").asString(),
     authToken,
@@ -334,7 +337,9 @@ export const startServer = async (): Promise<void> => {
     // lets anyone sharing the owner's client IP lock the owner's clients out.
     // So /mcp rate-limits failed sign-in attempts only for a token short enough
     // to guess, where the lockout cost is worth paying. Length stands in for
-    // randomness, since the server cannot measure randomness.
+    // randomness, since the server cannot measure randomness. MCP_AUTH_TOKENS
+    // secrets never reach this check, because /mcp accepts none of them as a
+    // bearer and parseNamedConsentTokens refuses one shorter than this.
     const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 
     if (failedAuthLimiterEnabled) {

@@ -36,10 +36,10 @@ const LOCAL_OPTIONAL_BLOCK = `# Optional ─────────────
 # When you change PORT, change the port here too, or MCP clients can't sign in.
 PUBLIC_URL=http://localhost:8000
 
-# Sign-in tokens for other people who share this vault, one per person
+# Consent-page secrets for the people who share this vault, one per person
 # (default: none). Entries are name:secret, separated by commas; make each
 # secret with: openssl rand -hex 32
-# A person types their own secret on the sign-in page in place of
+# A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing an entry, or changing its secret, ends that person's
 # sign-ins once the container is re-created. Everyone still has full access
@@ -50,7 +50,8 @@ PUBLIC_URL=http://localhost:8000
 # Property set to the person's name when someone signed in with an
 # MCP_AUTH_TOKENS secret creates a note and leaves the property out
 # (default: none). Notes they overwrite, and notes created with
-# MCP_AUTH_TOKEN, are left as they are. Don't use tags.
+# MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
+# the note's tags.
 # AUTHOR_PROPERTY=author
 
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
@@ -258,10 +259,10 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # needed) and apply with "npx vault-cortex@latest restart --dir
 # <this folder>" (plain docker restart does not re-read this file).
 
-# Sign-in tokens for other people who share this vault, one per person
+# Consent-page secrets for the people who share this vault, one per person
 # (default: none). Entries are name:secret, separated by commas; make each
 # secret with: openssl rand -hex 32
-# A person types their own secret on the sign-in page in place of
+# A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
 # connection. Removing an entry, or changing its secret, ends that person's
 # sign-ins once the container is re-created. Everyone still has full access
@@ -272,7 +273,8 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # Property set to the person's name when someone signed in with an
 # MCP_AUTH_TOKENS secret creates a note and leaves the property out
 # (default: none). Notes they overwrite, and notes created with
-# MCP_AUTH_TOKEN, are left as they are. Don't use tags.
+# MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
+# the note's tags.
 # AUTHOR_PROPERTY=author
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.

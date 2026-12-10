@@ -118,10 +118,11 @@ type OAuthProviderOptions = {
 }
 
 // Every stored HMAC starts with this prefix: refresh-token keys and
-// named-token fingerprints. Raw refresh tokens are bare hex, so the prefix is
-// what tells a keyed refresh row from one written by a version that stored
-// tokens in plaintext — including rows written after a rollback to such a
-// version.
+// named-token fingerprints. Only refresh rows depend on it, because raw
+// refresh tokens are bare hex, so the prefix tells a keyed refresh row from
+// one written by a version that stored tokens in plaintext, including rows
+// written after a rollback to such a version. A fingerprint is only compared
+// whole, so for it the prefix is a label.
 const HMAC_KEY_PREFIX = "hmac-sha256:"
 // Prepended to the token before hashing. JWTs are signed with HMAC-SHA256
 // under the same key (see jwt.ts), and the label keeps the two uses apart:
@@ -369,7 +370,10 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
   }
 
   /** The name of the entry that approved the client's latest consent, or
-   *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. */
+   *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. It
+   *  skips approved_key because MCP_AUTH_TOKENS is read once per start, and
+   *  revokeGrantsOfRemovedNamedTokens clears every row whose entry changed
+   *  before any route mounts. */
   getApprovedBy(clientId: string): string | undefined {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
   }
@@ -535,7 +539,8 @@ export const createOAuthProvider = ({
 
   /** What a client row stores for an approval with a named entry. The secret
    *  is kept as an HMAC under the auth token, so the database never holds it,
-   *  and rotating MCP_AUTH_TOKEN changes every fingerprint. */
+   *  and rotating MCP_AUTH_TOKEN changes every fingerprint, so the next start
+   *  revokes every client a named entry approved. */
   const namedConsentTokenToNamedApproval = ({ name, secret }: NamedConsentToken): NamedApproval => {
     const digest = createHmac("sha256", authToken)
       .update(NAMED_TOKEN_KEY_LABEL + secret)
