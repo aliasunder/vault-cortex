@@ -353,24 +353,12 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 
 **Query pipeline:**
 
-1. **Retrieve** — union all lexical matches with the vector top 100
-   (`MEMORY_VECTOR_CANDIDATE_LIMIT`), fuse by RRF. With `file`, lexical matches
-   are filtered to that file, and the vector candidates are drawn from that
-   file's entries only. A vector-only candidate is admitted only among the
-   first 120 in fused order (`MEMORY_VECTOR_ONLY_ADMISSION_LIMIT`)
-2. **Cut** — the cross-encoder scores the candidates and an adaptive floor
-   decides which stay; the constants in `memory-recall.ts` carry the
-   measurements behind them:
-   - The floor is 10% of the best vector-only score (`MEMORY_RECALL_RELATIVE_RATIO`),
-     clamped between a 0.001 sanity floor (`MEMORY_RECALL_SANITY_FLOOR`) and a
-     0.05 ceiling (`MEMORY_RECALL_MAX_FLOOR`). Lexical hits always survive it
-   - The cross-encoder scores at most the first 200 candidates
-     (`MEMORY_RERANK_WINDOW`), since each pair costs tens of milliseconds on the
-     main thread; step 1's limit keeps every vector-only candidate inside it,
-     and lexical hits past it are kept unscored and rank after every scored entry
-3. **Fallbacks** — degrades to a distance-margin cut without the reranker, and
-   lexical-only without vectors. An empty result retries with any-term (OR)
-   keyword matching (stopwords dropped) before giving up
+1. **Retrieve** — all lexical matches and the vector top 100, fused by RRF
+2. **Cut** — the cross-encoder scores at most the first 200 candidates; lexical
+   hits always stay, vector-only ones above an adaptive floor. The constants in
+   `memory-recall.ts` carry the measurements
+3. **Fallbacks** — a distance-margin cut without the reranker, lexical-only
+   without vectors, any-term matching before an empty result
 4. **Output** — ascending by date; truncation drops the least-relevant entries,
    never a date end
 
