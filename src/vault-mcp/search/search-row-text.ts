@@ -15,7 +15,8 @@ import { readFileTextPrefix } from "../../utils/fs.js"
 export const MAX_SEARCH_ROW_TEXT_BYTES = 102_400
 
 /** How much of a file's text keyword search reaches. It covers the large CSV and HTML exports
- *  seen in real vaults whole, and bounds the text the startup rebuild holds and inserts per file. */
+ *  seen in real vaults whole, and bounds the text the deep-part pass and the watcher hold, and
+ *  every write inserts, per file. */
 export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
 
 /** An HTML page or script larger than this is indexed by its name only, like a
@@ -173,9 +174,9 @@ const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
 
 /** The parts of a file's text past its search row that the deep table stores, in order:
  *  - they cover the text from the search row's end up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES;
- *  - the first part starts at the line that holds the search row's last byte when the line
- *    break before that line falls in the row's last quarter, so a record cut by the row's end is
- *    whole in one part;
+ *  - the first part starts just after the last line break in the search row's last quarter, so a
+ *    record the row's end cuts is whole in one part; with no line break there, it starts at the
+ *    row's end;
  *  - each part holds at most DEEP_PART_MAX_BYTES of UTF-8 and ends on a whole character.
  *  Text that fits in the search row has no parts. */
 export const splitDeepTextParts = (text: string): string[] => {

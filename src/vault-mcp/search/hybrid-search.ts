@@ -284,9 +284,9 @@ const runFileContentFts = (
     .all(params.snippetTokens, sanitizedQuery, folderPattern, params.limit)
     .map((searchRowMatch) => ({ ...searchRowMatch, deep_part_rowid: null }))
 
-  // A query some file's search row answers returns only those files. Deep parts serve a lookup no search
-  // row answers, such as a ticket deep in an export; searching them for every query would scan
-  // every matching part of every large file and add weak matches to precise questions.
+  // A query some file's search row answers returns only those files. Deep parts serve a lookup no
+  // search row answers, such as a ticket deep in an export; searching them for every query would
+  // scan every matching part of every large file and add weak matches to precise questions.
   if (searchRowMatches.length > 0) return searchRowMatches
 
   return context.fileContentFts.deepSearchStmt.all({

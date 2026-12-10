@@ -552,9 +552,9 @@ const webLinkUrls = (
 
 /** Reads pages in order until the markdown rendition reaches MAX_INDEXED_PDF_BYTES or the page
  *  count reaches MAX_INDEXED_PDF_PAGES. The returned text can run past the byte cap by the last
- *  page read; the extraction child (pdf-extraction-child.ts) cuts it to the cap. Every page read so far is rendered again after each page, so
- *  the work grows with the square of the pages read; the byte cap stops a text-heavy PDF after a
- *  few pages, and the page cap bounds a sparse one. */
+ *  page read; the extraction child (pdf-extraction-child.ts) cuts it to the cap. Every page read
+ *  so far is rendered again after each page, so the work grows with the square of the pages read;
+ *  the byte cap stops a text-heavy PDF after a few pages, and the page cap bounds a sparse one. */
 export const extractPdfIndexText = async (pdfData: Uint8Array): Promise<PdfTextResult> => {
   const proxy = await createPdfDocumentProxy(pdfData)
   try {
