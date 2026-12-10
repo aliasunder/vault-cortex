@@ -28,6 +28,7 @@ import {
   startServer,
   textContent,
 } from "../integration/test-harness.js"
+import { MAX_SEARCH_ROW_TEXT_BYTES } from "../../vault-mcp/search/search-row-text.js"
 
 const FIXTURE_VAULT = resolve(import.meta.dirname, "fixtures/vault")
 const JUDGMENT_FILE = resolve(import.meta.dirname, "fixtures/judgment.json")
@@ -57,7 +58,7 @@ const WARM_UP_QUERY = "embedding tier warm-up probe"
 // their fusion scores tie exactly and the path order puts the jam log first.
 // The reranker breaks the tie for the procedure.
 // The CSV's first 100 KiB, its search row and the text its vectors come from, holds none of
-// these words; five unrelated tickets past it hold them, more than 30 words apart. So keyword
+// these words but "the"; five unrelated tickets past it hold the others, more than 30 words apart. So keyword
 // search must not match the file, and the file-weight precision query must keep it out of its
 // top results.
 const DEEP_DECOY_FILE = "Observatory/mount-tickets.csv"
@@ -317,11 +318,11 @@ const judgmentSearchArgs = (judgmentQuery: JudgmentQuery, limit: number): Search
 })
 
 // The deep-file-ticket judgment query tests the deep search only while its ticket sits past the
-// CSV's search row, a file's first 102,400 bytes of text
-it("keeps the deep-file-ticket's ticket past the large CSV's first 100 KiB", () => {
+// CSV's search row, so the bound follows the search row's size rather than a copy of it
+it("keeps the deep-file-ticket's ticket past the large CSV's search row", () => {
   const csvBytes = readFileSync(join(FIXTURE_VAULT, DEEP_DECOY_FILE))
 
-  expect(csvBytes.indexOf("OBS-4417")).toBeGreaterThan(102_400)
+  expect(csvBytes.indexOf("OBS-4417")).toBeGreaterThan(MAX_SEARCH_ROW_TEXT_BYTES)
 })
 
 describe("hybrid search with the embedding model and the reranker", () => {
@@ -415,7 +416,8 @@ describe("hybrid search with the embedding model and the reranker", () => {
     assertHealthyEvalResult({ queryId: "deep-decoy", searchResult: response, problems })
 
     // The folder's file vectors still reach the CSV, with a snippet from its first 100 KiB,
-    // which holds none of the query's words; a deep part's snippet always shows at least one
+    // which holds none of the query's words but "the"; a deep part's snippet shows at least one
+    // of the others
     expect(response.results.map((result) => result.path)).toEqual([DEEP_DECOY_FILE])
     expect(response.results[0]?.snippet).not.toMatch(/\b(?:battery|charging|rota|night|shift)\b/iu)
   })
