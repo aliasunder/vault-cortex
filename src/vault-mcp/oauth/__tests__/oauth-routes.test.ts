@@ -392,7 +392,7 @@ describe("OAuth named consent token submission", () => {
     return location ? new URL(location).searchParams.get("code") : null
   }
 
-  it("approves a listed secret, records its name and puts the name on the consent lines", async () => {
+  it("approves a listed secret and puts its name on the consent lines", async () => {
     const { requestId, clientId } = await startAuthorization({
       oauth,
       baseUrl,
@@ -404,7 +404,6 @@ describe("OAuth named consent token submission", () => {
 
     expect(response.status).toBe(302)
     expect(approvedCodeFrom(response)).toMatch(/^[a-f0-9]{64}$/)
-    expect(oauth.resolveApprovedBy(clientId)).toBe("alice")
     const consentLineData = {
       component: "oauth-routes",
       clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
@@ -420,6 +419,7 @@ describe("OAuth named consent token submission", () => {
 
   it("approves a listed secret wrapped across lines by a terminal", async () => {
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Wrap" })
+    logs.length = 0
 
     const response = await submitToken(
       requestId,
@@ -427,7 +427,16 @@ describe("OAuth named consent token submission", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(oauth.resolveApprovedBy(clientId)).toBe("alice")
+    expect(consentLogLines().at(-1)).toEqual({
+      message: "oauth_consent_completed",
+      data: {
+        component: "oauth-routes",
+        clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+        requestId,
+        clientId,
+        approvedBy: "alice",
+      },
+    })
   })
 
   it("refuses a secret one character off with the page a wrong owner token gets", async () => {
@@ -450,7 +459,6 @@ describe("OAuth named consent token submission", () => {
       requestId,
       placeholder: "Enter your token",
     })
-    expect(oauth.resolveApprovedBy(clientId)).toBeUndefined()
     expect(consentLogLines()).toEqual([
       {
         message: "oauth_consent_bad_token",
@@ -464,14 +472,13 @@ describe("OAuth named consent token submission", () => {
     ])
   })
 
-  it("approves MCP_AUTH_TOKEN with no name recorded or logged", async () => {
+  it("approves MCP_AUTH_TOKEN with no name on the consent lines", async () => {
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
     logs.length = 0
 
     const response = await submitToken(requestId, AUTH_TOKEN)
 
     expect(response.status).toBe(302)
-    expect(oauth.resolveApprovedBy(clientId)).toBeUndefined()
     const consentLineData = {
       component: "oauth-routes",
       clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),

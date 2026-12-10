@@ -3165,6 +3165,27 @@ describe("OAuth named consent tokens", () => {
     ])
   })
 
+  it("records a name only when the client redeems the approved code", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn(oauth, client, namedAliceApproval)
+
+    // Bob approves a consent for Alice's client, but the code goes to her
+    // client's callback, which never redeems it.
+    const requestId = await startAuthFlow(oauth, client)
+    oauth.approveRequest(requestId, logger, namedBobApproval)
+
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: namedApprovalKey(ALICE.secret),
+      },
+    ])
+  })
+
   it("resolves the approving name for a named client and none for any other", async () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, namedConsentTokens: [ALICE] })

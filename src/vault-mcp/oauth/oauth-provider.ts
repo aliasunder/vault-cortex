@@ -8,9 +8,9 @@
  * - SQLite persistence for refresh tokens + clients (survives restarts);
  *   refresh tokens are stored keyed by an HMAC under MCP_AUTH_TOKEN, so
  *   rotating the token ends every session and the DB holds no usable token
- * - Pending consent requests and the codes an approval issues; an approval
- *   with an MCP_AUTH_TOKENS entry records the entry's name on the client row,
- *   and the grants of an entry no longer listed are revoked at boot
+ * - Pending consent requests and the codes an approval issues; redeeming a
+ *   code approved with an MCP_AUTH_TOKENS entry records the entry's name on the
+ *   client row, and the grants of an entry no longer listed are revoked at boot
  */
 
 import Database from "better-sqlite3"
@@ -91,6 +91,9 @@ type StoredAuthCode = {
   clientId: string
   params: GrantedAuthorizationParams
   expiresAt: DateTime
+  /** Who approved the consent, recorded on the client row only when the
+   *  client redeems this code. */
+  approval: NamedApproval | null
 }
 
 /** Which token approved a consent: MCP_AUTH_TOKEN, or one person's
@@ -925,6 +928,7 @@ export const createOAuthProvider = ({
         clientId: stored.clientId,
         scopes,
       })
+      store.recordApproval(stored.clientId, stored.approval)
 
       oauthLogger.info("oauth_code_exchanged", {
         clientId: stored.clientId,
@@ -1146,8 +1150,9 @@ export const createOAuthProvider = ({
     }
   }
 
-  /** Records on the client row who approved the consent, then issues the
-   *  code, so a code never exists for an approval the row does not show. */
+  /** Issues the code with who approved it. The code exchange records that on
+   *  the client row, so only a consent the client itself redeems (it holds the
+   *  redirect target and the PKCE verifier) changes the name its sessions carry. */
   const approveRequest = (
     requestId: string,
     reqLogger: Logger,
@@ -1165,13 +1170,13 @@ export const createOAuthProvider = ({
       throw new Error("No pending request")
     }
     pendingRequests.delete(requestId)
-    store.recordApproval(pending.client.client_id, toStoredApproval(approval))
 
     const code = randomBytes(32).toString("hex")
     authCodes.set(code, {
       clientId: pending.client.client_id,
       params: pending.params,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
+      approval: toStoredApproval(approval),
     })
     reqLogger.info("oauth_consent_approved")
     return code

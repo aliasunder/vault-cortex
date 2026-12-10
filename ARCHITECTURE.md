@@ -1086,10 +1086,12 @@ a named secret.
 
 - `/oauth/decide` compares the submission with `MCP_AUTH_TOKEN` first, then
   each entry, with `safeEqual`.
-- An approval with an entry stores the entry's name and an HMAC of its secret
-  under `MCP_AUTH_TOKEN` on the client's row (`approved_by`, `approved_key`),
-  never in the registration JSON the SDK reads; an approval with
-  `MCP_AUTH_TOKEN` clears both.
+- The authorization code carries which token approved it. When the client
+  redeems a code approved with an entry, its row stores the entry's name and an
+  HMAC of its secret under `MCP_AUTH_TOKEN` (`approved_by`, `approved_key`),
+  never in the registration JSON the SDK reads; a code approved with
+  `MCP_AUTH_TOKEN` clears both. A consent the client never redeems changes
+  nothing.
 - At boot, before any route mounts, each row whose name and fingerprint match
   no listed entry has its grant revoked as reuse detection revokes one, and
   its columns cleared, in one transaction. Removing, renaming or re-keying an
