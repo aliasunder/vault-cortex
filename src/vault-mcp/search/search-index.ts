@@ -1336,9 +1336,9 @@ export const createSearchIndex = (
     return false
   }
 
-  /** Whether a path still holds the version a background pass scheduled it with. A later write
-   *  or removal of the path replaces its version, and that change wins over the pass; a path
-   *  whose write failed was scheduled with no version. */
+  /** Whether a path still holds the version a background pass scheduled it with.
+   *  - A later write or removal of the path replaces its version, so that change wins over the pass.
+   *  - A path whose write failed was scheduled with no version, so it is never current. */
   const isScheduledVersionCurrent = (params: {
     sourcePath: string
     scheduledVersion: symbol | undefined
@@ -3674,7 +3674,6 @@ export const createSearchIndex = (
       const publishedPdfs: Array<{ relativePath: string; sourceVersion: symbol }> = []
 
       for (const file of pdfsAwaitingText) {
-        // The check runs again after each await
         const scheduledFileNameRow = {
           sourcePath: file.relativePath,
           scheduledVersion: pdfFileNameRowVersions.get(file.relativePath),
