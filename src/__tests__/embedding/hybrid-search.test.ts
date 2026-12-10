@@ -316,6 +316,14 @@ const judgmentSearchArgs = (judgmentQuery: JudgmentQuery, limit: number): Search
   ...(judgmentQuery.filters ? { filters: judgmentQuery.filters } : {}),
 })
 
+// The deep-file-ticket judgment query tests the deep search only while its ticket sits past the
+// CSV's search row, a file's first 102,400 bytes of text
+it("keeps the deep-file-ticket's ticket past the large CSV's first 100 KiB", () => {
+  const csvBytes = readFileSync(join(FIXTURE_VAULT, DEEP_DECOY_FILE))
+
+  expect(csvBytes.indexOf("OBS-4417")).toBeGreaterThan(102_400)
+})
+
 describe("hybrid search with the embedding model and the reranker", () => {
   // let: beforeAll assigns both, and a server boot is too slow to repeat per test.
   let server: ServerHandle | undefined
