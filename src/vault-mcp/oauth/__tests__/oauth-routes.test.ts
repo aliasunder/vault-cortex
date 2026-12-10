@@ -59,6 +59,8 @@ const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"]
 
 /** Pulls the hidden request_id out of the rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
+/** Matches the token input's placeholder, capturing its text. */
+const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
 
 /**
  * Resolves a listening server's TCP port. A bound HTTP server always
@@ -234,6 +236,15 @@ describe("OAuth consent token submission", () => {
     },
   )
 
+  it("keeps asking for MCP_AUTH_TOKEN after a wrong token when no named token is listed", async () => {
+    const { requestId } = await startPendingRequest()
+
+    const response = await submitToken(requestId, "not-the-token")
+    const html = await response.text()
+
+    expect(TOKEN_PLACEHOLDER_PATTERN.exec(html)?.[1]).toBe("Enter your MCP_AUTH_TOKEN")
+  })
+
   it("counts wrong-token re-renders toward the consent submission limit", async () => {
     const { requestId } = await startPendingRequest()
 
@@ -324,22 +335,17 @@ describe("OAuth consent token submission", () => {
 describe("OAuth named consent token submission", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE = { name: "alice", secret: "alice".repeat(8) }
-  /** Matches the token input's placeholder, capturing its text. */
-  const TOKEN_PLACEHOLDER_PATTERN = /name="token" placeholder="([^"]*)"/
 
-  // One listening server per test, started and closed around it, as in the
-  // file's other suites.
-  let dir: string
-  let logs: LogCall[]
-  let oauth: OAuthProvider
-  let server: Server
-  let baseUrl: string
-
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "oauth-named-routes-"))
-    logs = []
+  /** Starts routes that accept MCP_AUTH_TOKEN and ALICE's secret, logging
+   *  into the returned list, and closes them when the test finishes. */
+  const startNamedTokenServer = async () => {
+    const dir = await mkdtemp(join(tmpdir(), "oauth-named-routes-"))
+    onTestFinished(async () => {
+      await rm(dir, { recursive: true, force: true })
+    })
+    const logs: LogCall[] = []
     const testLogger = recordingLogger(logs)
-    oauth = createOAuthProvider({
+    const oauth = createOAuthProvider({
       ...TEST_URLS,
       authToken: AUTH_TOKEN,
       namedConsentTokens: [ALICE],
@@ -360,28 +366,26 @@ describe("OAuth named consent token submission", () => {
     })
     const app = express()
     app.use(router)
-    server = await new Promise<Server>((resolve) => {
+    const server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, () => resolve(listening))
     })
-    baseUrl = `http://localhost:${getListeningPort(server)}`
-  })
-
-  afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()))
-    await rm(dir, { recursive: true, force: true })
-  })
-
-  const submitToken = async (requestId: string, token: string) => {
-    return fetch(`${baseUrl}/oauth/decide`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ request_id: requestId, token, action: "approve" }),
-      redirect: "manual",
+    onTestFinished(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
     })
+    const baseUrl = `http://localhost:${getListeningPort(server)}`
+    const submitToken = async (requestId: string, token: string) => {
+      return fetch(`${baseUrl}/oauth/decide`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ request_id: requestId, token, action: "approve" }),
+        redirect: "manual",
+      })
+    }
+    return { oauth, baseUrl, logs, submitToken }
   }
 
   /** The consent log lines, by message, with the data each carried. */
-  const consentLogLines = () => {
+  const consentLogLines = (logs: ReadonlyArray<LogCall>) => {
     return logs
       .filter((log) => log.message.startsWith("oauth_consent_"))
       .map(({ message, data }) => ({ message, data }))
@@ -393,6 +397,7 @@ describe("OAuth named consent token submission", () => {
   }
 
   it("approves a listed secret and puts its name on the consent lines", async () => {
+    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
     const { requestId, clientId } = await startAuthorization({
       oauth,
       baseUrl,
@@ -411,13 +416,14 @@ describe("OAuth named consent token submission", () => {
       clientId,
       approvedBy: "alice",
     }
-    expect(consentLogLines()).toEqual([
+    expect(consentLogLines(logs)).toEqual([
       { message: "oauth_consent_approved", data: consentLineData },
       { message: "oauth_consent_completed", data: consentLineData },
     ])
   })
 
   it("approves a listed secret wrapped across lines by a terminal", async () => {
+    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Wrap" })
     logs.length = 0
 
@@ -427,19 +433,21 @@ describe("OAuth named consent token submission", () => {
     )
 
     expect(response.status).toBe(302)
-    expect(consentLogLines().at(-1)).toEqual({
-      message: "oauth_consent_completed",
-      data: {
-        component: "oauth-routes",
-        clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
-        requestId,
-        clientId,
-        approvedBy: "alice",
-      },
-    })
+    const consentLineData = {
+      component: "oauth-routes",
+      clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+      requestId,
+      clientId,
+      approvedBy: "alice",
+    }
+    expect(consentLogLines(logs)).toEqual([
+      { message: "oauth_consent_approved", data: consentLineData },
+      { message: "oauth_consent_completed", data: consentLineData },
+    ])
   })
 
   it("refuses a secret one character off with the page a wrong owner token gets", async () => {
+    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Near" })
     logs.length = 0
     const nearMiss = `${ALICE.secret.slice(0, -1)}x`
@@ -459,7 +467,7 @@ describe("OAuth named consent token submission", () => {
       requestId,
       placeholder: "Enter your token",
     })
-    expect(consentLogLines()).toEqual([
+    expect(consentLogLines(logs)).toEqual([
       {
         message: "oauth_consent_bad_token",
         data: {
@@ -473,6 +481,7 @@ describe("OAuth named consent token submission", () => {
   })
 
   it("approves MCP_AUTH_TOKEN with no name on the consent lines", async () => {
+    const { oauth, baseUrl, logs, submitToken } = await startNamedTokenServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
     logs.length = 0
 
@@ -485,7 +494,7 @@ describe("OAuth named consent token submission", () => {
       requestId,
       clientId,
     }
-    expect(consentLogLines()).toEqual([
+    expect(consentLogLines(logs)).toEqual([
       { message: "oauth_consent_approved", data: consentLineData },
       { message: "oauth_consent_completed", data: consentLineData },
     ])

@@ -137,6 +137,46 @@ const promptText = (result: Awaited<ReturnType<Client["getPrompt"]>>): string =>
     .join("\n")
 }
 
+/** The tools a server registers under the default config, sorted as toolNames returns them. */
+const DEFAULT_TOOL_NAMES = [
+  "vault_create_task",
+  "vault_delete_file",
+  "vault_delete_memory",
+  "vault_delete_note",
+  "vault_delete_span",
+  "vault_find_orphans",
+  "vault_get_backlinks",
+  "vault_get_daily_note",
+  "vault_get_memory",
+  "vault_get_outgoing_links",
+  "vault_insert_at_anchor",
+  "vault_list_files",
+  "vault_list_memory_files",
+  "vault_list_notes",
+  "vault_list_property_keys",
+  "vault_list_property_values",
+  "vault_list_tags",
+  "vault_list_tasks",
+  "vault_memory_recall",
+  "vault_move_file",
+  "vault_move_note",
+  "vault_patch_note",
+  "vault_read_file",
+  "vault_read_note",
+  "vault_recent_notes",
+  "vault_replace_in_note",
+  "vault_replace_span",
+  "vault_search",
+  "vault_search_by_folder",
+  "vault_search_by_property",
+  "vault_search_by_tag",
+  "vault_update_memory",
+  "vault_update_properties",
+  "vault_update_task",
+  "vault_write_file",
+  "vault_write_note",
+]
+
 // ── Default config (36 tools, 3 prompts) ──────────────────────
 
 describe("default config", () => {
@@ -164,44 +204,7 @@ describe("default config", () => {
   describe("surface", () => {
     it("lists 36 tools", async () => {
       const names = await toolNames(client)
-      expect(names).toEqual([
-        "vault_create_task",
-        "vault_delete_file",
-        "vault_delete_memory",
-        "vault_delete_note",
-        "vault_delete_span",
-        "vault_find_orphans",
-        "vault_get_backlinks",
-        "vault_get_daily_note",
-        "vault_get_memory",
-        "vault_get_outgoing_links",
-        "vault_insert_at_anchor",
-        "vault_list_files",
-        "vault_list_memory_files",
-        "vault_list_notes",
-        "vault_list_property_keys",
-        "vault_list_property_values",
-        "vault_list_tags",
-        "vault_list_tasks",
-        "vault_memory_recall",
-        "vault_move_file",
-        "vault_move_note",
-        "vault_patch_note",
-        "vault_read_file",
-        "vault_read_note",
-        "vault_recent_notes",
-        "vault_replace_in_note",
-        "vault_replace_span",
-        "vault_search",
-        "vault_search_by_folder",
-        "vault_search_by_property",
-        "vault_search_by_tag",
-        "vault_update_memory",
-        "vault_update_properties",
-        "vault_update_task",
-        "vault_write_file",
-        "vault_write_note",
-      ])
+      expect(names).toEqual(DEFAULT_TOOL_NAMES)
     })
 
     it("lists 3 prompts", async () => {
@@ -2422,8 +2425,7 @@ describe("MCP_AUTH_TOKENS and AUTHOR_PROPERTY", () => {
   })
 
   it("lists the default config's 36 tools, since neither setting gates a tool", async () => {
-    const names = await toolNames(client)
-    expect(names).toHaveLength(36)
+    expect(await toolNames(client)).toEqual(DEFAULT_TOOL_NAMES)
   })
 
   it("adds no author to a note the static bearer's session creates", async () => {

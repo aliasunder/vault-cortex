@@ -1292,6 +1292,21 @@ describe("writeNote new-note properties", () => {
     expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\nauthor: bob\n---\nBody\n")
   })
 
+  it("adds a new-note property when overwrite is set but no note stands at the path", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        newNoteProperties: AUTHOR_DEFAULT,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\nauthor: alice\n---\nBody\n")
+  })
+
   it("leaves the property out when the call sets it to null", async () => {
     await writeNote(
       {

@@ -3157,6 +3157,13 @@ describe("OAuth named consent tokens", () => {
     const db = openDb(dbPath)
     const client = seedClient(db)
     await signIn(oauth, client, namedAliceApproval)
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: namedApprovalKey(ALICE.secret),
+      },
+    ])
 
     await signIn(oauth, client, OWNER_APPROVAL)
 
@@ -3279,6 +3286,9 @@ describe("OAuth named consent tokens", () => {
     bootProvider({ dbPath, namedConsentTokens: [BOB] })
     const approvalsAfterRevocation = storedApprovals(db)
     const revokedClientsAfterRevocation = storedRevokedClients(db)
+    expect(revokedClientsAfterRevocation.map((revoked) => revoked.client_id)).toEqual([
+      "alice-client",
+    ])
     const logs: LogCall[] = []
 
     bootProvider({ dbPath, namedConsentTokens: [BOB], logger: recordingLogger(logs) })
@@ -3323,6 +3333,29 @@ describe("OAuth named consent tokens", () => {
         level: "info",
         message: "oauth_named_grants_revoked",
         data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  it("names a removed entry once in the log however many of its clients it revokes", async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, namedConsentTokens: [ALICE] })
+    const db = openDb(dbPath)
+    await signIn(firstBoot, seedClient(db, "alice-desktop"), namedAliceApproval)
+    await signIn(firstBoot, seedClient(db, "alice-phone"), namedAliceApproval)
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, namedConsentTokens: [], logger: recordingLogger(logs) })
+
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
+      "alice-desktop",
+      "alice-phone",
+    ])
+    expect(logs.filter((log) => log.message === "oauth_named_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_named_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 2 },
       },
     ])
   })
