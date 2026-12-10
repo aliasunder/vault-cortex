@@ -147,7 +147,7 @@ const DEEP_PART_MAX_BYTES = MAX_SEARCH_ROW_TEXT_BYTES
 
 /** A part ends at a line break only when one falls in its last quarter, so a part is never
  *  shorter than three quarters of the maximum and a file cannot produce many tiny parts. */
-const LINE_BREAK_SEARCH_BYTES = DEEP_PART_MAX_BYTES / 4
+const PART_BOUNDARY_SEARCH_BYTES = DEEP_PART_MAX_BYTES / 4
 
 const LINE_FEED_BYTE = 0x0a
 
@@ -180,14 +180,14 @@ const isAsciiWordBreak = (byte: number): boolean => {
  *    (minified JSON) splits no word between parts;
  *  - with neither, at maxEnd. */
 const findPartBoundary = (textBytes: Buffer, maxEnd: number): number => {
-  const minEnd = maxEnd - LINE_BREAK_SEARCH_BYTES
+  const minEnd = maxEnd - PART_BOUNDARY_SEARCH_BYTES
   const lastLineBreak = textBytes.lastIndexOf(LINE_FEED_BYTE, maxEnd - 1)
 
   if (lastLineBreak >= minEnd) return lastLineBreak + 1
 
   // Walks back over at most a quarter of a part, once per part
   for (let byteIndex = maxEnd - 1; byteIndex >= minEnd; byteIndex--) {
-    if (isAsciiWordBreak(textBytes[byteIndex] ?? 0)) return byteIndex + 1
+    if (isAsciiWordBreak(textBytes.readUInt8(byteIndex))) return byteIndex + 1
   }
   return maxEnd
 }
