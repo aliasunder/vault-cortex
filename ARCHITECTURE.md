@@ -674,6 +674,7 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
+6. **Deep-part pass (background)** — read each text file larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time; a file a watcher write replaced is skipped
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
 
