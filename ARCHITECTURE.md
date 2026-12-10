@@ -1082,9 +1082,12 @@ OAuth session:
 **Member secrets (`MEMBER_SECRETS`)** approve the consent page only;
 `MCP_AUTH_TOKEN` keeps every other role, so the Lambda authorizer never sees
 one. Redeeming a code a member approved stores their name and an HMAC of the
-secret on the client's row, and at boot a row matching no entry has its grant
-revoked. Each MCP session logs the name as `approvedBy`, and
-`AUTHOR_PROPERTY` defaults to it on a new note.
+secret on the client's row. A row holds one approval, so a code from a
+different secret first revokes the client's earlier grant, and at boot a row
+matching no entry has its grant revoked. The JWT carries no name: each MCP
+session looks it up ([MCP sessions](#mcp-sessions) says when it stops
+answering) and logs it as `approvedBy`, and `AUTHOR_PROPERTY` defaults to it
+on a new note.
 
 ### Optional hardening + customization
 
