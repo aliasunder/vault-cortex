@@ -130,6 +130,14 @@ type ConsentOutcome =
     }
   | { status: "wrong_token" }
 
+type ConsentTokenMatch =
+  | {
+      status: "matched"
+      /** Null for MCP_AUTH_TOKEN. */
+      approval: MemberApproval | null
+    }
+  | { status: "wrong_token" }
+
 type OAuthProviderOptions = {
   authToken: string
   memberSecrets: ReadonlyArray<MemberSecret>
@@ -152,7 +160,7 @@ const REFRESH_TOKEN_KEY_PREFIX = "hmac-sha256:"
 const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
 // Prepended to a member secret before hashing, for the same reason:
 // a fingerprint never equals a refresh-token key or a JWT signature.
-const MEMBER_SECRET_KEY_LABEL = "member-secret:"
+const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
 
 // A registration older than this that never signed in is swept. A client
 // has signed in once the server has saved a refresh token for it.
@@ -171,6 +179,20 @@ const NEVER_SIGNED_IN_CLIENT_MAX_AGE_S = 60 * 60
 // index's, so the index and the sweep both build on these two constants.
 const CLIENT_ISSUED_AT_EXPRESSION = "json_extract(data, '$.client_id_issued_at')"
 const NEVER_SIGNED_IN_CONDITION = "signed_in_at IS NULL"
+
+/** Migration for DBs created before sliding expiry: add expires_at
+ *  with DEFAULT 0 so any pre-migration row is treated as expired on
+ *  first read. Accepted trade-off — a one-time forced re-auth for any
+ *  currently-active session — and it keeps the new column NOT NULL
+ *  without an arbitrary backfill timestamp. */
+const addRefreshTokenExpiryColumn = (db: Database.Database): void => {
+  const hasExpiresAt = db
+    .prepare("SELECT 1 FROM pragma_table_info('refresh_tokens') WHERE name = 'expires_at'")
+    .get()
+
+  if (hasExpiresAt) return
+  db.exec("ALTER TABLE refresh_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
+}
 
 /** Adds clients.signed_in_at to a database created before it existed and
  *  marks every existing client signed in. */
@@ -256,19 +278,7 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
     );
   `)
 
-  // Migration for DBs created before sliding expiry: add expires_at
-  // with DEFAULT 0 so any pre-migration row is treated as expired on
-  // first read. Accepted trade-off — a one-time forced re-auth for any
-  // currently-active session — and it keeps the new column NOT NULL
-  // without an arbitrary backfill timestamp.
-  const hasExpiresAt = db
-    .prepare("SELECT 1 FROM pragma_table_info('refresh_tokens') WHERE name = 'expires_at'")
-    .get()
-
-  if (!hasExpiresAt) {
-    db.exec("ALTER TABLE refresh_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
-  }
-
+  addRefreshTokenExpiryColumn(db)
   addSignedInAtColumnAndMarkExistingClients(db, logger)
   addApprovalColumns(db)
 
@@ -367,10 +377,6 @@ class SqliteClientsStore {
         AND ${CLIENT_ISSUED_AT_EXPRESSION} < ?
     `)
     this.jsonValidStmt = db.prepare("SELECT json_valid(?) AS valid")
-
-    // createOAuthProvider builds the store once per boot, so this is the
-    // boot's sweep. registerClient runs the only other one.
-    this.sweepNeverSignedInClients()
   }
 
   /** Deletes every registration older than NEVER_SIGNED_IN_CLIENT_MAX_AGE_S
@@ -381,7 +387,7 @@ class SqliteClientsStore {
    *  never sees the error, so the client keeps presenting that ID until its
    *  user follows the page and clears the saved sign-in. A client that
    *  signed in is therefore never swept. */
-  private sweepNeverSignedInClients(): void {
+  sweepNeverSignedInClients(): void {
     const issuedBefore = DateTime.now().toUnixInteger() - NEVER_SIGNED_IN_CLIENT_MAX_AGE_S
     const { changes: sweptClientCount } = this.deleteNeverSignedInClientsStmt.run(issuedBefore)
 
@@ -534,7 +540,7 @@ export type OAuthProvider = {
     params: { requestId: string; submittedToken: string },
     logger: Logger,
   ) => ConsentOutcome
-  deletePendingRequest: (requestId: string) => void
+  denyRequest: (requestId: string) => void
   exchangeAuthorizationCode: (params: {
     client: RegisteredClient
     code: string
@@ -577,7 +583,7 @@ export const createOAuthProvider = ({
   // The root discovery document (rootResource in oauth-metadata.ts) advertises
   // the server URL itself as its resource identifier, so a client that
   // discovers there sends this value.
-  const rootResource = canonicalResourceUri(serverUrl)
+  const rootResourceUri = canonicalResourceUri(serverUrl)
 
   /** RFC 8707: a `resource` the client names must be this server — either
    *  identifier the server advertises, the MCP endpoint or the root. An
@@ -591,7 +597,7 @@ export const createOAuthProvider = ({
     // tokenBindingForServer builds audience with canonicalResourceUri too,
     // so both identifiers compare in canonical form.
     if (requestedResource === audience) return
-    if (requestedResource === rootResource) return
+    if (requestedResource === rootResourceUri) return
     oauthLogger.warn("oauth_resource_rejected", {
       clientId,
       resource: resource.href,
@@ -625,7 +631,7 @@ export const createOAuthProvider = ({
    *  revokes every client a member approved. */
   const memberSecretToMemberApproval = ({ name, secret }: MemberSecret): MemberApproval => {
     const digest = createHmac("sha256", authToken)
-      .update(MEMBER_SECRET_KEY_LABEL + secret)
+      .update(MEMBER_SECRET_FINGERPRINT_LABEL + secret)
       .digest("hex")
     return { name, secretFingerprint: digest }
   }
@@ -714,7 +720,6 @@ export const createOAuthProvider = ({
       })
     }
   }
-  purgeExpiredRevocations()
 
   /** Revokes everything the grant issued: the client's live refresh rows,
    *  its consumed-token history (so one consumed token cannot re-trigger
@@ -765,7 +770,6 @@ export const createOAuthProvider = ({
       revokedClientCount: unlistedApprovals.length,
     })
   }
-  revokeGrantsOfUnlistedMemberSecrets()
 
   const issueAccessToken = (clientId: string, scopes: string[]): string => {
     const issuedAt = DateTime.now()
@@ -934,8 +938,6 @@ export const createOAuthProvider = ({
     }
     return { status: "not_found" }
   }
-
-  const isRevoked = (token: string): boolean => Boolean(selectRevokedTokenStmt.get(token))
 
   const isPendingRequestExpired = (pending: StoredPendingRequest): boolean => {
     return pending.expiresAt < DateTime.now()
@@ -1123,13 +1125,13 @@ export const createOAuthProvider = ({
       })
       throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
     }
-    const accessToken = issueAccessToken(clientId, grantedScopes)
     const newRefreshToken = randomBytes(32).toString("hex")
     saveRefreshTokenAndMarkSignedIn({
       token: newRefreshToken,
       clientId,
       scopes: grantedScopes,
     })
+    const accessToken = issueAccessToken(clientId, grantedScopes)
 
     oauthLogger.info("oauth_token_refreshed", {
       clientId,
@@ -1162,7 +1164,7 @@ export const createOAuthProvider = ({
       }
     }
 
-    if (isRevoked(token)) {
+    if (selectRevokedTokenStmt.get(token)) {
       oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
       throw new InvalidTokenError("Token has been revoked")
     }
@@ -1246,7 +1248,7 @@ export const createOAuthProvider = ({
       reqLogger.info("oauth_request_expired")
       return undefined
     }
-    const { clientId, ...heldRequest } = pending
+    const { clientId, ...requestFields } = pending
     const client = store.getClient(clientId)
 
     // The client sweep deleted the registration after the request started,
@@ -1256,22 +1258,20 @@ export const createOAuthProvider = ({
       reqLogger.info("oauth_request_client_missing", { clientId })
       return undefined
     }
-    return { ...heldRequest, client }
+    return { ...requestFields, client }
   }
 
   /** Whose token a consent submission holds: MCP_AUTH_TOKEN, checked first and
    *  standing for no member, or one MEMBER_SECRETS entry's secret. An empty
    *  submission matches neither. */
-  const matchConsentToken = (
-    submittedToken: string,
-  ): { approval: MemberApproval | null } | undefined => {
-    if (!submittedToken) return undefined
-    if (safeEqual(submittedToken, authToken)) return { approval: null }
+  const matchConsentToken = (submittedToken: string): ConsentTokenMatch => {
+    if (!submittedToken) return { status: "wrong_token" }
+    if (safeEqual(submittedToken, authToken)) return { status: "matched", approval: null }
 
     const memberSecret = memberSecrets.find(({ secret }) => safeEqual(submittedToken, secret))
 
-    if (!memberSecret) return undefined
-    return { approval: memberSecretToMemberApproval(memberSecret) }
+    if (!memberSecret) return { status: "wrong_token" }
+    return { status: "matched", approval: memberSecretToMemberApproval(memberSecret) }
   }
 
   /** Issues the code when the submitted token may approve. A wrong token
@@ -1296,7 +1296,7 @@ export const createOAuthProvider = ({
     }
     const tokenMatch = matchConsentToken(submittedToken)
 
-    if (!tokenMatch) return { status: "wrong_token" }
+    if (tokenMatch.status === "wrong_token") return tokenMatch
     pendingRequests.delete(requestId)
 
     const code = randomBytes(32).toString("hex")
@@ -1311,9 +1311,15 @@ export const createOAuthProvider = ({
     return { status: "approved", code, approvedBy }
   }
 
-  const deletePendingRequest = (requestId: string): void => {
+  const denyRequest = (requestId: string): void => {
     pendingRequests.delete(requestId)
   }
+
+  // This cleanup runs once per boot. registerClient repeats the client sweep
+  // before each registration.
+  store.sweepNeverSignedInClients()
+  purgeExpiredRevocations()
+  revokeGrantsOfUnlistedMemberSecrets()
 
   return {
     getClient: (clientId) => store.getClient(clientId),
@@ -1321,7 +1327,7 @@ export const createOAuthProvider = ({
     startAuthorization,
     getPendingRequest,
     approveRequest,
-    deletePendingRequest,
+    denyRequest,
     exchangeAuthorizationCode,
     exchangeRefreshToken,
     revokeToken,

@@ -228,7 +228,7 @@ export const createOAuthRoutes = ({
       // this form send a visitor from this server's domain to any site.
       if (action !== "approve") {
         consentLogger.info("oauth_consent_denied_by_user")
-        oauthProvider.deletePendingRequest(requestId)
+        oauthProvider.denyRequest(requestId)
         res.type("html").send(renderAccessDeniedPage())
         return
       }

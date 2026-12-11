@@ -29,11 +29,9 @@ import type { RequestHandler } from "express"
 
 /** Refuses a request whose method the route does not list with a 405, which
  *  names the methods the route accepts. */
-export const allowMethods = (
-  allowedMethods: ReadonlyArray<"GET" | "POST" | "OPTIONS">,
-): RequestHandler => {
+export const allowMethods = (allowedMethods: ReadonlyArray<string>): RequestHandler => {
   return (req, res, next) => {
-    if (allowedMethods.some((method) => method === req.method)) {
+    if (allowedMethods.includes(req.method)) {
       next()
       return
     }

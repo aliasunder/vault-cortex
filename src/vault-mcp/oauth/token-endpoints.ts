@@ -31,7 +31,6 @@
 import type { RequestHandler } from "express"
 import { DateTime } from "luxon"
 import { z } from "zod"
-import { OAuthTokenRevocationRequestSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { safeEqual } from "../../auth.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
@@ -58,6 +57,11 @@ const RefreshGrantSchema = z.object({
   refresh_token: z.string(),
   scope: z.string().optional(),
   resource: z.url().optional(),
+})
+
+const RevocationSchema = z.object({
+  token: z.string(),
+  token_type_hint: z.string().optional(),
 })
 
 /** The client whose ID and secret the form carries. Runs before any other
@@ -89,12 +93,12 @@ const redeemCode = (
   oauthProvider: OAuthProvider,
   { client, form }: { client: RegisteredClient; form: unknown },
 ): OAuthTokens => {
-  const grant = parseParameters(CodeGrantSchema, form)
+  const tokenRequest = parseParameters(CodeGrantSchema, form)
   return oauthProvider.exchangeAuthorizationCode({
     client,
-    code: grant.code,
-    codeVerifier: grant.code_verifier,
-    resource: grant.resource ? new URL(grant.resource) : undefined,
+    code: tokenRequest.code,
+    codeVerifier: tokenRequest.code_verifier,
+    resource: tokenRequest.resource ? new URL(tokenRequest.resource) : undefined,
   })
 }
 
@@ -102,12 +106,12 @@ const refreshTokens = (
   oauthProvider: OAuthProvider,
   { client, form }: { client: RegisteredClient; form: unknown },
 ): OAuthTokens => {
-  const grant = parseParameters(RefreshGrantSchema, form)
+  const tokenRequest = parseParameters(RefreshGrantSchema, form)
   return oauthProvider.exchangeRefreshToken({
     client,
-    refreshToken: grant.refresh_token,
-    scopes: grant.scope?.split(" "),
-    resource: grant.resource ? new URL(grant.resource) : undefined,
+    refreshToken: tokenRequest.refresh_token,
+    scopes: tokenRequest.scope?.split(" "),
+    resource: tokenRequest.resource ? new URL(tokenRequest.resource) : undefined,
   })
 }
 
@@ -138,7 +142,7 @@ export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler
 export const createRevokeHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
     const client = authenticateClient(oauthProvider, req.body)
-    const { token } = parseParameters(OAuthTokenRevocationRequestSchema, req.body)
+    const { token } = parseParameters(RevocationSchema, req.body)
     oauthProvider.revokeToken({ client, token })
 
     // A token the server does not know gets the same answer as a revoked one

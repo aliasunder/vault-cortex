@@ -60,13 +60,13 @@ const redirectUriMatches = ({
   const registered = URL.parse(registeredUri)
 
   if (!requested || !registered) return false
-  if (!LOOPBACK_HOSTS.has(requested.hostname)) return false
-  return (
+
+  const matchesApartFromPort =
     requested.protocol === registered.protocol &&
     requested.hostname === registered.hostname &&
     requested.pathname === registered.pathname &&
     requested.search === registered.search
-  )
+  return matchesApartFromPort && LOOPBACK_HOSTS.has(registered.hostname)
 }
 
 /** Where the code goes: the requested address when the client registered it,
