@@ -533,10 +533,18 @@ describe("validatePublicUrl", () => {
     })
   })
 
-  it("accepts a valid http URL with port", () => {
-    expect(validatePublicUrl("http://203.0.113.10:8000")).toEqual({
+  it("accepts an http URL with a port at localhost", () => {
+    expect(validatePublicUrl("http://localhost:8000")).toEqual({
       kind: "ok",
-      url: "http://203.0.113.10:8000",
+      url: "http://localhost:8000",
+    })
+  })
+
+  it("rejects an http URL at an address that is not this machine", () => {
+    expect(validatePublicUrl("http://203.0.113.10:8000")).toEqual({
+      kind: "error",
+      message:
+        "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
     })
   })
 

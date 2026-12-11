@@ -62,7 +62,11 @@ const BIND_ADDRESSES_ANSWERING_ON_LOOPBACK: ReadonlySet<string> = new Set([
 ])
 
 /** PUBLIC_URL hosts that name this machine's loopback address. */
-const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
+export const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+])
 
 /**
  * Warns when BIND_ADDRESS publishes the port on one network address while
@@ -87,7 +91,7 @@ export const describeStrandedLoopbackPublicUrl = (params: {
     return undefined
   }
   return (
-    `BIND_ADDRESS publishes the port on ${bindAddress} only, so PUBLIC_URL (${publicUrl}) no longer reaches the server — ` +
-    `set PUBLIC_URL to the address clients use, such as http://${bindAddress}:${port}, in ${targetDir}/.env.`
+    `BIND_ADDRESS publishes the port on ${bindAddress} only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}) and no client can sign in with OAuth. ` +
+    `Set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, or connect every client to http://${bindAddress}:${port}/mcp with MCP_AUTH_TOKEN as a bearer token.`
   )
 }

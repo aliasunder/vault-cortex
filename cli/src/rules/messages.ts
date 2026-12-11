@@ -405,13 +405,10 @@ ${updateGuidance(targetDir)}`
 const HTTPS_CLIENTS_CAVEAT = `Reachable over https from any MCP client — Claude Desktop, claude.ai (web
 and mobile), opencode, Cursor — from any device.`
 
-/** Hosts mcp-remote accepts over plain http without its --allow-http flag. */
-const MCP_REMOTE_PLAIN_HTTP_HOSTS = new Set(["localhost", "127.0.0.1"])
-
 /**
  * Local-mode "Connect" message. publicUrl comes from the .env on disk: sign-in
- * works only at PUBLIC_URL, which a kept file may set to another port, a
- * network address or a reverse proxy, so the printed URLs use its origin.
+ * works only at PUBLIC_URL, which a kept file may set to another port or a
+ * reverse proxy, so the printed URLs use its origin.
  */
 export const buildLocalConnectMessage = (params: {
   targetDir: string
@@ -425,15 +422,10 @@ export const buildLocalConnectMessage = (params: {
 
   const parsedPublicUrl = URL.parse(publicUrl)
   const baseUrl = parsedPublicUrl?.origin ?? publicUrl
-  const needsAllowHttp =
-    parsedPublicUrl?.protocol === "http:" &&
-    !MCP_REMOTE_PLAIN_HTTP_HOSTS.has(parsedPublicUrl.hostname)
-  const bridgeUrlArgs = needsAllowHttp ? `"${baseUrl}/mcp", "--allow-http"` : `"${baseUrl}/mcp"`
 
-  // Over plain http the address is on this machine or its home network, which
-  // claude.ai and Claude Mobile can't reach. Claude Desktop's connector dialog
-  // rejects http, so it needs the mcp-remote bridge, and mcp-remote refuses
-  // plain http to any host but localhost unless --allow-http is passed.
+  // Over plain http the address is on this machine, which claude.ai and
+  // Claude Mobile can't reach. Claude Desktop's connector dialog rejects http,
+  // so it needs the mcp-remote bridge.
   // Flush-left on purpose: this is printed as plain text (see paint), so
   // leading whitespace would render as literal indentation.
   const clientCaveat =
@@ -445,7 +437,7 @@ Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
   "${instanceName}": {
     "command": "npx",
-    "args": ["-y", "mcp-remote", ${bridgeUrlArgs},
+    "args": ["-y", "mcp-remote", "${baseUrl}/mcp",
       "--header", "Authorization: Bearer <token above>"]
   }`
 

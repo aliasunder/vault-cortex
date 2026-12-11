@@ -13,6 +13,7 @@ import {
 } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
 import { removeTypedTokenWhitespace } from "../auth.js"
+import { isLoopbackHostname } from "../utils/is-loopback-hostname.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
@@ -269,13 +270,22 @@ export const parseMemberSecrets = ({
 }
 
 /** Parses PUBLIC_URL, the address every token and discovery document names.
- *  It must be a bare http(s) origin, because the server adds the paths. */
+ *  It must be a bare origin, because the server adds the paths, and https
+ *  unless it names this machine. */
 export const parsePublicUrl = (publicUrl: string): URL => {
   const serverUrl = new URL(publicUrl)
 
   if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
     throw new Error(
       "PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)",
+    )
+  }
+
+  // A sign-in over plain http would cross the network unencrypted, so clients
+  // accept http only for a server on their own machine.
+  if (serverUrl.protocol === "http:" && !isLoopbackHostname(serverUrl.hostname)) {
+    throw new Error(
+      "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
     )
   }
 

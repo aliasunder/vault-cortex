@@ -334,11 +334,11 @@ describe("remote connect message https routing", () => {
   }
 
   it("warns and offers claude mcp add when PUBLIC_URL is http", async () => {
-    const connectMessage = await runRemoteInit("http://203.0.113.10:8000")
+    const connectMessage = await runRemoteInit("http://localhost:8000")
 
     expect(connectMessage).toContain("only accept https URLs")
     expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://203.0.113.10:8000/mcp",
+      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
     )
   })
 
@@ -1418,7 +1418,7 @@ describe("runInit with a kept existing .env", () => {
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([
       ...keepEnvAnswers(vaultDir, targetDir),
@@ -1441,13 +1441,13 @@ describe("runInit with a kept existing .env", () => {
     expect(fetchedUrls).toEqual(["http://192.168.1.20:8000/healthz"])
   })
 
-  it("prints the connect URLs from a kept file's network PUBLIC_URL, not localhost", async () => {
+  it("prints the connect URLs from a kept file's https PUBLIC_URL, not localhost", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([
       ...keepEnvAnswers(vaultDir, targetDir),
@@ -1464,10 +1464,7 @@ describe("runInit with a kept existing .env", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints[0]).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://192.168.1.20:8000/mcp\n",
-    )
-    expect(scripted.prints[0]).toContain(
-      '"args": ["-y", "mcp-remote", "http://192.168.1.20:8000/mcp", "--allow-http",\n',
+      "claude mcp add --scope user --transport http vault-cortex https://vault.home.example/mcp\n",
     )
     expect(scripted.prints[0]).not.toContain("localhost:8000")
   })
@@ -3384,13 +3381,13 @@ describe("runInit re-run keeps the instance identity", () => {
     ])
   })
 
-  it("keeps the BIND_ADDRESS that a carried network PUBLIC_URL needs", async () => {
+  it("keeps a carried BIND_ADDRESS beside a carried PUBLIC_URL", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([true, [], true, false])
 
@@ -3407,7 +3404,7 @@ describe("runInit re-run keeps the instance identity", () => {
     const addressLines = readEnvLines(targetDir).filter((line) => {
       return line.startsWith("PUBLIC_URL=") || line.startsWith("BIND_ADDRESS=")
     })
-    expect(addressLines).toEqual(["PUBLIC_URL=http://192.168.1.20:8000", "BIND_ADDRESS=0.0.0.0"])
+    expect(addressLines).toEqual(["PUBLIC_URL=https://vault.home.example", "BIND_ADDRESS=0.0.0.0"])
   })
 
   it("refuses a re-run whose --instance-name renames the install, and keeps its file", async () => {

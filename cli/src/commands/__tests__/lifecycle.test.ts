@@ -914,7 +914,7 @@ describe("runRestart", () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://192.168.1.20:8000\n",
+      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n",
     )
     const recording = createRecordingDocker()
     const fetchedUrls: string[] = []
@@ -972,6 +972,12 @@ describe("runRestart", () => {
         "PUBLIC_URL must be a full http:// or https:// URL (e.g. https://vault.example.com).",
     },
     {
+      label: "plain http to another machine",
+      publicUrl: "http://192.168.1.20:8000",
+      message:
+        "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
+    },
+    {
       label: "credentials",
       publicUrl: "http://user:secret@localhost:8000",
       message: "PUBLIC_URL must not contain credentials (user:password@).",
@@ -1018,9 +1024,9 @@ describe("runRestart", () => {
   it.each([
     { label: "the local default", bindAddress: "127.0.0.1", publicUrl: "http://localhost:8000" },
     {
-      label: "a network http address",
+      label: "an https address",
       bindAddress: "192.168.1.20",
-      publicUrl: "http://192.168.1.20:8000",
+      publicUrl: "https://vault.home.example",
     },
   ])("starts with $label as PUBLIC_URL", async ({ bindAddress, publicUrl }) => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
@@ -1058,16 +1064,16 @@ describe("runRestart", () => {
     expect(exitCode).toBe(0)
     expect(recording.runParams.map((runParams) => runParams.bindAddress)).toEqual(["192.168.1.20"])
     expect(scripted.warnings).toEqual([
-      "BIND_ADDRESS publishes the port on 192.168.1.20 only, so PUBLIC_URL (http://localhost:8000) no longer reaches the server — " +
-        `set PUBLIC_URL to the address clients use, such as http://192.168.1.20:8000, in ${targetDir}/.env.`,
+      "BIND_ADDRESS publishes the port on 192.168.1.20 only, so this computer can't reach the server at PUBLIC_URL (http://localhost:8000) and no client can sign in with OAuth. " +
+        `Set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, or connect every client to http://192.168.1.20:8000/mcp with MCP_AUTH_TOKEN as a bearer token.`,
     ])
   })
 
-  it("does not warn about PUBLIC_URL when it names the network BIND_ADDRESS", async () => {
+  it("does not warn about an https PUBLIC_URL beside a network BIND_ADDRESS", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://192.168.1.20:8000\n",
+      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n",
     )
     const recording = createRecordingDocker()
     const scripted = createScriptedPrompts()

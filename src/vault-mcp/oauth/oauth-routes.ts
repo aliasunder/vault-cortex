@@ -39,15 +39,6 @@ const forbidCaching: RequestHandler = (_req, res, next) => {
   next()
 }
 
-/** Refuses a public address that is not https, because sign-ins and tokens
- *  would cross the network unencrypted. localhost and 127.0.0.1 are exempt:
- *  their requests stay on this machine. */
-const assertHttpsAddress = (serverUrl: URL): void => {
-  if (serverUrl.protocol === "https:") return
-  if (serverUrl.hostname === "localhost" || serverUrl.hostname === "127.0.0.1") return
-  throw new Error("Issuer URL must be HTTPS")
-}
-
 export const createOAuthRoutes = ({
   serverUrl,
   oauthProvider,
@@ -55,7 +46,6 @@ export const createOAuthRoutes = ({
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
-  assertHttpsAddress(serverUrl)
   const routeLogger = logger.child({ component: "oauth-routes" })
   const router = Router()
 

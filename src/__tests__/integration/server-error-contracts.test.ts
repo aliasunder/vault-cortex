@@ -5247,6 +5247,15 @@ describe("startup validation", () => {
     expect(stderr).toContain("PUBLIC_URL must be an http:// or https:// URL")
   })
 
+  it("rejects a plain http PUBLIC_URL that names another machine at boot", async () => {
+    const port = await freePort()
+    const { exitCode, stderr } = await startServerExpectingFailure(port, {
+      PUBLIC_URL: `http://192.168.1.20:${port}`,
+    })
+    expect(exitCode).not.toBe(0)
+    expect(stderr).toContain("PUBLIC_URL must be https unless it names this machine")
+  })
+
   it("rejects a PUBLIC_URL with a query string at boot", async () => {
     const port = await freePort()
     const { exitCode, stderr } = await startServerExpectingFailure(port, {

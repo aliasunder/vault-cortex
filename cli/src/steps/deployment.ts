@@ -131,7 +131,7 @@ const missingPublicUrlFix = (mode: Mode, port: number): string => {
 /**
  * Resolves --dir to the on-disk deployment and validates its .env for a
  * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local), and
- * PUBLIC_URL (present, and a bare http(s) origin as the server requires).
+ * PUBLIC_URL (present, and one the server accepts).
  * Reports each failure via prompts.error and returns undefined, and warns
  * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
  * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
@@ -180,9 +180,8 @@ export const resolveDeployment = (
     prompts.error(`${envFix}\n${missingPublicUrlFix(mode, port)}`)
     return undefined
   }
-  // The server refuses to boot on a PUBLIC_URL that is not a bare http(s)
-  // origin, so a container started with one restarts until the health poll
-  // gives up.
+  // The server refuses to boot on a PUBLIC_URL that validatePublicUrl refuses,
+  // so a container started with one restarts until the health poll gives up.
   const publicUrlValidation = validatePublicUrl(publicUrl)
 
   if (publicUrlValidation.kind === "error") {

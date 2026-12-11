@@ -36,12 +36,11 @@ import type { RequestHandler } from "express"
 import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
+import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { renderConsentPage } from "./consent-page.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { renderUnknownClientPage } from "./unknown-client-page.js"
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 /** Whether a requested redirect address is the registered one. A native
  *  client listens on whatever loopback port is free, so for two loopback
@@ -66,7 +65,7 @@ const redirectUriMatches = ({
     requested.hostname === registered.hostname &&
     requested.pathname === registered.pathname &&
     requested.search === registered.search
-  return matchesApartFromPort && LOOPBACK_HOSTS.has(registered.hostname)
+  return matchesApartFromPort && isLoopbackHostname(registered.hostname)
 }
 
 /** Where the code goes: the requested address when the client registered it,
