@@ -129,12 +129,11 @@ export const readdirOrNull = async (path: string): Promise<Dirent[] | null> => {
   try {
     return await readDescendantEntries(path)
   } catch (error) {
-    if (isErrnoException(error, "ENOENT")) return null
-    if (!isErrnoException(error, "ENOTDIR")) throw error
+    if (!isMissingPathError(error)) throw error
 
-    // The walk also raises ENOTDIR when a folder inside it becomes a file
-    // while it runs. Null would report that listing as empty, so it is
-    // returned only when the listed path itself is not a folder.
+    // The walk also raises these errors when a folder inside it is deleted or
+    // becomes a file while it runs. Null would report that listing as empty, so
+    // it is returned only when the listed path itself is not a folder.
     const pathStats = await statOrNull(path)
     const listedPathIsDirectory = pathStats?.isDirectory() ?? false
 

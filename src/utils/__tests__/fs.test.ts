@@ -382,6 +382,17 @@ describe("readdirOrNull", () => {
     vi.mocked(readdir).mockRejectedValueOnce(midWalkError)
     await expect(readdirOrNull(dir)).rejects.toBe(midWalkError)
   })
+
+  it("rethrows ENOENT raised from inside a folder that still exists", async () => {
+    const dir = await makeTempDir()
+    // What the walk raises when a folder inside it is deleted mid-walk, while
+    // the listed folder itself is still there.
+    const midWalkError = Object.assign(new Error("ENOENT: no such file or directory, scandir"), {
+      code: "ENOENT",
+    })
+    vi.mocked(readdir).mockRejectedValueOnce(midWalkError)
+    await expect(readdirOrNull(dir)).rejects.toBe(midWalkError)
+  })
 })
 
 describe("statOrNull", () => {
