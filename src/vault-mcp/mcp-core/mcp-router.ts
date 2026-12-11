@@ -273,7 +273,7 @@ export const createMcpRouter = ({
   //   rest of the window; see server.ts for why the limiter is on at all.
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
-    max: MCP_FAILED_AUTH_LIMIT,
+    limit: MCP_FAILED_AUTH_LIMIT,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
     keyGenerator: (req: Request) => {
