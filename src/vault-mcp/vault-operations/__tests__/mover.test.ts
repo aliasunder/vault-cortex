@@ -27,7 +27,7 @@ import { basename, join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { mover } from "../mover.js"
 import { links } from "../../obsidian-markdown/links.js"
-import { vaultFs, atomicWriteFile } from "../vault-filesystem.js"
+import { vaultFs, atomicCopyFileExclusive, atomicWriteFile } from "../vault-filesystem.js"
 import { vaultPatcher } from "../vault-patcher.js"
 import { UnkeepableOpeningBlockError } from "../../obsidian-markdown/frontmatter.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
@@ -4551,7 +4551,10 @@ describe("moveNote — concurrent write locking", () => {
     })
 
     await expect(
-      vaultFs.writeNote({ vaultPath: vault, path: "Bar.md", body: "squatter" }, logger),
+      vaultFs.writeNote(
+        { vaultPath: vault, path: "Bar.md", body: "squatter", windowsBindMount: false },
+        logger,
+      ),
     ).rejects.toThrow(new Error("concurrent write in progress"))
 
     await movePromise
@@ -4663,7 +4666,7 @@ describe("moveNote — concurrent write locking", () => {
     // Every path the move locked (old path, destination, backlink source)
     // accepts writes again.
     await vaultFs.writeNote(
-      { vaultPath: vault, path: "Foo.md", body: "recreated after move" },
+      { vaultPath: vault, path: "Foo.md", body: "recreated after move", windowsBindMount: false },
       logger,
     )
     await vaultFs.writeNote(
@@ -4672,6 +4675,7 @@ describe("moveNote — concurrent write locking", () => {
         path: "Hub.md",
         body: "rewritten after move",
         overwrite: true,
+        windowsBindMount: false,
       },
       logger,
     )
@@ -4681,6 +4685,7 @@ describe("moveNote — concurrent write locking", () => {
         path: "Bar.md",
         body: "updated after move",
         overwrite: true,
+        windowsBindMount: false,
       },
       logger,
     )
@@ -4713,6 +4718,7 @@ describe("moveNote — concurrent write locking", () => {
         path: "Foo.md",
         body: "written after failed move",
         overwrite: true,
+        windowsBindMount: false,
       },
       logger,
     )
@@ -4722,6 +4728,7 @@ describe("moveNote — concurrent write locking", () => {
         path: "Bar.md",
         body: "destination writable",
         overwrite: true,
+        windowsBindMount: false,
       },
       logger,
     )
@@ -4731,6 +4738,7 @@ describe("moveNote — concurrent write locking", () => {
         path: "Hub.md",
         body: "also writable",
         overwrite: true,
+        windowsBindMount: false,
       },
       logger,
     )
@@ -5276,21 +5284,30 @@ const BINARY_BYTES = Buffer.from([
 ])
 
 describe("moveFile — the moved file's bytes", () => {
-  /** Fails the hard link from the source with EXDEV, as when the destination
-   *  sits on another filesystem; the copy's own link from its temp name, in
-   *  the destination folder, keeps working. */
-  const stubCrossFilesystemLink = async (sourceFullPath: string): Promise<void> => {
+  /** Fails the hard link from the source with `error`; the copy's own link
+   *  from its temp name, in the destination folder, keeps working. */
+  const stubSourceLinkFailure = async (params: {
+    sourceFullPath: string
+    error: Error
+  }): Promise<void> => {
     const actualFsPromises =
       await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
     vi.mocked(link).mockImplementation(async (existingPath, newPath) => {
-      if (existingPath === sourceFullPath) {
-        throw Object.assign(new Error("EXDEV: cross-device link not permitted"), {
-          code: "EXDEV",
-        })
-      }
+      if (existingPath === params.sourceFullPath) throw params.error
       return actualFsPromises.link(existingPath, newPath)
     })
     onTestFinished(() => vi.mocked(link).mockRestore())
+  }
+
+  /** Fails the hard link from the source with EXDEV, as when the destination
+   *  sits on another filesystem. */
+  const stubCrossFilesystemLink = async (sourceFullPath: string): Promise<void> => {
+    await stubSourceLinkFailure({
+      sourceFullPath,
+      error: Object.assign(new Error("EXDEV: cross-device link not permitted"), {
+        code: "EXDEV",
+      }),
+    })
   }
 
   it.each([
@@ -5316,12 +5333,14 @@ describe("moveFile — the moved file's bytes", () => {
   it("copies the bytes unchanged on a Windows-drive bind mount, where a hard link is unavailable", async () => {
     const { writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
-    // Every hard link fails, as across the Docker Desktop bridge, so the move
-    // succeeds only when Windows mode keeps it off the link route.
+    // Every hard link fails, as across the Docker Desktop bridge. A failed link
+    // also falls back to a copy, so the test checks that Windows mode tries no
+    // link at all.
     vi.mocked(link).mockImplementation(async () => {
       throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
     })
     onTestFinished(() => vi.mocked(link).mockRestore())
+    vi.mocked(link).mockClear()
 
     await moveFile({
       oldPath: "assets/photo.png",
@@ -5329,12 +5348,13 @@ describe("moveFile — the moved file's bytes", () => {
       windowsBindMount: true,
     })
 
+    expect(link).not.toHaveBeenCalled()
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
 
   it("copies the bytes unchanged when the destination is on another filesystem", async () => {
-    const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
     await stubCrossFilesystemLink(join(vault, "assets/photo.png"))
 
@@ -5342,6 +5362,96 @@ describe("moveFile — the moved file's bytes", () => {
 
     expect(await noteExists("assets/photo.png")).toBe(false)
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    // A move to another filesystem is ordinary, so it logs no warning.
+    expect(vi.mocked(logger.warn)).not.toHaveBeenCalled()
+  })
+
+  it("copies the bytes and logs why when the hard link from the source is refused", async () => {
+    const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    // Linux's fs.protected_hardlinks refuses a hard link to a file the server
+    // does not own with EPERM; the staged copy, which the server owns, links.
+    const linkRefusal = Object.assign(new Error("EPERM: operation not permitted"), {
+      code: "EPERM",
+    })
+    await stubSourceLinkFailure({
+      sourceFullPath: join(vault, "assets/photo.png"),
+      error: linkRefusal,
+    })
+    vi.mocked(writeFile).mockClear()
+
+    await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
+
+    expect(await noteExists("assets/photo.png")).toBe(false)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect(writeFile).not.toHaveBeenCalled()
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+      "could not hard-link the moved file, so it is copied instead",
+      {
+        path: join(vault, "pictures/photo.png"),
+        error: "[Error]: EPERM: operation not permitted",
+      },
+    )
+  })
+
+  it("copies the bytes and mode through a reservation when the disk refuses every hard link", async () => {
+    const { vault, logger, writeBytes, readBytes, moveFile, noteExists } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    // A new file's mode is 0o666 less the umask, so it never has an execute
+    // bit, and a copy that kept the reservation's mode can't match 0o750.
+    await chmod(join(vault, "assets/photo.png"), 0o750)
+    const destinationFullPath = join(vault, "pictures/photo.png")
+    // FAT and exFAT refuse every hard link with EPERM: the one from the source
+    // and the one that would publish the staged copy.
+    vi.mocked(link).mockImplementation(async () => {
+      throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+    vi.mocked(writeFile).mockClear()
+
+    await moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" })
+
+    expect(await noteExists("assets/photo.png")).toBe(false)
+    expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
+    expect((await stat(destinationFullPath)).mode & 0o7777).toBe(0o750)
+    expect(writeFile).toHaveBeenCalledTimes(1)
+    expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
+    expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(logger.warn)).toHaveBeenNthCalledWith(
+      1,
+      "could not hard-link the moved file, so it is copied instead",
+      { path: destinationFullPath, error: "[Error]: EPERM: operation not permitted" },
+    )
+    expect(vi.mocked(logger.warn)).toHaveBeenNthCalledWith(
+      2,
+      "could not hard-link the saved file, so it is reserved and renamed instead",
+      { path: destinationFullPath, error: "[Error]: EPERM: operation not permitted" },
+    )
+  })
+
+  it("refuses a destination that appears when the file is hard-linked to it", async () => {
+    const { vault, logger, writeBytes, readBytes, moveFile } = setupVault()
+    await writeBytes("assets/photo.png", BINARY_BYTES)
+    const destinationFullPath = join(vault, "pictures/photo.png")
+    const deliveredBytes = Buffer.from("delivered by Sync\n")
+    const actualFsPromises =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")
+    // Another writer saves the destination after every check, just before the
+    // link, so only the link's own EEXIST can refuse it.
+    vi.mocked(link).mockImplementationOnce(async (existingPath, newPath) => {
+      await actualFsPromises.writeFile(destinationFullPath, deliveredBytes)
+      return actualFsPromises.link(existingPath, newPath)
+    })
+    onTestFinished(() => vi.mocked(link).mockRestore())
+
+    await expect(
+      moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
+    ).rejects.toThrow(new Error('destination exists: "pictures/photo.png"'))
+    expect(await readBytes("pictures/photo.png")).toEqual(deliveredBytes)
+    expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+    // A taken name refuses at the link itself; the copy route never runs.
+    expect(vi.mocked(logger.warn)).not.toHaveBeenCalled()
   })
 
   it("keeps the source's permission bits when the destination is on another filesystem", async () => {
@@ -6175,10 +6285,16 @@ describe("moveFile — failures during the commit", () => {
   it("aborts before any write when the destination cannot be created", async () => {
     const { vault, writeBytes, readBytes, moveFile, noteExists } = setupVault()
     await writeBytes("assets/photo.png", BINARY_BYTES)
+    // The destination folder refuses every write: the hard link, then the
+    // copy the move falls back to.
     vi.mocked(link).mockImplementation(async () => {
       throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })
     })
     onTestFinished(() => vi.mocked(link).mockRestore())
+    vi.mocked(atomicCopyFileExclusive).mockRejectedValueOnce(
+      Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
+    )
+    onTestFinished(() => vi.mocked(atomicCopyFileExclusive).mockRestore())
 
     await expect(
       moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
@@ -6189,6 +6305,36 @@ describe("moveFile — failures during the commit", () => {
     expect(await noteExists("pictures/photo.png")).toBe(false)
     expect(await readdir(join(vault, "pictures"))).toEqual([])
   })
+
+  it.skipIf(runsAsRoot)(
+    "aborts after the copy fallback when a read-only destination folder refuses the link",
+    async () => {
+      const { vault, logger, writeBytes, readBytes, moveFile } = setupVault()
+      await writeBytes("assets/photo.png", BINARY_BYTES)
+      const destinationFolder = join(vault, "pictures")
+      await mkdir(destinationFolder)
+      await chmod(destinationFolder, 0o555)
+      onTestFinished(() => chmod(destinationFolder, 0o755))
+
+      await expect(
+        moveFile({ oldPath: "assets/photo.png", newPath: "pictures/photo.png" }),
+      ).rejects.toThrow(
+        new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
+      )
+      expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)
+      expect(await readdir(destinationFolder)).toEqual([])
+      // The real link fails with EACCES, so the move tries the copy, whose
+      // staged temp file the folder refuses too.
+      expect(vi.mocked(logger.warn)).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
+        "could not hard-link the moved file, so it is copied instead",
+        {
+          path: join(vault, "pictures/photo.png"),
+          error: `[Error]: EACCES: permission denied, link '${join(vault, "assets/photo.png")}' -> '${join(vault, "pictures/photo.png")}'`,
+        },
+      )
+    },
+  )
 
   it.skipIf(runsAsRoot)(
     "aborts and leaves nothing at the destination when the source's bytes cannot be read",
@@ -6292,6 +6438,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     await writeBytes("assets/photo.png", BINARY_BYTES)
     const destinationFullPath = join(vault, "pictures/photo.png")
     await stubWriterAfterReservation(destinationFullPath)
+    vi.mocked(writeFile).mockClear()
 
     await moveFile({
       oldPath: "assets/photo.png",
@@ -6301,6 +6448,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
 
     // The stub replaces the destination on exactly this call, so the call
     // shows the other writer's bytes were there before the publication.
+    expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(await readBytes("pictures/photo.png")).toEqual(BINARY_BYTES)
   })
@@ -6319,6 +6467,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
       return actualFsPromises.rename(source, destination)
     })
     onTestFinished(() => vi.mocked(rename).mockRestore())
+    vi.mocked(writeFile).mockClear()
 
     await expect(
       moveFile({
@@ -6329,6 +6478,7 @@ describe("moveFile — a Windows-drive bind mount's publication window", () => {
     ).rejects.toThrow(
       new Error('move aborted: could not write to "pictures/photo.png". Nothing was written.'),
     )
+    expect(writeFile).toHaveBeenCalledTimes(1)
     expect(writeFile).toHaveBeenCalledWith(destinationFullPath, "", { flag: "wx" })
     expect(await readNote("pictures/photo.png")).toBe("intruder")
     expect(await readBytes("assets/photo.png")).toEqual(BINARY_BYTES)

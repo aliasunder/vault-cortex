@@ -4,10 +4,11 @@ import { defineConfig } from "eslint/config"
 import tseslint from "typescript-eslint"
 import eslintConfigPrettier from "eslint-config-prettier"
 
-// no-restricted-syntax options replace rather than merge across overlapping
-// config blocks, so any block that narrows the file set has to restate every
-// selector it still wants. The two selector arrays below are spread into each
-// such block so a new restriction can't silently lapse in the narrower one.
+// A rule's options replace rather than merge across overlapping config blocks,
+// so any block that narrows the file set has to restate every selector or
+// pattern it still wants. The two no-restricted-syntax selector arrays below are
+// spread into each such block so a new restriction can't silently lapse in the
+// narrower one.
 
 /** AGENTS.md → Code style: Luxon DateTime over the native Date API. */
 const LUXON_OVER_DATE_RESTRICTIONS = [
