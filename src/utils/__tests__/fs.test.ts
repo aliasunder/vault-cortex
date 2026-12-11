@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   chmod,
@@ -10,7 +11,7 @@ import {
   writeFile,
   mkdir,
 } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { tmpdir } from "node:os"
 
 // Every node:fs/promises export becomes a pass-through spy, so the real
@@ -20,6 +21,7 @@ import {
   readFileOrNull,
   readFileBytePrefixOrNull,
   readFileTextPrefix,
+  readDescendantEntries,
   readdirOrNull,
   realpathOrNull,
   lstatOrNull,
@@ -256,6 +258,89 @@ describe("readFileBytePrefixOrNull", () => {
       ).rejects.toThrow(/EACCES/)
     },
   )
+})
+
+/** Each entry as its path under `root`, marked "/" for a folder and "@" for a symlink. */
+const describeEntries = (root: string, entries: ReadonlyArray<Dirent>): string[] => {
+  return entries.map((entry) => {
+    const entryPath = relative(root, join(entry.parentPath, entry.name))
+
+    if (entry.isDirectory()) return `${entryPath}/`
+    return entry.isSymbolicLink() ? `${entryPath}@` : entryPath
+  })
+}
+
+describe("readDescendantEntries", () => {
+  it("returns every file and folder at any depth", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "projects", "archive"), { recursive: true })
+    await mkdir(join(dir, "empty"))
+    await writeFile(join(dir, "root.md"), "x", "utf8")
+    await writeFile(join(dir, "projects", "plan.md"), "x", "utf8")
+    await writeFile(join(dir, "projects", "archive", "old.md"), "x", "utf8")
+
+    const entries = await readDescendantEntries(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual([
+      "empty/",
+      "projects/",
+      "projects/archive/",
+      "projects/archive/old.md",
+      "projects/plan.md",
+      "root.md",
+    ])
+  })
+
+  it("reads the last folder it found first", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "a"))
+    await mkdir(join(dir, "b"))
+    await writeFile(join(dir, "a", "a.md"), "x", "utf8")
+    await writeFile(join(dir, "b", "b.md"), "x", "utf8")
+    const topFolders = (await readdir(dir)).map((name) => `${name}/`)
+
+    const entries = await readDescendantEntries(dir)
+
+    // The disk decides the order within one folder, so the expected order
+    // starts from what readdir returns for the top folder.
+    const filesByFolder: Record<string, string> = { "a/": "a/a.md", "b/": "b/b.md" }
+    const expectedFiles = topFolders.toReversed().map((folder) => filesByFolder[folder])
+    expect(describeEntries(dir, entries)).toEqual([...topFolders, ...expectedFiles])
+  })
+
+  it("returns a symlinked folder as the link, without its contents", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "real"))
+    await writeFile(join(dir, "real", "note.md"), "x", "utf8")
+    await symlink("real", join(dir, "linked"))
+
+    const entries = await readDescendantEntries(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["linked@", "real/", "real/note.md"])
+  })
+
+  it("returns each entry once when a symlink points back at a parent folder", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "sub"))
+    await writeFile(join(dir, "sub", "note.md"), "x", "utf8")
+    // One loop link only: a walk that follows links never ends on two, and
+    // uses up the machine's memory instead of failing the test.
+    await symlink("..", join(dir, "sub", "loop"))
+
+    const entries = await readDescendantEntries(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["sub/", "sub/loop@", "sub/note.md"])
+  })
+
+  it("rejects when the folder does not exist", async () => {
+    const missingPath = join(await makeTempDir(), "nope")
+
+    await expect(readDescendantEntries(missingPath)).rejects.toMatchObject({
+      code: "ENOENT",
+      syscall: "scandir",
+      path: missingPath,
+    })
+  })
 })
 
 describe("readdirOrNull", () => {

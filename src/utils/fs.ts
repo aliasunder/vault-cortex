@@ -1,6 +1,10 @@
+/** Reads files and folders through `node:fs`, with no vault rules. The `OrNull`
+ *  helpers return null when nothing exists at the path. */
+
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises"
 import { createReadStream } from "node:fs"
 import type { Dirent, Stats } from "node:fs"
+import { join } from "node:path"
 import { buffer as streamToBuffer } from "node:stream/consumers"
 import { StringDecoder } from "node:string_decoder"
 import { isErrnoException } from "./is-errno-exception.js"
@@ -95,13 +99,35 @@ export const lstatOrNull = async (path: string): Promise<Stats | null> => {
   }
 }
 
-/** Recursively reads a directory's entries (with file types), returning null
- *  instead of throwing when no directory exists at the path: nothing is there
- *  (ENOENT), or the path or one of its parents is a file (ENOTDIR). Any other
- *  error propagates. */
+/** Reads every entry under a folder, at any depth. A symlinked folder is
+ *  returned as the link and never entered. `readdir`'s own `recursive` option
+ *  can't be used here: on Node 26 it enters symlinked folders, so links that
+ *  form a loop keep it running until memory runs out. */
+export const readDescendantEntries = async (path: string): Promise<Dirent[]> => {
+  const descendants: Dirent[] = []
+  const unreadFolders: string[] = []
+  // Changes on each pass, because reading one folder finds more of them
+  let folderPath: string | undefined = path
+
+  while (folderPath !== undefined) {
+    const entries = await readdir(folderPath, { withFileTypes: true })
+
+    for (const entry of entries) {
+      descendants.push(entry)
+      // False for a symlink, whatever it points to
+      if (entry.isDirectory()) unreadFolders.push(join(folderPath, entry.name))
+    }
+    folderPath = unreadFolders.pop()
+  }
+  return descendants
+}
+
+/** Like readDescendantEntries, but returns null instead of throwing when no
+ *  folder exists at the path: nothing is there (ENOENT), or the path or one of
+ *  its parents is a file (ENOTDIR). Any other error propagates. */
 export const readdirOrNull = async (path: string): Promise<Dirent[] | null> => {
   try {
-    return await readdir(path, { recursive: true, withFileTypes: true })
+    return await readDescendantEntries(path)
   } catch (error) {
     if (isErrnoException(error, "ENOENT")) return null
     if (!isErrnoException(error, "ENOTDIR")) throw error

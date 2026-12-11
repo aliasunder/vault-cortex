@@ -4623,7 +4623,7 @@ describe("file watcher — new-directory rescan", () => {
   })
 
   it("indexes settled files inside a missed symlinked directory", { timeout: 15000 }, async () => {
-    // The recursive readdir doesn't traverse symlinks, so a symlinked
+    // The recursive listing never enters a symlink, so a symlinked
     // directory's contents need their own reconciliation pass.
     const targetDirectory = join(vault, "target-dir")
     await mkdir(targetDirectory)

@@ -6720,6 +6720,26 @@ describe("rebuildFromVault", () => {
     const results = index.fullTextSearch({ query: "inner" }, logger)
     expect(results.map((result) => result.path)).toEqual(["realdir/inner.md"])
   })
+
+  it("indexes each note once when a symlink points back at the vault root", async () => {
+    await mkdir(join(vaultDir, "projects"), { recursive: true })
+    await writeFile(join(vaultDir, "projects/looped.md"), "looped note\n", "utf8")
+    await symlink("..", join(vaultDir, "projects/loop"))
+
+    const { count } = await index.rebuildFromVault(
+      {
+        vaultPath: vaultDir,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(vaultDir),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    expect(count).toBe(3) // 2 baseline + looped.md
+
+    const results = index.fullTextSearch({ query: "looped" }, logger)
+    expect(results.map((result) => result.path)).toEqual(["projects/looped.md"])
+  })
 })
 
 // ── Link query methods ───────────────────────────────────────────

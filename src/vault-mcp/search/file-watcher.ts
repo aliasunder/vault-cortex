@@ -841,7 +841,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (fileStat.isDirectory()) {
           // Symlink to a directory — its contents aren't in this recursive
-          // listing (readdir doesn't traverse symlinks), so reconcile it
+          // listing (readdirOrNull never enters a symlink), so reconcile it
           // before registering: watcher.add() tracks its children without
           // emitting events, which would make a later pass skip them as
           // already tracked.
