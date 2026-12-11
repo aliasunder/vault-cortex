@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { EnvVarError } from "env-var"
-import { loadConfig, parseMemberSecrets } from "../config.js"
+import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
 
 const EMPTY_ENV: Record<string, string | undefined> = {}
@@ -1153,6 +1153,47 @@ describe("parseMemberSecrets", () => {
   it("refuses two entries sharing a secret", () => {
     expect(() => parseWithOwnerToken(`alice:${ALICE_SECRET},bob:${ALICE_SECRET}`)).toThrow(
       new Error('env-var: "MEMBER_SECRETS" entries "alice" and "bob" have the same secret'),
+    )
+  })
+})
+
+describe("parsePublicUrl", () => {
+  it.each([
+    { label: "an https origin", publicUrl: "https://vault.example.com" },
+    { label: "an origin with a port", publicUrl: "http://localhost:8000" },
+    { label: "trailing slashes", publicUrl: "https://vault.example.com//" },
+  ])("accepts $label", ({ publicUrl }) => {
+    expect(parsePublicUrl(publicUrl)).toEqual(new URL(publicUrl))
+  })
+
+  it("refuses a scheme other than http and https", () => {
+    expect(() => parsePublicUrl("ws://vault.example.com")).toThrow(
+      new Error("PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)"),
+    )
+  })
+
+  it("refuses credentials", () => {
+    expect(() => parsePublicUrl("https://user:fake-secret@vault.example.com")).toThrow(
+      new Error("PUBLIC_URL must not contain credentials (user:password@)"),
+    )
+  })
+
+  it.each([
+    { label: "a query string", publicUrl: "https://vault.example.com?debug=1" },
+    { label: "a fragment", publicUrl: "https://vault.example.com#section" },
+    { label: "a bare trailing ?", publicUrl: "https://vault.example.com?" },
+    { label: "a bare trailing #", publicUrl: "https://vault.example.com#" },
+  ])("refuses $label", ({ publicUrl }) => {
+    expect(() => parsePublicUrl(publicUrl)).toThrow(
+      new Error("PUBLIC_URL must be a bare origin — no query string or fragment"),
+    )
+  })
+
+  it("refuses a path", () => {
+    expect(() => parsePublicUrl("https://vault.example.com/vault/")).toThrow(
+      new Error(
+        "PUBLIC_URL must be a bare origin — path prefixes are not supported (e.g. https://vault.example.com)",
+      ),
     )
   })
 })

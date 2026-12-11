@@ -1,6 +1,6 @@
 /** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS parser server.ts applies.
- *  server.ts and setup-server.ts read their own connection settings. */
+ *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers server.ts
+ *  applies. server.ts and setup-server.ts read their own connection settings. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -14,6 +14,7 @@ import {
 import { logger } from "../logger.js"
 import { removeTypedTokenWhitespace } from "../auth.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
+import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
@@ -265,6 +266,37 @@ export const parseMemberSecrets = ({
     }
   }
   return memberSecrets
+}
+
+/** Parses PUBLIC_URL, the address every token and discovery document names.
+ *  It must be a bare http(s) origin, because the server adds the paths. */
+export const parsePublicUrl = (publicUrl: string): URL => {
+  const serverUrl = new URL(publicUrl)
+
+  if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
+    throw new Error(
+      "PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)",
+    )
+  }
+
+  // Credentials in the URL would be minted into every token's `iss`
+  // claim and served by the discovery documents — refuse to start.
+  if (urlHasCredentials(serverUrl)) {
+    throw new Error("PUBLIC_URL must not contain credentials (user:password@)")
+  }
+
+  // A bare trailing ? or # parses to an empty search or hash, so check the raw string.
+  if (publicUrl.includes("?") || publicUrl.includes("#")) {
+    throw new Error("PUBLIC_URL must be a bare origin — no query string or fragment")
+  }
+
+  if (stripTrailingSlashes(serverUrl.pathname) !== "") {
+    throw new Error(
+      "PUBLIC_URL must be a bare origin — path prefixes are not supported (e.g. https://vault.example.com)",
+    )
+  }
+
+  return serverUrl
 }
 
 /** Parses the settings that name vault folders, and the daily notes' filename
