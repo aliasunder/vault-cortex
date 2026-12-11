@@ -519,6 +519,20 @@ describe("/revoke", () => {
     expect(await readAnswer(refresh)).toEqual(ISSUED_TOKENS)
   })
 
+  it("checks the client before the token it names", async () => {
+    const server = await startOAuthServer()
+    const client = await server.registerClient()
+
+    const rightSecret = await server.send({ path: "/revoke", form: client })
+    const wrongSecret = await server.send({
+      path: "/revoke",
+      form: { ...client, client_secret: "wrong-secret" },
+    })
+
+    expect(await readRefusal(rightSecret)).toEqual(INVALID_REQUEST)
+    expect(await readRefusal(wrongSecret)).toEqual({ status: 400, error: "invalid_client" })
+  })
+
   it("answers /revoke/x with a 404 that revokes nothing", async () => {
     const server = await startOAuthServer()
     const client = await server.registerClient()
