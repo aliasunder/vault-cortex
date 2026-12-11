@@ -267,12 +267,6 @@ export const parseMemberSecrets = ({
   return memberSecrets
 }
 
-/** Reads AUTHOR_PROPERTY, the property a new note gets set to the name of the
- *  member who created it; a blank or unset value turns it off. */
-const parseAuthorProperty = (raw: string | undefined): string | undefined => {
-  return raw?.trim() || undefined
-}
-
 /** Parses the settings that name vault folders, and the daily notes' filename
  *  format. A blank value takes the default, as an unset one does. */
 const parseVaultFolderSettings = (
@@ -537,7 +531,9 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
   const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
-  const authorProperty = parseAuthorProperty(env.AUTHOR_PROPERTY)
+
+  // A blank value turns the author default off, as unset does.
+  const authorProperty = envVar.from(env).get("AUTHOR_PROPERTY").asString()?.trim() || undefined
 
   return Object.freeze({
     memoryEnabled,
