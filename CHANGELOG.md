@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0] — 2026-12-11
+
+### Features
+
+- **oauth:** Member secrets and a default author property (#899)
+
+### Bug Fixes
+
+- **vault:** Exclusive note create, and a fallback when a disk refuses hard links (#901)
+
+### Documentation
+
+- **agents:** Shorter project summary in AGENTS.md (#902)
+
+### Maintenance
+
+- **deps:** Bump the production group across 1 directory with 2 updates (#903)
+- **deps:** Bump actions/setup-node from 7.1.0 to 7.2.0 in the github-actions group (#904)
+
 ## [1.4.1] — 2026-12-10
 
 ### Features
