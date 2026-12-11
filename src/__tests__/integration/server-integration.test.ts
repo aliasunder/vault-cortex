@@ -17,13 +17,8 @@ import { join } from "node:path"
 import { request as httpRequest } from "node:http"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
-import {
-  Client,
-  SdkErrorCode,
-  SdkHttpError,
-  StreamableHTTPClientTransport,
-} from "@modelcontextprotocol/client"
-import type { CallToolResult } from "@modelcontextprotocol/client"
+import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client"
+import type { CallToolResult, Client } from "@modelcontextprotocol/client"
 import {
   startServer,
   startServerExpectingFailure,
@@ -3088,8 +3083,9 @@ describe("trash retention sweep gating", () => {
 })
 
 describe("session limit", () => {
-  // The test builds its own SDK clients, so it boots the server with a token
-  // it knows. A generated token's length keeps the failed sign-in limiter off.
+  // The raw initialize requests below send this token themselves, so the test
+  // boots the server with one it knows. A generated token's length keeps the
+  // failed sign-in limiter off.
   const SESSION_LIMIT_TOKEN = "session-limit-integration-token".padEnd(64, "x")
   const SESSION_LIMIT = 300
   // Concurrent initializes per batch: enough to overlap admissions without
@@ -3126,13 +3122,8 @@ describe("session limit", () => {
     const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: SESSION_LIMIT_TOKEN })
     onTestFinished(server.cleanup)
     const connectClient = async (): Promise<Client> => {
-      const transport = new StreamableHTTPClientTransport(
-        new URL(`http://127.0.0.1:${server.port}/mcp`),
-        { requestInit: { headers: { Authorization: `Bearer ${SESSION_LIMIT_TOKEN}` } } },
-      )
-      const client = new Client({ name: "integration-test", version: "1.0.0" })
+      const client = await createTestClient(server.port, SESSION_LIMIT_TOKEN)
       onTestFinished(() => client.close())
-      await client.connect(transport)
       return client
     }
     const evictedClient = await connectClient()
