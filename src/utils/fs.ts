@@ -131,15 +131,17 @@ export const readDescendantEntries = async (path: string): Promise<Dirent[]> => 
       descendants.push(entry)
       if (entry.isDirectory()) unreadFolders.push(entry)
     }
+
     folder = unreadFolders.pop()
   }
+
   return descendants
 }
 
 /** Like readDescendantEntries, but returns null instead of throwing when no
  *  folder exists at the path: nothing is there (ENOENT), or the path or one of
  *  its parents is a file (ENOTDIR). Any other error propagates. */
-export const readdirOrNull = async (path: string): Promise<Dirent[] | null> => {
+export const readDescendantEntriesOrNull = async (path: string): Promise<Dirent[] | null> => {
   try {
     return await readDescendantEntries(path)
   } catch (error) {

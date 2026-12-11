@@ -22,7 +22,7 @@ import {
   readFileBytePrefixOrNull,
   readFileTextPrefix,
   readDescendantEntries,
-  readdirOrNull,
+  readDescendantEntriesOrNull,
   realpathOrNull,
   lstatOrNull,
   statOrNull,
@@ -381,40 +381,40 @@ describe("readDescendantEntries", () => {
   })
 })
 
-describe("readdirOrNull", () => {
+describe("readDescendantEntriesOrNull", () => {
   it("returns recursive directory entries when the directory exists", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "sub"))
     await writeFile(join(dir, "sub", "a.md"), "x", "utf8")
-    const entries = await readdirOrNull(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
     const names = entries?.map((entry) => entry.name).toSorted()
     expect(names).toEqual(["a.md", "sub"])
   })
 
   it("returns null when the directory does not exist", async () => {
     const dir = await makeTempDir()
-    expect(await readdirOrNull(join(dir, "nope"))).toBeNull()
+    expect(await readDescendantEntriesOrNull(join(dir, "nope"))).toBeNull()
   })
 
   it("returns null when the path names a file, not a directory", async () => {
     const dir = await makeTempDir()
     const filePath = join(dir, "note.md")
     await writeFile(filePath, "x", "utf8")
-    expect(await readdirOrNull(filePath)).toBeNull()
+    expect(await readDescendantEntriesOrNull(filePath)).toBeNull()
   })
 
   it("returns null when a parent of the path is a file", async () => {
     const dir = await makeTempDir()
     const filePath = join(dir, "note.md")
     await writeFile(filePath, "x", "utf8")
-    expect(await readdirOrNull(join(filePath, "child"))).toBeNull()
+    expect(await readDescendantEntriesOrNull(join(filePath, "child"))).toBeNull()
   })
 
   it.skipIf(runsAsRoot)("rethrows a permission error from a folder below the path", async () => {
     const dir = await makeTempDir()
     await makeUnreadableDir(dir)
 
-    await expect(readdirOrNull(dir)).rejects.toThrow(/EACCES/)
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(/EACCES/)
   })
 })
 

@@ -22,7 +22,12 @@ import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from 
 import { describeError } from "../../utils/describe-error.js"
 import { createGlobFilter } from "../../utils/glob-filter.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { lstatOrNull, readFileOrNull, readdirOrNull, statOrNull } from "../../utils/fs.js"
+import {
+  lstatOrNull,
+  readFileOrNull,
+  readDescendantEntriesOrNull,
+  statOrNull,
+} from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
@@ -1456,7 +1461,7 @@ const listVaultFilePaths = async (
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
   }
 
-  const allEntries = await readdirOrNull(searchRoot)
+  const allEntries = await readDescendantEntriesOrNull(searchRoot)
 
   if (!allEntries) return []
 

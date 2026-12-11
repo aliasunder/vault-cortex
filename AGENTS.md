@@ -130,7 +130,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   read/list/delete); `vault-patcher`, `mover` and `memory-store` are
   use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
-  holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
+  holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readDescendantEntriesOrNull`,
   `statOrNull`), while anything that encodes _how the vault is written or guarded_
   — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
   stays in `vault-filesystem.ts`, even when it would work on any file, as an
