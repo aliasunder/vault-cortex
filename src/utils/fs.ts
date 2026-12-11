@@ -99,25 +99,39 @@ export const lstatOrNull = async (path: string): Promise<Stats | null> => {
   }
 }
 
-/** Reads every entry under a folder, at any depth. A symlinked folder is
- *  returned as the link and never entered. `readdir`'s own `recursive` option
- *  can't be used here: on Node 26 it enters symlinked folders, so links that
- *  form a loop keep it running until memory runs out. */
-export const readDescendantEntries = async (path: string): Promise<Dirent[]> => {
-  const descendants: Dirent[] = []
-  const unreadFolders: string[] = []
-  // Changes on each pass, because reading one folder finds more of them
-  let folderPath: string | undefined = path
+/** A subfolder's entries, or none when no folder is there any more, because it
+ *  was deleted or replaced while the walk below ran. */
+const readSubfolderEntriesOrNone = async (subfolderPath: string): Promise<Dirent[]> => {
+  try {
+    return await readdir(subfolderPath, { withFileTypes: true })
+  } catch (error) {
+    if (isMissingPathError(error)) return []
+    throw error
+  }
+}
 
-  while (folderPath !== undefined) {
-    const entries = await readdir(folderPath, { withFileTypes: true })
+/** Reads every entry under a folder, at any depth, and throws when no folder
+ *  exists at the path.
+ *  - A symlinked folder is returned as the link and never entered. `readdir`'s
+ *    own `recursive` option can't be used here: on Node 26 it enters symlinked
+ *    folders, so links that form a loop keep it running until memory runs out.
+ *  - A subfolder that is deleted during the walk is returned without contents,
+ *    so one deletion never costs the caller the rest of the listing. */
+export const readDescendantEntries = async (path: string): Promise<Dirent[]> => {
+  const descendants = await readdir(path, { withFileTypes: true })
+  // isDirectory is false for a symlink, whatever it points to
+  const unreadFolders = descendants.filter((entry) => entry.isDirectory())
+  let folder = unreadFolders.pop()
+
+  // folder changes on each pass, because reading one folder finds more of them
+  while (folder) {
+    const entries = await readSubfolderEntriesOrNone(join(folder.parentPath, folder.name))
 
     for (const entry of entries) {
       descendants.push(entry)
-      // False for a symlink, whatever it points to
-      if (entry.isDirectory()) unreadFolders.push(join(folderPath, entry.name))
+      if (entry.isDirectory()) unreadFolders.push(entry)
     }
-    folderPath = unreadFolders.pop()
+    folder = unreadFolders.pop()
   }
   return descendants
 }
@@ -129,16 +143,8 @@ export const readdirOrNull = async (path: string): Promise<Dirent[] | null> => {
   try {
     return await readDescendantEntries(path)
   } catch (error) {
-    if (!isMissingPathError(error)) throw error
-
-    // The walk also raises these errors when a folder inside it is deleted or
-    // becomes a file while it runs. Null would report that listing as empty, so
-    // it is returned only when the listed path itself is not a folder.
-    const pathStats = await statOrNull(path)
-    const listedPathIsDirectory = pathStats?.isDirectory() ?? false
-
-    if (listedPathIsDirectory) throw error
-    return null
+    if (isMissingPathError(error)) return null
+    throw error
   }
 }
 

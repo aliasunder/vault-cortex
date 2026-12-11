@@ -270,6 +270,14 @@ const describeEntries = (root: string, entries: ReadonlyArray<Dirent>): string[]
   })
 }
 
+/** Makes the next readdir call return `entries`; later calls read the disk. The
+ *  type argument picks the readdir overload that returns Dirents. */
+const mockNextFolderRead = (entries: Dirent[]): void => {
+  vi.mocked<(path: string, options: { withFileTypes: true }) => Promise<Dirent[]>>(
+    readdir,
+  ).mockResolvedValueOnce(entries)
+}
+
 describe("readDescendantEntries", () => {
   it("returns every file and folder at any depth", async () => {
     const dir = await makeTempDir()
@@ -332,6 +340,36 @@ describe("readDescendantEntries", () => {
     expect(describeEntries(dir, entries).toSorted()).toEqual(["sub/", "sub/loop@", "sub/note.md"])
   })
 
+  it("returns the other entries when a subfolder is deleted during the walk", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "deleted"))
+    await mkdir(join(dir, "kept"))
+    await writeFile(join(dir, "kept", "note.md"), "x", "utf8")
+    // The walk's first read returns the folder as it was before the deletion
+    const entriesBeforeDeletion = await readdir(dir, { withFileTypes: true })
+    await rm(join(dir, "deleted"), { recursive: true })
+    mockNextFolderRead(entriesBeforeDeletion)
+
+    const entries = await readDescendantEntries(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["deleted/", "kept/", "kept/note.md"])
+  })
+
+  it("returns the other entries when a file replaces a subfolder during the walk", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "kept"))
+    await mkdir(join(dir, "replaced"))
+    await writeFile(join(dir, "kept", "note.md"), "x", "utf8")
+    const entriesBeforeReplacement = await readdir(dir, { withFileTypes: true })
+    await rm(join(dir, "replaced"), { recursive: true })
+    await writeFile(join(dir, "replaced"), "now a file", "utf8")
+    mockNextFolderRead(entriesBeforeReplacement)
+
+    const entries = await readDescendantEntries(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["kept/", "kept/note.md", "replaced/"])
+  })
+
   it("rejects when the folder does not exist", async () => {
     const missingPath = join(await makeTempDir(), "nope")
 
@@ -372,26 +410,11 @@ describe("readdirOrNull", () => {
     expect(await readdirOrNull(join(filePath, "child"))).toBeNull()
   })
 
-  it("rethrows ENOTDIR raised from inside a folder that still exists", async () => {
+  it.skipIf(runsAsRoot)("rethrows a permission error from a folder below the path", async () => {
     const dir = await makeTempDir()
-    // What the walk raises when a folder inside it becomes a file mid-walk,
-    // while the listed folder itself is still there.
-    const midWalkError = Object.assign(new Error("ENOTDIR: not a directory, scandir"), {
-      code: "ENOTDIR",
-    })
-    vi.mocked(readdir).mockRejectedValueOnce(midWalkError)
-    await expect(readdirOrNull(dir)).rejects.toBe(midWalkError)
-  })
+    await makeUnreadableDir(dir)
 
-  it("rethrows ENOENT raised from inside a folder that still exists", async () => {
-    const dir = await makeTempDir()
-    // What the walk raises when a folder inside it is deleted mid-walk, while
-    // the listed folder itself is still there.
-    const midWalkError = Object.assign(new Error("ENOENT: no such file or directory, scandir"), {
-      code: "ENOENT",
-    })
-    vi.mocked(readdir).mockRejectedValueOnce(midWalkError)
-    await expect(readdirOrNull(dir)).rejects.toBe(midWalkError)
+    await expect(readdirOrNull(dir)).rejects.toThrow(/EACCES/)
   })
 })
 
