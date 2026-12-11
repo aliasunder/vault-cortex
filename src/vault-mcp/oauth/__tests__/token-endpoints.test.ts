@@ -341,6 +341,40 @@ describe("/token grants", () => {
     })
   })
 
+  it.each([
+    { label: "the right verifier", changed: {} },
+    { label: "a wrong verifier", changed: { code_verifier: "wrong-verifier" } },
+    { label: "another server's resource", changed: { resource: "https://other.example/mcp" } },
+  ])(
+    "tells a client that presents another client's code with $label only that the code is invalid",
+    async ({ changed }) => {
+      const server = await startOAuthServer()
+      const grant = await server.obtainCodeGrant(await server.registerClient())
+      const otherClient = await server.registerClient()
+
+      const stolen = await server.send({
+        path: "/token",
+        form: { ...grant, ...otherClient, ...changed },
+      })
+      const unknown = await server.send({
+        path: "/token",
+        form: { ...grant, ...otherClient, ...changed, code: "unknown-code" },
+      })
+      const redeemedByOwner = await server.send({ path: "/token", form: grant })
+
+      const invalidCode = {
+        status: 400,
+        body: {
+          error: "invalid_grant",
+          error_description: "Authorization code expired or invalid",
+        },
+      }
+      expect(await readAnswer(stolen)).toEqual(invalidCode)
+      expect(await readAnswer(unknown)).toEqual(invalidCode)
+      expect(await readAnswer(redeemedByOwner)).toEqual(ISSUED_TOKENS)
+    },
+  )
+
   it.each([{ grantName: "authorization code" }, { grantName: "refresh token" }])(
     "refuses a resource that is malformed, repeated or another server, and keeps the $grantName usable",
     async ({ grantName }) => {

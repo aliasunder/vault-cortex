@@ -86,10 +86,7 @@ const startAuthorization = async ({
   clientName: string
   scopes?: string[]
 }): Promise<{ requestId: string; clientId: string }> => {
-  const clientsStore = oauth.provider.clientsStore
-
-  if (!clientsStore?.registerClient) throw new Error("clientsStore.registerClient not available")
-  const client = await clientsStore.registerClient({
+  const client = oauth.registerClient({
     client_name: clientName,
     redirect_uris: [REDIRECT_URI],
     grant_types: ["authorization_code", "refresh_token"],
@@ -130,8 +127,6 @@ describe("OAuth consent token submission", () => {
       logger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -343,8 +338,6 @@ describe("OAuth member secret submission", () => {
       logger: testLogger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [ALICE],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -504,8 +497,6 @@ describe("OAuth consent body validation", () => {
       logger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -633,8 +624,6 @@ describe("OAuth consent audit logging", () => {
       logger: testLogger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -833,8 +822,6 @@ describe("OAuth endpoint rate limiting", () => {
       logger: testLogger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1168,8 +1155,6 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       logger: testLogger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1286,8 +1271,6 @@ describe("OAuth registration body cap", () => {
       logger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1385,8 +1368,6 @@ describe("OAuth protected resource metadata", () => {
       logger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1539,8 +1520,6 @@ describe("OAuth refresh over HTTP", () => {
       logger,
     })
     const router = createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
@@ -1833,8 +1812,10 @@ describe("OAuth refresh over HTTP", () => {
       const { baseUrl, oauth } = await createRefreshTest()
       const client = await registerClient(baseUrl, "203.0.113.45")
       const failure = new Error("store unavailable")
-      failure.stack = "Error: store unavailable\n    at authorize"
-      vi.spyOn(oauth.provider, "authorize").mockRejectedValue(failure)
+      failure.stack = "Error: store unavailable\n    at startAuthorization"
+      vi.spyOn(oauth, "startAuthorization").mockImplementation(() => {
+        throw failure
+      })
       logs.length = 0
 
       const outcome = await authorizeOutcome(
@@ -1856,7 +1837,7 @@ describe("OAuth refresh over HTTP", () => {
             clientIp: "203.0.113.45",
             path: "/authorize",
             error: "[Error]: store unavailable",
-            stack: "Error: store unavailable\n    at authorize",
+            stack: "Error: store unavailable\n    at startAuthorization",
           },
         },
       ])

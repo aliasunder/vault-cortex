@@ -28,18 +28,14 @@
 /** /token and /revoke, the two endpoints a client calls with its own
  *  credentials. */
 
-import { createHash } from "node:crypto"
 import type { RequestHandler } from "express"
 import { DateTime } from "luxon"
 import { z } from "zod"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import { OAuthTokenRevocationRequestSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
-import type {
-  OAuthClientInformationFull,
-  OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { safeEqual } from "../../auth.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
+import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"
 
 // A repeated parameter reaches these schemas as an array, so every parameter
 // is listed, even one the server ignores, and an array is refused.
@@ -66,22 +62,14 @@ const RefreshGrantSchema = z.object({
 
 /** The client whose ID and secret the form carries. Runs before any other
  *  check, so a caller without the secret learns nothing about a grant. */
-const authenticateClient = async ({
-  provider,
-  form,
-}: {
-  provider: OAuthServerProvider
-  form: unknown
-}): Promise<OAuthClientInformationFull> => {
+const authenticateClient = (oauthProvider: OAuthProvider, form: unknown): RegisteredClient => {
   const { client_id: clientId, client_secret: submittedSecret } = parseParameters(
     ClientCredentialsSchema,
     form,
   )
-  const client = await provider.clientsStore.getClient(clientId)
+  const client = oauthProvider.getClient(clientId)
 
-  // getClient treats a stored client without a secret as missing, so no
-  // client passes unauthenticated.
-  if (!client?.client_secret) throw new OAuthError("invalid_client", "Invalid client_id")
+  if (!client) throw new OAuthError("invalid_client", "Invalid client_id")
   if (!submittedSecret) throw new OAuthError("invalid_client", "Client secret is required")
 
   if (!safeEqual(submittedSecret, client.client_secret)) {
@@ -97,65 +85,46 @@ const authenticateClient = async ({
   return client
 }
 
-/** Whether a PKCE verifier hashes to the challenge the sign-in started with.
- *  https://www.rfc-editor.org/rfc/rfc7636#section-4.6 */
-const verifierMatchesChallenge = ({
-  codeVerifier,
-  codeChallenge,
-}: {
-  codeVerifier: string
-  codeChallenge: string
-}): boolean => {
-  return safeEqual(createHash("sha256").update(codeVerifier).digest("base64url"), codeChallenge)
+const redeemCode = (
+  oauthProvider: OAuthProvider,
+  { client, form }: { client: RegisteredClient; form: unknown },
+): OAuthTokens => {
+  const grant = parseParameters(CodeGrantSchema, form)
+  return oauthProvider.exchangeAuthorizationCode({
+    client,
+    code: grant.code,
+    codeVerifier: grant.code_verifier,
+    resource: grant.resource ? new URL(grant.resource) : undefined,
+  })
 }
 
-export const createTokenHandler = ({
-  provider,
-}: {
-  provider: OAuthServerProvider
-}): RequestHandler => {
-  const redeemCode = async (
-    client: OAuthClientInformationFull,
-    form: unknown,
-  ): Promise<OAuthTokens> => {
-    const { code, code_verifier: codeVerifier, resource } = parseParameters(CodeGrantSchema, form)
-    const codeChallenge = await provider.challengeForAuthorizationCode(client, code)
+const refreshTokens = (
+  oauthProvider: OAuthProvider,
+  { client, form }: { client: RegisteredClient; form: unknown },
+): OAuthTokens => {
+  const grant = parseParameters(RefreshGrantSchema, form)
+  return oauthProvider.exchangeRefreshToken({
+    client,
+    refreshToken: grant.refresh_token,
+    scopes: grant.scope?.split(" "),
+    resource: grant.resource ? new URL(grant.resource) : undefined,
+  })
+}
 
-    if (!verifierMatchesChallenge({ codeVerifier, codeChallenge })) {
-      throw new OAuthError("invalid_grant", "code_verifier does not match the challenge")
-    }
-    return provider.exchangeAuthorizationCode(
-      client,
-      code,
-      undefined,
-      undefined,
-      resource ? new URL(resource) : undefined,
-    )
-  }
-
-  const refreshTokens = (
-    client: OAuthClientInformationFull,
-    form: unknown,
-  ): Promise<OAuthTokens> => {
-    const grant = parseParameters(RefreshGrantSchema, form)
-    return provider.exchangeRefreshToken(
-      client,
-      grant.refresh_token,
-      grant.scope?.split(" "),
-      grant.resource ? new URL(grant.resource) : undefined,
-    )
-  }
-
-  return async (req, res) => {
-    const client = await authenticateClient({ provider, form: req.body })
+/** Nothing here awaits between checking the client and saving its tokens, so
+ *  the client's registration cannot be swept in between (see
+ *  saveRefreshTokenAndMarkSignedIn in oauth-provider.ts). */
+export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler => {
+  return (req, res) => {
+    const client = authenticateClient(oauthProvider, req.body)
     const { grant_type: grantType } = parseParameters(GrantTypeSchema, req.body)
 
     switch (grantType) {
       case "authorization_code":
-        res.json(await redeemCode(client, req.body))
+        res.json(redeemCode(oauthProvider, { client, form: req.body }))
         return
       case "refresh_token":
-        res.json(await refreshTokens(client, req.body))
+        res.json(refreshTokens(oauthProvider, { client, form: req.body }))
         return
       default:
         throw new OAuthError(
@@ -166,15 +135,11 @@ export const createTokenHandler = ({
   }
 }
 
-export const createRevokeHandler = ({
-  provider,
-}: {
-  provider: OAuthServerProvider
-}): RequestHandler => {
-  return async (req, res) => {
-    const client = await authenticateClient({ provider, form: req.body })
-    const request = parseParameters(OAuthTokenRevocationRequestSchema, req.body)
-    await provider.revokeToken?.(client, request)
+export const createRevokeHandler = (oauthProvider: OAuthProvider): RequestHandler => {
+  return (req, res) => {
+    const client = authenticateClient(oauthProvider, req.body)
+    const { token } = parseParameters(OAuthTokenRevocationRequestSchema, req.body)
+    oauthProvider.revokeToken({ client, token })
 
     // A token the server does not know gets the same answer as a revoked one
     // (https://www.rfc-editor.org/rfc/rfc7009#section-2.2).

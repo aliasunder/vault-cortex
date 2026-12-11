@@ -17,6 +17,7 @@ import {
 import { createClientIpResolver } from "../../../../client-ip.js"
 import { createErrorMiddleware } from "../../../../http-error-middleware.js"
 import { logger } from "../../../../logger.js"
+import type { MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
 
@@ -58,6 +59,19 @@ export const authorizeParams = (client: RegisteredClient): Record<string, string
   code_challenge_method: "S256",
 })
 
+/** The same parameters with a challenge whose verifier is known, so the code
+ *  can be redeemed. */
+export const startPkce = (
+  client: RegisteredClient,
+): Record<string, string> & { code_verifier: string } => {
+  const verifier = randomBytes(32).toString("base64url")
+  return {
+    ...authorizeParams(client),
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_verifier: verifier,
+  }
+}
+
 /** The same fields with `name` sent a second time. */
 export const repeatField = (fields: Record<string, string>, name: string): string[][] => {
   const value = fields[name]
@@ -89,7 +103,10 @@ export const readRefusal = async (
   return { status: response.status, error }
 }
 
-export const startOAuthServer = async ({ serverUrl = LOCAL_SERVER_URL } = {}) => {
+export const startOAuthServer = async ({
+  serverUrl = LOCAL_SERVER_URL,
+  memberSecrets = [],
+}: { serverUrl?: URL; memberSecrets?: ReadonlyArray<MemberSecret> } = {}) => {
   const dir = await mkdtemp(join(tmpdir(), "oauth-endpoint-test-"))
   // Vitest runs these callbacks newest first, so the server registered below
   // closes before its folder goes.
@@ -102,12 +119,10 @@ export const startOAuthServer = async ({ serverUrl = LOCAL_SERVER_URL } = {}) =>
   const app = express()
   app.use(
     createOAuthRoutes({
-      authToken: AUTH_TOKEN,
-      memberSecrets: [],
       serverUrl,
       oauthProvider: createOAuthProvider({
         authToken: AUTH_TOKEN,
-        memberSecrets: [],
+        memberSecrets,
         dbPath,
         serverUrl,
         logger,
@@ -195,18 +210,12 @@ export const startOAuthServer = async ({ serverUrl = LOCAL_SERVER_URL } = {}) =>
 
   /** The fields that redeem a fresh authorization code at /token. */
   const obtainCodeGrant = async (client: RegisteredClient): Promise<Record<string, string>> => {
-    const verifier = randomBytes(32).toString("base64url")
-    const consentPage = await send({
-      path: "/authorize",
-      query: {
-        ...authorizeParams(client),
-        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      },
-    })
+    const { code_verifier, ...signIn } = startPkce(client)
+    const consentPage = await send({ path: "/authorize", query: signIn })
     const code = (await approveConsent(consentPage)).searchParams.get("code")
 
     if (!code) throw new Error("the redirect carried no code")
-    return { ...client, grant_type: "authorization_code", code, code_verifier: verifier }
+    return { ...client, grant_type: "authorization_code", code, code_verifier }
   }
 
   /** The fields that use a fresh refresh token at /token. */

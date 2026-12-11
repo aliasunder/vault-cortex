@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import type { MemberSecret } from "../../config.js"
 import {
   authorizeParams,
   omitField,
@@ -7,6 +8,7 @@ import {
   REDIRECT_URI,
   repeatField,
   startOAuthServer,
+  startPkce,
 } from "./helpers/oauth-test-server.js"
 
 const INVALID_REQUEST = { status: 400, error: "invalid_request" }
@@ -308,4 +310,62 @@ describe("/authorize redirect addresses", () => {
       })
     },
   )
+})
+
+describe("/authorize consent page", () => {
+  const GRANT_ROW = '<div class="value">Everything this server\'s tools can do in your vault</div>'
+
+  it.each([
+    { label: "no scope", scope: undefined },
+    { label: "a blank scope", scope: "" },
+    { label: "vault", scope: "vault" },
+    { label: "another scope", scope: "admin-zq9" },
+  ])(
+    "describes the whole grant and issues vault when the request names $label",
+    async ({ scope }) => {
+      const server = await startOAuthServer()
+      const client = await server.registerClient()
+      const { code_verifier, ...signIn } = startPkce(client)
+
+      const response = await server.send({
+        path: "/authorize",
+        query: { ...signIn, ...(scope === undefined ? {} : { scope }) },
+      })
+      const consentPage = response.clone()
+      const codeAddress = await server.approveConsent(response)
+      const issued = await server.send({
+        path: "/token",
+        form: {
+          ...client,
+          grant_type: "authorization_code",
+          code: codeAddress.searchParams.get("code") ?? "no code",
+          code_verifier,
+        },
+      })
+
+      const html = await consentPage.text()
+      expect(html).toContain(GRANT_ROW)
+      expect(html).not.toContain("admin-zq9")
+      expect(await issued.json()).toHaveProperty("scope", "vault")
+    },
+  )
+
+  it("shows a visitor the same page whether or not the server has member secrets", async () => {
+    /** The page for a fresh request, with the values that differ per request
+     *  and per registration masked. */
+    const renderPage = async (memberSecrets: ReadonlyArray<MemberSecret>): Promise<string> => {
+      const server = await startOAuthServer({ memberSecrets })
+      const client = await server.registerClient()
+      const response = await server.send({ path: "/authorize", query: authorizeParams(client) })
+      return (await response.text())
+        .replaceAll(client.client_id, "CLIENT_ID")
+        .replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
+    }
+
+    const pageWithoutMembers = await renderPage([])
+    const pageWithMember = await renderPage([{ name: "alice", secret: "alice".repeat(8) }])
+
+    expect(pageWithoutMembers).toContain('name="request_id" value=""')
+    expect(pageWithMember).toBe(pageWithoutMembers)
+  })
 })

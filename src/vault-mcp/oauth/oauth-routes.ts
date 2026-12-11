@@ -5,22 +5,19 @@ import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
-import { removeTypedTokenWhitespace, safeEqual } from "../../auth.js"
+import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import { allowMethods } from "./allow-methods.js"
 import { createAuthorizeHandler } from "./authorize-endpoint.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import { createOAuthErrorHandler } from "./oauth-error.js"
 import { createDiscoveryDocuments, createDocumentRoute } from "./oauth-metadata.js"
-import type { ConsentApproval, OAuthProvider } from "./oauth-provider.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 import { createRegisterHandler } from "./register-endpoint.js"
 import { createRevokeHandler, createTokenHandler } from "./token-endpoints.js"
 import type { Logger } from "../../logger.js"
-import type { MemberSecret } from "../config.js"
 
 type OAuthRoutesOptions = {
-  authToken: string
-  memberSecrets: ReadonlyArray<MemberSecret>
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
@@ -51,20 +48,7 @@ const assertHttpsAddress = (serverUrl: URL): void => {
   throw new Error("Issuer URL must be HTTPS")
 }
 
-/** The name of the member whose secret approved the consent, or undefined for
- *  MCP_AUTH_TOKEN. A log line drops an undefined field. */
-const approvingMemberName = (approval: ConsentApproval): string | undefined => {
-  switch (approval.kind) {
-    case "authToken":
-      return undefined
-    case "member":
-      return approval.memberSecret.name
-  }
-}
-
 export const createOAuthRoutes = ({
-  authToken,
-  memberSecrets,
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
@@ -73,22 +57,7 @@ export const createOAuthRoutes = ({
 }: OAuthRoutesOptions): Router => {
   assertHttpsAddress(serverUrl)
   const routeLogger = logger.child({ component: "oauth-routes" })
-  const { provider, getPendingRequest, approveRequest, deletePendingRequest } = oauthProvider
   const router = Router()
-
-  /** Which token a consent submission is: MCP_AUTH_TOKEN, checked first, or
-   *  one MEMBER_SECRETS entry. An empty submission matches neither. */
-  const findConsentApproval = (submittedToken: string): ConsentApproval | undefined => {
-    if (!submittedToken) return undefined
-    if (safeEqual(submittedToken, authToken)) return { kind: "authToken" }
-
-    const memberSecret = memberSecrets.find(({ secret }) => {
-      return safeEqual(submittedToken, secret)
-    })
-
-    if (!memberSecret) return undefined
-    return { kind: "member", memberSecret }
-  }
 
   // 5 req/min per client IP on each flow endpoint (/authorize, /token,
   // /register, /revoke, /oauth/decide — each mounts its own limiter): a
@@ -185,28 +154,28 @@ export const createOAuthRoutes = ({
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
     parseBody: express.urlencoded({ extended: false }),
-    handle: createAuthorizeHandler({ provider, resolveClientIp, logger: routeLogger }),
+    handle: createAuthorizeHandler({ oauthProvider, resolveClientIp, logger: routeLogger }),
   })
   mountEndpoint({
     path: "/token",
     methods: ["POST"],
     limitedRequests: "token requests",
     parseBody: express.urlencoded({ extended: false }),
-    handle: createTokenHandler({ provider }),
+    handle: createTokenHandler(oauthProvider),
   })
   mountEndpoint({
     path: "/register",
     methods: ["POST"],
     limitedRequests: "client registration requests",
     parseBody: express.json({ limit: REGISTRATION_BODY_LIMIT_BYTES }),
-    handle: createRegisterHandler({ provider }),
+    handle: createRegisterHandler(oauthProvider),
   })
   mountEndpoint({
     path: "/revoke",
     methods: ["POST"],
     limitedRequests: "token revocation requests",
     parseBody: express.urlencoded({ extended: false }),
-    handle: createRevokeHandler({ provider }),
+    handle: createRevokeHandler(oauthProvider),
   })
 
   // Consent form submission (unauthenticated — part of authorize flow). The
@@ -231,7 +200,7 @@ export const createOAuthRoutes = ({
       }
 
       const clientIp = resolveClientIp(req)
-      const pendingRequest = getPendingRequest(
+      const pendingRequest = oauthProvider.getPendingRequest(
         requestId,
         routeLogger.child({ clientIp, requestId }),
       )
@@ -259,8 +228,8 @@ export const createOAuthRoutes = ({
       // this form send a visitor from this server's domain to any site.
       if (action !== "approve") {
         consentLogger.info("oauth_consent_denied_by_user")
-        deletePendingRequest(requestId)
-        res.set("Cache-Control", "no-store").type("html").send(renderAccessDeniedPage())
+        oauthProvider.deletePendingRequest(requestId)
+        res.type("html").send(renderAccessDeniedPage())
         return
       }
 
@@ -268,9 +237,9 @@ export const createOAuthRoutes = ({
       // line match, and never makes a wrong one match: no documented
       // MCP_AUTH_TOKEN and no accepted member secret contains whitespace.
       const submittedToken = removeTypedTokenWhitespace(token)
-      const approval = findConsentApproval(submittedToken)
+      const outcome = oauthProvider.approveRequest({ requestId, submittedToken }, consentLogger)
 
-      if (!approval) {
+      if (outcome.status === "wrong_token") {
         consentLogger.warn("oauth_consent_bad_token")
         res.type("html").send(
           renderConsentPage({
@@ -284,12 +253,10 @@ export const createOAuthRoutes = ({
         return
       }
 
-      const approvalLogger = consentLogger.child({ approvedBy: approvingMemberName(approval) })
-      const code = approveRequest({ requestId, approval }, approvalLogger)
-      approvalLogger.info("oauth_consent_completed")
+      consentLogger.info("oauth_consent_completed", { approvedBy: outcome.approvedBy })
 
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
-      redirectUrl.searchParams.set("code", code)
+      redirectUrl.searchParams.set("code", outcome.code)
 
       if (pendingRequest.params.state) {
         redirectUrl.searchParams.set("state", pendingRequest.params.state)

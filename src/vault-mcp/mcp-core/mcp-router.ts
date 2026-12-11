@@ -10,8 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
-import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
@@ -19,14 +18,14 @@ import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString, mcpResourceUrl } from "../../auth.js"
+import { headerAsString } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 
 type McpRouterOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
-  provider: OAuthServerProvider
+  tokenVerifier: OAuthTokenVerifier
   /** The name of the member who approved a client's consent, or undefined
    *  for MCP_AUTH_TOKEN and the static bearer. */
   resolveApprovedBy: (clientId: string) => string | undefined
@@ -118,7 +117,7 @@ export const createMcpRouter = ({
   vaultPath,
   search,
   pdfExtractor,
-  provider,
+  tokenVerifier,
   resolveApprovedBy,
   config,
   resolveClientIp,
@@ -130,8 +129,8 @@ export const createMcpRouter = ({
   // parameter so clients can start discovery straight from the rejection —
   // pointed at the RFC 9728 path-suffixed URL for the /mcp resource.
   const bearerAuth = requireBearerAuth({
-    verifier: provider,
-    resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpResourceUrl(serverUrl)),
+    verifier: tokenVerifier,
+    resourceMetadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", serverUrl).href,
   })
   // Insertion order is recency order: admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the

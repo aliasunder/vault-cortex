@@ -9,7 +9,7 @@ import { createMcpRouter } from "../mcp-router.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
@@ -120,7 +120,7 @@ type Harness = {
   transportInstances: TransportMock[]
   serverInstances: ServerMock[]
   search: SearchIndex
-  provider: OAuthServerProvider
+  tokenVerifier: OAuthTokenVerifier
 }
 
 /** Mimics the SDK's initialize: the session id doesn't exist at construction;
@@ -190,7 +190,7 @@ const setupHarness = async (
   )
 
   const search = stubSearchIndex()
-  const provider = {} as OAuthServerProvider
+  const tokenVerifier = {} as OAuthTokenVerifier
   const config = opts.config ?? DEFAULT_CONFIG
 
   const app = express()
@@ -203,7 +203,7 @@ const setupHarness = async (
       vaultPath: VAULT_PATH,
       pdfExtractor: unusedPdfExtractor,
       search,
-      provider,
+      tokenVerifier,
       resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
       resolveClientIp: createClientIpResolver({
@@ -243,7 +243,7 @@ const setupHarness = async (
     transportInstances,
     serverInstances,
     search,
-    provider,
+    tokenVerifier,
   }
 }
 
@@ -398,7 +398,7 @@ afterEach(() => {
 })
 
 describe("createMcpRouter — construction", () => {
-  it("wires the OAuth provider and the path-suffixed metadata URL into requireBearerAuth", async () => {
+  it("wires the token verifier and the path-suffixed metadata URL into requireBearerAuth", async () => {
     const harness = await setupHarness()
 
     // The mocked requireBearerAuth swallows the real WWW-Authenticate
@@ -409,7 +409,7 @@ describe("createMcpRouter — construction", () => {
     // (calledWith alone passes if ANY call matches).
     expect(requireBearerAuth).toHaveBeenCalledTimes(1)
     expect(requireBearerAuth).toHaveBeenCalledWith({
-      verifier: harness.provider,
+      verifier: harness.tokenVerifier,
       resourceMetadataUrl: "http://localhost:8000/.well-known/oauth-protected-resource/mcp",
     })
   })

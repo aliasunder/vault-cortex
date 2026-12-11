@@ -16,24 +16,17 @@
  */
 
 import Database from "better-sqlite3"
-import { createHmac, randomUUID, randomBytes } from "node:crypto"
+import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
-import type { Response } from "express"
-import type {
-  OAuthServerProvider,
-  AuthorizationParams,
-} from "@modelcontextprotocol/sdk/server/auth/provider.js"
-import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js"
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import type {
   OAuthClientInformationFull,
+  OAuthClientMetadata,
   OAuthTokens,
-  OAuthTokenRevocationRequest,
 } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
-import { renderConsentPage } from "./consent-page.js"
 import { OAuthError } from "./oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
@@ -65,16 +58,27 @@ const MAX_STORED_CLIENT_BYTES = 9 * 1024
 // client looks the same as an unknown one.
 const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
 // The server has only this scope. Every new sign-in is granted it (see
-// authorize), the static token carries it (see verifyAccessToken), and the
+// startAuthorization), the static token carries it (see verifyAccessToken), and the
 // metadata advertises it as scopes_supported.
 export const VAULT_SCOPE = "vault" as const
 
-/** `authorize` sets the granted scope before storing a request, so scopes is always set. */
-type GrantedAuthorizationParams = AuthorizationParams & { scopes: string[] }
+/** A stored client. A row without a secret reads as missing, so every client
+ *  the server hands out has one to check. */
+export type RegisteredClient = OAuthClientInformationFull & { client_secret: string }
+
+/** What a sign-in request that passed /authorize's checks asks for. */
+type SignInRequest = {
+  redirectUri: string
+  codeChallenge: string
+  state: string | undefined
+  resource: URL | undefined
+}
+
+type GrantedSignInRequest = SignInRequest & { scopes: string[] }
 
 type PendingAuthRequest = {
-  client: OAuthClientInformationFull
-  params: GrantedAuthorizationParams
+  client: RegisteredClient
+  params: GrantedSignInRequest
   expiresAt: DateTime
 }
 
@@ -82,9 +86,6 @@ type PendingAuthRequest = {
  *  registration, which can run to MAX_STORED_CLIENT_BYTES. Lookups load the
  *  client from the database. */
 type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { clientId: string }
-
-/** Which secret approved a consent: MCP_AUTH_TOKEN, or a member secret. */
-export type ConsentApproval = { kind: "authToken" } | { kind: "member"; memberSecret: MemberSecret }
 
 /** What a client row records about a consent approved with a member secret:
  *  the member's name, and a keyed fingerprint of the secret, so a secret
@@ -111,12 +112,23 @@ const isSameApproval = (
 
 type StoredAuthCode = {
   clientId: string
-  params: GrantedAuthorizationParams
+  params: GrantedSignInRequest
   expiresAt: DateTime
   /** Who approved the consent, recorded on the client row only when the
    *  client redeems this code. */
   approval: MemberApproval | null
 }
+
+/** What a consent submission's token did: approved the request, or matched
+ *  neither MCP_AUTH_TOKEN nor a member secret. */
+type ConsentOutcome =
+  | {
+      status: "approved"
+      code: string
+      /** The member whose secret it was, or undefined for MCP_AUTH_TOKEN. */
+      approvedBy: string | undefined
+    }
+  | { status: "wrong_token" }
 
 type OAuthProviderOptions = {
   authToken: string
@@ -302,7 +314,17 @@ const initDb = (dbPath: string, logger: Logger): Database.Database => {
   return db
 }
 
-class SqliteClientsStore implements OAuthRegisteredClientsStore {
+/** Whether a PKCE verifier hashes to the challenge the sign-in started with.
+ *  https://www.rfc-editor.org/rfc/rfc7636#section-4.6 */
+const verifierMatchesChallenge = (pkce: {
+  codeVerifier: string
+  codeChallenge: string
+}): boolean => {
+  const verifierHash = createHash("sha256").update(pkce.codeVerifier).digest("base64url")
+  return safeEqual(verifierHash, pkce.codeChallenge)
+}
+
+class SqliteClientsStore {
   private readonly selectClientStmt: Database.Statement<[string], { data: string }>
   private readonly insertClientStmt: Database.Statement<[string, string]>
   private readonly markSignedInStmt: Database.Statement<[number, string]>
@@ -421,30 +443,33 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     })
   }
 
-  getClient(clientId: string): OAuthClientInformationFull | undefined {
+  getClient(clientId: string): RegisteredClient | undefined {
     const row = this.selectClientStmt.get(clientId)
 
     if (!row) return undefined
     const parsed: OAuthClientInformationFull = JSON.parse(row.data)
+    const { client_secret: clientSecret } = parsed
 
     // registerClient always issues a secret; a row without one is database
     // corruption. Treating it as missing means no token request is ever
     // accepted without a secret.
-    if (!parsed.client_secret) return undefined
+    if (!clientSecret) return undefined
 
     // Rows written before this field was stored at registration time lack it;
     // it is added at read, so every client reads as one that has a secret.
-    return { ...parsed, token_endpoint_auth_method: "client_secret_post" }
+    return {
+      ...parsed,
+      client_secret: clientSecret,
+      token_endpoint_auth_method: "client_secret_post",
+    }
   }
 
   /** Generates the client's credentials. Every client gets a secret that never
    *  expires, including one that registered with token_endpoint_auth_method
    *  "none". */
-  registerClient(
-    client: Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">,
-  ): OAuthClientInformationFull {
-    const full: OAuthClientInformationFull = {
-      ...client,
+  registerClient(metadata: OAuthClientMetadata): RegisteredClient {
+    const full: RegisteredClient = {
+      ...metadata,
       token_endpoint_auth_method: "client_secret_post",
       client_id: randomUUID(),
       client_id_issued_at: DateTime.now().toUnixInteger(),
@@ -499,13 +524,32 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
 }
 
 export type OAuthProvider = {
-  provider: OAuthServerProvider
+  getClient: (clientId: string) => RegisteredClient | undefined
+  registerClient: (metadata: OAuthClientMetadata) => RegisteredClient
+  /** Holds a sign-in request until its consent page is answered, and returns
+   *  the ID the page submits. */
+  startAuthorization: (params: { client: RegisteredClient; request: SignInRequest }) => string
   getPendingRequest: (requestId: string, logger: Logger) => PendingAuthRequest | undefined
   approveRequest: (
-    params: { requestId: string; approval: ConsentApproval },
+    params: { requestId: string; submittedToken: string },
     logger: Logger,
-  ) => string
+  ) => ConsentOutcome
   deletePendingRequest: (requestId: string) => void
+  exchangeAuthorizationCode: (params: {
+    client: RegisteredClient
+    code: string
+    codeVerifier: string
+    resource: URL | undefined
+  }) => OAuthTokens
+  exchangeRefreshToken: (params: {
+    client: RegisteredClient
+    refreshToken: string
+    scopes: ReadonlyArray<string> | undefined
+    resource: URL | undefined
+  }) => OAuthTokens
+  revokeToken: (params: { client: RegisteredClient; token: string }) => void
+  /** Reads the bearer token of an MCP request. */
+  verifyAccessToken: (token: string) => Promise<AuthInfo>
   /** The name of the member who approved the client's consent, or
    *  undefined for MCP_AUTH_TOKEN and the static bearer. */
   resolveApprovedBy: (clientId: string) => string | undefined
@@ -760,15 +804,12 @@ export const createOAuthProvider = ({
       })
       const clientStillRegistered = store.markSignedInIfRegistered(clientId)
 
-      // A late sign-in can lose its registration before this save runs:
-      // 1. /token checks the client, then awaits the PKCE lookup.
-      // 2. A /register during that wait runs the client sweep, which deletes
-      //    this registration if it is over an hour old and never signed in.
-      // A token saved after step 2 would still carry the client ID, but the
-      // approving member's name is stored only on the client's row, which
-      // step 2 deleted. The token's sessions would carry no member name, and
-      // removing that member from MEMBER_SECRETS would not revoke it.
-      // Throwing rolls the insert back.
+      // A token is never saved without its client's row, the only place the
+      // approving member's name is stored. Its sessions would carry no member
+      // name, and removing that member from MEMBER_SECRETS would not revoke
+      // it. /token checks the client and reaches this save without awaiting,
+      // so the client sweep cannot delete the row in between; an await added
+      // there would let it. Throwing rolls the insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
         throw new OAuthError("invalid_grant", "Client is no longer registered")
@@ -903,7 +944,7 @@ export const createOAuthProvider = ({
   const purgeExpiredPendingRequests = (): void => {
     const pendingCountBefore = pendingRequests.size
 
-    // A Map iterates in insertion order. authorize sets each request once,
+    // A Map iterates in insertion order. startAuthorization sets each request once,
     // under a fresh ID, with the same TTL, so the expired requests come first
     // and the walk stops at the first live one. Without the early stop, each
     // new request would walk the whole Map.
@@ -917,316 +958,278 @@ export const createOAuthProvider = ({
     oauthLogger.info("oauth_pending_requests_purged", { purgedRequestCount })
   }
 
-  // Methods below implement OAuthServerProvider from the MCP SDK.
-  // They appear unused locally but are called by mcpAuthRouter() in
-  // oauth-routes.ts and requireBearerAuth() in mcp-core/mcp-router.ts.
-  const provider: OAuthServerProvider = {
-    get clientsStore(): OAuthRegisteredClientsStore {
-      return store
-    },
+  /** Every request is granted VAULT_SCOPE, whatever scope it names. The grant
+   *  is set here, before the request is stored, so the code exchange and every
+   *  later refresh read the same value. */
+  const startAuthorization: OAuthProvider["startAuthorization"] = ({ client, request }) => {
+    // /authorize needs no sign-in. Its rate limit bounds how fast requests
+    // arrive; purging on each one, refused or not, keeps expired requests
+    // from piling up.
+    purgeExpiredPendingRequests()
 
-    /** Every request is granted VAULT_SCOPE, whatever scope it names. The
-     *  grant is set here, before the request is stored, so the code exchange
-     *  and every later refresh read the same value. */
-    async authorize(
-      client: OAuthClientInformationFull,
-      params: AuthorizationParams,
-      res: Response,
-    ): Promise<void> {
-      // /authorize needs no sign-in. Its rate limit bounds how fast requests
-      // arrive; purging on each one, refused or not, keeps expired requests
-      // from piling up.
-      purgeExpiredPendingRequests()
+    assertResourceIsThisServer(request.resource, client.client_id)
+    const requestId = randomUUID()
+    const scopes = [VAULT_SCOPE]
+    const params = { ...request, scopes }
+    const paramsBytes = Buffer.byteLength(JSON.stringify(params))
 
-      // Thrown before anything is sent, so the endpoint's error handler can
-      // still answer a 400.
-      assertResourceIsThisServer(params.resource, client.client_id)
-      const requestId = randomUUID()
-      const scopes = [VAULT_SCOPE]
-      const grantedParams = { ...params, scopes }
-      const paramsBytes = Buffer.byteLength(JSON.stringify(grantedParams))
-
-      // Thrown before anything is sent, like the resource check above.
-      if (paramsBytes > MAX_PENDING_REQUEST_PARAMS_BYTES) {
-        oauthLogger.warn("oauth_authorize_rejected", {
-          clientId: client.client_id,
-          reason: "params_too_large",
-          paramsBytes,
-        })
-        throw new OAuthError("invalid_request", "Authorization request parameters are too large")
-      }
-      pendingRequests.set(requestId, {
+    if (paramsBytes > MAX_PENDING_REQUEST_PARAMS_BYTES) {
+      oauthLogger.warn("oauth_authorize_rejected", {
         clientId: client.client_id,
-        params: grantedParams,
-        expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
+        reason: "params_too_large",
+        paramsBytes,
       })
+      throw new OAuthError("invalid_request", "Authorization request parameters are too large")
+    }
+    pendingRequests.set(requestId, {
+      clientId: client.client_id,
+      params,
+      expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
+    })
 
-      oauthLogger.info("oauth_authorize_started", {
-        clientId: client.client_id,
-        requestId,
-        scopes: scopes.join(" "),
+    oauthLogger.info("oauth_authorize_started", {
+      clientId: client.client_id,
+      requestId,
+      scopes: scopes.join(" "),
+    })
+    return requestId
+  }
+
+  /** Issues the tokens a sign-in ends with.
+   *  - The code must have been issued to the authenticated client
+   *    (https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3), which is checked
+   *    before anything that would tell another client the code exists.
+   *  - The token request's `redirect_uri` is not compared, because OAuth 2.1
+   *    removed it. PKCE already stops an authorization code injected by an
+   *    attacker, and /authorize accepts only S256 challenges.
+   *    https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-10.2
+   *  - Every refusal comes before the code is consumed, so the client it was
+   *    issued to can still redeem it. */
+  const exchangeAuthorizationCode: OAuthProvider["exchangeAuthorizationCode"] = ({
+    client,
+    code,
+    codeVerifier,
+    resource,
+  }) => {
+    const stored = authCodes.get(code)
+
+    if (!stored || stored.expiresAt < DateTime.now()) {
+      oauthLogger.warn("oauth_code_exchange_failed", {
+        reason: "expired_or_invalid",
       })
-      res.type("html").send(
-        renderConsentPage({
-          clientName: client.client_name,
-          clientId: client.client_id,
-          redirectUri: params.redirectUri,
-          requestId,
-        }),
-      )
-    },
+      throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
+    }
 
-    /** /token checks the PKCE verifier against this challenge, then calls
-     *  exchangeAuthorizationCode, which checks the code's client. */
-    async challengeForAuthorizationCode(
-      _client: OAuthClientInformationFull,
-      authorizationCode: string,
-    ): Promise<string> {
-      const stored = authCodes.get(authorizationCode)
-
-      if (!stored || stored.expiresAt < DateTime.now()) {
-        oauthLogger.warn("oauth_challenge_failed", {
-          reason: "expired_or_invalid",
-        })
-        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
-      }
-      return stored.params.codeChallenge
-    },
-
-    /** RFC 6749 §4.1.3: the code must have been issued to the authenticated
-     *  client. https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3
-     *  - `code_verifier` is not checked here, because /token has already
-     *    checked it against challengeForAuthorizationCode's challenge.
-     *  - `redirect_uri` is not compared because OAuth 2.1 removed it from the
-     *    token request. PKCE already stops an authorization code injected by
-     *    an attacker, and /authorize accepts only S256 challenges.
-     *    https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-10.2 */
-    async exchangeAuthorizationCode(
-      client: OAuthClientInformationFull,
-      authorizationCode: string,
-      _codeVerifier?: string,
-      _redirectUri?: string,
-      resource?: URL,
-    ): Promise<OAuthTokens> {
-      // Checked before the code is consumed: a wrong resource is a client
-      // configuration error, not a replay, so the code stays redeemable.
-      assertResourceIsThisServer(resource, client.client_id)
-      const stored = authCodes.get(authorizationCode)
-
-      if (!stored || stored.expiresAt < DateTime.now()) {
-        oauthLogger.warn("oauth_code_exchange_failed", {
-          reason: "expired_or_invalid",
-        })
-        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
-      }
-
-      // Also checked before the code is consumed, so a code presented by
-      // another client stays redeemable by the client it was issued to.
-      if (stored.clientId !== client.client_id) {
-        oauthLogger.warn("oauth_code_exchange_failed", {
-          reason: "issued_to_another_client",
-          clientId: stored.clientId,
-          presenterClientId: client.client_id,
-        })
-        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
-      }
-      authCodes.delete(authorizationCode)
-
-      const { scopes } = stored.params
-      const refreshToken = randomBytes(32).toString("hex")
-      saveRefreshTokenAndRecordApproval({
-        token: refreshToken,
+    if (stored.clientId !== client.client_id) {
+      oauthLogger.warn("oauth_code_exchange_failed", {
+        reason: "issued_to_another_client",
         clientId: stored.clientId,
-        scopes,
-        approval: stored.approval,
+        presenterClientId: client.client_id,
       })
-      // Minted after the save, because the save may revoke the client's
-      // earlier grant, and that cutoff rejects every token issued in an
-      // earlier second; a token minted first could carry that earlier second.
-      const accessToken = issueAccessToken(stored.clientId, scopes)
+      throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
+    }
 
-      oauthLogger.info("oauth_code_exchanged", {
+    if (!verifierMatchesChallenge({ codeVerifier, codeChallenge: stored.params.codeChallenge })) {
+      oauthLogger.warn("oauth_code_exchange_failed", {
+        reason: "wrong_verifier",
         clientId: stored.clientId,
-        scopes: scopes.join(" "),
       })
-      return {
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: ACCESS_TOKEN_TTL_S,
-        refresh_token: refreshToken,
-        scope: scopes.join(" "),
-      }
-    },
+      throw new OAuthError("invalid_grant", "code_verifier does not match the challenge")
+    }
+    assertResourceIsThisServer(resource, client.client_id)
+    authCodes.delete(code)
 
-    /** RFC 6749 §6: the refresh token must have been issued to the
-     *  authenticated client, and a requested scope may narrow but never
-     *  widen the scope originally granted.
-     *  https://www.rfc-editor.org/rfc/rfc6749#section-6 */
-    async exchangeRefreshToken(
-      client: OAuthClientInformationFull,
-      refreshToken: string,
-      scopes?: string[],
-      resource?: URL,
-    ): Promise<OAuthTokens> {
-      const clientId = client.client_id
+    const { scopes } = stored.params
+    const refreshToken = randomBytes(32).toString("hex")
+    saveRefreshTokenAndRecordApproval({
+      token: refreshToken,
+      clientId: stored.clientId,
+      scopes,
+      approval: stored.approval,
+    })
+    // Minted after the save, because the save may revoke the client's
+    // earlier grant, and that cutoff rejects every token issued in an
+    // earlier second; a token minted first could carry that earlier second.
+    const accessToken = issueAccessToken(stored.clientId, scopes)
 
-      // Checked before the refresh token is consumed, for the same reason
-      // as the code exchange: a wrong resource must not consume the token.
-      assertResourceIsThisServer(resource, clientId)
-      const consumed = consumeRefreshToken({ token: refreshToken, clientId })
+    oauthLogger.info("oauth_code_exchanged", {
+      clientId: stored.clientId,
+      scopes: scopes.join(" "),
+    })
+    return {
+      access_token: accessToken,
+      token_type: "Bearer",
+      expires_in: ACCESS_TOKEN_TTL_S,
+      refresh_token: refreshToken,
+      scope: scopes.join(" "),
+    }
+  }
 
-      if (consumed.status === "reuse") {
-        // OAuth 2.1 rotation replay: the server cannot tell which presenter
-        // is the attacker, so the whole grant dies — the owner re-consents
-        // once. The error matches the plain-miss message on purpose: a
-        // distinct one would tell an attacker the replay was noticed.
-        purgeExpiredRevocations()
-        revokeClientGrant({
-          ownerClientId: consumed.ownerClientId,
-          revokedAt: DateTime.now().toUnixInteger(),
-        })
-        oauthLogger.warn("oauth_refresh_token_reuse", {
-          clientId: consumed.ownerClientId,
-          ...(clientId !== consumed.ownerClientId ? { presenterClientId: clientId } : {}),
-        })
-        throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
-      }
-      if (consumed.status === "not_found") {
-        oauthLogger.warn("oauth_token_refresh_failed", {
-          reason: "expired_or_invalid",
-          clientId,
-        })
-        throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
-      }
+  /** RFC 6749 §6: the refresh token must have been issued to the
+   *  authenticated client, and a requested scope may narrow but never
+   *  widen the scope originally granted.
+   *  https://www.rfc-editor.org/rfc/rfc6749#section-6 */
+  const exchangeRefreshToken: OAuthProvider["exchangeRefreshToken"] = ({
+    client,
+    refreshToken,
+    scopes,
+    resource,
+  }) => {
+    const clientId = client.client_id
 
-      // An omitted or empty scope means the stored scope (RFC 6749 §6, linked
-      // above). /token splits `scope=` into [""], so blank entries count
-      // as empty.
-      const requestedScopes = (scopes ?? []).filter((scope) => scope !== "")
-      const grantedScopes = requestedScopes.length > 0 ? requestedScopes : consumed.scopes
-      const requestedScopeWidens = grantedScopes.some((scope) => !consumed.scopes.includes(scope))
+    // Checked before the refresh token is consumed, for the same reason
+    // as the code exchange: a wrong resource must not consume the token.
+    assertResourceIsThisServer(resource, clientId)
+    const consumed = consumeRefreshToken({ token: refreshToken, clientId })
 
-      if (requestedScopeWidens) {
-        // A widening request consumes the token (misbehaving client). Delete
-        // the consumed record so a retry is a plain miss, not a reuse signal.
-        deleteConsumedRefreshTokenStmt.run(consumed.storageKey)
-        oauthLogger.warn("oauth_token_refresh_failed", {
-          reason: "scope_exceeds_grant",
-          clientId,
-        })
-        throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
-      }
-      const accessToken = issueAccessToken(clientId, grantedScopes)
-      const newRefreshToken = randomBytes(32).toString("hex")
-      saveRefreshTokenAndMarkSignedIn({
-        token: newRefreshToken,
+    if (consumed.status === "reuse") {
+      // OAuth 2.1 rotation replay: the server cannot tell which presenter
+      // is the attacker, so the whole grant dies — the owner re-consents
+      // once. The error matches the plain-miss message on purpose: a
+      // distinct one would tell an attacker the replay was noticed.
+      purgeExpiredRevocations()
+      revokeClientGrant({
+        ownerClientId: consumed.ownerClientId,
+        revokedAt: DateTime.now().toUnixInteger(),
+      })
+      oauthLogger.warn("oauth_refresh_token_reuse", {
+        clientId: consumed.ownerClientId,
+        ...(clientId !== consumed.ownerClientId ? { presenterClientId: clientId } : {}),
+      })
+      throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
+    }
+    if (consumed.status === "not_found") {
+      oauthLogger.warn("oauth_token_refresh_failed", {
+        reason: "expired_or_invalid",
         clientId,
-        scopes: grantedScopes,
       })
+      throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
+    }
 
-      oauthLogger.info("oauth_token_refreshed", {
+    // An omitted or empty scope means the stored scope (RFC 6749 §6, linked
+    // above). /token splits `scope=` into [""], so blank entries count
+    // as empty.
+    const requestedScopes = (scopes ?? []).filter((scope) => scope !== "")
+    const grantedScopes = requestedScopes.length > 0 ? requestedScopes : consumed.scopes
+    const requestedScopeWidens = grantedScopes.some((scope) => !consumed.scopes.includes(scope))
+
+    if (requestedScopeWidens) {
+      // A widening request consumes the token (misbehaving client). Delete
+      // the consumed record so a retry is a plain miss, not a reuse signal.
+      deleteConsumedRefreshTokenStmt.run(consumed.storageKey)
+      oauthLogger.warn("oauth_token_refresh_failed", {
+        reason: "scope_exceeds_grant",
         clientId,
-        scopes: grantedScopes.join(" "),
       })
+      throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
+    }
+    const accessToken = issueAccessToken(clientId, grantedScopes)
+    const newRefreshToken = randomBytes(32).toString("hex")
+    saveRefreshTokenAndMarkSignedIn({
+      token: newRefreshToken,
+      clientId,
+      scopes: grantedScopes,
+    })
+
+    oauthLogger.info("oauth_token_refreshed", {
+      clientId,
+      scopes: grantedScopes.join(" "),
+    })
+    return {
+      access_token: accessToken,
+      token_type: "Bearer",
+      expires_in: ACCESS_TOKEN_TTL_S,
+      refresh_token: newRefreshToken,
+      scope: grantedScopes.join(" "),
+    }
+  }
+
+  /** Checks in order: static token (fast path for CLI) → per-token
+   *  revocation → JWT → the client's grant-revocation cutoff. */
+  const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
+    if (safeEqual(token, authToken)) {
+      oauthLogger.debug("oauth_token_verified", { method: "static" })
+
+      // The static token never expires, but the SDK's requireBearerAuth
+      // rejects any AuthInfo without a numeric expiresAt ("Token has no
+      // expiration time"). Hand it a far-future timestamp so the static
+      // token is accepted while remaining effectively perpetual.
       return {
-        access_token: accessToken,
-        token_type: "Bearer",
-        expires_in: ACCESS_TOKEN_TTL_S,
-        refresh_token: newRefreshToken,
-        scope: grantedScopes.join(" "),
+        token,
+        clientId: "static",
+        scopes: [VAULT_SCOPE],
+        expiresAt: DateTime.now().plus({ years: 10 }).toUnixInteger(),
       }
-    },
+    }
 
-    /** Checks in order: static token (fast path for CLI) → per-token
-     *  revocation → JWT → the client's grant-revocation cutoff. */
-    async verifyAccessToken(token: string): Promise<AuthInfo> {
-      if (safeEqual(token, authToken)) {
-        oauthLogger.debug("oauth_token_verified", { method: "static" })
+    if (isRevoked(token)) {
+      oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
+      throw new InvalidTokenError("Token has been revoked")
+    }
 
-        // The static token never expires, but the SDK's requireBearerAuth
-        // rejects any AuthInfo without a numeric expiresAt ("Token has no
-        // expiration time"). Hand it a far-future timestamp so the static
-        // token is accepted while remaining effectively perpetual.
-        return {
-          token,
-          clientId: "static",
-          scopes: [VAULT_SCOPE],
-          expiresAt: DateTime.now().plus({ years: 10 }).toUnixInteger(),
-        }
-      }
+    const payload = verifyAccessJwt(token)
 
-      if (isRevoked(token)) {
-        oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
+    if (payload) {
+      const revokedClient = selectRevokedClientStmt.get(payload.sub)
+
+      // Rejects a token minted strictly before the revocation:
+      // - without iat the token cannot be proven newer, so it counts as
+      //   minted at 0 and is rejected;
+      // - a token minted in the revocation's own second passes, so a client
+      //   that signs in again within that second keeps working. An attacker
+      //   who refreshed in that same second keeps one access token until it
+      //   expires; their refresh tokens are already deleted.
+      if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
+        oauthLogger.warn("oauth_token_rejected", {
+          reason: "client_revoked",
+          clientId: payload.sub,
+        })
         throw new InvalidTokenError("Token has been revoked")
       }
-
-      const payload = verifyAccessJwt(token)
-
-      if (payload) {
-        const revokedClient = selectRevokedClientStmt.get(payload.sub)
-
-        // Rejects a token minted strictly before the revocation:
-        // - without iat the token cannot be proven newer, so it counts as
-        //   minted at 0 and is rejected;
-        // - a token minted in the revocation's own second passes, so a client
-        //   that signs in again within that second keeps working. An attacker
-        //   who refreshed in that same second keeps one access token until it
-        //   expires; their refresh tokens are already deleted.
-        if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
-          oauthLogger.warn("oauth_token_rejected", {
-            reason: "client_revoked",
-            clientId: payload.sub,
-          })
-          throw new InvalidTokenError("Token has been revoked")
-        }
-        oauthLogger.debug("oauth_token_verified", {
-          method: "jwt",
-          clientId: payload.sub,
-        })
-        return {
-          token,
-          clientId: payload.sub,
-          scopes: payload.scope ? payload.scope.split(" ") : [],
-          expiresAt: payload.exp,
-        }
-      }
-
-      oauthLogger.warn("oauth_token_rejected", {
-        reason: "invalid_or_expired",
+      oauthLogger.debug("oauth_token_verified", {
+        method: "jwt",
+        clientId: payload.sub,
       })
-      throw new InvalidTokenError("Token expired or invalid")
-    },
-
-    /** RFC 7009: revoke whatever the client presents. A refresh token is
-     *  removed by its storage key; only a currently-valid access JWT is
-     *  added to the revocation list, so revoked_tokens never holds a
-     *  refresh token or an arbitrary string in plaintext.
-     *  https://www.rfc-editor.org/rfc/rfc7009 */
-    async revokeToken(
-      client: OAuthClientInformationFull,
-      request: OAuthTokenRevocationRequest,
-    ): Promise<void> {
-      const { changes: refreshTokensDeleted } = deleteRefreshTokenStmt.run(
-        refreshTokenStorageKey(request.token),
-      )
-      const isValidAccessToken = verifyAccessJwt(request.token) !== null
-
-      if (isValidAccessToken) {
-        purgeExpiredRevocations()
-        insertRevokedTokenStmt.run(request.token, DateTime.now().toUnixInteger())
+      return {
+        token,
+        clientId: payload.sub,
+        scopes: payload.scope ? payload.scope.split(" ") : [],
+        expiresAt: payload.exp,
       }
+    }
 
-      // Logged from what the revoke matched, not the client's hint.
-      const revokedTokenType = (): string => {
-        if (isValidAccessToken) return "access_token"
-        if (refreshTokensDeleted > 0) return "refresh_token"
-        return "unknown"
-      }
-      oauthLogger.info("oauth_token_revoked", {
-        clientId: client.client_id,
-        tokenType: revokedTokenType(),
-      })
-    },
+    oauthLogger.warn("oauth_token_rejected", {
+      reason: "invalid_or_expired",
+    })
+    throw new InvalidTokenError("Token expired or invalid")
+  }
+
+  /** RFC 7009: revoke whatever the client presents. A refresh token is
+   *  removed by its storage key; only a currently-valid access JWT is
+   *  added to the revocation list, so revoked_tokens never holds a
+   *  refresh token or an arbitrary string in plaintext.
+   *  https://www.rfc-editor.org/rfc/rfc7009 */
+  const revokeToken: OAuthProvider["revokeToken"] = ({ client, token }) => {
+    const { changes: refreshTokensDeleted } = deleteRefreshTokenStmt.run(
+      refreshTokenStorageKey(token),
+    )
+    const isValidAccessToken = verifyAccessJwt(token) !== null
+
+    if (isValidAccessToken) {
+      purgeExpiredRevocations()
+      insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
+    }
+
+    // Logged from what the revoke matched, not the client's hint.
+    const revokedTokenType = (): string => {
+      if (isValidAccessToken) return "access_token"
+      if (refreshTokensDeleted > 0) return "refresh_token"
+      return "unknown"
+    }
+    oauthLogger.info("oauth_token_revoked", {
+      clientId: client.client_id,
+      tokenType: revokedTokenType(),
+    })
   }
 
   /** Deletes a request that has expired or whose client can no longer be
@@ -1256,22 +1259,30 @@ export const createOAuthProvider = ({
     return { ...heldRequest, client }
   }
 
-  const consentApprovalToMemberApproval = (approval: ConsentApproval): MemberApproval | null => {
-    switch (approval.kind) {
-      case "authToken":
-        return null
-      case "member":
-        return memberSecretToMemberApproval(approval.memberSecret)
-    }
+  /** Whose token a consent submission holds: MCP_AUTH_TOKEN, checked first and
+   *  standing for no member, or one MEMBER_SECRETS entry's secret. An empty
+   *  submission matches neither. */
+  const matchConsentToken = (
+    submittedToken: string,
+  ): { approval: MemberApproval | null } | undefined => {
+    if (!submittedToken) return undefined
+    if (safeEqual(submittedToken, authToken)) return { approval: null }
+
+    const memberSecret = memberSecrets.find(({ secret }) => safeEqual(submittedToken, secret))
+
+    if (!memberSecret) return undefined
+    return { approval: memberSecretToMemberApproval(memberSecret) }
   }
 
-  /** Issues the code with who approved it. The code exchange records that on
-   *  the client row, so only a consent the client itself redeems (it holds the
-   *  redirect target and the PKCE verifier) changes the name its sessions carry. */
-  const approveRequest = (
-    { requestId, approval }: { requestId: string; approval: ConsentApproval },
-    reqLogger: Logger,
-  ): string => {
+  /** Issues the code when the submitted token may approve. A wrong token
+   *  leaves the request pending, so the person can try again. The code carries
+   *  who approved it and the code exchange records that on the client row, so
+   *  only a consent the client itself redeems (it holds the redirect target and
+   *  the PKCE verifier) changes the name its sessions carry. */
+  const approveRequest: OAuthProvider["approveRequest"] = (
+    { requestId, submittedToken },
+    reqLogger,
+  ) => {
     const pending = getPendingRequest(requestId, reqLogger)
 
     // The consent route looked the request up earlier in the same synchronous
@@ -1283,6 +1294,9 @@ export const createOAuthProvider = ({
       })
       throw new Error("No pending request")
     }
+    const tokenMatch = matchConsentToken(submittedToken)
+
+    if (!tokenMatch) return { status: "wrong_token" }
     pendingRequests.delete(requestId)
 
     const code = randomBytes(32).toString("hex")
@@ -1290,10 +1304,11 @@ export const createOAuthProvider = ({
       clientId: pending.client.client_id,
       params: pending.params,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
-      approval: consentApprovalToMemberApproval(approval),
+      approval: tokenMatch.approval,
     })
-    reqLogger.info("oauth_consent_approved")
-    return code
+    const approvedBy = tokenMatch.approval?.name
+    reqLogger.info("oauth_consent_approved", { approvedBy })
+    return { status: "approved", code, approvedBy }
   }
 
   const deletePendingRequest = (requestId: string): void => {
@@ -1301,10 +1316,16 @@ export const createOAuthProvider = ({
   }
 
   return {
-    provider,
+    getClient: (clientId) => store.getClient(clientId),
+    registerClient: (metadata) => store.registerClient(metadata),
+    startAuthorization,
     getPendingRequest,
     approveRequest,
     deletePendingRequest,
+    exchangeAuthorizationCode,
+    exchangeRefreshToken,
+    revokeToken,
+    verifyAccessToken,
     resolveApprovedBy: (clientId) => store.getApprovedBy(clientId),
   }
 }

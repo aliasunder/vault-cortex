@@ -2,16 +2,12 @@
  *  (https://www.rfc-editor.org/rfc/rfc7591). */
 
 import type { RequestHandler } from "express"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { listRefusedFields, OAuthError } from "./oauth-error.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 
-export const createRegisterHandler = ({
-  provider,
-}: {
-  provider: OAuthServerProvider
-}): RequestHandler => {
-  return async (req, res) => {
+export const createRegisterHandler = (oauthProvider: OAuthProvider): RequestHandler => {
+  return (req, res) => {
     // The schema refuses addresses that would run script in a browser
     // (javascript:, data: and vbscript:), and drops every field it does not
     // define, credentials the caller chose included.
@@ -23,6 +19,6 @@ export const createRegisterHandler = ({
         `Invalid or missing client metadata: ${listRefusedFields(result.error)}`,
       )
     }
-    res.status(201).json(await provider.clientsStore.registerClient?.(result.data))
+    res.status(201).json(oauthProvider.registerClient(result.data))
   }
 }

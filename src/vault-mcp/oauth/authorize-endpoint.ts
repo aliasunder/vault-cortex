@@ -34,10 +34,11 @@
 
 import type { RequestHandler } from "express"
 import { z } from "zod"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
+import { renderConsentPage } from "./consent-page.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 import { renderUnknownClientPage } from "./unknown-client-page.js"
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
@@ -116,21 +117,21 @@ const SignInParametersSchema = z.object({
 })
 
 export const createAuthorizeHandler = ({
-  provider,
+  oauthProvider,
   resolveClientIp,
   logger,
 }: {
-  provider: OAuthServerProvider
+  oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): RequestHandler => {
-  return async (req, res) => {
+  return (req, res) => {
     const parameters: unknown = req.method === "POST" ? req.body : req.query
     const { client_id: clientId, redirect_uri: requestedUri } = parseParameters(
       ClientParametersSchema,
       parameters,
     )
-    const client = await provider.clientsStore.getClient(clientId)
+    const client = oauthProvider.getClient(clientId)
 
     // A browser reaches this page when the MCP client that opened it holds a
     // client_id the server no longer stores: the server's data was reset, or
@@ -147,15 +148,22 @@ export const createAuthorizeHandler = ({
     const redirectUri = resolveRedirectUri({ requestedUri, registeredUris: client.redirect_uris })
     const signIn = parseParameters(SignInParametersSchema, parameters)
 
-    await provider.authorize(
+    const requestId = oauthProvider.startAuthorization({
       client,
-      {
+      request: {
         redirectUri,
         codeChallenge: signIn.code_challenge,
-        ...(signIn.state ? { state: signIn.state } : {}),
-        ...(signIn.resource ? { resource: new URL(signIn.resource) } : {}),
+        state: signIn.state,
+        resource: signIn.resource ? new URL(signIn.resource) : undefined,
       },
-      res,
+    })
+    res.type("html").send(
+      renderConsentPage({
+        clientName: client.client_name,
+        clientId: client.client_id,
+        redirectUri,
+        requestId,
+      }),
     )
   }
 }
