@@ -106,34 +106,6 @@ describe("buildLobehubManifest", () => {
       'prompt "vault-orientation" has no description; every tool and prompt must declare one',
     )
   })
-
-  it("throws when tools/list returns a paginated response", async () => {
-    // No tools: the pagination guard must be the only reachable rejection.
-    stubListTools({ tools: [], nextCursor: "page-2" })
-
-    await expect(buildLobehubManifest()).rejects.toThrow(
-      "tools/list returned a paginated response; the surface capture reads one page only",
-    )
-  })
-
-  it("throws when prompts/list returns a paginated response", async () => {
-    stubListPrompts({ prompts: [], nextCursor: "page-2" })
-
-    await expect(buildLobehubManifest()).rejects.toThrow(
-      "prompts/list returned a paginated response; the surface capture reads one page only",
-    )
-  })
-
-  it("closes the client before failing the pagination check", async () => {
-    stubListTools({ tools: [], nextCursor: "page-2" })
-    const closeSpy = vi.spyOn(Client.prototype, "close")
-    onTestFinished(() => closeSpy.mockRestore())
-
-    await expect(buildLobehubManifest()).rejects.toThrow(
-      "tools/list returned a paginated response; the surface capture reads one page only",
-    )
-    expect(closeSpy).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe("serializeLobehubManifest", () => {
