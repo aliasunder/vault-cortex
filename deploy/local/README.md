@@ -161,27 +161,33 @@ and claude.ai web still need the [remote quickstart](../remote/).
    on macOS, System Settings → Wi-Fi → Details → TCP/IP; on Windows,
    Settings → Network & internet → your connection's properties (IPv4
    address); on Linux, `hostname -I`.
-2. In `.env`, set `BIND_ADDRESS=0.0.0.0`. The server then accepts
-   connections from your network as well as from this computer.
-3. In `.env`, set `PUBLIC_URL` to the address from step 1 with the port, such as
-   `PUBLIC_URL=http://192.168.1.20:8000`.
-4. Apply both changes. Set up with the CLI? Run
+2. In `.env`, set `BIND_ADDRESS=0.0.0.0` and leave `PUBLIC_URL` as it is. The
+   server then accepts connections from your network as well as from this
+   computer.
+3. Apply the change. Set up with the CLI? Run
    `npx vault-cortex@latest restart` from the folder you ran `init` in. Set
    up with Docker Compose? Run `docker compose up -d`.
-5. Connect MCP clients to `http://192.168.1.20:8000/mcp`, using your own
-   address:
-   - Clients that sign in with OAuth use that address on this computer too,
-     because sign-in works only at the `PUBLIC_URL` address.
-   - Clients on this computer that send your `MCP_AUTH_TOKEN` in a header
-     can stay on `http://localhost:8000/mcp`.
-   - For Claude Desktop on another computer, add `"--allow-http"` to
-     mcp-remote's `args`: it refuses `http` addresses other than localhost
-     without it.
+4. Connect the other computer to `http://192.168.1.20:8000/mcp`, using your
+   own address, and send `Authorization: Bearer <your MCP_AUTH_TOKEN>` as a
+   header. MCP clients refuse to sign in with OAuth over plain `http` to
+   another computer.
+   - For Claude Code:
 
-Anyone on that network can now open the server's OAuth consent page, and your
-`MCP_AUTH_TOKEN` and any [member secrets](#sharing-a-vault-with-several-people)
-are what keep them out.
-Connections are plain `http`, so do this only on a network you trust.
+     ```bash
+     claude mcp add --scope user --transport http vault-cortex http://192.168.1.20:8000/mcp --header "Authorization: Bearer <your MCP_AUTH_TOKEN>"
+     ```
+
+   - For Claude Desktop, use the [mcp-remote config](#claude-desktop) with
+     that address and add `"--allow-http"` to its `args`: mcp-remote refuses
+     `http` addresses other than localhost without it.
+
+Clients on this computer keep signing in at `http://localhost:8000/mcp`. A
+person with a [member secret](#sharing-a-vault-with-several-people) signs in
+with OAuth, so from another computer they need an `https` address.
+
+Anyone on that network can now reach the server, and your `MCP_AUTH_TOKEN` and
+any member secrets are what keep them out. The token crosses the network
+unencrypted, so do this only on a network you trust.
 
 ## Verify
 
@@ -439,7 +445,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 
 | Setting                     | Default                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL`                | `http://localhost:8000`                       | The URL clients connect to, used for OAuth sign-in. When you change `PORT` or reach the server through another address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                                                                |
+| `PUBLIC_URL`                | `http://localhost:8000`                       | The URL clients connect to, used for OAuth sign-in. When you change `PORT` or give the server an `https` address, change it to match, or MCP clients can't sign in. It must be `https` unless it names this computer, as `localhost` does                                                                                                                                                                                               |
 | `PORT`                      | `8000`                                        | Host port the server is published on                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                                                                       |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                     |
@@ -524,9 +530,11 @@ signs out only them:
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
-4. For a person on another computer, first open the server to your network as
-   [Other computers on your network](#other-computers-on-your-network) says, so
-   `PUBLIC_URL` holds an address they can reach.
+4. For a person on another computer, first give the server an `https` address
+   and set `PUBLIC_URL` to it, because MCP clients refuse to sign in over plain
+   `http` to another computer. The tunnel and reverse proxy steps under
+   [HTTPS access](../remote/#https-access) in the remote guide work for a
+   local install too.
 5. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
    on the consent page in place of `MCP_AUTH_TOKEN`.
 
@@ -587,15 +595,15 @@ up a second vault? Give it its own name instead — see
 
 1. Check that you followed every step in
    [Other computers on your network](#other-computers-on-your-network),
-   including step 4, which applies the edits.
+   including step 3, which applies the edit.
 2. On the other computer, open `http://<this computer's address>:8000/healthz`
    in a browser. `{"ok":true}` means it reaches the server, so go to item 4 below.
 3. No answer? A firewall on this computer may block incoming connections.
    Allow Docker through it, then try item 2 again.
-4. The page answers but sign-in fails? `PUBLIC_URL` in `.env` must match the
-   address the client uses exactly, port included. Fix it, apply it as in
-   step 4 of [Other computers on your network](#other-computers-on-your-network),
-   and reconnect the client.
+4. The page answers but the client can't connect? It must send your
+   `MCP_AUTH_TOKEN` as a bearer header, as in step 4 of
+   [Other computers on your network](#other-computers-on-your-network),
+   because OAuth sign-in doesn't work over plain `http` to another computer.
 
 ## Building from source
 
