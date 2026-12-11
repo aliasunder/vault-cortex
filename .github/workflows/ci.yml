@@ -73,6 +73,17 @@ jobs:
 
       - run: npm run build
 
+      # The Lambda authorizer runs on Node 24 (sst.config.ts), while the steps
+      # above run on .nvmrc's Node 26 with Node 26 types. Only this run catches
+      # a Node 26 API in code the Lambda loads, which would otherwise fail
+      # every protected route after a deploy.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Run the authorizer's tests on Node 24
+        run: npx vitest run src/functions src/__tests__/auth.test.ts src/__tests__/jwt.test.ts
+
   # The cli package targets older runtimes than the server (engines >=22.12),
   # but the repo's @types/node tracks the server's Node version — so only a
   # runtime smoke test catches accidental use of too-new APIs in the CLI.
@@ -89,6 +100,8 @@ jobs:
             label: "22"
           - node-version: "24"
             label: "24"
+          - node-version: "26"
+            label: "26"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
