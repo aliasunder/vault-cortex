@@ -3108,8 +3108,8 @@ export const createSearchIndex = (
     //   removes deleted notes' chunks and vectors before it embeds notes, and
     //   deleted files' before it embeds files.
 
-    const normalizedVault = resolve(vaultPath)
     const allEntries = await readDescendantEntries(vaultPath)
+    const normalizedVault = resolve(vaultPath)
 
     // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
     // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we

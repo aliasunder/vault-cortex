@@ -124,9 +124,7 @@ export default $config({
       parsedPublicUrlOverride?.protocol === "http:"
 
     if (publicUrlOverride && !publicUrlIsHttp) {
-      throw new Error(
-        "PUBLIC_URL must be an absolute http(s) URL, e.g. " + "https://mcp.example.com",
-      )
+      throw new Error("PUBLIC_URL must be an absolute http(s) URL, e.g. https://mcp.example.com")
     }
 
     // Credentials in the URL would be minted into every token's `iss`
