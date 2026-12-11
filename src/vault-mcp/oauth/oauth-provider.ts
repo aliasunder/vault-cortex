@@ -54,8 +54,8 @@ const MAX_PENDING_REQUEST_PARAMS_BYTES = 8 * 1024
 // - The extra 1 KB over the body cap covers the credentials registerClient
 //   adds (under 300 bytes). Real clients store under 500 bytes.
 const MAX_STORED_CLIENT_BYTES = 9 * 1024
-// Every rejected code gets this one message, so a code issued to another
-// client looks the same as an unknown one.
+// An unknown code, an expired one and one issued to another client all get this
+// message, so a client learns nothing about a code that is not its own.
 const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
 // The server has only this scope. Every new sign-in is granted it (see
 // startAuthorization), the static token carries it (see verifyAccessToken), and the
@@ -82,7 +82,7 @@ type PendingAuthRequest = {
   expiresAt: DateTime
 }
 
-/** A held consent request keeps the client's ID, not a parsed copy of its
+/** A pending consent request keeps the client's ID, not a parsed copy of its
  *  registration, which can run to MAX_STORED_CLIENT_BYTES. Lookups load the
  *  client from the database. */
 type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { clientId: string }
@@ -417,9 +417,8 @@ class SqliteClientsStore {
 
   /** The name of the member who approved the client's latest consent, or
    *  undefined when MCP_AUTH_TOKEN approved it or no such client is stored. It
-   *  skips approved_key because MEMBER_SECRETS is read once per start, and
-   *  revokeGrantsOfUnlistedMemberSecrets clears every row whose member secret
-   *  MEMBER_SECRETS no longer lists before any route mounts. */
+   *  skips approved_key because createOAuthProvider, before it returns, clears
+   *  every row whose member secret MEMBER_SECRETS no longer lists. */
   getApprovedBy(clientId: string): string | undefined {
     return this.selectApprovedByStmt.get(clientId)?.approved_by ?? undefined
   }
@@ -557,7 +556,7 @@ export type OAuthProvider = {
   /** Reads the bearer token of an MCP request. */
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   /** The name of the member who approved the client's consent, or
-   *  undefined for MCP_AUTH_TOKEN and the static bearer. */
+   *  undefined when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (clientId: string) => string | undefined
 }
 
@@ -581,8 +580,8 @@ export const createOAuthProvider = ({
   const { issuer, audience } = tokenBindingForServer(serverUrl)
 
   // The root discovery document (rootResource in oauth-metadata.ts) advertises
-  // the server URL itself as its resource identifier, so a client that
-  // discovers there sends this value.
+  // the server URL itself, so a client that discovers there sends that as its
+  // `resource`. It is kept here in canonical form, without the trailing slash.
   const rootResourceUri = canonicalResourceUri(serverUrl)
 
   /** RFC 8707: a `resource` the client names must be this server — either
@@ -738,7 +737,8 @@ export const createOAuthProvider = ({
   )
 
   /** Revokes the grant and clears the approval in one transaction, so a boot
-   *  that revoked it finds nothing left to revoke on the next start. */
+   *  that revoked it finds nothing left to revoke on the next start.
+   *  better-sqlite3 runs a transaction called inside another as a savepoint. */
   const revokeMemberGrant = db.transaction((clientId: string, revokedAt: number): void => {
     revokeClientGrant({ ownerClientId: clientId, revokedAt })
     store.recordApproval(clientId, null)
@@ -809,11 +809,13 @@ export const createOAuthProvider = ({
       const clientStillRegistered = store.markSignedInIfRegistered(clientId)
 
       // A token is never saved without its client's row, the only place the
-      // approving member's name is stored. Its sessions would carry no member
-      // name, and removing that member from MEMBER_SECRETS would not revoke
-      // it. /token checks the client and reaches this save without awaiting,
-      // so the client sweep cannot delete the row in between; an await added
-      // there would let it. Throwing rolls the insert back.
+      // approving member's name is stored.
+      // - Without the row, its sessions would carry no member name, and removing
+      //   that member from MEMBER_SECRETS would not revoke it.
+      // - No request reaches this branch today: /token checks the client and
+      //   reaches this save without awaiting, so the client sweep cannot delete
+      //   the row in between. The branch guards against an await added there.
+      // - Throwing rolls the insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
         throw new OAuthError("invalid_grant", "Client is no longer registered")
@@ -1005,8 +1007,8 @@ export const createOAuthProvider = ({
    *    removed it. PKCE already stops an authorization code injected by an
    *    attacker, and /authorize accepts only S256 challenges.
    *    https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-10.2
-   *  - Every refusal comes before the code is consumed, so the client it was
-   *    issued to can still redeem it. */
+   *  - The code is consumed only after every check of the request passes, so a
+   *    refused request leaves it for the client it was issued to. */
   const exchangeAuthorizationCode: OAuthProvider["exchangeAuthorizationCode"] = ({
     client,
     code,
@@ -1147,7 +1149,8 @@ export const createOAuthProvider = ({
   }
 
   /** Checks in order: static token (fast path for CLI) → per-token
-   *  revocation → JWT → the client's grant-revocation cutoff. */
+   *  revocation → JWT → the client's grant-revocation cutoff. Throws the SDK's
+   *  InvalidTokenError, the class its requireBearerAuth answers with a 401. */
   const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
     if (safeEqual(token, authToken)) {
       oauthLogger.debug("oauth_token_verified", { method: "static" })

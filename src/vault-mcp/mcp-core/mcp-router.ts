@@ -26,8 +26,8 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   tokenVerifier: OAuthTokenVerifier
-  /** The name of the member who approved a client's consent, or undefined
-   *  for MCP_AUTH_TOKEN and the static bearer. */
+  /** The name of the member who approved a client's consent, or undefined when
+   *  MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
@@ -244,9 +244,9 @@ export const createMcpRouter = ({
   // The MCP Streamable HTTP spec requires servers to validate Origin against
   // DNS rebinding, where a page on another site points its own hostname at
   // a local install and reads the answers. Bearer auth stops such a page
-  // unless it has the token; this check stops it either way. MCP clients
-  // send no Origin, so only the server's own origin, PUBLIC_URL's, is
-  // admitted.
+  // unless it has the token; this check stops it either way. MCP clients call
+  // /mcp from outside a browser, so they send no Origin, and only the server's
+  // own origin, PUBLIC_URL's, is admitted.
   const originCheck = (req: Request, res: Response, next: NextFunction): void => {
     const origin = headerAsString(req.headers.origin)
 

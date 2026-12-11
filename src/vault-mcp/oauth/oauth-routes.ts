@@ -102,15 +102,18 @@ export const createOAuthRoutes = ({
     "/.well-known/oauth-authorization-server",
     createDocumentRoute(documents.authorizationServer),
   )
-  // Ahead of the root resource's path, which is a prefix of this one.
   router.use(
     "/.well-known/oauth-protected-resource/mcp",
     createDocumentRoute(documents.mcpResource),
   )
   router.use("/.well-known/oauth-protected-resource", createDocumentRoute(documents.rootResource))
 
-  // Browser-based MCP clients call these three from a page on any origin.
-  // /authorize is a page the browser itself opens, so it allows none.
+  // - These three answer a page on any origin, so a client that runs in a
+  //   browser can sign in. /mcp itself refuses such a page (originCheck in
+  //   mcp-router.ts).
+  // - cors() also answers their preflight OPTIONS, so it is mounted above the
+  //   endpoints, whose allowMethods would refuse one with a 405.
+  // - /authorize is a page the browser itself opens, so it allows no origin.
   router.use(["/token", "/register", "/revoke"], cors())
 
   /** Mounts one sign-in endpoint. The order is part of its protection: the
@@ -178,9 +181,11 @@ export const createOAuthRoutes = ({
     handle: createRevokeHandler(oauthProvider),
   })
 
-  // Consent form submission (unauthenticated — part of authorize flow). The
-  // limiter runs before the form parser, so a refused token guess needs no
-  // parsing.
+  // Consent form submission (unauthenticated — part of authorize flow).
+  // - A person reads its refusals in the browser, so it is not built with
+  //   mountEndpoint, which answers with OAuth JSON.
+  // - The limiter runs before the form parser, so a refused token guess needs
+  //   no parsing.
   router.use("/oauth/decide", forbidCaching)
   router.post(
     "/oauth/decide",

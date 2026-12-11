@@ -62,8 +62,8 @@ export const parseParameters = <Schema extends z.ZodType>(
 
 /** Answers what an endpoint's middleware or handler threw:
  *  - an OAuthError with its code and message;
- *  - a body parser's refusal by passing it on to the server's own error
- *    handler, which answers refused bodies on every route;
+ *  - a request body the parser refused, by passing the error on to
+ *    http-error-middleware.ts, which answers refused bodies on every route;
  *  - anything else with a 500 that says nothing about the cause, which is
  *    logged. */
 export const createOAuthErrorHandler = ({
@@ -86,6 +86,9 @@ export const createOAuthErrorHandler = ({
         error: error.code,
         errorDescription: error.message,
       })
+      // invalid_client too: a 401 is required only for a client that signs in
+      // with an Authorization header, and these endpoints read the secret from
+      // the form (https://www.rfc-editor.org/rfc/rfc6749#section-5.2).
       res.status(400).json({ error: error.code, error_description: error.message })
       return
     }

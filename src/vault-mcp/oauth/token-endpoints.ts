@@ -36,8 +36,10 @@ import { safeEqual } from "../../auth.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
 import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"
 
-// A repeated parameter reaches these schemas as an array, so every parameter
-// is listed, even one the server ignores, and an array is refused.
+// A repeated parameter reaches these schemas as an array, and an array is
+// refused. So every parameter is listed, even the two the server ignores:
+// - `redirect_uri` (exchangeAuthorizationCode in oauth-provider.ts says why);
+// - `token_type_hint`.
 
 const ClientCredentialsSchema = z.object({
   client_id: z.string(),

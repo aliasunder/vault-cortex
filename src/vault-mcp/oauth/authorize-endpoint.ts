@@ -98,11 +98,12 @@ const resolveRedirectUri = ({
 }
 
 // A repeated parameter reaches these schemas as an array, so every parameter
-// is listed, even one the server ignores, and an array is refused.
+// is listed, even `scope`, which the server ignores, and an array is refused.
 
 /** Read first: they decide who is asking and where the code would go. */
 const ClientParametersSchema = z.object({
   client_id: z.string(),
+  // Not z.url(), which trims the address: it is compared and used as sent.
   redirect_uri: z.string().refine(URL.canParse).optional(),
 })
 
@@ -135,8 +136,9 @@ export const createAuthorizeHandler = ({
 
     // A browser reaches this page when the MCP client that opened it holds a
     // client_id the server no longer stores: the server's data was reset, or
-    // the registration never signed in and was swept. The person in front of
-    // the browser could not act on a JSON error.
+    // the registration never signed in and was deleted. Only this refusal gets
+    // a page, because the person can recover by reconnecting. Every other one
+    // answers a request the client built wrongly.
     if (!client) {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),

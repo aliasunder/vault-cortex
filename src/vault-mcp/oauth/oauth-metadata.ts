@@ -36,6 +36,8 @@ export const createDiscoveryDocuments = ({
   const endpointUrl = (path: string): string => new URL(path, serverUrl).href
 
   const rootResource = {
+    // Ends in a slash, unlike mcpResource's. The provider compares a client's
+    // `resource` without it.
     resource: issuer,
     authorization_servers: [issuer],
     scopes_supported: [VAULT_SCOPE],
@@ -71,6 +73,8 @@ export const createDocumentRoute = (
 ): Router => {
   const route = Router()
   route.use(cors())
+  // cors() answers an OPTIONS request first. It is listed for the 405's Allow
+  // header.
   route.use(allowMethods(["GET", "OPTIONS"]))
   route.get("/", (_req, res) => {
     res.json(document)
