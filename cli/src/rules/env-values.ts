@@ -3,6 +3,7 @@ import {
   DEFAULT_BIND_ADDRESSES,
   describeInvalidEnvBindAddress,
   isValidBindAddress,
+  LOOPBACK_PUBLIC_URL_HOSTS,
 } from "./bind-address.js"
 import { DEFAULT_PORT, describeInvalidEnvPort, isValidPort } from "./ports.js"
 
@@ -231,7 +232,11 @@ const URL_CHARACTER_THE_PARSER_REWRITES = /[\s\p{Cc}\\]/u
 
 export type PublicUrlValidation = { kind: "ok"; url: string } | { kind: "error"; message: string }
 
-/** Validates a PUBLIC_URL value: must be a bare http(s) origin — no path, credentials, query, or fragment. */
+/**
+ * Validates a PUBLIC_URL value by the server's own rules: a bare origin, with
+ * no path, credentials, query or fragment, and https unless it names this
+ * machine.
+ */
 export const validatePublicUrl = (input: string): PublicUrlValidation => {
   const trimmed = input.trim()
   const url = parseHttpUrl(trimmed)
@@ -256,6 +261,15 @@ export const validatePublicUrl = (input: string): PublicUrlValidation => {
       kind: "error",
       message:
         "PUBLIC_URL's host may use only letters, digits, dots, hyphens and underscores, or be an IPv6 address in brackets.",
+    }
+  }
+  // MCP clients refuse an OAuth sign-in over plain http to another machine, so
+  // the server refuses to start on such an address.
+  if (url.protocol === "http:" && !LOOPBACK_PUBLIC_URL_HOSTS.has(url.hostname)) {
+    return {
+      kind: "error",
+      message:
+        "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
     }
   }
   // Raw-string check: url.search/url.hash return "" for bare delimiters

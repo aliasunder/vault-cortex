@@ -1160,7 +1160,9 @@ describe("parseMemberSecrets", () => {
 describe("parsePublicUrl", () => {
   it.each([
     { label: "an https origin", publicUrl: "https://vault.example.com" },
-    { label: "an origin with a port", publicUrl: "http://localhost:8000" },
+    { label: "http at localhost", publicUrl: "http://localhost:8000" },
+    { label: "http at 127.0.0.1", publicUrl: "http://127.0.0.1:8000" },
+    { label: "http at [::1]", publicUrl: "http://[::1]:8000" },
     { label: "trailing slashes", publicUrl: "https://vault.example.com//" },
   ])("accepts $label", ({ publicUrl }) => {
     expect(parsePublicUrl(publicUrl)).toEqual(new URL(publicUrl))
@@ -1169,6 +1171,14 @@ describe("parsePublicUrl", () => {
   it("refuses a scheme other than http and https", () => {
     expect(() => parsePublicUrl("ws://vault.example.com")).toThrow(
       new Error("PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)"),
+    )
+  })
+
+  it("refuses plain http at an address that is not this machine", () => {
+    expect(() => parsePublicUrl("http://192.168.1.20:8000")).toThrow(
+      new Error(
+        "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
+      ),
     )
   })
 

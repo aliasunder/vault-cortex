@@ -301,16 +301,16 @@ ${expectedBottomRule()}`)
     expect(message).toContain("http://localhost:9999/healthz")
   })
 
-  it("builds URLs from a network PUBLIC_URL instead of localhost", () => {
+  it("builds URLs from an https PUBLIC_URL instead of localhost", () => {
     const message = buildLocalConnectMessage({
       ...localDefaults,
-      publicUrl: "http://192.168.1.20:8000",
+      publicUrl: "https://vault.home.example:8443",
     })
 
     expect(message).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://192.168.1.20:8000/mcp\n",
+      "claude mcp add --scope user --transport http vault-cortex https://vault.home.example:8443/mcp\n",
     )
-    expect(message).toContain("curl http://192.168.1.20:8000/healthz")
+    expect(message).toContain("curl https://vault.home.example:8443/healthz")
     expect(message).not.toContain("localhost:8000")
   })
 
@@ -344,9 +344,9 @@ ${expectedBottomRule()}`)
       bridgeArgs: '["-y", "mcp-remote", "http://127.0.0.1:8000/mcp",\n',
     },
     {
-      label: "a plain-http network address, with --allow-http",
-      publicUrl: "http://192.168.1.20:8000",
-      bridgeArgs: '["-y", "mcp-remote", "http://192.168.1.20:8000/mcp", "--allow-http",\n',
+      label: "[::1]",
+      publicUrl: "http://[::1]:8000",
+      bridgeArgs: '["-y", "mcp-remote", "http://[::1]:8000/mcp",\n',
     },
   ])("bridges Claude Desktop to $label", ({ publicUrl, bridgeArgs }) => {
     const message = buildLocalConnectMessage({ ...localDefaults, publicUrl })
@@ -710,14 +710,14 @@ ${expectedBottomRule()}`)
   it("asks for HTTPS before the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
-      publicUrl: "http://203.0.113.5:8000",
+      publicUrl: "http://localhost:8000",
       startStatus: "running",
       obsidianTokenMissing: true,
     })
 
     expect(message).toContain(
       "syncing. Open the page:\n" +
-        "  http://203.0.113.5:8000\n" +
+        "  http://localhost:8000\n" +
         "It asks for the auth token below and your Obsidian password.\n" +
         "Set up HTTPS first: the page sends your Obsidian password to the server.\n\n",
     )
@@ -750,7 +750,7 @@ ${expectedBottomRule()}`)
   it("shows http guidance when publicUrl is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
-      publicUrl: "http://vault.example.com",
+      publicUrl: "http://localhost:8000",
     })
 
     expect(message).toContain("only accept https URLs")

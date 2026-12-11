@@ -45,8 +45,8 @@ describe("describeStrandedLoopbackPublicUrl", () => {
           publicUrl,
         }),
       ).toBe(
-        `BIND_ADDRESS publishes the port on 192.168.1.20 only, so PUBLIC_URL (${publicUrl}) no longer reaches the server — ` +
-          "set PUBLIC_URL to the address clients use, such as http://192.168.1.20:8000, in /home/user/vault-cortex/.env.",
+        `BIND_ADDRESS publishes the port on 192.168.1.20 only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}) and no client can sign in with OAuth. ` +
+          "Set BIND_ADDRESS=0.0.0.0 in /home/user/vault-cortex/.env, or connect every client to http://192.168.1.20:8000/mcp with MCP_AUTH_TOKEN as a bearer token.",
       )
     },
   )
@@ -68,7 +68,7 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     {
       label: "a PUBLIC_URL at the network BIND_ADDRESS",
       bindAddress: "192.168.1.20",
-      publicUrl: "http://192.168.1.20:8000",
+      publicUrl: "https://192.168.1.20:8000",
     },
     {
       label: "a PUBLIC_URL on a domain",
