@@ -6,14 +6,17 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { createOAuthMetadata, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js"
 import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js"
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { safeEqual, tokenBindingForServer, type ClientIpResolver } from "../../auth.js"
+import { removeTypedTokenWhitespace, safeEqual, tokenBindingForServer } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
 import { createAuthorizeGuard } from "./authorize-guard.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
-import { VAULT_SCOPE, type OAuthProvider } from "./oauth-provider.js"
+import { VAULT_SCOPE, type ConsentApproval, type OAuthProvider } from "./oauth-provider.js"
 import type { Logger } from "../../logger.js"
+import type { MemberSecret } from "../config.js"
 
 type OAuthRoutesOptions = {
   authToken: string
+  memberSecrets: ReadonlyArray<MemberSecret>
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
@@ -25,8 +28,20 @@ type OAuthRoutesOptions = {
 // cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
+/** The name of the member whose secret approved the consent, or undefined for
+ *  MCP_AUTH_TOKEN. A log line drops an undefined field. */
+const approvingMemberName = (approval: ConsentApproval): string | undefined => {
+  switch (approval.kind) {
+    case "authToken":
+      return undefined
+    case "member":
+      return approval.memberSecret.name
+  }
+}
+
 export const createOAuthRoutes = ({
   authToken,
+  memberSecrets,
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
@@ -36,6 +51,20 @@ export const createOAuthRoutes = ({
   const routeLogger = logger.child({ component: "oauth-routes" })
   const { provider, getPendingRequest, approveRequest, deletePendingRequest } = oauthProvider
   const router = Router()
+
+  /** Which token a consent submission is: MCP_AUTH_TOKEN, checked first, or
+   *  one MEMBER_SECRETS entry. An empty submission matches neither. */
+  const findConsentApproval = (submittedToken: string): ConsentApproval | undefined => {
+    if (!submittedToken) return undefined
+    if (safeEqual(submittedToken, authToken)) return { kind: "authToken" }
+
+    const memberSecret = memberSecrets.find(({ secret }) => {
+      return safeEqual(submittedToken, secret)
+    })
+
+    if (!memberSecret) return undefined
+    return { kind: "member", memberSecret }
+  }
 
   // 5 req/min per client IP on each flow endpoint (/authorize, /token,
   // /register, /revoke, /oauth/decide — each mounts its own limiter), far
@@ -220,17 +249,13 @@ export const createOAuthRoutes = ({
         return
       }
 
-      // Tolerate whitespace introduced when the token is copied from a
-      // terminal: a 64-character token wraps across lines in a narrow
-      // terminal, and selecting it captures the wrap as an embedded
-      // newline (plus possible leading/trailing spaces). A valid
-      // MCP_AUTH_TOKEN never contains whitespace, so stripping all of it is
-      // safe and keeps the consent flow forgiving. parseBearer() trims only
-      // the ends of a bearer header, which carries no line wrap.
-      const submittedToken = token.replace(/\s+/g, "")
-      const hasValidToken = Boolean(submittedToken) && safeEqual(submittedToken, authToken)
+      // Removing all whitespace lets a token copied from a wrapped terminal
+      // line match, and never makes a wrong one match: no documented
+      // MCP_AUTH_TOKEN and no accepted member secret contains whitespace.
+      const submittedToken = removeTypedTokenWhitespace(token)
+      const approval = findConsentApproval(submittedToken)
 
-      if (!hasValidToken) {
+      if (!approval) {
         consentLogger.warn("oauth_consent_bad_token")
         res.type("html").send(
           renderConsentPage({
@@ -244,10 +269,13 @@ export const createOAuthRoutes = ({
         return
       }
 
-      const code = approveRequest(requestId, consentLogger)
-      consentLogger.info("oauth_consent_completed")
+      const approvalLogger = consentLogger.child({ approvedBy: approvingMemberName(approval) })
+      const code = approveRequest({ requestId, approval }, approvalLogger)
+      approvalLogger.info("oauth_consent_completed")
+
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
       redirectUrl.searchParams.set("code", code)
+
       if (pendingRequest.params.state) {
         redirectUrl.searchParams.set("state", pendingRequest.params.state)
       }

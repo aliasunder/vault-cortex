@@ -16,18 +16,20 @@ import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
 import { registerPrompts } from "./prompt-definitions.js"
-import { TOOL_REGISTRY } from "./tool-registry.js"
-import type { ToolName } from "./tool-registry.js"
-import { createToolAvailability } from "./tool-availability.js"
+import { buildServerMetadata } from "./server-metadata.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString, mcpResourceUrl, type ClientIpResolver } from "../../auth.js"
+import { headerAsString, mcpResourceUrl } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
 
 type McpRouterOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
   provider: OAuthServerProvider
+  /** The name of the member who approved a client's consent, or undefined
+   *  for MCP_AUTH_TOKEN and the static bearer. */
+  resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
   serverUrl: URL
@@ -83,9 +85,28 @@ type SessionRemovalReason = "idle" | "capacity"
 type McpSession = {
   transport: StreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
+  /** The OAuth client whose token initialized the session ("static" for the
+   *  raw bearer). Only that client's requests reach the session. */
+  clientId: string | undefined
+  /** The member name the session's tools act under, resolved at initialize.
+   *  A request reaches the session only while the client's row still names
+   *  the same member. */
+  approvedBy: string | undefined
 }
 
 type SessionEntry = { sessionId: string; session: McpSession }
+
+/** What a request's session ID finds: the session, or the outcome its 404 is
+ *  logged with. Both misses answer the client the same way. */
+type SessionLookup =
+  | ({ status: "found" } & SessionEntry)
+  | {
+      status: "missing"
+      outcome:
+        | "session not found"
+        | "session started by another client"
+        | "approval changed since the session started"
+    }
 
 type SessionRemoval = SessionEntry & { reason: SessionRemovalReason }
 
@@ -93,69 +114,12 @@ const hasIdledOut = (session: Readonly<McpSession>, now: DateTime): boolean => {
   return session.lastRequestStartedAt.plus(MCP_SESSION_IDLE_TIMEOUT) < now
 }
 
-/** Metadata names only served tools; memory and search framing follow config. */
-export const buildServerMetadata = (
-  config: VaultConfig,
-  enabledToolNames: ReadonlySet<ToolName>,
-): { instructions: string; description: string } => {
-  const { isToolEnabled, whenToolEnabledText } = createToolAvailability(enabledToolNames)
-
-  const searchDescription = config.embeddingEnabled ? "hybrid search" : "full-text search"
-  // Keyed on the enabled set, not config.readOnlyMode — the lint rule
-  // enforces this; see tool-availability.ts.
-  const servesWriteTools = TOOL_REGISTRY.some(
-    (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
-  )
-  const accessDescription = servesWriteTools ? "Read, write, and search" : "Read and search"
-  const markdownClause = servesWriteTools
-    ? "Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs."
-    : "Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available."
-
-  // Build instruction sentences from separator-free fragments so any
-  // combination (including all-disabled) produces clean prose. Each list of
-  // enabled tools is joined with "and", because the tools are complementary
-  // entry points, not alternatives.
-  const fileToolsFragment = whenToolEnabledText(
-    "vault_read_file",
-    "vault_read_file for images, canvases, and other non-markdown files",
-  )
-  const namedDiscoveryTools = (["vault_search", "vault_read_note"] as const).filter(isToolEnabled)
-
-  const sentences: string[] = []
-
-  if (namedDiscoveryTools.length > 0) {
-    const suffix = fileToolsFragment ? `; ${fileToolsFragment}` : ""
-    sentences.push(`Use ${namedDiscoveryTools.join(" and ")} to find and read notes${suffix}.`)
-  } else if (fileToolsFragment) {
-    sentences.push(`Use ${fileToolsFragment}.`)
-  }
-  if (isToolEnabled("vault_get_memory")) {
-    sentences.push(
-      `Use vault_get_memory to retrieve user preferences and context from ${config.memoryDir}/ files.`,
-    )
-  }
-  const namedWriteTools = (["vault_write_note", "vault_update_memory"] as const).filter(
-    isToolEnabled,
-  )
-
-  if (namedWriteTools.length > 0) {
-    sentences.push(`Use ${namedWriteTools.join(" and ")} for writes.`)
-  }
-  const instructionBody = sentences.length > 0 ? ` ${sentences.join(" ")}` : ""
-  const instructions = `${accessDescription} an Obsidian vault.${instructionBody}
-
-${markdownClause}`
-  const description = config.memoryEnabled
-    ? `${accessDescription} an Obsidian vault. Provides ${searchDescription}, tag queries, and a structured memory layer (${config.memoryDir}/) for personalization across conversations.`
-    : `${accessDescription} an Obsidian vault. Provides ${searchDescription}, tag queries, and property-based filtering.`
-  return { instructions, description }
-}
-
 export const createMcpRouter = ({
   vaultPath,
   search,
   pdfExtractor,
   provider,
+  resolveApprovedBy,
   config,
   resolveClientIp,
   serverUrl,
@@ -205,7 +169,13 @@ export const createMcpRouter = ({
   /** The only place a new session enters the map. Synchronous, so each
    *  admission runs to completion before another can start, and the map
    *  never holds more than MAX_MCP_SESSIONS. */
-  const admitSession = (sessionId: string, transport: StreamableHTTPServerTransport): void => {
+  const admitSession = (params: {
+    sessionId: string
+    transport: StreamableHTTPServerTransport
+    clientId: string | undefined
+    approvedBy: string | undefined
+  }): void => {
+    const { sessionId, transport, clientId, approvedBy } = params
     const now = DateTime.now()
 
     // Every entry is checked, never stopping at the first active one: a wall
@@ -232,8 +202,37 @@ export const createMcpRouter = ({
     // Stamped here rather than when its initialize started: initializes can
     // overlap, so an earlier time could be older than an entry already in the
     // map, and the map's order would no longer match the start times.
-    sessions.set(sessionId, { transport, lastRequestStartedAt: now })
+    sessions.set(sessionId, { transport, lastRequestStartedAt: now, clientId, approvedBy })
     logRemovedSessions([...idleRemovals, ...capacityRemovals])
+  }
+
+  /** The member name the request's client row records now. bearerAuth has
+   *  already set req.auth, whose clientId is "static" for the raw bearer,
+   *  which no client row matches. */
+  const approvedByForRequest = (req: Request): string | undefined => {
+    const clientId = req.auth?.clientId
+    return clientId ? resolveApprovedBy(clientId) : undefined
+  }
+
+  /** The session a request names, idle or not, when the client that
+   *  initialized it sent the request and the client's row still names the
+   *  member the session started under. Otherwise the request gets the 404 an
+   *  unknown session gets, because the session's tools act under that
+   *  member's name:
+   *  - another client must not borrow it;
+   *  - after a different member approves the client, the tokens of the new
+   *    approval must not drive a session that still writes the old name. */
+  const lookUpSessionForClient = (sessionId: string | undefined, req: Request): SessionLookup => {
+    const session = sessionId ? sessions.get(sessionId) : undefined
+
+    if (!sessionId || !session) return { status: "missing", outcome: "session not found" }
+    if (session.clientId !== req.auth?.clientId) {
+      return { status: "missing", outcome: "session started by another client" }
+    }
+    if (session.approvedBy !== approvedByForRequest(req)) {
+      return { status: "missing", outcome: "approval changed since the session started" }
+    }
+    return { status: "found", sessionId, session }
   }
 
   /** Marks a request's start: the session becomes the most recently used. */
@@ -281,7 +280,9 @@ export const createMcpRouter = ({
     keyGenerator: (req: Request) => {
       return ipKeyGenerator(resolveClientIp(req))
     },
-    standardHeaders: true,
+    // The limiter runs only while MCP_AUTH_TOKEN is short, so a RateLimit
+    // header on each answer would tell any visitor that the token is short.
+    standardHeaders: false,
     legacyHeaders: false,
     handler: (req: Request, res: Response) => {
       logger.warn("mcp_auth_rate_limited", {
@@ -297,18 +298,140 @@ export const createMcpRouter = ({
 
   const parseMcpJson = express.json({ limit: MCP_JSON_BODY_LIMIT })
 
-  router.post("/mcp", ...guards, bearerAuth, parseMcpJson, async (req: Request, res: Response) => {
+  /** Refuses a POST whose body express.json did not parse, with the answer
+   *  the SDK transport gives a non-JSON Content-Type. The transport would
+   *  otherwise read that body itself, after both token checks. */
+  const requireParsedJsonBody = (req: Request, res: Response, next: NextFunction): void => {
+    if (req.body) {
+      next()
+      return
+    }
+    logger.warn("mcp_response", {
+      clientIp: resolveClientIp(req),
+      status: 415,
+      outcome: "body not parsed as JSON",
+    })
+    res.status(415).json({
+      jsonrpc: "2.0",
+      error: {
+        code: -32000,
+        message: "Unsupported Media Type: Content-Type must be application/json",
+      },
+      id: null,
+    })
+  }
+
+  // The token is checked twice:
+  // - before the body parser, so a caller who is not signed in never makes
+  //   the server read a body of up to MCP_JSON_BODY_LIMIT;
+  // - again once the body has arrived, because a body can take minutes to
+  //   arrive and a token revoked meanwhile must not run the call.
+  const checkedJsonRequest = [bearerAuth, parseMcpJson, bearerAuth, requireParsedJsonBody]
+
+  /** Starts a session for an initialize request with no session ID, and answers it. */
+  const startSession = async ({
+    req,
+    res,
+    clientIp,
+  }: {
+    req: Request
+    res: Response
+    clientIp: string
+  }): Promise<void> => {
+    // The session keeps the identity of the client that initialized it, and
+    // the name that client's row records now.
+    const clientId = req.auth?.clientId
+    const approvedBy = approvedByForRequest(req)
+
+    // The SDK calls onsessioninitialized only inside handleRequest, once it has
+    // assigned the session ID, and never for a rejected initialize.
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (newSessionId) => {
+        admitSession({ sessionId: newSessionId, transport, clientId, approvedBy })
+      },
+    })
+    const { instructions, description } = buildServerMetadata(
+      config,
+      computeEnabledToolNames(config),
+    )
+    const server = new McpServer(
+      {
+        name: "vault-cortex",
+        title: "Vault Cortex",
+        version: "1.0.0",
+        description,
+        icons: SERVER_ICONS,
+        websiteUrl: SERVER_WEBSITE_URL,
+      },
+      { instructions },
+    )
+
+    const sessionLogger = logger.child({
+      // Read on each emit, because the transport generates its session id
+      // while handling the initialize request, after this child is created.
+      sessionId: () => transport.sessionId,
+      clientIp,
+      // Undefined for MCP_AUTH_TOKEN, and a log line drops an undefined field.
+      approvedBy,
+    })
+    registerTools({
+      server,
+      vaultPath,
+      search,
+      pdfExtractor,
+      logger: sessionLogger,
+      config,
+      approvedBy,
+    })
+    registerPrompts({
+      server,
+      vaultPath,
+      search,
+      logger: sessionLogger,
+      config,
+    })
+
+    await server.connect(transport)
+    await transport.handleRequest(req, res, req.body)
+
+    if (!transport.sessionId) {
+      // The transport rejected the initialize request before generating a
+      // session id (e.g. missing Accept header → 406) — no session exists,
+      // so don't log "session created".
+      logger.warn("mcp_response", {
+        clientIp,
+        status: res.statusCode,
+        outcome: "initialize rejected, no session created",
+      })
+      return
+    }
+    logger.info("mcp_response", {
+      sessionId: transport.sessionId,
+      clientIp,
+      status: res.statusCode,
+      outcome: "session created",
+    })
+  }
+
+  router.post("/mcp", ...guards, ...checkedJsonRequest, async (req: Request, res: Response) => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
-    const existingSession = sessionId ? sessions.get(sessionId) : undefined
+    const sessionLookup = lookUpSessionForClient(sessionId, req)
 
-    if (sessionId && existingSession) {
+    if (sessionLookup.status === "found") {
+      const { session: existingSession } = sessionLookup
+
       // An expired session gets the same 404 an unknown session gets, so its
       // client starts a new session.
       if (hasIdledOut(existingSession, DateTime.now())) {
-        const removal: SessionRemoval = { sessionId, session: existingSession, reason: "idle" }
+        const removal: SessionRemoval = {
+          sessionId: sessionLookup.sessionId,
+          session: existingSession,
+          reason: "idle",
+        }
         removeSession(removal)
         logRemovedSessions([removal])
         logger.warn("mcp_response", {
@@ -321,7 +444,7 @@ export const createMcpRouter = ({
         return
       }
 
-      touchSession(sessionId, existingSession)
+      touchSession(sessionLookup.sessionId, existingSession)
       await existingSession.transport.handleRequest(req, res, req.body)
       // Logged after the transport answers, so a follow-up it rejects (406,
       // 400) is logged with that status, as a warn like the router's own
@@ -342,23 +465,22 @@ export const createMcpRouter = ({
       return
     }
 
-    // A session ID the server does not hold: the session closed or the
-    // server restarted.
+    // A session ID the server does not hold for this client: the session
+    // closed, the server restarted, another client initialized it, or a
+    // different approval now covers the client.
     if (sessionId) {
       logger.warn("mcp_response", {
         sessionId,
         clientIp,
         status: 404,
-        outcome: "session not found",
+        outcome: sessionLookup.outcome,
       })
       res.status(404).json({ error: "session not found" })
       return
     }
 
     // No session ID: only an initialize request may start a session.
-    const body = req.body
-
-    if (!isInitializeRequest(body)) {
+    if (!isInitializeRequest(req.body)) {
       logger.warn("mcp_response", {
         clientIp,
         status: 400,
@@ -367,69 +489,7 @@ export const createMcpRouter = ({
       res.status(400).json({ error: "no session" })
       return
     }
-    // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID, and never for a rejected initialize.
-    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (newSessionId) => admitSession(newSessionId, transport),
-    })
-    const { instructions, description } = buildServerMetadata(
-      config,
-      computeEnabledToolNames(config),
-    )
-    const server = new McpServer(
-      {
-        name: "vault-cortex",
-        title: "Vault Cortex",
-        version: "1.0.0",
-        description,
-        icons: SERVER_ICONS,
-        websiteUrl: SERVER_WEBSITE_URL,
-      },
-      { instructions },
-    )
-
-    const sessionLogger = logger.child({
-      // Lazy: the transport generates its session id while handling the
-      // initialize request — after this child is created. Resolved per-emit.
-      sessionId: () => transport.sessionId,
-      clientIp,
-    })
-    registerTools({
-      server,
-      vaultPath,
-      search,
-      pdfExtractor,
-      logger: sessionLogger,
-      config,
-    })
-    registerPrompts({
-      server,
-      vaultPath,
-      search,
-      logger: sessionLogger,
-      config,
-    })
-
-    await server.connect(transport)
-    await transport.handleRequest(req, res, body)
-    if (!transport.sessionId) {
-      // The transport rejected the initialize request before generating a
-      // session id (e.g. missing Accept header → 406) — no session exists,
-      // so don't log "session created".
-      logger.warn("mcp_response", {
-        clientIp,
-        status: res.statusCode,
-        outcome: "initialize rejected, no session created",
-      })
-      return
-    }
-    logger.info("mcp_response", {
-      sessionId: transport.sessionId,
-      clientIp,
-      status: res.statusCode,
-      outcome: "session created",
-    })
+    await startSession({ req, res, clientIp })
   })
 
   // The Streamable HTTP spec lets a client open a standalone SSE stream via
@@ -456,21 +516,21 @@ export const createMcpRouter = ({
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "DELETE" })
-    const session = sessionId ? sessions.get(sessionId) : undefined
+    const sessionLookup = lookUpSessionForClient(sessionId, req)
 
-    if (!sessionId || !session) {
+    if (sessionLookup.status === "missing") {
       logger.warn("mcp_response", {
         sessionId,
         clientIp,
         status: 404,
-        outcome: "session not found",
+        outcome: sessionLookup.outcome,
       })
       res.status(404).json({ error: "session not found" })
       return
     }
     // A DELETE answers 200 whatever the session's idle time, so a client's
     // clean shutdown after a long idle succeeds.
-    removeSession({ sessionId, session })
+    removeSession({ sessionId: sessionLookup.sessionId, session: sessionLookup.session })
     // Logged only here: a session the server removes is logged by
     // mcp_sessions_removed instead.
     logger.info("session_closed", { sessionId })

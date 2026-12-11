@@ -1,4 +1,6 @@
-/** Centralized config — reads env vars once, validates, exports typed config. */
+/** The settings the tool surface and data layer read, validated and typed
+ *  once by loadConfig, and the MEMBER_SECRETS parser server.ts applies.
+ *  server.ts and setup-server.ts read their own connection settings. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -10,6 +12,7 @@ import {
   toPlainSpaces,
 } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
+import { removeTypedTokenWhitespace } from "../auth.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
@@ -60,16 +63,18 @@ const parseDailyNotesFolder = (folder: string): string => {
 
 /** Splits a comma-separated env value into its entries.
  *  Trims each entry; empty entries (from trailing commas) are filtered out. */
-const splitCommaSeparatedValues = (raw: string): string[] =>
-  raw
+const splitCommaSeparatedValues = (raw: string): string[] => {
+  return raw
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0)
+}
 
 /** Parses a comma-separated env value as vault folder names, rejecting
  *  absolute paths and path traversal. */
-const parseVaultFolderList = (raw: string): string[] =>
-  splitCommaSeparatedValues(raw).map((folder) => vaultFolderName.parse(folder))
+const parseVaultFolderList = (raw: string): string[] => {
+  return splitCommaSeparatedValues(raw).map((folder) => vaultFolderName.parse(folder))
+}
 
 /** Validates a DAILY_NOTES_FORMAT value by probe-rendering a fixed date.
  *  Structural checks only — structurally unsafe results (traversal,
@@ -143,6 +148,153 @@ const parseEmbedderSettings = (env: Record<string, string | undefined>): Embedde
     dimensions,
     queryPrefix: env.EMBEDDING_QUERY_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.queryPrefix,
     passagePrefix: env.EMBEDDING_PASSAGE_PREFIX?.trim() || DEFAULT_EMBEDDER_SETTINGS.passagePrefix,
+  }
+}
+
+// 32 hex characters carry 128 bits, past guessing. Every documented install
+// path generates 256 random bits: 64 hex characters, or 44 in base64. Length
+// stands in for randomness, which the server cannot measure.
+export const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
+
+/** One member's entry in MEMBER_SECRETS: the label the server records for
+ *  their sign-ins, and the secret that approves their consent. */
+export type MemberSecret = Readonly<{ name: string; secret: string }>
+
+const MEMBER_SECRETS_ERROR_PREFIX = 'env-var: "MEMBER_SECRETS"'
+
+/** Matches a control or format character (zero-width, bidi) or a line or
+ *  paragraph separator. The class also covers the zero-width joiners U+200C
+ *  and U+200D that some scripts and emoji use. A name holding one is refused
+ *  at boot with a clear message, because two names that render the same
+ *  would read as one person in the logs. */
+const INVISIBLE_CHARACTER_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
+
+/** Parses one `name:secret` entry, split at its first colon so a secret may
+ *  hold colons. Neither part can hold a comma, because parseMemberSecrets
+ *  splits the setting at commas first. `position` counts from 1 and names the entry in a refusal,
+ *  which never quotes a secret. */
+const parseMemberSecretEntry = (entry: string, position: number): MemberSecret => {
+  const separatorIndex = entry.indexOf(":")
+
+  if (separatorIndex === -1) {
+    throw new Error(
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} must be in the form name:secret`,
+    )
+  }
+
+  const name = entry.slice(0, separatorIndex).trim()
+  const secret = entry.slice(separatorIndex + 1).trim()
+
+  if (!name) {
+    throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an empty name`)
+  }
+  if (INVISIBLE_CHARACTER_RE.test(name)) {
+    throw new Error(
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an invisible character in its name`,
+    )
+  }
+  if (!secret) {
+    throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has an empty secret`)
+  }
+  if (removeTypedTokenWhitespace(secret) !== secret) {
+    throw new Error(
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has whitespace in its secret, which the consent page removes from a typed token`,
+    )
+  }
+  if (secret.length < MIN_UNGUESSABLE_TOKEN_LENGTH) {
+    throw new Error(
+      `${MEMBER_SECRETS_ERROR_PREFIX} entry ${position} has a secret shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+    )
+  }
+  return { name, secret }
+}
+
+/**
+ * Parses MEMBER_SECRETS, comma-separated `name:secret` entries. An unset or
+ * blank value is an empty list. Besides each entry's own checks, it refuses:
+ * - a name listed twice, since the name is the identity a sign-in records;
+ * - a secret equal to another entry's, or to `authToken` once its whitespace
+ *   is removed as the consent page removes it from a typed token, which would
+ *   give one secret two identities;
+ * - any entry while `authToken` is shorter than MIN_UNGUESSABLE_TOKEN_LENGTH.
+ *   Each member holds access tokens signed with `authToken`, and a short
+ *   `authToken` could be guessed offline from any of them.
+ */
+export const parseMemberSecrets = ({
+  memberSecretsSetting,
+  authToken,
+}: {
+  memberSecretsSetting: string | undefined
+  authToken: string
+}): ReadonlyArray<MemberSecret> => {
+  if (!memberSecretsSetting) return []
+
+  const entries = splitCommaSeparatedValues(memberSecretsSetting)
+  const memberSecrets = entries.map((entry, index) => {
+    return parseMemberSecretEntry(entry, index + 1)
+  })
+
+  const authTokenTooShortForMembers =
+    memberSecrets.length > 0 && authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
+
+  if (authTokenTooShortForMembers) {
+    throw new Error(
+      `${MEMBER_SECRETS_ERROR_PREFIX} needs an MCP_AUTH_TOKEN of at least ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters`,
+    )
+  }
+
+  for (const [index, memberSecret] of memberSecrets.entries()) {
+    const { name, secret } = memberSecret
+    const earlierMemberSecrets = memberSecrets.slice(0, index)
+    const earlierMemberWithSameSecret = earlierMemberSecrets.find(
+      (earlier) => earlier.secret === secret,
+    )
+
+    if (secret === removeTypedTokenWhitespace(authToken)) {
+      throw new Error(
+        `${MEMBER_SECRETS_ERROR_PREFIX} entry "${name}" has the same secret as MCP_AUTH_TOKEN`,
+      )
+    }
+    if (earlierMemberSecrets.some((earlier) => earlier.name === name)) {
+      throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} lists the name "${name}" twice`)
+    }
+    if (earlierMemberWithSameSecret) {
+      throw new Error(
+        `${MEMBER_SECRETS_ERROR_PREFIX} entries "${earlierMemberWithSameSecret.name}" and "${name}" have the same secret`,
+      )
+    }
+  }
+  return memberSecrets
+}
+
+/** Parses the settings that name vault folders, and the daily notes' filename
+ *  format. A blank value takes the default, as an unset one does. */
+const parseVaultFolderSettings = (
+  env: Record<string, string | undefined>,
+): Pick<
+  VaultConfig,
+  | "memoryDir"
+  | "dailyNotesFolder"
+  | "dailyNotesFormat"
+  | "protectedPathsOverride"
+  | "orphanExcludeFoldersOverride"
+> => {
+  const memoryDirRaw = env.MEMORY_DIR?.trim()
+  const dailyNotesFolderRaw = env.DAILY_NOTES_FOLDER?.trim()
+  const dailyNotesFormatRaw = env.DAILY_NOTES_FORMAT?.trim()
+  const protectedPathsRaw = env.PROTECTED_PATHS?.trim()
+  const orphanExcludeFoldersRaw = env.ORPHAN_EXCLUDE_FOLDERS?.trim()
+
+  return {
+    memoryDir: memoryDirRaw ? vaultFolderName.parse(memoryDirRaw) : "About Me",
+    dailyNotesFolder: dailyNotesFolderRaw ? parseDailyNotesFolder(dailyNotesFolderRaw) : undefined,
+    dailyNotesFormat: dailyNotesFormatRaw
+      ? validateDailyNotesFormat(dailyNotesFormatRaw)
+      : undefined,
+    protectedPathsOverride: protectedPathsRaw ? parseVaultFolderList(protectedPathsRaw) : null,
+    orphanExcludeFoldersOverride: orphanExcludeFoldersRaw
+      ? parseVaultFolderList(orphanExcludeFoldersRaw)
+      : null,
   }
 }
 
@@ -268,6 +420,10 @@ export type VaultConfig = Readonly<{
    *  trash setting are swept — Obsidian's own trash entries are never
    *  touched. */
   trashRetentionDays: number | null
+  /** The property vault_write_note sets to the session's member name
+   *  when it creates a note whose call left the property out; undefined turns
+   *  the default off. Set via AUTHOR_PROPERTY. */
+  authorProperty: string | undefined
 }>
 
 // ── Loader ─────────────────────────────────────────────────────
@@ -275,26 +431,7 @@ export type VaultConfig = Readonly<{
 /** Loads and validates config from env vars. Pass a custom env record
  *  for testing — defaults to process.env when omitted. */
 export const loadConfig = (env: Record<string, string | undefined> = process.env): VaultConfig => {
-  const memoryDirRaw = env.MEMORY_DIR?.trim()
-  const memoryDir = memoryDirRaw ? vaultFolderName.parse(memoryDirRaw) : "About Me"
-
-  const dailyNotesFolderRaw = env.DAILY_NOTES_FOLDER?.trim()
-  const dailyNotesFolder = dailyNotesFolderRaw
-    ? parseDailyNotesFolder(dailyNotesFolderRaw)
-    : undefined
-
-  const dailyNotesFormatRaw = env.DAILY_NOTES_FORMAT?.trim()
-  const dailyNotesFormat = dailyNotesFormatRaw
-    ? validateDailyNotesFormat(dailyNotesFormatRaw)
-    : undefined
-
-  const protectedPathsRaw = env.PROTECTED_PATHS?.trim()
-  const protectedPathsOverride = protectedPathsRaw ? parseVaultFolderList(protectedPathsRaw) : null
-
-  const orphanExcludeFoldersRaw = env.ORPHAN_EXCLUDE_FOLDERS?.trim()
-  const orphanExcludeFoldersOverride = orphanExcludeFoldersRaw
-    ? parseVaultFolderList(orphanExcludeFoldersRaw)
-    : null
+  const vaultFolderSettings = parseVaultFolderSettings(env)
 
   const serviceDocumentationUrl = env.SERVICE_DOCUMENTATION_URL?.trim()
     ? z.string().url().parse(env.SERVICE_DOCUMENTATION_URL.trim())
@@ -395,6 +532,9 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const obsidianSyncEnabled = envVar.from(env).get("OBSIDIAN_SYNC").default("false").asBool()
   const syncStateDbPath = envVar.from(env).get("SYNC_STATE_DB_PATH").asString() || undefined
 
+  // A blank value turns the author default off, as unset does.
+  const authorProperty = envVar.from(env).get("AUTHOR_PROPERTY").asString()?.trim() || undefined
+
   return Object.freeze({
     memoryEnabled,
     fileToolsEnabled,
@@ -403,11 +543,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     trustProxyHops,
     trustForwardedHops,
     trustCdnClientIpHeader,
-    memoryDir,
-    dailyNotesFolder,
-    dailyNotesFormat,
-    protectedPathsOverride,
-    orphanExcludeFoldersOverride,
+    ...vaultFolderSettings,
     serviceDocumentationUrl,
     embeddingEnabled,
     embedderSettings,
@@ -419,5 +555,6 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     trashRetentionDays,
     obsidianSyncEnabled,
     syncStateDbPath,
+    authorProperty,
   })
 }

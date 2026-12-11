@@ -2,7 +2,7 @@ import {
   createTestPdfExtractor,
   unusedPdfExtractor,
 } from "../../../__tests__/helpers/pdf-extractor.js"
-import { describe, it, expect, beforeEach, vi, onTestFinished } from "vitest"
+import { describe, it, expect, vi, onTestFinished } from "vitest"
 import sharp from "sharp"
 import { mkdtemp, rm, writeFile, mkdir, readFile, utimes } from "node:fs/promises"
 import { join } from "node:path"
@@ -12,7 +12,7 @@ import { z } from "zod"
 import { computeEnabledToolNames, registerTools } from "../tool-definitions.js"
 import { TOOL_NAMES, TOOL_REGISTRY } from "../tool-registry.js"
 import { loadConfig } from "../../config.js"
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
@@ -21,6 +21,10 @@ import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
+
+// Description checks assert fragments because the tool-surface snapshots pin
+// each description's full text, so a fragment check here tests only that a
+// sentence appears or is absent under a setting.
 
 const ALL_TOOL_NAMES = Object.values(TOOL_NAMES)
 
@@ -67,38 +71,93 @@ type RegisterToolCall = [
   handler: (...args: unknown[]) => Promise<unknown>,
 ]
 
-let mockServer: { registerTool: ReturnType<typeof vi.fn> }
-let calls: RegisterToolCall[]
+type ToolResult = {
+  content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>
+  isError?: boolean
+}
 
-beforeEach(() => {
-  mockServer = { registerTool: vi.fn() }
-  registerTools({
-    server: mockServer as unknown as McpServer,
-    vaultPath: "/test-vault",
-    pdfExtractor: createTestPdfExtractor("/test-vault"),
-    search: stubSearchIndex(),
-    logger,
-    config: loadConfig({}),
+const isRegisterToolCall = (call: ReadonlyArray<unknown>): call is RegisterToolCall => {
+  const [name, config, handler] = call
+
+  return (
+    typeof name === "string" &&
+    typeof config === "object" &&
+    config !== null &&
+    typeof handler === "function"
+  )
+}
+
+const isToolResult = (value: unknown): value is ToolResult => {
+  if (typeof value !== "object" || value === null) return false
+  if (!("content" in value) || !Array.isArray(value.content)) return false
+
+  const hasOnlyTypedBlocks = value.content.every(
+    (block: unknown) =>
+      typeof block === "object" &&
+      block !== null &&
+      "type" in block &&
+      typeof block.type === "string",
+  )
+  const hasValidErrorFlag =
+    !("isError" in value) || value.isError === undefined || typeof value.isError === "boolean"
+
+  return hasOnlyTypedBlocks && hasValidErrorFlag
+}
+
+/** A handler's return value as a tool result, failing loudly on any other
+ *  shape instead of casting it. */
+const toToolResult = (handlerResult: unknown): ToolResult => {
+  if (!isToolResult(handlerResult)) throw new Error("handler did not return a tool result")
+  return handlerResult
+}
+
+/** Registers every tool on a real SDK server and returns the registerTool
+ *  calls it received, so a test reads each tool's config and handler. */
+const registerToolsCaptured = (
+  params: Omit<Parameters<typeof registerTools>[0], "server">,
+): RegisterToolCall[] => {
+  const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
+  const registerToolSpy = vi.spyOn(server, "registerTool")
+  registerTools({ ...params, server })
+
+  return registerToolSpy.mock.calls.map((call) => {
+    if (!isRegisterToolCall(call))
+      throw new Error("registerTool was called with an unexpected shape")
+    return call
   })
-  calls = mockServer.registerTool.mock.calls as RegisterToolCall[]
+}
+
+/** The payload of a vault_list_tasks result, one record per task. */
+const parseTasksPayload = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
+  z.object({ tasks: z.array(z.record(z.string(), z.unknown())) }).parse(payload)
+
+const calls = registerToolsCaptured({
+  vaultPath: "/test-vault",
+  pdfExtractor: unusedPdfExtractor,
+  search: stubSearchIndex(),
+  logger,
+  config: loadConfig({}),
+  approvedBy: undefined,
 })
 
 /** The registerTool calls a server makes under the config this env produces. */
 const registerWithConfig = (
   env: Record<string, string>,
-  context: { vaultPath?: string; search?: SearchIndex; logger?: Logger } = {},
-): RegisterToolCall[] => {
-  const server = { registerTool: vi.fn() }
-  registerTools({
-    server: server as unknown as McpServer,
+  context: {
+    vaultPath?: string
+    search?: SearchIndex
+    logger?: Logger
+    approvedBy?: string | undefined
+  } = {},
+): RegisterToolCall[] =>
+  registerToolsCaptured({
     vaultPath: context.vaultPath ?? "/test-vault",
     pdfExtractor: unusedPdfExtractor,
     search: context.search ?? stubSearchIndex(),
     logger: context.logger ?? logger,
     config: loadConfig(env),
+    approvedBy: context.approvedBy,
   })
-  return server.registerTool.mock.calls as RegisterToolCall[]
-}
 
 const findCall = (name: string): RegisterToolCall | undefined => {
   return calls.find(([toolName]) => toolName === name)
@@ -174,7 +233,7 @@ const findDescriptionLine = (params: {
 
 describe("registerTools", () => {
   it(`registers exactly ${ALL_TOOL_NAMES.length} tools`, () => {
-    expect(mockServer.registerTool).toHaveBeenCalledTimes(ALL_TOOL_NAMES.length)
+    expect(calls).toHaveLength(ALL_TOOL_NAMES.length)
   })
 
   it("registered tools and TOOL_REGISTRY entries are the same set", () => {
@@ -891,42 +950,32 @@ describe("error handling", () => {
 
   it("vault_read_note handler returns isError on failure", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler({ path: "nonexistent.md" }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ path: "nonexistent.md" }, mockExtra))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe('[Error]: note not found: "nonexistent.md"')
   })
 
   it("error text does not contain stack traces", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler({ path: "nonexistent.md" }, mockExtra)) as {
-      content: Array<{ text: string }>
-    }
+    const result = toToolResult(await handler({ path: "nonexistent.md" }, mockExtra))
     expect(result.content[0]?.text).not.toContain("    at ")
     expect(result.content[0]?.text).not.toContain("node:internal")
   })
 
   it("vault_get_memory rejects section without file", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_GET_MEMORY)
-    const result = (await handler(
-      { file: undefined, section: "Decision heuristics" },
-      mockExtra,
-    )) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(
+      await handler({ file: undefined, section: "Decision heuristics" }, mockExtra),
+    )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("section requires a file")
   })
 
   it("vault_get_memory handler returns isError on failure", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_GET_MEMORY)
-    const result = (await handler({ file: "Nonexistent", section: undefined }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(
+      await handler({ file: "Nonexistent", section: undefined }, mockExtra),
+    )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
       '[Error]: memory file not found: "About Me/Nonexistent.md"',
@@ -945,10 +994,7 @@ describe("error handling", () => {
     },
   ])("vault_read_note rejects $label", async ({ modes }) => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler({ path: "note.md", ...modes }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ path: "note.md", ...modes }, mockExtra))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
       "outline, heading, and properties_only are mutually exclusive — set at most one",
@@ -957,10 +1003,7 @@ describe("error handling", () => {
 
   it("vault_read_note rejects heading_level without a heading", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler({ path: "note.md", heading_level: 2 }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ path: "note.md", heading_level: 2 }, mockExtra))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("heading_level requires a heading")
   })
@@ -977,16 +1020,14 @@ describe("vault_read_note line paging", () => {
       "---\ntitle: Paged\n---\nline1\nline2\nline3\nline4\n",
       "utf8",
     )
-    const server = { registerTool: vi.fn() }
-    registerTools({
-      server: server as unknown as McpServer,
+    const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const readCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE)
 
     if (!readCall) throw new Error("vault_read_note not registered")
@@ -995,9 +1036,9 @@ describe("vault_read_note line paging", () => {
 
   it("pages a full note and prepends the window metadata block", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = (await handler({ path: "paged.md", start_line: 2, limit: 2 }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-    }
+    const result = toToolResult(
+      await handler({ path: "paged.md", start_line: 2, limit: 2 }, mockExtra),
+    )
 
     expect(result.content).toEqual([
       {
@@ -1010,9 +1051,9 @@ describe("vault_read_note line paging", () => {
 
   it("reports end of file on the final window", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = (await handler({ path: "paged.md", start_line: 6, limit: 10 }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-    }
+    const result = toToolResult(
+      await handler({ path: "paged.md", start_line: 6, limit: 10 }, mockExtra),
+    )
 
     expect(result.content).toEqual([
       { type: "text", text: "paged.md — lines 6–7 of 7 (end of file)" },
@@ -1027,12 +1068,12 @@ describe("vault_read_note line paging", () => {
       "---\ntitle: Sectioned\n---\n## Active\nalpha\nbeta\ngamma\ndelta\n## Done\nfin\n",
       "utf8",
     )
-    const result = (await handler(
-      { path: "sectioned.md", heading: "Active", start_line: 1, limit: 2 },
-      mockExtra,
-    )) as {
-      content: Array<{ type: string; text: string }>
-    }
+    const result = toToolResult(
+      await handler(
+        { path: "sectioned.md", heading: "Active", start_line: 1, limit: 2 },
+        mockExtra,
+      ),
+    )
 
     expect(result.content).toEqual([
       {
@@ -1046,9 +1087,7 @@ describe("vault_read_note line paging", () => {
   it("reports a zero-line window for an empty note", async () => {
     const { handler, tempVault } = await createPagedNoteFixture()
     await writeFile(join(tempVault, "empty.md"), "", "utf8")
-    const result = (await handler({ path: "empty.md", start_line: 1 }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-    }
+    const result = toToolResult(await handler({ path: "empty.md", start_line: 1 }, mockExtra))
 
     expect(result.content).toEqual([
       { type: "text", text: "empty.md — 0 lines (end of file)" },
@@ -1058,10 +1097,7 @@ describe("vault_read_note line paging", () => {
 
   it("rejects start_line past the end of the note", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = (await handler({ path: "paged.md", start_line: 99 }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ path: "paged.md", start_line: 99 }, mockExtra))
 
     expect(result).toEqual({
       isError: true,
@@ -1076,13 +1112,9 @@ describe("vault_read_note line paging", () => {
 
   it("rejects paging with outline mode", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler(
-      { path: "note.md", outline: true, start_line: 1 },
-      mockExtra,
-    )) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(
+      await handler({ path: "note.md", outline: true, start_line: 1 }, mockExtra),
+    )
 
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("line paging is not available in outline mode")
@@ -1090,13 +1122,9 @@ describe("vault_read_note line paging", () => {
 
   it("rejects paging with properties_only mode", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = (await handler(
-      { path: "note.md", properties_only: true, limit: 5 },
-      mockExtra,
-    )) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(
+      await handler({ path: "note.md", properties_only: true, limit: 5 }, mockExtra),
+    )
 
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("line paging is not available in properties_only mode")
@@ -1104,9 +1132,7 @@ describe("vault_read_note line paging", () => {
 
   it("returns byte-identical content without paging params", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = (await handler({ path: "paged.md" }, mockExtra)) as {
-      content: Array<{ type: string; text: string }>
-    }
+    const result = toToolResult(await handler({ path: "paged.md" }, mockExtra))
 
     expect(result.content).toHaveLength(1)
     expect(result.content[0]?.text).toBe("---\ntitle: Paged\n---\nline1\nline2\nline3\nline4\n")
@@ -1233,16 +1259,14 @@ describe("vault_update_memory handler", () => {
       "# Principles\n\n## Decision heuristics (newest first)\n- **2026-05-06**: seeded entry\n",
       "utf8",
     )
-    const server = { registerTool: vi.fn() }
-    registerTools({
-      server: server as unknown as McpServer,
+    const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
       search: stubSearchIndex(),
       logger,
       config: loadConfig(configEnv),
+      approvedBy: undefined,
     })
-    const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const updateMemoryCall = registeredCalls.find(
       ([toolName]) => toolName === TOOL_NAMES.VAULT_UPDATE_MEMORY,
     )
@@ -1339,16 +1363,14 @@ describe("vault_patch_note handler", () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-patch-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
     await writeFile(join(tempVault, noteName), body, "utf8")
-    const server = { registerTool: vi.fn() }
-    registerTools({
-      server: server as unknown as McpServer,
+    const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const patchCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_PATCH_NOTE)
 
     if (!patchCall) throw new Error("vault_patch_note not registered")
@@ -1461,16 +1483,14 @@ describe("vault_read_note outline mode", () => {
     if (!modifiedAt.isValid) throw new Error("invalid test timestamp")
     await writeFile(join(tempVault, "both.md"), content, "utf8")
     await utimes(join(tempVault, "both.md"), modifiedAt.toSeconds(), modifiedAt.toSeconds())
-    const server = { registerTool: vi.fn() }
-    registerTools({
-      server: server as unknown as McpServer,
+    const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
     const readCall = registeredCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_READ_NOTE)
 
     if (!readCall) throw new Error("vault_read_note not registered")
@@ -1839,9 +1859,9 @@ describe("MEMORY_ENABLED=false", () => {
   it("does not register memory tools", () => {
     const disabledCalls = registerWithDisabledMemory()
     const registeredNames = disabledCalls.map(([toolName]) => toolName)
-    for (const memoryTool of MEMORY_TOOLS) {
-      expect(registeredNames).not.toContain(memoryTool)
-    }
+    const memoryToolSet = new Set<string>(MEMORY_TOOLS)
+    const expectedNames = ALL_TOOL_NAMES.filter((toolName) => !memoryToolSet.has(toolName))
+    expect(registeredNames.toSorted()).toEqual(expectedNames.toSorted())
   })
 
   it(`registers all ${NON_MEMORY_TOOL_COUNT} non-memory tools`, () => {
@@ -1884,9 +1904,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   it("does not register file tools", () => {
     const disabledCalls = registerWithDisabledFileTools()
     const registeredNames = disabledCalls.map(([toolName]) => toolName)
-    for (const fileTool of FILE_TOOLS) {
-      expect(registeredNames).not.toContain(fileTool)
-    }
+    expect(registeredNames.toSorted()).toEqual(EXPECTED_NON_FILE_TOOLS.toSorted())
   })
 
   it("registers exactly the non-file tools", () => {
@@ -1919,9 +1937,7 @@ describe("READONLY_MODE=true", () => {
   it("does not register mutating tools", () => {
     const readOnlyCalls = registerReadOnly()
     const registeredNames = readOnlyCalls.map(([toolName]) => toolName)
-    for (const mutatingTool of MUTATING_TOOLS) {
-      expect(registeredNames).not.toContain(mutatingTool)
-    }
+    expect(registeredNames.toSorted()).toEqual(READ_ONLY_TOOLS.toSorted())
   })
 
   it(`registers exactly the ${READ_ONLY_TOOLS.length} read-only tools`, () => {
@@ -1990,16 +2006,14 @@ describe("vault_memory_recall handler", () => {
       }),
       logger,
     )
-    const memoryMockServer = { registerTool: vi.fn() }
-    registerTools({
-      server: memoryMockServer as unknown as McpServer,
+    const memoryCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const memoryCalls = memoryMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = memoryCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_MEMORY_RECALL)
 
     if (!call) throw new Error("vault_memory_recall not registered")
@@ -2008,10 +2022,7 @@ describe("vault_memory_recall handler", () => {
 
   it("maps limit to the query layer and reports truncation", async () => {
     const [, , handler] = registerWithMemoryIndex()
-    const result = (await handler({ query: "mutation", limit: 2 }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ query: "mutation", limit: 2 }, mockExtra))
     expect(result.isError).toBeUndefined()
     // Three entries match "mutation"; limit: 2 must reach the query
     // layer (the truncation is only observable if the mapping worked).
@@ -2027,10 +2038,7 @@ describe("vault_memory_recall handler", () => {
 
   it("returns an empty evidence set for a no-match query, not an error", async () => {
     const [, , handler] = registerWithMemoryIndex()
-    const result = (await handler({ query: "quantum chromodynamics" }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ query: "quantum chromodynamics" }, mockExtra))
     expect(result.isError).toBeUndefined()
     expect(JSON.parse(requireTextContent(result))).toEqual({
       entries: [],
@@ -2070,16 +2078,14 @@ describe("vault_search handler", () => {
         logger,
       )
     }
-    const searchMockServer = { registerTool: vi.fn() }
-    registerTools({
-      server: searchMockServer as unknown as McpServer,
+    const searchCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const searchCalls = searchMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = searchCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_SEARCH)
 
     if (!call) throw new Error("vault_search not registered")
@@ -2088,31 +2094,25 @@ describe("vault_search handler", () => {
 
   it("maps top-level limit to the search layer", async () => {
     const [, , handler] = registerWithSearchIndex()
-    const result = (await handler({ query: "project", limit: 1 }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ query: "project", limit: 1 }, mockExtra))
     expect(result.isError).toBeUndefined()
     const text = result.content[0]?.text
 
     if (!text) throw new Error("expected text content from vault_search")
-    const payload = JSON.parse(text) as {
-      results: Array<{ path: string }>
-      total: number
-    }
+    const payload = z
+      .object({ results: z.array(z.object({ path: z.string() })), total: z.number() })
+      .parse(JSON.parse(text))
     // Three notes match "project"; limit: 1 at the top level must reach the
     // search layer (the cap is only observable if the merge worked).
     expect(payload.total).toBe(1)
     expect(payload.results).toHaveLength(1)
 
     // Guard against vacuous pass: without limit, all three appear.
-    const unlimitedResult = (await handler({ query: "project" }, mockExtra)) as {
-      content: Array<{ text: string }>
-    }
+    const unlimitedResult = toToolResult(await handler({ query: "project" }, mockExtra))
     const unlimitedText = unlimitedResult.content[0]?.text
 
     if (!unlimitedText) throw new Error("expected text content from unlimited vault_search")
-    const unlimitedPayload = JSON.parse(unlimitedText) as { total: number }
+    const unlimitedPayload = z.object({ total: z.number() }).parse(JSON.parse(unlimitedText))
     expect(unlimitedPayload.total).toBe(3)
   })
 })
@@ -2615,16 +2615,14 @@ describe("vault_list_tasks handler", () => {
       }),
       logger,
     )
-    const taskMockServer = { registerTool: vi.fn() }
-    registerTools({
-      server: taskMockServer as unknown as McpServer,
+    const taskCalls = registerToolsCaptured({
       vaultPath: "/test-vault",
       pdfExtractor: createTestPdfExtractor("/test-vault"),
       search: searchIndex,
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const taskCalls = taskMockServer.registerTool.mock.calls as RegisterToolCall[]
     const call = taskCalls.find(([toolName]) => toolName === TOOL_NAMES.VAULT_LIST_TASKS)
 
     if (!call) throw new Error("vault_list_tasks not registered")
@@ -2633,10 +2631,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns { total, tasks } with absent metadata omitted and structural fields present", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = (await handler({}, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({}, mockExtra))
     expect(result.isError).toBeUndefined()
     // The whole payload, so a key added at the top level fails here
     expect(JSON.parse(requireTextContent(result))).toEqual({
@@ -2663,12 +2658,8 @@ describe("vault_list_tasks handler", () => {
 
   it("returns folder as an empty string for a task in a root-level note", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Root errand", "inbox.md")
-    const result = (await handler({}, mockExtra)) as {
-      content: Array<{ text: string }>
-    }
-    const payload = JSON.parse(requireTextContent(result)) as {
-      tasks: Array<Record<string, unknown>>
-    }
+    const result = toToolResult(await handler({}, mockExtra))
+    const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     expect(payload.tasks).toEqual([
       {
         path: "inbox.md",
@@ -2687,12 +2678,8 @@ describe("vault_list_tasks handler", () => {
 
   it("keeps non-empty tags and depends_on arrays in the response", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Errand run #errand ⛔ dep-1, dep-2")
-    const result = (await handler({}, mockExtra)) as {
-      content: Array<{ text: string }>
-    }
-    const payload = JSON.parse(requireTextContent(result)) as {
-      tasks: Array<Record<string, unknown>>
-    }
+    const result = toToolResult(await handler({}, mockExtra))
+    const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     // The whole-object match pins the wire shape: parsed arrays survive
     // intact and no absent-metadata key leaks through as null.
     expect(payload.tasks).toEqual([
@@ -2713,25 +2700,19 @@ describe("vault_list_tasks handler", () => {
 
   it("maps sort_by and sort_direction through to the query", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = (await handler(
-      { status: "all", sort_by: "done", sort_direction: "desc" },
-      mockExtra,
-    )) as {
-      content: Array<{ text: string }>
-    }
-    const payload = JSON.parse(requireTextContent(result)) as {
-      tasks: Array<{ description: string }>
-    }
+    const result = toToolResult(
+      await handler({ status: "all", sort_by: "done", sort_direction: "desc" }, mockExtra),
+    )
+    const payload = z
+      .object({ tasks: z.array(z.object({ description: z.string() })) })
+      .parse(JSON.parse(requireTextContent(result)))
     // done DESC with dateless last: the completed card leads.
     expect(payload.tasks.map((task) => task.description)).toEqual(["Done card", "Open card"])
   })
 
   it("returns isError with remediation text for a malformed date filter", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = (await handler({ due: { before: "not-a-date" } }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ due: { before: "not-a-date" } }, mockExtra))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
       '[Error]: invalid due.before date: "not-a-date". Use YYYY-MM-DD (e.g. 2026-07-03).',
@@ -2740,10 +2721,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns { total: 0, tasks: [] } for no matches, not an error", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = (await handler({ tag: "no-such-tag" }, mockExtra)) as {
-      content: Array<{ text: string }>
-      isError?: boolean
-    }
+    const result = toToolResult(await handler({ tag: "no-such-tag" }, mockExtra))
     expect(result.isError).toBeUndefined()
     expect(JSON.parse(requireTextContent(result))).toEqual({
       total: 0,
@@ -2755,41 +2733,29 @@ describe("vault_list_tasks handler", () => {
 describe("file tool handlers", () => {
   const mockExtra = { requestId: "test-1", sessionId: "session-1" }
 
-  type HandlerResult = {
-    content: Array<{
-      type: string
-      text?: string
-      data?: string
-      mimeType?: string
-    }>
-    isError?: boolean
-  }
-
   /** Registers against a real temp vault and returns the two file handlers —
    *  the global harness registers against a nonexistent path. */
   const setupAssetHarness = async (): Promise<{
     vault: string
-    readAsset: (args: unknown) => Promise<HandlerResult>
-    listAssets: (args: unknown) => Promise<HandlerResult>
+    readAsset: (args: unknown) => Promise<ToolResult>
+    listAssets: (args: unknown) => Promise<ToolResult>
   }> => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-assets-"))
     onTestFinished(() => rm(tempVault, { recursive: true, force: true }))
-    const server = { registerTool: vi.fn() }
-    registerTools({
-      server: server as unknown as McpServer,
+    const registeredCalls = registerToolsCaptured({
       vaultPath: tempVault,
       pdfExtractor: createTestPdfExtractor(tempVault),
       search: stubSearchIndex(),
       logger,
       config: loadConfig({}),
+      approvedBy: undefined,
     })
-    const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
-    const handlerFor = (name: string): ((args: unknown) => Promise<HandlerResult>) => {
+    const handlerFor = (name: string): ((args: unknown) => Promise<ToolResult>) => {
       const call = registeredCalls.find(([toolName]) => toolName === name)
 
       if (!call) throw new Error(`tool not registered: ${name}`)
       const [, , handler] = call
-      return async (args: unknown) => (await handler(args, mockExtra)) as HandlerResult
+      return async (args: unknown) => toToolResult(await handler(args, mockExtra))
     }
     return {
       vault: tempVault,
@@ -3311,8 +3277,7 @@ describe("file tool handlers", () => {
           overwrite: true,
           windowsBindMount,
         },
-        // The handler builds its request logger inside the call, so the test
-        // cannot hold that object to compare
+        // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
       )
     },
@@ -3407,8 +3372,7 @@ describe("file tool handlers", () => {
           recordTrashEntry: recordsTrashEntry ? recordTrashEntry : undefined,
           clearStaleTrashEntry: deleteTrashEntry,
         },
-        // The handler builds its request logger inside the call, so the test
-        // cannot hold that object to compare
+        // The request logger is a child the handler builds, which the test cannot construct.
         expect.anything(),
       )
     },
@@ -3458,6 +3422,7 @@ describe("vault_move_note handler", () => {
 
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
     expect(getBacklinks).toHaveBeenCalledTimes(1)
+    // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "Projects/Plan.md" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
@@ -3473,8 +3438,7 @@ describe("vault_move_note handler", () => {
         windowsBindMount: true,
         syncClient: { kind: "unknown" },
       },
-      // The handler builds its request logger inside the call, so the test
-      // cannot hold that object to compare
+      // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
     )
   })
@@ -3522,6 +3486,7 @@ describe("vault_move_file handler", () => {
 
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
     expect(getBacklinks).toHaveBeenCalledTimes(1)
+    // The request logger is a child the handler builds, which the test cannot construct.
     expect(getBacklinks).toHaveBeenCalledWith({ path: "assets/photo.png" }, expect.anything())
     expect(moveSpy).toHaveBeenCalledTimes(1)
     expect(moveSpy).toHaveBeenCalledWith(
@@ -3537,8 +3502,7 @@ describe("vault_move_file handler", () => {
         windowsBindMount: true,
         syncClient: { kind: "in-container", stateDbPath: "/sync/state.db" },
       },
-      // The handler builds its request logger inside the call, so the test
-      // cannot hold that object to compare
+      // The request logger is a child the handler builds, which the test cannot construct.
       expect.anything(),
     )
   })
@@ -3720,7 +3684,10 @@ describe("DISABLED_TOOLS", () => {
       DISABLED_TOOLS: "vault_get_memory",
     })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
-    expect(registeredNames).not.toContain(TOOL_NAMES.VAULT_GET_MEMORY)
+    const nonMemoryNames = TOOL_REGISTRY.filter((entry) => entry.group !== "memory").map(
+      (entry) => entry.name,
+    )
+    expect(registeredNames.toSorted()).toEqual(nonMemoryNames.toSorted())
     // The whole 5-tool memory group is flag-hidden; the overlap adds nothing.
     expect(registeredCalls).toHaveLength(ALL_TOOL_NAMES.length - 5)
   })
@@ -3732,7 +3699,9 @@ describe("DISABLED_TOOLS", () => {
       DISABLED_TOOLS: "vault_search",
     })
     const subtractedNames = subtractedCalls.map(([toolName]) => toolName)
-    expect(subtractedNames).not.toContain(TOOL_NAMES.VAULT_SEARCH)
+    expect(subtractedNames.toSorted()).toEqual(
+      READ_ONLY_TOOLS.filter((toolName) => toolName !== TOOL_NAMES.VAULT_SEARCH).toSorted(),
+    )
     expect(subtractedCalls).toHaveLength(readOnlyCalls.length - 1)
   })
 
@@ -3741,8 +3710,11 @@ describe("DISABLED_TOOLS", () => {
       DISABLED_TOOLS: "vault_read_file,vault_list_files",
     })
     const registeredNames = registeredCalls.map(([toolName]) => toolName)
-    expect(registeredNames).not.toContain(TOOL_NAMES.VAULT_READ_FILE)
-    expect(registeredNames).not.toContain(TOOL_NAMES.VAULT_LIST_FILES)
+    const remainingNames = ALL_TOOL_NAMES.filter(
+      (toolName) =>
+        toolName !== TOOL_NAMES.VAULT_READ_FILE && toolName !== TOOL_NAMES.VAULT_LIST_FILES,
+    )
+    expect(registeredNames.toSorted()).toEqual(remainingNames.toSorted())
     expect(registeredCalls).toHaveLength(ALL_TOOL_NAMES.length - 2)
   })
 
@@ -4960,17 +4932,15 @@ describe("flag-combination matrix", () => {
   it.each([...flagCombos, ...disabledToolsCombos])(
     "registration matches computeEnabledToolNames for %o",
     (env) => {
-      const server = { registerTool: vi.fn() }
       const config = loadConfig(env)
-      registerTools({
-        server: server as unknown as McpServer,
+      const registeredCalls = registerToolsCaptured({
         vaultPath: "/test-vault",
         pdfExtractor: createTestPdfExtractor("/test-vault"),
         search: stubSearchIndex(),
         logger,
         config,
+        approvedBy: undefined,
       })
-      const registeredCalls = server.registerTool.mock.calls as RegisterToolCall[]
       const registeredNames = registeredCalls.map(([toolName]) => toolName)
       expect(new Set(registeredNames)).toEqual(computeEnabledToolNames(config))
       expect(registeredNames).toHaveLength(computeEnabledToolNames(config).size)
@@ -5001,5 +4971,89 @@ describe("foreground tracking", () => {
       ],
       isError: true,
     })
+  })
+})
+
+describe("vault_write_note author property", () => {
+  /** vault_write_note's Behavior section under the config this env produces. */
+  const writeNoteBehaviorSection = (env: Record<string, string>): string | undefined => {
+    const writeNoteCall = registerWithConfig(env).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
+    )
+    const sections = writeNoteCall?.[1].description?.split("\n\n")
+    return sections?.find((section) => section.startsWith("Behavior:"))
+  }
+
+  const BEHAVIOR_WITHOUT_AUTHOR = `Behavior:
+- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
+- A new note leaves out keys set to null.`
+
+  it("describes no author default when AUTHOR_PROPERTY is unset", () => {
+    expect(writeNoteBehaviorSection({})).toBe(BEHAVIOR_WITHOUT_AUTHOR)
+  })
+
+  it("describes the author default, naming the property, when AUTHOR_PROPERTY is set", () => {
+    expect(writeNoteBehaviorSection({ AUTHOR_PROPERTY: "author" })).toBe(
+      `${BEHAVIOR_WITHOUT_AUTHOR}
+- When this session's sign-in was approved with a member secret, a new note's "author" property is set to that member's name unless properties includes "author" (set it to null to leave it out).`,
+    )
+  })
+
+  /** Calls vault_write_note once and returns the spy on the data-layer write. */
+  const callWriteNote = async (params: {
+    env: Record<string, string>
+    approvedBy: string | undefined
+  }) => {
+    const writeNoteSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValue(undefined)
+    onTestFinished(() => writeNoteSpy.mockRestore())
+    const registeredCalls = registerWithConfig(params.env, { approvedBy: params.approvedBy })
+    const writeNoteCall = registeredCalls.find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
+    )
+
+    if (!writeNoteCall) throw new Error("vault_write_note was not registered")
+    const [, , handler] = writeNoteCall
+    await handler(
+      { path: "New.md", body: "Body", overwrite: false },
+      { requestId: "test-1", sessionId: "session-1" },
+    )
+    return writeNoteSpy
+  }
+
+  it.each([
+    {
+      label: "the property and the session's name when both are set",
+      env: { AUTHOR_PROPERTY: "author" },
+      approvedBy: "alice",
+      newNoteProperties: { author: "alice" },
+    },
+    {
+      label: "no default when the session has no name",
+      env: { AUTHOR_PROPERTY: "author" },
+      approvedBy: undefined,
+      newNoteProperties: undefined,
+    },
+    {
+      label: "no default when AUTHOR_PROPERTY is unset",
+      env: {},
+      approvedBy: "alice",
+      newNoteProperties: undefined,
+    },
+  ])("passes $label", async ({ env, approvedBy, newNoteProperties }) => {
+    const writeNoteSpy = await callWriteNote({ env, approvedBy })
+
+    expect(writeNoteSpy).toHaveBeenCalledExactlyOnceWith(
+      {
+        vaultPath: "/test-vault",
+        path: "New.md",
+        body: "Body",
+        properties: undefined,
+        newNoteProperties,
+        overwrite: false,
+        windowsBindMount: false,
+      },
+      // The request logger is a child the handler builds, which the test cannot construct.
+      expect.anything(),
+    )
   })
 })

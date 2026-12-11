@@ -1389,6 +1389,147 @@ describe("readNote", () => {
   })
 })
 
+describe("writeNote new-note properties", () => {
+  const AUTHOR_DEFAULT = { author: "alice" }
+
+  it("adds a new-note property when it creates a note", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\nauthor: alice\n---\nBody\n")
+  })
+
+  it("places a new-note property after the properties the call gives", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        properties: { title: "Made", tags: ["a"] },
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe(
+      "---\ntitle: Made\ntags:\n  - a\nauthor: alice\n---\nBody\n",
+    )
+  })
+
+  it("adds no default to a new note whose body opens with its own properties block", async () => {
+    const bodyWithBlock = "---\ntitle: Plan\ntags: [project]\n---\n# Plan\n"
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: bodyWithBlock,
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe(bodyWithBlock)
+  })
+
+  it("keeps the call's own value for that property", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        properties: { author: "bob" },
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\nauthor: bob\n---\nBody\n")
+  })
+
+  it("adds a new-note property when overwrite is set but no note stands at the path", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\nauthor: alice\n---\nBody\n")
+  })
+
+  it("leaves the property out when the call sets it to null", async () => {
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "made.md",
+        body: "Body\n",
+        properties: { title: "Made", author: null },
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "made.md"), "utf8")).toBe("---\ntitle: Made\n---\nBody\n")
+  })
+
+  it("adds nothing when it overwrites a note that lacks the property", async () => {
+    await writeFile(join(vault, "kept.md"), "---\ntitle: Kept\n---\nold body\n", "utf8")
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "kept.md",
+        body: "new body\n",
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "kept.md"), "utf8")).toBe("---\ntitle: Kept\n---\nnew body\n")
+  })
+
+  it("adds nothing when it overwrites with properties that lack it", async () => {
+    await writeFile(join(vault, "kept.md"), "---\ntitle: Kept\n---\nold body\n", "utf8")
+
+    await writeNote(
+      {
+        vaultPath: vault,
+        path: "kept.md",
+        body: "new body\n",
+        properties: { status: "done" },
+        newNoteProperties: AUTHOR_DEFAULT,
+        windowsBindMount: false,
+        overwrite: true,
+      },
+      logger,
+    )
+
+    expect(await readFile(join(vault, "kept.md"), "utf8")).toBe(
+      "---\ntitle: Kept\nstatus: done\n---\nnew body\n",
+    )
+  })
+})
+
 describe("writeNote", () => {
   it("creates a note whose body opens with Multi Column plugin syntax", async () => {
     const pluginBody = "--- start-multi-column: ExampleRegion1\ncolumn text\n--- end-multi-column\n"

@@ -354,6 +354,11 @@ version-bump and CHANGELOG commits.
 The CLI releases separately: Actions tab → "Release CLI" (see
 [The `cli/` Package](#the-cli-package)).
 
+After a server release that changes tools, prompts, the `server.json`
+description or the `package.json` keywords, the maintainer runs
+`npm run publish:lobehub` to regenerate the LobeHub manifest
+(`lhm.plugin.json`, gitignored) and publish it.
+
 What each release's notes list:
 
 - **Server releases** (`.github/scripts/generate-notes.sh`): every commit

@@ -3,7 +3,7 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { createHash, randomBytes } from "node:crypto"
 import { request as httpRequest } from "node:http"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
@@ -14,6 +14,9 @@ import {
   freePort,
   readSecurityHeaders,
   EXPECTED_SECURITY_HEADERS,
+  createTestClient,
+  callTool,
+  textContent,
 } from "./test-harness.js"
 
 // Each test boots its own server, which can take longer than Vitest's
@@ -1018,4 +1021,211 @@ describe("scope-widening refresh", () => {
       error_description: "Refresh token expired or invalid",
     })
   }, 60_000)
+})
+
+// ── Member secrets ──────────────────────────────────────
+
+describe("member secrets", () => {
+  // A fake fixture, long enough to pass the length check.
+  const ALICE_SECRET = "alice".repeat(8)
+
+  /** Every structured line the server logged with this message, without the
+   *  fields every line carries. */
+  const loggedLines = ({
+    stdout,
+    message,
+  }: {
+    stdout: string
+    message: string
+  }): Record<string, unknown>[] => {
+    return stdout
+      .split("\n")
+      .filter((line) => line.includes(`"message":"${message}"`))
+      .map((line) => {
+        const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
+        return fields
+      })
+  }
+
+  it("signs a person in with their listed secret, and ends only their sign-ins when their entry is removed", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-named-"))
+    onTestFinished(async () => {
+      await rm(dataDir, { recursive: true, force: true })
+    })
+    const port = await freePort()
+    const indexDbPath = join(dataDir, "search.db")
+    const before = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+      INDEX_DB_PATH: indexDbPath,
+    })
+    onTestFinished(before.cleanup)
+
+    const aliceClient = await registerClient(port)
+    const aliceTokens = await authorize({ port, client: aliceClient, authToken: ALICE_SECRET })
+    const ownerClient = await registerClient(port)
+    const ownerTokens = await authorize({ port, client: ownerClient, authToken: TOKEN_A })
+    const aliceSession = await createTestClient(port, aliceTokens.access_token)
+    onTestFinished(() => aliceSession.close())
+    const listing = await callTool({
+      client: aliceSession,
+      name: "vault_list_notes",
+      args: { folder: "Projects" },
+    })
+    expect(listing.isError).toBeUndefined()
+    expect(JSON.parse(textContent(listing))).toEqual([
+      "Projects/alpha.md",
+      "Projects/beta.md",
+      "Projects/board.md",
+      "Projects/body-tags.md",
+      "Projects/recurring.md",
+      "Projects/status-registry.md",
+    ])
+    await aliceSession.close()
+    await before.cleanup()
+
+    // A fresh port, with PUBLIC_URL kept on the first, so the old access
+    // tokens' audience still matches and only the revocation can refuse them.
+    const rebootedPort = await freePort()
+    const after = await startServer(rebootedPort, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      INDEX_DB_PATH: indexDbPath,
+      PUBLIC_URL: `http://127.0.0.1:${port}`,
+    })
+    onTestFinished(() => after.cleanup())
+
+    const aliceRefresh = await refresh({
+      port: rebootedPort,
+      client: aliceClient,
+      refreshToken: aliceTokens.refresh_token,
+    })
+    expect({ status: aliceRefresh.status, body: await aliceRefresh.json() }).toEqual({
+      status: 400,
+      body: { error: "invalid_grant", error_description: "Refresh token expired or invalid" },
+    })
+    expect(await mcpStatusWithBearer(rebootedPort, aliceTokens.access_token)).toBe(401)
+    expect(await mcpStatusWithBearer(rebootedPort, ownerTokens.access_token)).toBe(200)
+    const ownerRefresh = await refresh({
+      port: rebootedPort,
+      client: ownerClient,
+      refreshToken: ownerTokens.refresh_token,
+    })
+    expect(ownerRefresh.status).toBe(200)
+    expect(loggedLines({ stdout: after.stdout(), message: "oauth_member_grants_revoked" })).toEqual(
+      [
+        {
+          level: "info",
+          name: "vault-cortex",
+          message: "oauth_member_grants_revoked",
+          component: "oauth",
+          names: ["alice"],
+          revokedClientCount: 1,
+        },
+      ],
+    )
+  }, 60_000)
+
+  it("refuses a listed secret as a bearer token on /mcp", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+    })
+    onTestFinished(server.cleanup)
+
+    expect(await mcpStatusWithBearer(port, ALICE_SECRET)).toBe(401)
+    expect(await mcpStatusWithBearer(port, TOKEN_A)).toBe(200)
+  }, 60_000)
+
+  describe("with AUTHOR_PROPERTY set", () => {
+    const startSharedServer = async () => {
+      const port = await freePort()
+      const server = await startServer(port, {
+        MCP_AUTH_TOKEN: TOKEN_A,
+        MEMBER_SECRETS: `alice:${ALICE_SECRET}`,
+        AUTHOR_PROPERTY: "author",
+      })
+      onTestFinished(server.cleanup)
+      return server
+    }
+
+    /** An MCP session signed in through the consent page with the token. */
+    const signedInSession = async (port: number, consentToken: string) => {
+      const tokens = await authorize({
+        port,
+        client: await registerClient(port),
+        authToken: consentToken,
+      })
+      const session = await createTestClient(port, tokens.access_token)
+      onTestFinished(() => session.close())
+      return session
+    }
+
+    it("sets the author on a note a named session creates", async () => {
+      const server = await startSharedServer()
+      const aliceSession = await signedInSession(server.port, ALICE_SECRET)
+
+      const written = await callTool({
+        client: aliceSession,
+        name: "vault_write_note",
+        args: { path: "Shared/alice-note.md", body: "Hello\n", properties: { title: "Hi" } },
+      })
+
+      expect(textContent(written)).toBe("Wrote Shared/alice-note.md")
+      expect(await readFile(join(server.vaultPath, "Shared/alice-note.md"), "utf8")).toBe(
+        "---\ntitle: Hi\nauthor: alice\n---\nHello\n",
+      )
+      const writeCallLines = loggedLines({ stdout: server.stdout(), message: "tool_call" }).filter(
+        (line) => {
+          return line.tool === "vault_write_note"
+        },
+      )
+      expect(writeCallLines).toEqual([
+        {
+          level: "info",
+          name: "vault-cortex",
+          message: "tool_call",
+          // The session and request IDs are generated per run.
+          sessionId: expect.any(String),
+          requestId: expect.anything(),
+          clientIp: "127.0.0.1",
+          approvedBy: "alice",
+          tool: "vault_write_note",
+          path: "Shared/alice-note.md",
+          hasProperties: true,
+          overwrite: false,
+        },
+      ])
+    })
+
+    it("leaves the author off a note a named session overwrites", async () => {
+      const server = await startSharedServer()
+      const notePath = join(server.vaultPath, "Shared/kept.md")
+      await mkdir(join(server.vaultPath, "Shared"))
+      await writeFile(notePath, "---\ntitle: Kept\n---\nold\n", "utf8")
+      const aliceSession = await signedInSession(server.port, ALICE_SECRET)
+
+      const written = await callTool({
+        client: aliceSession,
+        name: "vault_write_note",
+        args: { path: "Shared/kept.md", body: "new\n", overwrite: true },
+      })
+
+      expect(textContent(written)).toBe("Wrote Shared/kept.md")
+      expect(await readFile(notePath, "utf8")).toBe("---\ntitle: Kept\n---\nnew\n")
+    })
+
+    it("leaves the author off a note the owner's session creates", async () => {
+      const server = await startSharedServer()
+      const ownerSession = await signedInSession(server.port, TOKEN_A)
+
+      await callTool({
+        client: ownerSession,
+        name: "vault_write_note",
+        args: { path: "Shared/owner-note.md", body: "Mine\n" },
+      })
+
+      expect(await readFile(join(server.vaultPath, "Shared/owner-note.md"), "utf8")).toBe("Mine\n")
+    })
+  })
 })

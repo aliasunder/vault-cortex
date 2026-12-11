@@ -163,6 +163,17 @@
           "default": "false"
         },
         {
+          "name": "MEMBER_SECRETS",
+          "description": "Consent-page secrets for other people who share the vault, as name:secret entries separated by commas. A listed secret approves the OAuth consent page in place of MCP_AUTH_TOKEN, and the name goes on that client's log lines. Every person has full vault access.",
+          "isSecret": true,
+          "default": ""
+        },
+        {
+          "name": "AUTHOR_PROPERTY",
+          "description": "Property vault_write_note sets to the name of the member whose session creates a note, when the call leaves it out. Empty turns it off.",
+          "default": ""
+        },
+        {
           "name": "TZ",
           "description": "IANA timezone for timestamps and daily note resolution.",
           "default": "UTC"

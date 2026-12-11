@@ -5,7 +5,7 @@
 
 import { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
-import type { ClientIpResolver } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { renderUnknownClientPage } from "./unknown-client-page.js"
 

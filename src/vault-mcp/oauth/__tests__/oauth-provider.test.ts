@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
 import Database from "better-sqlite3"
-import { DateTime } from "luxon"
+import { DateTime, Settings } from "luxon"
 import {
   InvalidClientMetadataError,
   InvalidGrantError,
@@ -15,7 +15,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { signJwt } from "../../../jwt.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { OAuthProvider } from "../oauth-provider.js"
+import type { ConsentApproval, OAuthProvider } from "../oauth-provider.js"
 import type {
   OAuthClientInformationFull,
   OAuthTokens,
@@ -59,6 +59,9 @@ const TEST_AUDIENCE = "http://localhost:8000/mcp"
 
 /** Matches the request_id hidden input in rendered consent HTML. */
 const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
+
+// An approval with MCP_AUTH_TOKEN, which records no name on the client row.
+const OWNER_APPROVAL = { kind: "authToken" } as const
 
 // Mirrors the provider's storage-key derivation so tests can seed and
 // inspect rows without importing production as its own oracle.
@@ -149,7 +152,7 @@ const issueTokens = async (
   client: OAuthClientInformationFull,
 ): Promise<OAuthTokens> => {
   const requestId = await startAuthFlow(oauth, client)
-  const code = oauth.approveRequest(requestId, logger)
+  const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, logger)
   return exchangeAuthorizationCode(oauth, client, code)
 }
 
@@ -231,6 +234,7 @@ describe("OAuth client authentication metadata", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -311,6 +315,7 @@ describe("OAuth refresh token sliding expiry", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -461,7 +466,13 @@ describe("OAuth refresh token schema migration", () => {
     `)
     oldDb.close()
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const db = new Database(dbPath)
     onTestFinished(() => {
@@ -501,7 +512,13 @@ describe("OAuth refresh token schema migration", () => {
       )
     oldDb.close()
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const db = new Database(dbPath)
     onTestFinished(() => {
@@ -512,7 +529,13 @@ describe("OAuth refresh token schema migration", () => {
 
   it("clears raw refresh tokens written after a rollback beside keyed rows it keeps", async () => {
     const { dbPath } = await createMigrationTest()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = new Database(dbPath)
     onTestFinished(() => {
       db.close()
@@ -536,6 +559,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -573,6 +597,7 @@ describe("OAuth refresh token schema migration", () => {
     const testLogger = recordingLogger(logs)
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -588,7 +613,13 @@ describe("OAuth refresh token schema migration", () => {
 
   it("keeps keyed refresh tokens when the provider is re-opened", async () => {
     const { dbPath } = await createMigrationTest()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = new Database(dbPath)
     onTestFinished(() => {
       db.close()
@@ -604,6 +635,7 @@ describe("OAuth refresh token schema migration", () => {
 
     const reopened = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -623,6 +655,7 @@ describe("verifyAccessToken", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -789,6 +822,7 @@ const setupAuditTest = async (
   const testLogger = recordingLogger(logs)
   const oauth = createOAuthProvider({
     serverUrl,
+    memberSecrets: [],
     authToken: AUTH_TOKEN,
     dbPath,
     logger: testLogger,
@@ -852,7 +886,10 @@ describe("OAuth audit logging", () => {
   it("logs oauth_code_exchanged on successful authorization code exchange", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger.child({ clientId: client.client_id }))
+    const code = oauth.approveRequest(
+      { requestId, approval: OWNER_APPROVAL },
+      testLogger.child({ clientId: client.client_id }),
+    )
     logs.length = 0
 
     await exchangeAuthorizationCode(oauth, client, code)
@@ -892,7 +929,7 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     logs.length = 0
 
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
@@ -909,6 +946,27 @@ describe("OAuth audit logging", () => {
           clientId: "test-client",
           presenterClientId: "other-client",
         },
+      },
+    ])
+  })
+
+  it("saves no token for a client whose registration was deleted before the exchange", async () => {
+    const { logs, testLogger, oauth, db, client } = await setupAuditTest()
+    const requestId = await startAuthFlow(oauth, client)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
+    db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
+    logs.length = 0
+
+    await expect(exchangeAuthorizationCode(oauth, client, code)).rejects.toThrow(
+      new InvalidGrantError("Client is no longer registered"),
+    )
+
+    expect(db.prepare("SELECT * FROM refresh_tokens").all()).toEqual([])
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_token_not_saved",
+        data: { component: "oauth", reason: "client_removed", clientId: "test-client" },
       },
     ])
   })
@@ -1044,7 +1102,7 @@ describe("OAuth audit logging", () => {
       clientId: client.client_id,
     })
 
-    oauth.approveRequest(requestId, consentLogger)
+    oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, consentLogger)
 
     const event = logs.find((log) => log.message === "oauth_consent_approved")
 
@@ -1064,9 +1122,9 @@ describe("OAuth audit logging", () => {
     const { logs, testLogger, oauth } = await setupAuditTest()
     const reqLogger = testLogger.child({ requestId: "nonexistent" })
 
-    expect(() => oauth.approveRequest("nonexistent", reqLogger)).toThrow(
-      new Error("No pending request"),
-    )
+    expect(() => {
+      oauth.approveRequest({ requestId: "nonexistent", approval: OWNER_APPROVAL }, reqLogger)
+    }).toThrow(new Error("No pending request"))
 
     const event = logs.find((log) => log.message === "oauth_consent_approve_failed")
 
@@ -1120,7 +1178,7 @@ describe("OAuth authorization code client binding", () => {
     const { testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
       new InvalidGrantError("Authorization code expired or invalid"),
     )
@@ -1281,7 +1339,7 @@ describe("OAuth pending consent request expiry", () => {
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([{ level: "info", message: "oauth_request_expired", data: {} }])
     // Expiry deletes the request, so a later approval finds nothing.
-    expect(() => oauth.approveRequest(requestId, testLogger)).toThrow(
+    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
       new Error("No pending request"),
     )
   })
@@ -1293,7 +1351,7 @@ describe("OAuth pending consent request expiry", () => {
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
 
-    expect(() => oauth.approveRequest(requestId, testLogger)).toThrow(
+    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
       new Error("No pending request"),
     )
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
@@ -1879,7 +1937,7 @@ describe("OAuth resource parameter (RFC 8707)", () => {
   it("rejects a code exchange for another server and leaves the code redeemable", async () => {
     const { oauth, testLogger, client } = await setupAuditTest()
     const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
 
     await expect(
       oauth.provider.exchangeAuthorizationCode(
@@ -1961,7 +2019,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -1982,7 +2040,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -1996,7 +2054,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2009,7 +2067,7 @@ describe("OAuth vault scope", () => {
     const started = logs.find((log) => log.message === "oauth_authorize_started")
     expect(started?.data.scopes).toBe("vault")
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
     const verified = await oauth.provider.verifyAccessToken(issued.access_token)
@@ -2036,7 +2094,7 @@ describe("OAuth vault scope", () => {
     expect(started?.data.scopes).toBe("vault")
     expect(consentHtml).toContain(GRANT_ROW_VALUE)
 
-    const code = oauth.approveRequest(requestId, testLogger)
+    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
     expect(issued.scope).toBe("vault")
   })
@@ -2053,6 +2111,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const dbPath = join(dir, "oauth.db")
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2080,6 +2139,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const secondToken = await issuedRefreshToken(oauth, client)
     const rotated = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: OTHER_AUTH_TOKEN,
       dbPath,
       logger,
@@ -2141,6 +2201,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2162,6 +2223,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2198,6 +2260,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2344,6 +2407,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     const testLogger = recordingLogger(logs)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: testLogger,
@@ -2454,7 +2518,13 @@ const createDbWithoutSignedInAt = (dbPath: string): Database.Database => {
 describe("OAuth client sign-in stamp", () => {
   const createStampTest = async (): Promise<{ oauth: OAuthProvider; db: Database.Database }> => {
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     return { oauth, db: openDb(dbPath) }
   }
 
@@ -2495,6 +2565,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2520,7 +2591,13 @@ describe("OAuth client sign-in stamp", () => {
     const oldDb = createDbWithoutSignedInAt(dbPath)
     seedClientIssuedAt(oldDb, "present-at-upgrade", SIX_DAYS_AGO)
     oldDb.close()
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     const db = openDb(dbPath)
     // Young enough that the second boot's sweep keeps it
     seedClientIssuedAt(db, "registered-after-upgrade", fiftyNineMinutesAgo())
@@ -2528,6 +2605,7 @@ describe("OAuth client sign-in stamp", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2552,7 +2630,13 @@ describe("OAuth client sign-in stamp", () => {
     oldDb.close()
 
     const bootOnBlockedStamp = (): void => {
-      createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+      createOAuthProvider({
+        ...TEST_URLS,
+        memberSecrets: [],
+        authToken: AUTH_TOKEN,
+        dbPath,
+        logger,
+      })
     }
 
     expect(bootOnBlockedStamp).toThrow(
@@ -2565,7 +2649,13 @@ describe("OAuth client sign-in stamp", () => {
     expect(columns.map((column) => column.name)).toEqual(["client_id", "data"])
 
     db.exec("DROP TRIGGER block_stamp")
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     expect(signInStates(db)).toEqual({ "present-at-upgrade": true })
   })
@@ -2586,7 +2676,13 @@ describe("OAuth never-signed-in client sweep", () => {
     const dbPath = await createOAuthDbPath()
     // A first boot creates the schema so clients can be seeded before the
     // boot under test.
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
     return { dbPath, logs: [] }
   }
 
@@ -2597,6 +2693,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2618,6 +2715,7 @@ describe("OAuth never-signed-in client sweep", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2638,7 +2736,13 @@ describe("OAuth never-signed-in client sweep", () => {
     // The same boot must sweep this one, which proves the sweep ran.
     seedClientIssuedAt(db, "old-never-signed-in", sixtyOneMinutesAgo())
 
-    createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     expect(registeredClientIds(db)).toEqual(["signed-in-without-tokens"])
   })
@@ -2648,6 +2752,7 @@ describe("OAuth never-signed-in client sweep", () => {
     const db = openDb(dbPath)
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger,
@@ -2699,7 +2804,13 @@ describe("OAuth never-signed-in client sweep", () => {
         prepareSpy.mockRestore()
       })
 
-      createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+      createOAuthProvider({
+        ...TEST_URLS,
+        memberSecrets: [],
+        authToken: AUTH_TOKEN,
+        dbPath,
+        logger,
+      })
 
       const preparedSql = prepareSpy.mock.calls.map(([sql]) => sql.replace(/\s+/g, " ").trim())
       prepareSpy.mockRestore()
@@ -2747,6 +2858,7 @@ describe("OAuth registrations SQLite cannot read", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2773,7 +2885,13 @@ describe("OAuth registrations SQLite cannot read", () => {
 
   it("stores a registration whose jwks nests 999 arrays deep", async () => {
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const registered = await registerClient(oauth, {
       redirect_uris: ["https://example.com/cb"],
@@ -2802,6 +2920,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2835,6 +2954,7 @@ describe("OAuth registrations SQLite cannot read", () => {
 
     createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2862,7 +2982,13 @@ const storedDataBytes = (db: Database.Database, clientId: string): number => {
  *  each byte added to the name adds one stored byte. */
 const storedBytesWithEmptyName = async (): Promise<number> => {
   const dbPath = await createOAuthDbPath()
-  const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+  const oauth = createOAuthProvider({
+    ...TEST_URLS,
+    memberSecrets: [],
+    authToken: AUTH_TOKEN,
+    dbPath,
+    logger,
+  })
   const registered = await registerClient(oauth, {
     client_name: "",
     redirect_uris: [SIZE_TEST_REDIRECT_URI],
@@ -2874,7 +3000,13 @@ describe("OAuth registration stored-size cap", () => {
   it("stores a registration whose stored JSON is exactly 9,216 bytes", async () => {
     const emptyNameBytes = await storedBytesWithEmptyName()
     const dbPath = await createOAuthDbPath()
-    const oauth = createOAuthProvider({ ...TEST_URLS, authToken: AUTH_TOKEN, dbPath, logger })
+    const oauth = createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: [],
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger,
+    })
 
     const registered = await registerClient(oauth, {
       client_name: "n".repeat(9216 - emptyNameBytes),
@@ -2892,6 +3024,7 @@ describe("OAuth registration stored-size cap", () => {
     const logs: LogCall[] = []
     const oauth = createOAuthProvider({
       ...TEST_URLS,
+      memberSecrets: [],
       authToken: AUTH_TOKEN,
       dbPath,
       logger: recordingLogger(logs),
@@ -2915,6 +3048,625 @@ describe("OAuth registration stored-size cap", () => {
         level: "warn",
         message: "oauth_client_registration_refused",
         data: { component: "oauth", reason: "too_large", storedBytes: 9217 },
+      },
+    ])
+  })
+})
+
+describe("OAuth member secrets", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const ALICE = { name: "alice", secret: "alice".repeat(8) }
+  const BOB = { name: "bob", secret: "bob".repeat(12) }
+
+  // Mirrors the provider's fingerprint derivation, so tests read the stored
+  // value without importing production as its own oracle.
+  const memberApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
+    return createHmac("sha256", authToken).update(`member-secret:${secret}`).digest("hex")
+  }
+
+  type StoredApproval = {
+    client_id: string
+    approved_by: string | null
+    approved_key: string | null
+  }
+
+  const storedApprovals = (db: Database.Database): StoredApproval[] => {
+    return db
+      .prepare<[], StoredApproval>(
+        "SELECT client_id, approved_by, approved_key FROM clients ORDER BY client_id",
+      )
+      .all()
+  }
+
+  const bootProvider = (params: {
+    dbPath: string
+    memberSecrets: ReadonlyArray<{ name: string; secret: string }>
+    authToken?: string
+    logger?: Logger
+  }): OAuthProvider => {
+    return createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets: params.memberSecrets,
+      authToken: params.authToken ?? AUTH_TOKEN,
+      dbPath: params.dbPath,
+      logger: params.logger ?? logger,
+    })
+  }
+
+  type SignInParams = {
+    oauth: OAuthProvider
+    client: OAuthClientInformationFull
+    approval: ConsentApproval
+  }
+
+  /** Runs consent with the given approval, then the code exchange. */
+  const signInForTokens = async ({
+    oauth,
+    client,
+    approval,
+  }: SignInParams): Promise<OAuthTokens> => {
+    const requestId = await startAuthFlow(oauth, client)
+    const code = oauth.approveRequest({ requestId, approval }, logger)
+    return exchangeAuthorizationCode(oauth, client, code)
+  }
+
+  /** Signs in as signInForTokens does and returns the refresh token. */
+  const signIn = async (params: SignInParams): Promise<string> => {
+    const tokens = await signInForTokens(params)
+
+    if (!tokens.refresh_token) throw new Error("no refresh token issued")
+    return tokens.refresh_token
+  }
+
+  /** An access token for the client, minted one second before now, so a
+   *  revocation at boot falls strictly after it. */
+  const accessTokenMintedBeforeBoot = (clientId: string, authToken = AUTH_TOKEN): string => {
+    const now = DateTime.now()
+    return signJwt(
+      {
+        sub: clientId,
+        scope: "vault",
+        iat: now.toUnixInteger() - 1,
+        exp: now.plus({ hours: 1 }).toUnixInteger(),
+        iss: TEST_ISSUER,
+        aud: TEST_AUDIENCE,
+      },
+      authToken,
+    )
+  }
+
+  const aliceMemberApproval: ConsentApproval = { kind: "member", memberSecret: ALICE }
+  const bobMemberApproval: ConsentApproval = { kind: "member", memberSecret: BOB }
+
+  it("adds empty approval columns to a database created before them", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oldDb = createDbWithoutSignedInAt(dbPath)
+    seedClientIssuedAt(oldDb, "present-at-upgrade", SIX_DAYS_AGO)
+    oldDb.close()
+
+    bootProvider({ dbPath, memberSecrets: [ALICE] })
+
+    const db = openDb(dbPath)
+    const columns = db
+      .prepare<[], { name: string }>("SELECT name FROM pragma_table_info('clients')")
+      .all()
+    expect(columns.map((column) => column.name)).toEqual([
+      "client_id",
+      "data",
+      "signed_in_at",
+      "approved_by",
+      "approved_key",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "present-at-upgrade", approved_by: null, approved_key: null },
+    ])
+  })
+
+  it("records the member's name and a keyed fingerprint of their secret on a member approval", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+
+    await signIn({ oauth, client, approval: aliceMemberApproval })
+
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: memberApprovalKey(ALICE.secret),
+      },
+    ])
+  })
+
+  it("records no name when MCP_AUTH_TOKEN approves, clearing an earlier member approval", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: memberApprovalKey(ALICE.secret),
+      },
+    ])
+
+    await signIn({ oauth, client, approval: OWNER_APPROVAL })
+
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "test-client", approved_by: null, approved_key: null },
+    ])
+  })
+
+  it("saves no refresh token when recording the approval fails", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    db.exec(`
+      CREATE TRIGGER block_approval BEFORE UPDATE OF approved_by ON clients
+      BEGIN SELECT RAISE(ABORT, 'approval blocked'); END;
+    `)
+
+    await expect(signIn({ oauth, client, approval: aliceMemberApproval })).rejects.toThrow(
+      new Database.SqliteError("approval blocked", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+  })
+
+  it("records a name only when the client redeems the approved code", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
+
+    // Bob approves a consent for Alice's client, but the code goes to her
+    // client's callback, which never redeems it.
+    const requestId = await startAuthFlow(oauth, client)
+    oauth.approveRequest({ requestId, approval: bobMemberApproval }, logger)
+
+    expect(storedApprovals(db)).toEqual([
+      {
+        client_id: "test-client",
+        approved_by: "alice",
+        approved_key: memberApprovalKey(ALICE.secret),
+      },
+    ])
+  })
+
+  it("revokes a client's earlier grant when another member approves it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({
+      dbPath,
+      memberSecrets: [ALICE, BOB],
+      logger: recordingLogger(logs),
+    })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
+
+    if (!bobTokens.refresh_token) throw new Error("no refresh token issued")
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(bobTokens.refresh_token)])
+    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
+      new InvalidGrantError("Refresh token expired or invalid"),
+    )
+    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+      token: bobTokens.access_token,
+      clientId: "test-client",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "test-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_earlier_approval_revoked",
+        data: { component: "oauth", clientId: "test-client", revokedRefreshTokenCount: 1 },
+      },
+    ])
+  })
+
+  it("mints the new access token after revoking the earlier grant, so the cutoff never covers it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn({ oauth, client, approval: aliceMemberApproval })
+    const originalNow = Settings.now
+    onTestFinished(() => {
+      Settings.now = originalNow
+    })
+    // Advanced on every clock read, so each read lands a second after the
+    // last: a token minted before the revocation would carry an earlier
+    // second than its cutoff.
+    let steppedMillis = DateTime.now().toMillis()
+    Settings.now = () => {
+      steppedMillis += 1000
+      return steppedMillis
+    }
+
+    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
+
+    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+      token: bobTokens.access_token,
+      clientId: "test-client",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
+  })
+
+  it("logs no earlier-approval revocation when a member removed at boot is added back and signs in", async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn({ oauth: firstBoot, client, approval: aliceMemberApproval })
+    bootProvider({ dbPath, memberSecrets: [] })
+    const logs: LogCall[] = []
+    const thirdBoot = bootProvider({
+      dbPath,
+      memberSecrets: [ALICE],
+      logger: recordingLogger(logs),
+    })
+
+    const refreshToken = await signIn({ oauth: thirdBoot, client, approval: aliceMemberApproval })
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
+  })
+
+  it("revokes a client's earlier grant when a member approves a client MCP_AUTH_TOKEN approved", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    const ownerAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(aliceRefreshToken)])
+    await expect(verifyAccessToken(oauth, ownerAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+  })
+
+  it("revokes a client's earlier member grant when MCP_AUTH_TOKEN approves it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
+
+    const ownerRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
+    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
+      new InvalidGrantError("Refresh token expired or invalid"),
+    )
+    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+  })
+
+  it("keeps a client's earlier grant when MCP_AUTH_TOKEN approves it again", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const firstRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+
+    const secondRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
+  })
+
+  it("keeps a client's earlier grant when the same member approves it again", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+    const client = seedClient(db)
+    const firstRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+
+    const secondRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
+  })
+
+  it("revokes nothing when a client signs in for the first time", async () => {
+    const dbPath = await createOAuthDbPath()
+    const logs: LogCall[] = []
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+
+    const refreshToken = await signIn({
+      oauth,
+      client: seedClient(db),
+      approval: aliceMemberApproval,
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
+  })
+
+  it("resolves the member's name for a client a member approved and none for any other", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    await signIn({ oauth, client: seedClient(db, "alice-client"), approval: aliceMemberApproval })
+    await signIn({ oauth, client: seedClient(db, "owner-client"), approval: OWNER_APPROVAL })
+
+    expect({
+      alice: oauth.resolveApprovedBy("alice-client"),
+      owner: oauth.resolveApprovedBy("owner-client"),
+      staticBearer: oauth.resolveApprovedBy("static"),
+    }).toEqual({ alice: "alice", owner: undefined, staticBearer: undefined })
+  })
+
+  /** Signs in three clients (alice's, bob's and the owner's) on a first boot
+   *  that lists both names, and mints each an access token from before the
+   *  next boot. */
+  const signInThreeClients = async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
+    const db = openDb(dbPath)
+    const refreshTokens = {
+      alice: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "alice-client"),
+        approval: aliceMemberApproval,
+      }),
+      bob: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "bob-client"),
+        approval: bobMemberApproval,
+      }),
+      owner: await signIn({
+        oauth: firstBoot,
+        client: seedClient(db, "owner-client"),
+        approval: OWNER_APPROVAL,
+      }),
+    }
+    const accessTokens = {
+      alice: accessTokenMintedBeforeBoot("alice-client"),
+      bob: accessTokenMintedBeforeBoot("bob-client"),
+      owner: accessTokenMintedBeforeBoot("owner-client"),
+    }
+    return { dbPath, db, refreshTokens, accessTokens }
+  }
+
+  it("revokes a removed name's grants at boot and keeps everyone else's", async () => {
+    const { dbPath, db, refreshTokens, accessTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    const secondBoot = bootProvider({
+      dbPath,
+      memberSecrets: [BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    await expect(verifyAccessToken(secondBoot, accessTokens.alice)).rejects.toStrictEqual(
+      new InvalidTokenError("Token has been revoked"),
+    )
+    const keptClientIds = await Promise.all([
+      verifyAccessToken(secondBoot, accessTokens.bob),
+      verifyAccessToken(secondBoot, accessTokens.owner),
+    ])
+    expect(keptClientIds.map((authInfo) => authInfo.clientId)).toEqual([
+      "bob-client",
+      "owner-client",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  it("revokes nothing more on a later boot with the same list", async () => {
+    const { dbPath, db } = await signInThreeClients()
+    bootProvider({ dbPath, memberSecrets: [BOB] })
+    const approvalsAfterRevocation = storedApprovals(db)
+    const revokedClientsAfterRevocation = storedRevokedClients(db)
+    expect(revokedClientsAfterRevocation.map((revoked) => revoked.client_id)).toEqual([
+      "alice-client",
+    ])
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, memberSecrets: [BOB], logger: recordingLogger(logs) })
+
+    expect(storedApprovals(db)).toEqual(approvalsAfterRevocation)
+    expect(storedRevokedClients(db)).toEqual(revokedClientsAfterRevocation)
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([])
+  })
+
+  it("revokes nothing when every approving member secret is still listed", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, memberSecrets: [ALICE, BOB], logger: recordingLogger(logs) })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokens.alice, refreshTokens.bob, refreshTokens.owner]
+        .map((token) => refreshTokenKey(token))
+        .toSorted(),
+    )
+    expect(storedRevokedClients(db)).toEqual([])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([])
+  })
+
+  it("revokes a name's grants when its secret changed", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+    const replacedAlice = { name: "alice", secret: "replaced".repeat(5) }
+
+    bootProvider({
+      dbPath,
+      memberSecrets: [replacedAlice, BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual(["alice-client"])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  it("revokes a renamed entry's grants though its secret is unchanged", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+    const renamedAlice = { name: "alicia", secret: ALICE.secret }
+
+    bootProvider({
+      dbPath,
+      memberSecrets: [renamedAlice, BOB],
+      logger: recordingLogger(logs),
+    })
+
+    expect(storedRefreshTokenKeys(db)).toEqual(
+      [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
+    )
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual(["alice-client"])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: "bob", approved_key: memberApprovalKey(BOB.secret) },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+      },
+    ])
+  })
+
+  it("names a removed member once in the log however many of their clients it revokes", async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const db = openDb(dbPath)
+    await signIn({
+      oauth: firstBoot,
+      client: seedClient(db, "alice-desktop"),
+      approval: aliceMemberApproval,
+    })
+    await signIn({
+      oauth: firstBoot,
+      client: seedClient(db, "alice-phone"),
+      approval: aliceMemberApproval,
+    })
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, memberSecrets: [], logger: recordingLogger(logs) })
+
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
+      "alice-desktop",
+      "alice-phone",
+    ])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice"], revokedClientCount: 2 },
+      },
+    ])
+  })
+
+  it("shows the same consent page, which needs no sign-in, whether or not member secrets are listed", async () => {
+    /** The page one provider renders for a fresh request, with its random
+     *  request id masked so two renders compare whole. */
+    const renderConsentPage = async (
+      memberSecrets: ReadonlyArray<typeof ALICE>,
+    ): Promise<string> => {
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider({ dbPath, memberSecrets })
+      const client = seedClient(openDb(dbPath))
+      const { response, getHtml } = createMockResponse()
+
+      await oauth.provider.authorize(
+        client,
+        { codeChallenge: "test-challenge", redirectUri: "https://example.com/cb", scopes: [] },
+        response,
+      )
+      return getHtml().replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
+    }
+
+    const pageWithoutMemberSecrets = await renderConsentPage([])
+    const pageWithMemberSecret = await renderConsentPage([ALICE])
+
+    expect(pageWithoutMemberSecrets).toContain('name="request_id" value=""')
+    expect(pageWithMemberSecret).toBe(pageWithoutMemberSecrets)
+  })
+
+  it("revokes every member's grant when MCP_AUTH_TOKEN changes", async () => {
+    const { dbPath, db, refreshTokens } = await signInThreeClients()
+    const logs: LogCall[] = []
+
+    bootProvider({
+      dbPath,
+      memberSecrets: [ALICE, BOB],
+      authToken: OTHER_AUTH_TOKEN,
+      logger: recordingLogger(logs),
+    })
+
+    // The owner's row stays, unreachable under the new key, as after any
+    // rotation; the rows of the clients members approved are deleted by the revocation.
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshTokens.owner)])
+    expect(storedRevokedClients(db).map((revoked) => revoked.client_id)).toEqual([
+      "alice-client",
+      "bob-client",
+    ])
+    expect(storedApprovals(db)).toEqual([
+      { client_id: "alice-client", approved_by: null, approved_key: null },
+      { client_id: "bob-client", approved_by: null, approved_key: null },
+      { client_id: "owner-client", approved_by: null, approved_key: null },
+    ])
+    expect(logs.filter((log) => log.message === "oauth_member_grants_revoked")).toEqual([
+      {
+        level: "info",
+        message: "oauth_member_grants_revoked",
+        data: { component: "oauth", names: ["alice", "bob"], revokedClientCount: 2 },
       },
     ])
   })

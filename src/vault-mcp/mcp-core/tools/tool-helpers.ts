@@ -73,6 +73,9 @@ export type ToolRegistrationContext = ToolAvailability &
     pdfExtractor: PdfExtractor
     logger: Logger
     config: VaultConfig
+    /** The name of the member who approved the session's client, or
+     *  undefined for MCP_AUTH_TOKEN and the static bearer. */
+    approvedBy: string | undefined
   }
 
 /** Reads the vault-wide inputs both move tools hand the mover, once per call. */

@@ -29,6 +29,10 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       TRUST_FORWARDED_HOPS: ${TRUST_FORWARDED_HOPS:-0}
       TRUST_CDN_CLIENT_IP_HEADER: ${TRUST_CDN_CLIENT_IP_HEADER:-false}
+      # Consent-page secrets for other people sharing the vault, and the property their
+      # name fills on the notes they create (see .env.example). Empty is off.
+      MEMBER_SECRETS: ${MEMBER_SECRETS:-}
+      AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
       # Left empty, these four take the server's defaults (see .env.example), so

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { createClientIpResolver } from "../../src/auth.js"
+import { createClientIpResolver } from "../../src/client-ip.js"
 import { resolveGatewayDomain } from "../gateway-domain.js"
 import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 

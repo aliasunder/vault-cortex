@@ -119,8 +119,8 @@ const plainVaultListing = {
   vaults: [{ id: "n", name: "Notes", password: "srv" }],
 }
 
-const signInThroughBrowser = async (port: number): Promise<Response> =>
-  fetch(`http://127.0.0.1:${port}/setup`, {
+const signInThroughBrowser = async (port: number): Promise<Response> => {
+  return fetch(`http://127.0.0.1:${port}/setup`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -129,6 +129,7 @@ const signInThroughBrowser = async (port: number): Promise<Response> =>
       password: "pw",
     }),
   })
+}
 
 describe("setup-server entry point", () => {
   it("answers oversized forms with 413 and one capped warning without a stack", async () => {
@@ -254,11 +255,11 @@ describe("setup-server entry point", () => {
   })
 
   it("writes the token under $HOME/.config when XDG_CONFIG_HOME is unset, then exits 0 for the restart", async () => {
-    const api = await startFakeObsidianApi((request) =>
-      request.path === "/user/signin"
+    const api = await startFakeObsidianApi((request) => {
+      return request.path === "/user/signin"
         ? { body: { token: "sync-tok" } }
-        : { body: plainVaultListing },
-    )
+        : { body: plainVaultListing }
+    })
     onTestFinished(api.close)
     const home = await mkdtemp(join(tmpdir(), "setup-server-home-"))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
@@ -282,11 +283,11 @@ describe("setup-server entry point", () => {
   })
 
   it("writes the token under XDG_CONFIG_HOME when it is set", async () => {
-    const api = await startFakeObsidianApi((request) =>
-      request.path === "/user/signin"
+    const api = await startFakeObsidianApi((request) => {
+      return request.path === "/user/signin"
         ? { body: { token: "sync-tok" } }
-        : { body: plainVaultListing },
-    )
+        : { body: plainVaultListing }
+    })
     onTestFinished(api.close)
     const home = await mkdtemp(join(tmpdir(), "setup-server-home-"))
     onTestFinished(() => rm(home, { recursive: true, force: true }))
@@ -309,6 +310,34 @@ describe("setup-server entry point", () => {
     await expect(
       readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
     ).rejects.toThrow("ENOENT")
+  })
+
+  it("trims VAULT_NAME before matching it to a vault in the account", async () => {
+    const api = await startFakeObsidianApi((request) => {
+      return request.path === "/user/signin"
+        ? { body: { token: "sync-tok" } }
+        : { body: plainVaultListing }
+    })
+    onTestFinished(api.close)
+    const home = await mkdtemp(join(tmpdir(), "setup-server-home-"))
+    onTestFinished(() => rm(home, { recursive: true, force: true }))
+    const server = await spawnSetupServer({
+      HOME: home,
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      VAULT_NAME: "  Notes  ",
+      OBSIDIAN_API_URL: api.baseUrl,
+    })
+    await waitForStart(server)
+
+    const response = await signInThroughBrowser(server.port)
+
+    // Read before waiting for the exit: a name that matched no vault leaves
+    // the server running.
+    expect(await response.text()).toContain("<h1>Setup complete</h1>")
+    expect(await server.exited).toBe(0)
+    await expect(
+      readFile(join(home, ".config", "obsidian-headless", "auth_token"), "utf8"),
+    ).resolves.toBe("sync-tok")
   })
 
   it("answers /healthz in setup mode and 503 elsewhere with the absolute setup URL from PUBLIC_URL", async () => {

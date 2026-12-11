@@ -1,3 +1,6 @@
+/** The vault's base I/O: path safety, atomic writes, and reading, writing,
+ *  listing and deleting notes and files. */
+
 import {
   chmod,
   writeFile,
@@ -873,15 +876,44 @@ const readNoteProperties = async (
   return parseNote(content).data
 }
 
-/** Refuses an existing note unless overwrite is set. A new note is saved
- *  without replacing a file at its path, so a note Obsidian Sync delivers after
- *  the existence check below is refused as existing, even with overwrite. */
+/** The properties a write merges in: the caller's, followed by each default a
+ *  new note takes whose key the caller left out. A key the caller sends wins
+ *  with any value, null included. Writing over an existing note takes no
+ *  defaults. */
+const propertiesToWrite = (params: {
+  isNewNote: boolean
+  body: string
+  properties: Record<string, unknown> | undefined
+  newNoteProperties: Record<string, unknown> | undefined
+}): Record<string, unknown> | undefined => {
+  const { isNewNote, body, properties, newNoteProperties } = params
+
+  // A body that opens with its own properties block becomes the new note's
+  // block, so a default written above it would push that block down into the
+  // body as text.
+  const bodyHasOwnBlock = splitNoteKeepingBlock(body).textBeforeBody !== ""
+
+  if (!isNewNote || !newNoteProperties || bodyHasOwnBlock) return properties
+
+  const callerProperties = properties ?? {}
+  const defaultsLeftOut = Object.entries(newNoteProperties).filter(([key]) => {
+    return !Object.hasOwn(callerProperties, key)
+  })
+  return { ...callerProperties, ...Object.fromEntries(defaultsLeftOut) }
+}
+
+/** Refuses an existing note unless overwrite is set.
+ *  - A new note is saved without replacing a file at its path, so a note
+ *    Obsidian Sync delivers after the existence check below is refused as
+ *    existing, even with overwrite.
+ *  - `newNoteProperties` apply only to a new note. */
 const writeNote = async (
   params: {
     vaultPath: string
     path: string
     body: string
     properties?: Record<string, unknown> | undefined
+    newNoteProperties?: Record<string, unknown> | undefined
     overwrite?: boolean | undefined
     windowsBindMount: boolean
   },
@@ -910,7 +942,14 @@ const writeNote = async (
         throw new Error(`cannot write note "${params.path}": that path is not a file`)
       }
     }
-    const serialized = serializeNote(existing, params.body, params.properties)
+
+    const properties = propertiesToWrite({
+      isNewNote: existing === null,
+      body: params.body,
+      properties: params.properties,
+      newNoteProperties: params.newNoteProperties,
+    })
+    const serialized = serializeNote(existing, params.body, properties)
 
     if (existing === null) {
       try {

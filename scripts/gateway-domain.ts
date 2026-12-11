@@ -9,7 +9,7 @@
  * The header a CDN writes the visitor's address into, which the server trusts
  * when TRUST_CDN_CLIENT_IP_HEADER is true. Only the client-certificate
  * requirement keeps clients from sending it to the gateway themselves.
- * src/auth.ts reads it under the same name.
+ * src/client-ip.ts reads it under the same name.
  */
 const CDN_CLIENT_IP_HEADER = "CDN-Client-IP"
 

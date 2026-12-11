@@ -35,7 +35,7 @@
     },
     {
       "title": "Authentication and Security",
-      "purpose": "The two-layer auth model: the AWS Lambda authorizer (src/functions/authorizer.ts) and the OAuth 2.1 provider (src/vault-mcp/oauth/), plus the shared utilities in src/auth.ts and src/jwt.ts. Also covers the runtime-hardening posture — derive the specifics from ARCHITECTURE.md's Data integrity section and SECURITY.md.",
+      "purpose": "The two-layer auth model: the AWS Lambda authorizer (src/functions/authorizer.ts) and the OAuth 2.1 provider (src/vault-mcp/oauth/), plus the shared utilities in src/auth.ts and src/jwt.ts, and the client-IP resolution in src/client-ip.ts that the rate limiters key on. Also covers the runtime-hardening posture — derive the specifics from ARCHITECTURE.md's Data integrity section and SECURITY.md.",
       "parent": "Architecture"
     },
     {

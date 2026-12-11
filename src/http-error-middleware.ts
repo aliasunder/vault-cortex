@@ -1,6 +1,11 @@
+/** The Express error handler for the full server and setup mode: a rejected
+ *  request body gets a short 4xx and a one-line warning, and any other
+ *  failure is logged with its stack before a 500. */
+
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import { logger } from "./logger.js"
-import { headerAsString, type ClientIpResolver } from "./auth.js"
+import type { ClientIpResolver } from "./client-ip.js"
+import { headerAsString } from "./auth.js"
 import { describeError } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 

@@ -152,9 +152,15 @@ and the volume. Four steps close that, all from the dashboard:
 
 1. **Seal the secrets** once you have copied `MCP_AUTH_TOKEN`. Values are
    masked in the dashboard, but anyone with access can reveal them with the
-   eye icon; sealing makes that impossible. Open the **⋮** menu beside
-   `MCP_AUTH_TOKEN` — plus `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD` if you
-   filled them in on the deploy form — and choose **Seal**.
+   eye icon; sealing makes that impossible. Open the **⋮** menu beside each of
+   these and choose **Seal**:
+   - `MCP_AUTH_TOKEN`
+   - `OBSIDIAN_AUTH_TOKEN` and `VAULT_PASSWORD`, if you filled them in on the
+     deploy form
+   - `MEMBER_SECRETS`, if you
+     [share the vault](../remote/README.md#sharing-a-vault-with-several-people).
+     Keep your own copy first: adding a person means entering the whole list
+     again.
 
    ![Railway variable context menu showing the Seal option](img/railway-seal.jpg)
 

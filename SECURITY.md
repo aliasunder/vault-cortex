@@ -118,7 +118,9 @@ mechanism-level detail.
 - The search index and OAuth databases live outside the vault (the
   default `/data` volume), so the file tools can't reach them. The OAuth
   database stores refresh tokens keyed by an HMAC under `MCP_AUTH_TOKEN`,
-  so a copy of it holds no usable credential.
+  so a copy of it holds no usable credential. It also holds the name
+  of the member who approved each client, beside an HMAC of that member's
+  secret, never the secret itself.
   Hidden-path blocking does not cover a database relocated into a
   _visible_ vault folder. There the file tools list, delete and move it like
   any other vault file, and `vault_read_file` refuses it only because a
@@ -155,6 +157,12 @@ These effects are by design:
   version history is the recovery path.
 - A move also rewrites links to the moved note or file in other notes and
   canvases, those in protected folders included.
+- A client approved with a member secret has the same access as
+  one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
+  do not narrow them. A member secret approves the consent page only and is
+  never accepted as a bearer token. The member's name appears on the server's
+  log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
+  the agent can override, not verified authorship.
 
 ### Read-only mode
 
@@ -300,7 +308,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 ### Request bodies and log storage
 
 - `POST /mcp` parses JSON up to 5 MB only after bearer validation, so a request
-  without a valid token is refused before its body is read
+  without a valid token is refused before its body is read, and validates the
+  token again once the body has arrived, so a token revoked during a slow
+  upload runs nothing
 - A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
   matched in a worker thread stopped after 2 seconds, so no glob can hold the
   server's main thread
@@ -423,7 +433,10 @@ error:
   `CDN-Client-IP` is the only way to reach the server
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
-  guesses of `MCP_AUTH_TOKEN`
+  guesses of `MCP_AUTH_TOKEN` and of every member secret. The
+  server refuses to start with a member secret under 32 characters, or with
+  member secrets and an `MCP_AUTH_TOKEN` under 32 characters, which signs every
+  access token
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
@@ -446,10 +459,14 @@ error:
   token (every install guide makes one of 256 random bits) cannot be guessed,
   so the limiter stays off and no one sharing the owner's IP or proxy can
   lock the owner's clients out
-- **Sessions expire** — an MCP session idle for 24 hours closes, and the
-  server keeps at most 300 open, closing the least recently used one when a
-  new session starts; a closed session's client gets 404 and starts a new
-  session
+- **Sessions expire and stay with their client** — an MCP session idle for
+  24 hours closes, and the server keeps at most 300 open, closing the least
+  recently used one when a new session starts; a closed session's client gets
+  404 and starts a new session. A session answers only the client that
+  started it, and only while that client's approval is unchanged. Another
+  signed-in client that learns its ID, and the same client after a different
+  member approves it, get the same 404, so neither can act under the
+  session's member name
 
 ### OAuth client registrations
 
@@ -542,11 +559,13 @@ server's own auth tokens) are handled:
   new value. npm and GHCR publishing hold no long-lived credential — npm
   releases use Trusted Publishing and GHCR the workflow's built-in
   token. A deployment rotates the server's own tokens (`MCP_AUTH_TOKEN`,
-  `OBSIDIAN_AUTH_TOKEN`) by swapping the env value and re-creating the
-  service so the new value is read — `docker compose up -d` with
-  Compose, or the CLI's `restart` command, which re-creates the
-  container (a plain `docker restart` keeps the old value). Any
-  suspected exposure triggers immediate rotation.
+  a `MEMBER_SECRETS` entry, `OBSIDIAN_AUTH_TOKEN`) by swapping the env
+  value and re-creating the service so the new value is read —
+  `docker compose up -d` with Compose, or the CLI's `restart` command,
+  which re-creates the container (a plain `docker restart` keeps the old
+  value). A removed or changed `MEMBER_SECRETS` entry revokes that
+  person's sign-ins at that start. Any suspected exposure triggers
+  immediate rotation.
 - **The CLI's `.env`** — the `npx vault-cortex` CLI writes `.env` as a
   new file, then renames it into place, so a `.env` that is a link
   becomes a regular file. On macOS and Linux, the CLI also:

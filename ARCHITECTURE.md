@@ -162,7 +162,7 @@ Each MCP `initialize` gets its own server instance and session in `mcp-core/mcp-
 - **it sits idle for 24 hours:** no request has started in that time.
 - **the server holds 300 sessions and admits another:** the session whose last request started earliest closes. A request still running on it gets no response, though a write it started still completes.
 
-A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
+A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the client whose token initialized it, with every raw-bearer request counting as one client; a request that names it with another client's token gets the same 404, and so does a request after a different secret approved the client. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
 
 ### Note-content parsers
 
@@ -893,7 +893,7 @@ sequenceDiagram
 
     C->>E: GET /authorize (opens browser, code_challenge)
     E-->>C: Consent page HTML
-    Note over C: User enters MCP_AUTH_TOKEN
+    Note over C: User enters MCP_AUTH_TOKEN<br/>or their member secret
     C->>E: POST /oauth/decide (token + approve)
     E-->>C: 302 redirect with auth code
 
@@ -972,19 +972,21 @@ token and every refresh carry the same authority as the static token.
 
 - **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
   drops any code not yet redeemed. A code is redeemable only by the client
-  it was issued to. Only a consent approved with the server's auth token
-  creates a code, so codes cannot pile up from unauthenticated requests; no
-  sweep runs, and expired codes stay until a restart.
+  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or a
+  member secret creates a code, so codes cannot pile up from
+  unauthenticated requests; no sweep runs, and expired codes stay until a
+  restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
   checks per-token revocation and the client's grant-revocation cutoff
   (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
   revocation exists for their client.
 - **Revoked tokens** — revoked access tokens are tracked in SQLite; a revoked
   refresh token is simply deleted. Grant-level revocations (from reuse
-  detection) insert a per-client cutoff that rejects tokens minted strictly
-  before the revocation time. A revoked JWT outlives its revocation by at
-  most the access-token lifetime, so rows older than that are purged at boot
-  and before each new revocation.
+  detection, a member's removal, or a code approved with a different secret)
+  insert a per-client cutoff that rejects tokens minted strictly before the
+  revocation time. A revoked JWT outlives its revocation by at most the
+  access-token lifetime, so rows older than that are purged at boot and before
+  each new revocation.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never
@@ -1024,7 +1026,7 @@ ORIGIN_URL** callout under
 gives each topology's values.
 
 Each limiter keys on `ipKeyGenerator` of the client IP that
-`createClientIpResolver` (`src/auth.ts`) resolves, in place of
+`createClientIpResolver` (`src/client-ip.ts`) resolves, in place of
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped limiter
@@ -1055,8 +1057,9 @@ is stored:
   answers an unknown one in the browser, where the client never sees the
   error, with a page that tells the user how to clear the sign-in saved in
   the client app
-- Signing a client in requires entering `MCP_AUTH_TOKEN` on the consent
-  page, so only the owner adds rows that stay
+- Signing a client in requires entering `MCP_AUTH_TOKEN` or a
+  member secret on the consent page, so only people holding one of them add
+  rows that stay
 - The per-IP `/register` rate limit bounds how fast rows that never sign in
   can appear, the sweep bounds how long they stay, and a request body cap of
   8 KB (`REGISTRATION_BODY_LIMIT_BYTES`) plus a stored-size cap of 9 KB
@@ -1078,6 +1081,18 @@ OAuth session:
 - the Lambda authorizer answers each client's old token with a **403**,
   which clients don't treat as a sign-in prompt, so each client goes back
   through the consent page once you reconnect it.
+
+**Member secrets (`MEMBER_SECRETS`)** approve the consent page only;
+`MCP_AUTH_TOKEN` keeps every other role, so the Lambda authorizer never sees
+a member secret.
+
+- **Recording:** redeeming a code a member approved stores their name and an
+  HMAC of the secret on the client's row. A row holds one approval, so a code
+  from a different secret first revokes the client's earlier grant.
+- **Revoking:** at boot, a row matching no entry has its grant revoked.
+- **Using the name:** the JWT carries no name. Each MCP session looks it up
+  ([MCP sessions](#mcp-sessions) says when it stops answering) and logs it as
+  `approvedBy`, and `AUTHOR_PROPERTY` defaults to it on a new note.
 
 ### Optional hardening + customization
 
@@ -1615,9 +1630,11 @@ Docker hardening, and durability seatbelts above.
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
 - **Request bodies** (`src/http-error-middleware.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid token is
-  refused before its body is read. A malformed or oversized body gets its
-  4xx and a one-line warning; other failures answer 500 and log their stack.
+  JSON up to 5 MB only after the token check, so a request without a valid
+  token is refused before its body is read, and checks the token again once
+  the body has arrived, so a token revoked during a slow upload runs nothing.
+  A malformed or oversized body gets its 4xx and a one-line warning; other
+  failures answer 500 and log their stack.
 
 #### Memory layer safety
 

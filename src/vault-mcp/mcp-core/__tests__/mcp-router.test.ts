@@ -4,7 +4,7 @@ import express from "express"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Server } from "node:http"
-import { createClientIpResolver } from "../../../auth.js"
+import { createClientIpResolver } from "../../../client-ip.js"
 import { createMcpRouter } from "../mcp-router.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
@@ -165,6 +165,7 @@ const setupHarness = async (
     authMiddleware?: express.RequestHandler
     config?: ReturnType<typeof loadConfig>
     failedAuthLimiterEnabled?: boolean
+    resolveApprovedBy?: (clientId: string) => string | undefined
   } = {},
 ): Promise<Harness> => {
   const transportInstances: TransportMock[] = []
@@ -203,6 +204,7 @@ const setupHarness = async (
       pdfExtractor: unusedPdfExtractor,
       search,
       provider,
+      resolveApprovedBy: opts.resolveApprovedBy ?? (() => undefined),
       config,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: config.trustForwardedHops,
@@ -709,6 +711,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         pdfExtractor: unusedPdfExtractor,
         logger: sessionLoggerResult.value,
         config: DEFAULT_CONFIG,
+        approvedBy: undefined,
       })
     })
 
@@ -775,6 +778,231 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           clientIp: FORWARDED_IP,
         },
       ])
+    })
+
+    describe("the name that approved the client", () => {
+      /** Stands in for requireBearerAuth, which sets req.auth from the
+       *  verified token before the route runs. */
+      const authenticateAs = (clientId: string): express.RequestHandler => {
+        return (req, _res, next) => {
+          req.auth = { token: "test-token", clientId, scopes: ["vault"], expiresAt: 4102444800 }
+          next()
+        }
+      }
+
+      const resolveAliceOnly = (clientId: string): string | undefined => {
+        return clientId === "alice-client" ? "alice" : undefined
+      }
+
+      /** The lines the session logger writes for one tool call, parsed. The
+       *  logger is the object logger.child returned, which only its result
+       *  log holds. */
+      const emitToolCallLine = (): unknown[] => {
+        const sessionLoggerResult = mockedLogger.child.mock.results[0]
+
+        if (!sessionLoggerResult) {
+          throw new Error("logger.child was never called")
+        }
+        const writtenChunks: string[] = []
+        const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+          writtenChunks.push(String(chunk))
+          return true
+        })
+        onTestFinished(() => stdoutSpy.mockRestore())
+        sessionLoggerResult.value.info("tool_call")
+        stdoutSpy.mockRestore()
+        return writtenChunks.map((chunk) => JSON.parse(chunk))
+      }
+
+      it("puts the name on every session log line and in the tool registration", async () => {
+        const resolveApprovedBy = vi.fn(resolveAliceOnly)
+        const { sessionId } = await setupInitializedSession({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+
+        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
+        const [toolRegistration] = requireFirstCall(vi.mocked(registerTools), "registerTools")
+        expect(toolRegistration.approvedBy).toBe("alice")
+        expect(emitToolCallLine()).toEqual([
+          {
+            timestamp: expect.any(String),
+            level: "info",
+            name: "vault-cortex",
+            message: "tool_call",
+            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            sessionId,
+            clientIp: FORWARDED_IP,
+            approvedBy: "alice",
+          },
+        ])
+      })
+
+      it("serves a follow-up request while the client's row names the same member", async () => {
+        const resolveApprovedBy = vi.fn(resolveAliceOnly)
+        const harness = await setupHarness({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+        const { sessionId } = await createSession(harness)
+        vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+        const response = await fetch(harness.url(), {
+          method: "POST",
+          headers: { ...baseHeaders, "mcp-session-id": sessionId },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+        })
+        await response.arrayBuffer()
+
+        expect(response.status).toBe(202)
+        expect(resolveApprovedBy).toHaveBeenCalledTimes(2)
+        expect(resolveApprovedBy).toHaveBeenNthCalledWith(2, "alice-client")
+      })
+
+      it("gets the 404 an unknown session gets once another member approved the client", async () => {
+        // The client's row names alice when the session starts, then bob.
+        const resolveApprovedBy = vi.fn<(clientId: string) => string | undefined>()
+        resolveApprovedBy.mockReturnValueOnce("alice").mockReturnValue("bob")
+        const harness = await setupHarness({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("alice-client"),
+          resolveApprovedBy,
+        })
+        const { sessionId } = await createSession(harness)
+        vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+        const response = await fetch(harness.url(), {
+          method: "POST",
+          headers: { ...baseHeaders, "mcp-session-id": sessionId },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+        })
+
+        expect({ status: response.status, body: await response.text() }).toEqual({
+          status: 404,
+          body: '{"error":"session not found"}',
+        })
+        expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+          sessionId,
+          clientIp: FORWARDED_IP,
+          status: 404,
+          outcome: "approval changed since the session started",
+        })
+      })
+
+      describe("a request on the session from another client", () => {
+        /** Sets req.auth from a test header, so one harness serves two
+         *  clients' tokens. */
+        const authenticateFromHeader: express.RequestHandler = (req, _res, next) => {
+          const clientId = req.get("x-test-client-id") ?? "alice-client"
+          req.auth = { token: "test-token", clientId, scopes: ["vault"], expiresAt: 4102444800 }
+          next()
+        }
+
+        const sendAs = async (params: {
+          url: string
+          method: "POST" | "DELETE"
+          sessionId: string
+          clientId: string
+        }): Promise<{ status: number; body: string }> => {
+          const { url, method, sessionId, clientId } = params
+          const response = await fetch(url, {
+            method,
+            headers: { ...baseHeaders, "mcp-session-id": sessionId, "x-test-client-id": clientId },
+            ...(method === "POST"
+              ? { body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) }
+              : {}),
+          })
+          return { status: response.status, body: await response.text() }
+        }
+
+        it("gets the 404 an unknown session gets, and the session keeps serving its own client", async () => {
+          const harness = await setupHarness({
+            config: TRUSTED_PROXY_CONFIG,
+            authMiddleware: authenticateFromHeader,
+            resolveApprovedBy: resolveAliceOnly,
+          })
+          const { sessionId } = await createSession(harness)
+          vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+          const fromBob = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "bob-client",
+          })
+          const fromAlice = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "alice-client",
+          })
+
+          expect(fromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+            sessionId,
+            clientIp: FORWARDED_IP,
+            status: 404,
+            outcome: "session started by another client",
+          })
+          expect(fromAlice.status).toBe(202)
+        })
+
+        it("cannot delete the session", async () => {
+          const harness = await setupHarness({
+            config: TRUSTED_PROXY_CONFIG,
+            authMiddleware: authenticateFromHeader,
+            resolveApprovedBy: resolveAliceOnly,
+          })
+          const { sessionId } = await createSession(harness)
+          vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+          const deleteFromBob = await sendAs({
+            url: harness.url(),
+            method: "DELETE",
+            sessionId,
+            clientId: "bob-client",
+          })
+          const fromAlice = await sendAs({
+            url: harness.url(),
+            method: "POST",
+            sessionId,
+            clientId: "alice-client",
+          })
+
+          expect(deleteFromBob).toEqual({ status: 404, body: '{"error":"session not found"}' })
+          expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
+            sessionId,
+            clientIp: FORWARDED_IP,
+            status: 404,
+            outcome: "session started by another client",
+          })
+          expect(fromAlice.status).toBe(202)
+        })
+      })
+
+      it("leaves the name out of the log lines when the client has none", async () => {
+        const { sessionId } = await setupInitializedSession({
+          config: TRUSTED_PROXY_CONFIG,
+          authMiddleware: authenticateAs("static"),
+          resolveApprovedBy: resolveAliceOnly,
+        })
+
+        const [toolRegistration] = requireFirstCall(vi.mocked(registerTools), "registerTools")
+        expect(toolRegistration.approvedBy).toBeUndefined()
+        expect(emitToolCallLine()).toEqual([
+          {
+            timestamp: expect.any(String),
+            level: "info",
+            name: "vault-cortex",
+            message: "tool_call",
+            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            sessionId,
+            clientIp: FORWARDED_IP,
+          },
+        ])
+      })
     })
 
     it("logs the 'session created' response with the status the transport sent", async () => {
@@ -982,6 +1210,63 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     expect(harness.transportInstances).toHaveLength(0)
     expect(mockedLogger.info).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { label: "a non-JSON Content-Type", contentType: "text/plain" },
+    {
+      label: "a Content-Type express.json does not read as JSON",
+      contentType: "application/json\u00a0",
+    },
+  ])(
+    "refuses a request on a session whose body was not parsed as JSON ($label)",
+    async ({ contentType }) => {
+      const harness = await setupHarness()
+      const { sessionId, transport } = await createSession(harness)
+      vi.mocked(isInitializeRequest).mockReturnValue(false)
+
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders, "content-type": contentType, "mcp-session-id": sessionId },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      })
+
+      expect({ status: response.status, body: await response.json() }).toEqual({
+        status: 415,
+        body: {
+          jsonrpc: "2.0",
+          error: {
+            code: -32000,
+            message: "Unsupported Media Type: Content-Type must be application/json",
+          },
+          id: null,
+        },
+      })
+      expect(transport.handleRequest).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("checks the token again once the body has arrived, so a token revoked meanwhile runs nothing", async () => {
+    // Accepts the token while the body is unread, then refuses it, as when
+    // the token is revoked while a slow body arrives.
+    const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
+      if (!req.body) {
+        next()
+        return
+      }
+      res.status(401).json({ error: "unauthorized" })
+    }
+    const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: baseHeaders,
+      body: JSON.stringify(initializeBody),
+    })
+
+    expect(response.status).toBe(401)
+    expect(harness.transportInstances).toHaveLength(0)
+    expect(mockedLogger.info).not.toHaveBeenCalled()
+  })
 })
 
 describe("createMcpRouter — Origin check", () => {
@@ -1084,12 +1369,12 @@ describe("createMcpRouter — failed sign-in limiter", () => {
       status: refused.status,
       body: await refused.json(),
       cacheControl: refused.headers.get("cache-control"),
-      rateLimit: refused.headers.get("ratelimit-limit"),
+      rateLimitHeaders: [...refused.headers.keys()].filter((key) => key.includes("ratelimit")),
     }).toEqual({
       status: 429,
       body: { error: "too many failed authentication attempts" },
       cacheControl: "no-store",
-      rateLimit: "30",
+      rateLimitHeaders: [],
     })
     expect(mockedLogger.warn).toHaveBeenCalledTimes(1)
     expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_auth_rate_limited", {

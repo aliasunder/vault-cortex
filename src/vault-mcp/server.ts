@@ -19,9 +19,14 @@ import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
 import { createMcpRouter } from "./mcp-core/mcp-router.js"
 import { renderSetupPage } from "./setup/setup-page.js"
-import { loadConfig, type VaultConfig } from "./config.js"
+import {
+  loadConfig,
+  MIN_UNGUESSABLE_TOKEN_LENGTH,
+  parseMemberSecrets,
+  type VaultConfig,
+} from "./config.js"
 import { logger } from "../logger.js"
-import { createClientIpResolver } from "../auth.js"
+import { createClientIpResolver } from "../client-ip.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
@@ -116,10 +121,6 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 /** Matches `*`, `?`, or `[`, which the `:remote` init scripts' `find -path` reads as wildcards. */
 const GLOB_CHARS = /[*?[]/
 
-// 32 hex characters carry 128 bits, past guessing. Every documented install
-// path generates 256 random bits: 64 hex characters, or 44 in base64.
-const MIN_UNGUESSABLE_TOKEN_LENGTH = 32
-
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
@@ -127,6 +128,13 @@ export const startServer = async (): Promise<void> => {
   // can't silently break every auth attempt — a valid token has no
   // surrounding whitespace.
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
+  // Read here, not in loadConfig, because each secret is checked against
+  // MCP_AUTH_TOKEN; neither secret enters VaultConfig, which every tool group
+  // receives.
+  const memberSecrets = parseMemberSecrets({
+    memberSecretsSetting: env.get("MEMBER_SECRETS").asString(),
+    authToken,
+  })
   const vaultPath = env.get("VAULT_PATH").required().asString()
 
   if (GLOB_CHARS.test(vaultPath)) {
@@ -184,6 +192,9 @@ export const startServer = async (): Promise<void> => {
     trustForwardedHops: config.trustForwardedHops,
     trustCdnClientIpHeader: config.trustCdnClientIpHeader,
     trashRetentionDays: config.trashRetentionDays ?? "none",
+    // The count stands in for the list, whose entries hold secrets.
+    memberSecretCount: memberSecrets.length,
+    authorProperty: config.authorProperty,
   })
 
   const { embedder, reranker } = await createSearchModels(
@@ -262,6 +273,7 @@ export const startServer = async (): Promise<void> => {
 
     const oauthProvider = createOAuthProvider({
       authToken,
+      memberSecrets,
       dbPath: oauthDbPath,
       serverUrl,
       logger,
@@ -304,6 +316,7 @@ export const startServer = async (): Promise<void> => {
     app.use(
       createOAuthRoutes({
         authToken,
+        memberSecrets,
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
@@ -316,7 +329,9 @@ export const startServer = async (): Promise<void> => {
     // lets anyone sharing the owner's client IP lock the owner's clients out.
     // So /mcp rate-limits failed sign-in attempts only for a token short enough
     // to guess, where the lockout cost is worth paying. Length stands in for
-    // randomness, since the server cannot measure randomness.
+    // randomness, since the server cannot measure randomness. Member secrets
+    // never reach this check, because /mcp accepts none of them as a
+    // bearer and parseMemberSecrets refuses one shorter than this.
     const failedAuthLimiterEnabled = authToken.length < MIN_UNGUESSABLE_TOKEN_LENGTH
 
     if (failedAuthLimiterEnabled) {
@@ -331,6 +346,7 @@ export const startServer = async (): Promise<void> => {
         pdfExtractor,
         serverUrl,
         provider: oauthProvider.provider,
+        resolveApprovedBy: oauthProvider.resolveApprovedBy,
         config,
         resolveClientIp,
         failedAuthLimiterEnabled,

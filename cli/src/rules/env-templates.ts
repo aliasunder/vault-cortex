@@ -36,6 +36,24 @@ const LOCAL_OPTIONAL_BLOCK = `# Optional ─────────────
 # When you change PORT, change the port here too, or MCP clients can't sign in.
 PUBLIC_URL=http://localhost:8000
 
+# Consent-page secrets for the people who share this vault, one per person
+# (default: none). Entries are name:secret, separated by commas; make each
+# secret with: openssl rand -hex 32
+# A person types their own secret on the consent page in place of
+# MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
+# connection. Removing or renaming an entry, or changing its secret, ends
+# that person's sign-ins once the container is re-created. Everyone still
+# has full access to the vault. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people
+# MEMBER_SECRETS=alex:<secret>,sam:<secret>
+
+# Property set to the person's name when someone signed in with a
+# member secret creates a note and leaves the property out
+# (default: none). Notes they overwrite, and notes created with
+# MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
+# the note's tags.
+# AUTHOR_PROPERTY=author
+
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only.
@@ -247,6 +265,24 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # <this folder>", or edit its value here (uncommenting it first if
 # needed) and apply with "npx vault-cortex@latest restart --dir
 # <this folder>" (plain docker restart does not re-read this file).
+
+# Consent-page secrets for the people who share this vault, one per person
+# (default: none). Entries are name:secret, separated by commas; make each
+# secret with: openssl rand -hex 32
+# A person types their own secret on the consent page in place of
+# MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
+# connection. Removing or renaming an entry, or changing its secret, ends
+# that person's sign-ins once the container is re-created. Everyone still
+# has full access to the vault. See
+# https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people
+# MEMBER_SECRETS=alex:<secret>,sam:<secret>
+
+# Property set to the person's name when someone signed in with a
+# member secret creates a note and leaves the property out
+# (default: none). Notes they overwrite, and notes created with
+# MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
+# the note's tags.
+# AUTHOR_PROPERTY=author
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.
 # TZ=America/New_York

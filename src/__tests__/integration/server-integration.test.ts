@@ -137,6 +137,46 @@ const promptText = (result: Awaited<ReturnType<Client["getPrompt"]>>): string =>
     .join("\n")
 }
 
+/** The tools a server registers under the default config, sorted as toolNames returns them. */
+const DEFAULT_TOOL_NAMES = [
+  "vault_create_task",
+  "vault_delete_file",
+  "vault_delete_memory",
+  "vault_delete_note",
+  "vault_delete_span",
+  "vault_find_orphans",
+  "vault_get_backlinks",
+  "vault_get_daily_note",
+  "vault_get_memory",
+  "vault_get_outgoing_links",
+  "vault_insert_at_anchor",
+  "vault_list_files",
+  "vault_list_memory_files",
+  "vault_list_notes",
+  "vault_list_property_keys",
+  "vault_list_property_values",
+  "vault_list_tags",
+  "vault_list_tasks",
+  "vault_memory_recall",
+  "vault_move_file",
+  "vault_move_note",
+  "vault_patch_note",
+  "vault_read_file",
+  "vault_read_note",
+  "vault_recent_notes",
+  "vault_replace_in_note",
+  "vault_replace_span",
+  "vault_search",
+  "vault_search_by_folder",
+  "vault_search_by_property",
+  "vault_search_by_tag",
+  "vault_update_memory",
+  "vault_update_properties",
+  "vault_update_task",
+  "vault_write_file",
+  "vault_write_note",
+]
+
 // ── Default config (36 tools, 3 prompts) ──────────────────────
 
 describe("default config", () => {
@@ -164,44 +204,7 @@ describe("default config", () => {
   describe("surface", () => {
     it("lists 36 tools", async () => {
       const names = await toolNames(client)
-      expect(names).toEqual([
-        "vault_create_task",
-        "vault_delete_file",
-        "vault_delete_memory",
-        "vault_delete_note",
-        "vault_delete_span",
-        "vault_find_orphans",
-        "vault_get_backlinks",
-        "vault_get_daily_note",
-        "vault_get_memory",
-        "vault_get_outgoing_links",
-        "vault_insert_at_anchor",
-        "vault_list_files",
-        "vault_list_memory_files",
-        "vault_list_notes",
-        "vault_list_property_keys",
-        "vault_list_property_values",
-        "vault_list_tags",
-        "vault_list_tasks",
-        "vault_memory_recall",
-        "vault_move_file",
-        "vault_move_note",
-        "vault_patch_note",
-        "vault_read_file",
-        "vault_read_note",
-        "vault_recent_notes",
-        "vault_replace_in_note",
-        "vault_replace_span",
-        "vault_search",
-        "vault_search_by_folder",
-        "vault_search_by_property",
-        "vault_search_by_tag",
-        "vault_update_memory",
-        "vault_update_properties",
-        "vault_update_task",
-        "vault_write_file",
-        "vault_write_note",
-      ])
+      expect(names).toEqual(DEFAULT_TOOL_NAMES)
     })
 
     it("lists 3 prompts", async () => {
@@ -2391,6 +2394,51 @@ describe("DISABLED_TOOLS=vault_update_memory", () => {
     const names = await promptNames(client)
     expect(names).toHaveLength(2)
     expect(names).toEqual(["daily-review", "vault-orientation"])
+  })
+})
+
+// ── MEMBER_SECRETS + AUTHOR_PROPERTY (36 tools, no gating) ──
+
+describe("MEMBER_SECRETS and AUTHOR_PROPERTY", () => {
+  // One server for the combo, booted once and shared by its tests.
+  let client: Client
+  let cleanup: (() => Promise<void>) | undefined
+  let vaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), {
+      // A fake fixture, long enough to pass the length check.
+      MEMBER_SECRETS: `alice:${"alice".repeat(8)}`,
+      AUTHOR_PROPERTY: "author",
+    })
+    cleanup = server.cleanup
+    vaultPath = server.vaultPath
+    client = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (client) await client.close()
+    } finally {
+      if (cleanup) await cleanup()
+    }
+  })
+
+  it("lists the default config's 36 tools, since neither setting gates a tool", async () => {
+    expect(await toolNames(client)).toEqual(DEFAULT_TOOL_NAMES)
+  })
+
+  it("adds no author to a note the static bearer's session creates", async () => {
+    const result = await callTool({
+      client,
+      name: "vault_write_note",
+      args: { path: "Scratch/static-bearer.md", body: "Body\n", properties: { title: "Static" } },
+    })
+
+    expect(textContent(result)).toBe("Wrote Scratch/static-bearer.md")
+    expect(await readFile(join(vaultPath, "Scratch/static-bearer.md"), "utf8")).toBe(
+      "---\ntitle: Static\n---\nBody\n",
+    )
   })
 })
 

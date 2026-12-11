@@ -7,7 +7,8 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
-import { safeEqual, type ClientIpResolver } from "../../auth.js"
+import { safeEqual } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import {
   ObsidianApiError,

@@ -330,11 +330,12 @@ export const startServerExpectingFailure = async (
   return { exitCode, stderr: stderr() }
 }
 
-/** Connect an MCP SDK Client to the running server. */
-export const createTestClient = async (port: number): Promise<Client> => {
+/** Connect an MCP SDK Client to the running server, signed in with the static
+ *  token unless a bearer such as an OAuth access token is given. */
+export const createTestClient = async (port: number, bearer = AUTH_TOKEN): Promise<Client> => {
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
     requestInit: {
-      headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+      headers: { Authorization: `Bearer ${bearer}` },
     },
   })
   const client = new Client({ name: "integration-test", version: "1.0.0" })
