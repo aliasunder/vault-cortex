@@ -17,7 +17,7 @@ import type { PDFDocumentProxy } from "unpdf/pdfjs"
  *
  * The fix:
  * 1. Swap in `pdfjs-dist/legacy/build/pdf.mjs` (the Node-targeted build with
- *    runtime polyfills; the modern build requires newer JS APIs than Node 24
+ *    runtime polyfills; the modern build requires newer JS APIs than Node 26
  *    ships, e.g. `Math.sumPrecise`).
  * 2. Create proxies with `disableFontFace: true` + `useSystemFonts: false`
  *    so glyphs are always drawn from font data — embedded fonts from the PDF,

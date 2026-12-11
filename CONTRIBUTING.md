@@ -5,7 +5,7 @@ to get started.
 
 ## Quick Start
 
-1. **Prerequisites:** Node.js >= 24 (see `.nvmrc`), Docker (optional, for
+1. **Prerequisites:** Node.js 26 (see `.nvmrc`), Docker (optional, for
    container mode), `curl`, and `tar` with xz support (both preinstalled on
    macOS and most Linux distributions). The first `npm run lint:shell`, or
    the first commit that changes a shell script, uses them to download the
@@ -272,11 +272,13 @@ updating each doc or generated file the change affects.
    each blocks the merge and the finding details are in its job log:
    - `pr-title` — the PR title starts with a type (step 4)
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
-     build
+     build, then the Lambda authorizer's tests on Node 24, the version the
+     Lambda runs
    - `cli-smoke (22)` / `cli-smoke (24)` — builds the
-     CLI and runs `init` on the engines floor (22.12) and the newest
-     major (24), catching APIs too new for the CLI's `engines` range;
-     the floor row also asserts the too-old refusal on Node 20
+     CLI and runs `init` on the engines floor (22.12) and on Node 24,
+     catching APIs too new for the CLI's `engines` range; the floor row also
+     asserts the too-old refusal on Node 20. The same job runs on Node 26 as
+     `cli-smoke (26)`, which does not block the merge
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
      and boots it on a native runner for each architecture, then boots the
      remote image with a stubbed Sync client to run its init chain

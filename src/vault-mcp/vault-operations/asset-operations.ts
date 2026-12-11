@@ -169,7 +169,7 @@ const PDF_RENDER_SCALE = 2.0
 /** Renders `pagesToRender` pages of a PDF as fitted images, sequentially.
  *  Individual page failures are logged and skipped — the caller checks whether
  *  any pages succeeded. Sequential because the unpdf worker can't handle
- *  concurrent calls on the same proxy (structuredClone error on Node 24).
+ *  concurrent calls on the same proxy (structuredClone error).
  *  Takes the shared proxy from createPdfDocumentProxy, so every page renders
  *  with the engine's bundled fonts and the document is parsed once. */
 const renderPdfPages = async (

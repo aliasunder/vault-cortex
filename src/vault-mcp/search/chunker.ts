@@ -583,8 +583,8 @@ export const chunkContent = (params: {
       return sectionChunkTexts(sectionSpan.headingPath, sectionSpanText)
     })
 
-  // The identity flatMap puts the preamble's texts before the sections'; Node
-  // 24 has no Iterator.concat.
+  // The identity flatMap puts the preamble's texts before the sections'. The
+  // ES2025 library types this project compiles against have no Iterator.concat.
   const bodyChunkTexts = takeWithinChunkLimits(
     [sectionChunkTexts([], preambleText), sectionTexts]
       .values()

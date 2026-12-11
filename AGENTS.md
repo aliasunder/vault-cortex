@@ -9,7 +9,7 @@ Dockerfile builds the `ghcr.io/aliasunder/vault-cortex` image: `local`
 (`:latest`) is tini plus the MCP server, and `remote` (`:remote`) adds
 s6-overlay supervising obsidian-sync beside it (services in `rootfs/`).
 Both processes run as UID 1000 (`PUID`/`PGID` adjust it). The image's Debian
-base (`node:24-trixie-slim`) is fixed by the glibc versions its native
+base (`node:26-trixie-slim`) is fixed by the glibc versions its native
 packages need; the `Dockerfile` comments give them. The reference deployment
 (Lightsail, API Gateway, a Lambda authorizer, SST v4), the search pipeline
 and the memory layer are described in [ARCHITECTURE.md](./ARCHITECTURE.md).
@@ -575,7 +575,7 @@ The rest are the author's responsibility at write time.
 - Named constants over bare mode, permission and other magic literals,
   with the one-line why at the definition; scope constants to where they
   are used.
-- Platform built-ins over hand-rolled parsing: check Node 24's stdlib
+- Platform built-ins over hand-rolled parsing: check Node 26's stdlib
   (static `URL.parse`) before `split`/slice/regex over URLs, paths,
   headers or dates. With no built-in parser, compare exact values; use a
   doc-commented regex with named groups only when values genuinely vary.
