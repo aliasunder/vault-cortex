@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { Client } from "@modelcontextprotocol/client"
 import {
   buildLobehubManifest,
   serializeLobehubManifest,

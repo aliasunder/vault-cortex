@@ -7,8 +7,8 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { createServer } from "node:net"
 import { setTimeout as delay } from "node:timers/promises"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+import type { CallToolResult } from "@modelcontextprotocol/client"
 import type { ChildProcess } from "node:child_process"
 
 // The length of a generated token (64 characters), so the harness boots
@@ -357,16 +357,8 @@ export const promptNames = async (client: Client): Promise<string[]> => {
 
 // ── Shared tool-call helpers ────────────────────────────────────
 
-type SdkCallToolResult = Awaited<ReturnType<Client["callTool"]>>
-
-/** The content branch of callTool's result union. The other branch is the
- *  `{ toolResult }` shape of protocol version 2024-10-07. */
-export type ToolResult = Extract<SdkCallToolResult, { content: unknown[] }>
-
-const isContentResult = (result: SdkCallToolResult): result is ToolResult =>
-  Array.isArray(result.content)
-
-/** Call a tool and return the content-based result. */
+/** Call a tool by name, with no arguments and the SDK's request timeout unless
+ *  the caller sets them. */
 export const callTool = async ({
   client,
   name,
@@ -377,21 +369,15 @@ export const callTool = async ({
   name: string
   args?: Record<string, unknown>
   timeoutMs?: number
-}): Promise<ToolResult> => {
-  const result = await client.callTool(
+}): Promise<CallToolResult> => {
+  return client.callTool(
     { name, arguments: args },
-    undefined,
     timeoutMs === undefined ? undefined : { timeout: timeoutMs },
   )
-
-  if (!isContentResult(result)) {
-    throw new Error("unexpected toolResult response — server returned no content array")
-  }
-  return result
 }
 
 /** Join all text blocks from a tool result into a single string. */
-export const textContent = (result: ToolResult): string =>
+export const textContent = (result: CallToolResult): string =>
   result.content
     // The type check narrows each block to the text variant, which has .text.
     .filter((block) => block.type === "text")

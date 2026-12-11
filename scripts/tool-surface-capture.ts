@@ -6,9 +6,8 @@
  *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
-import type { Prompt, Tool } from "@modelcontextprotocol/sdk/types.js"
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
+import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { loadConfig } from "../src/vault-mcp/config.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import {

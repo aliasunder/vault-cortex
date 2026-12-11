@@ -8,7 +8,7 @@
 // same surface a connected client sees — no hand-maintained copy to fall out
 // of date.
 
-import type { Prompt, Tool } from "@modelcontextprotocol/sdk/types.js"
+import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { fileURLToPath } from "node:url"
 import { captureToolSurface } from "./tool-surface-capture.js"
 import packageJson from "../package.json" with { type: "json" }

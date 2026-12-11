@@ -17,11 +17,13 @@ import { join } from "node:path"
 import { request as httpRequest } from "node:http"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import {
+  Client,
+  SdkErrorCode,
+  SdkHttpError,
   StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+} from "@modelcontextprotocol/client"
+import type { CallToolResult } from "@modelcontextprotocol/client"
 import {
   startServer,
   startServerExpectingFailure,
@@ -35,7 +37,6 @@ import {
   readSecurityHeaders,
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
-import type { ToolResult } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -2987,7 +2988,7 @@ describe("Tasks plugin settings read on every task write", () => {
       "obsidian-tasks-plugin",
       "data.json",
     )
-    const createTask = (blockId: string): Promise<ToolResult> => {
+    const createTask = (blockId: string): Promise<CallToolResult> => {
       return callTool({
         client,
         name: "vault_create_task",
@@ -3150,7 +3151,12 @@ describe("session limit", () => {
       distinctSessionIds: new Set(fillerSessions.map((filler) => filler.sessionId)).size,
     }).toEqual({ statuses: new Set([200]), distinctSessionIds: SESSION_LIMIT })
     await expect(evictedClient.listTools()).rejects.toEqual(
-      new StreamableHTTPError(404, 'Error POSTing to endpoint: {"error":"session not found"}'),
+      // The v2 client gives every failed POST this code; the status says which.
+      new SdkHttpError(
+        SdkErrorCode.ClientHttpNotImplemented,
+        'Error POSTing to endpoint: {"error":"session not found"}',
+        { status: 404, statusText: "Not Found", text: '{"error":"session not found"}' },
+      ),
     )
     const freshClient = await connectClient()
     expect(await toolNames(freshClient)).toEqual(evictedClientToolNames)
