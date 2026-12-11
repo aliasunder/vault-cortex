@@ -23,15 +23,14 @@ import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
   parseMemberSecrets,
+  parsePublicUrl,
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "../client-ip.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
-import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { securityHeaders } from "../utils/security-headers.js"
-import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
 import env from "env-var"
 
 type ShutdownResources = {
@@ -141,32 +140,7 @@ export const startServer = async (): Promise<void> => {
     throw new Error("VAULT_PATH must not contain glob characters (*, ?, [)")
   }
 
-  const publicUrl = env.get("PUBLIC_URL").required().asString()
-  const serverUrl = new URL(publicUrl)
-
-  if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
-    throw new Error(
-      "PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)",
-    )
-  }
-
-  // Credentials in the URL would be minted into every token's `iss`
-  // claim and served by the discovery documents — refuse to start.
-  if (urlHasCredentials(serverUrl)) {
-    throw new Error("PUBLIC_URL must not contain credentials (user:password@)")
-  }
-
-  // A bare trailing ? or # parses to an empty search or hash, so check the raw string.
-  if (publicUrl.includes("?") || publicUrl.includes("#")) {
-    throw new Error("PUBLIC_URL must be a bare origin — no query string or fragment")
-  }
-
-  if (stripTrailingSlashes(serverUrl.pathname) !== "") {
-    throw new Error(
-      "PUBLIC_URL must be a bare origin — path prefixes are not supported (e.g. https://vault.example.com)",
-    )
-  }
-
+  const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
   const { searchDbPath, oauthDbPath, modelCacheDir } = resolveDataPaths(
     env.get("INDEX_DB_PATH").asString(),
   )
