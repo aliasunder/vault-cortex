@@ -273,6 +273,37 @@ const parseAuthorProperty = (raw: string | undefined): string | undefined => {
   return raw?.trim() || undefined
 }
 
+/** Parses the settings that name vault folders, and the daily notes' filename
+ *  format. A blank value takes the default, as an unset one does. */
+const parseVaultFolderSettings = (
+  env: Record<string, string | undefined>,
+): Pick<
+  VaultConfig,
+  | "memoryDir"
+  | "dailyNotesFolder"
+  | "dailyNotesFormat"
+  | "protectedPathsOverride"
+  | "orphanExcludeFoldersOverride"
+> => {
+  const memoryDirRaw = env.MEMORY_DIR?.trim()
+  const dailyNotesFolderRaw = env.DAILY_NOTES_FOLDER?.trim()
+  const dailyNotesFormatRaw = env.DAILY_NOTES_FORMAT?.trim()
+  const protectedPathsRaw = env.PROTECTED_PATHS?.trim()
+  const orphanExcludeFoldersRaw = env.ORPHAN_EXCLUDE_FOLDERS?.trim()
+
+  return {
+    memoryDir: memoryDirRaw ? vaultFolderName.parse(memoryDirRaw) : "About Me",
+    dailyNotesFolder: dailyNotesFolderRaw ? parseDailyNotesFolder(dailyNotesFolderRaw) : undefined,
+    dailyNotesFormat: dailyNotesFormatRaw
+      ? validateDailyNotesFormat(dailyNotesFormatRaw)
+      : undefined,
+    protectedPathsOverride: protectedPathsRaw ? parseVaultFolderList(protectedPathsRaw) : null,
+    orphanExcludeFoldersOverride: orphanExcludeFoldersRaw
+      ? parseVaultFolderList(orphanExcludeFoldersRaw)
+      : null,
+  }
+}
+
 // ── Config type ────────────────────────────────────────────────
 
 export type VaultConfig = Readonly<{
@@ -406,26 +437,7 @@ export type VaultConfig = Readonly<{
 /** Loads and validates config from env vars. Pass a custom env record
  *  for testing — defaults to process.env when omitted. */
 export const loadConfig = (env: Record<string, string | undefined> = process.env): VaultConfig => {
-  const memoryDirRaw = env.MEMORY_DIR?.trim()
-  const memoryDir = memoryDirRaw ? vaultFolderName.parse(memoryDirRaw) : "About Me"
-
-  const dailyNotesFolderRaw = env.DAILY_NOTES_FOLDER?.trim()
-  const dailyNotesFolder = dailyNotesFolderRaw
-    ? parseDailyNotesFolder(dailyNotesFolderRaw)
-    : undefined
-
-  const dailyNotesFormatRaw = env.DAILY_NOTES_FORMAT?.trim()
-  const dailyNotesFormat = dailyNotesFormatRaw
-    ? validateDailyNotesFormat(dailyNotesFormatRaw)
-    : undefined
-
-  const protectedPathsRaw = env.PROTECTED_PATHS?.trim()
-  const protectedPathsOverride = protectedPathsRaw ? parseVaultFolderList(protectedPathsRaw) : null
-
-  const orphanExcludeFoldersRaw = env.ORPHAN_EXCLUDE_FOLDERS?.trim()
-  const orphanExcludeFoldersOverride = orphanExcludeFoldersRaw
-    ? parseVaultFolderList(orphanExcludeFoldersRaw)
-    : null
+  const vaultFolderSettings = parseVaultFolderSettings(env)
 
   const serviceDocumentationUrl = env.SERVICE_DOCUMENTATION_URL?.trim()
     ? z.string().url().parse(env.SERVICE_DOCUMENTATION_URL.trim())
@@ -535,11 +547,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     trustProxyHops,
     trustForwardedHops,
     trustCdnClientIpHeader,
-    memoryDir,
-    dailyNotesFolder,
-    dailyNotesFormat,
-    protectedPathsOverride,
-    orphanExcludeFoldersOverride,
+    ...vaultFolderSettings,
     serviceDocumentationUrl,
     embeddingEnabled,
     embedderSettings,
