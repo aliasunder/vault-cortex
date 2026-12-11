@@ -66,7 +66,7 @@ cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) 
 src/
   logger.ts # Root logger (structured JSON, source location)
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
-  client-ip.ts # Finds a request's client IP behind the configured proxies and CDN, for the full server and setup mode; the Lambda authorizer never uses it
+  client-ip.ts # A request's client IP behind the configured proxies and CDN, for the full server and setup mode, not the Lambda authorizer
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
@@ -328,11 +328,8 @@ Root logger at `src/logger.ts`. Structured JSON to stdout/stderr.
 }
 ```
 
-- `timestamp` — ISO 8601
-- `source` — `filename.ts:line` (auto-captured via V8 `prepareStackTrace`
-  on info/warn/error; skipped at debug level for performance)
-- Contextual properties (`requestId`, `sessionId`, `tool`, `clientIp`)
-  are carried by child loggers, not passed per call
+`source` is `filename.ts:line`, captured through V8's `prepareStackTrace`
+on info, warn and error and skipped at debug level for speed.
 
 **Logger chain — context flows via `.child()`:**
 
@@ -352,8 +349,7 @@ root logger (src/logger.ts)
   transport only while it handles the initialize request)
 - Each tool group module (`mcp-core/tools/*.ts`) creates a **request
   logger** per tool call, adding `requestId` (from the MCP SDK's
-  `RequestHandlerExtra`) + `tool` name (from the shared `TOOL_NAMES`
-  constant in `tool-registry.ts`)
+  `RequestHandlerExtra`) + `tool` name (from `TOOL_NAMES`)
 - Background modules (`file-watcher`) take the logger through their entry
   point. Startup wiring in `server.ts` has no request context, so it passes
   the root logger
@@ -390,8 +386,7 @@ log would produce N lines during a vault rebuild (one per note), it's
   not in structured fields, not in tests (fake fixtures only). Log
   identifiers (`sessionId`), never identity payloads such as an account
   email or name. A member's name (`approvedBy`) is the exception: the
-  operator picks it as a label, and the deploy guides tell them it
-  appears on the server's log lines.
+  operator picks it, and the deploy guides say it is logged.
 - Pass field values as they are: the logger caps every string it logs.
 - Redact by destructuring the sensitive keys out:
   `const { password, token, ...safe } = payload`. Keep the payload typed
@@ -1506,7 +1501,7 @@ By file:
 - `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed. Reviewers judge a snapshot diff against its Covered and Not covered lists, so a surface missing from them is a surface nobody guards
 - `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
-- `lhm.plugin.json`: Generated and gitignored — never edit or commit it. After a release that changes tools, prompts, the `server.json` description or the `package.json` keywords, the maintainer runs `npm run publish:lobehub` to regenerate and publish it.
+- `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
 
 **Env var update checklist** — when adding, removing, or changing an
 env var that the server reads (defined in `config.ts`, `server.ts`,
