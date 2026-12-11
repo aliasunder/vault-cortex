@@ -6,6 +6,7 @@ import { request as httpRequest } from "node:http"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { signJwt, verifyJwt } from "../../jwt.js"
@@ -1083,6 +1084,10 @@ describe("member secrets", () => {
     ])
     await aliceSession.close()
     await before.cleanup()
+
+    // An access token issued in the same second as the revocation stays valid,
+    // and a fast restart can fall in the second Alice signed in.
+    await delay(1_000)
 
     // A fresh port, with PUBLIC_URL kept on the first, so the old access
     // tokens' audience still matches and only the revocation can refuse them.
