@@ -328,8 +328,8 @@ Root logger at `src/logger.ts`. Structured JSON to stdout/stderr.
 }
 ```
 
-`source` is `filename.ts:line`, captured through V8's `prepareStackTrace`
-on info, warn and error and skipped at debug level for speed.
+`source` (`filename.ts:line`) comes from V8's `prepareStackTrace` on info,
+warn and error lines; debug lines skip it for speed.
 
 **Logger chain — context flows via `.child()`:**
 
@@ -386,7 +386,7 @@ log would produce N lines during a vault rebuild (one per note), it's
   not in structured fields, not in tests (fake fixtures only). Log
   identifiers (`sessionId`), never identity payloads such as an account
   email or name. A member's name (`approvedBy`) is the exception: the
-  operator picks it, and the deploy guides say it is logged.
+  operator picks it, and each deploy `.env.example` says it is logged.
 - Pass field values as they are: the logger caps every string it logs.
 - Redact by destructuring the sensitive keys out:
   `const { password, token, ...safe } = payload`. Keep the payload typed
