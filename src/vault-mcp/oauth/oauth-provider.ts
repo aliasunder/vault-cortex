@@ -768,10 +768,11 @@ export const createOAuthProvider = ({
       // 1. The SDK checks the client, then awaits the PKCE lookup.
       // 2. A /register during that wait runs the client sweep, which deletes
       //    this registration if it is over an hour old and never signed in.
-      // The server finds a token's approving member through the token's
-      // client row. A token saved after step 2 would have none, so its
-      // sessions would carry no member name, and removing that member from
-      // MEMBER_SECRETS would not revoke it. Throwing rolls the insert back.
+      // A token saved after step 2 would still carry the client ID, but the
+      // approving member's name is stored only on the client's row, which
+      // step 2 deleted. The token's sessions would carry no member name, and
+      // removing that member from MEMBER_SECRETS would not revoke it.
+      // Throwing rolls the insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
         throw new InvalidGrantError("Client is no longer registered")
