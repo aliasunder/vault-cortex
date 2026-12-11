@@ -895,7 +895,12 @@ signs out only them:
 
 1. Make a secret: `openssl rand -hex 32`.
 2. Add `name:secret` to `MEMBER_SECRETS` in your `.env`, with a comma between
-   people. A name can't hold a comma or a colon.
+   people. A name can't hold a comma or a colon. For two people:
+
+   ```bash
+   MEMBER_SECRETS=alice:<alice-secret>,sam:<sam-secret>
+   ```
+
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
 4. Send the person their secret and `<PUBLIC_URL>/mcp`. They connect as
