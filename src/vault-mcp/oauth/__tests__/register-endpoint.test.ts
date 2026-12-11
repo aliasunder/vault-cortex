@@ -212,6 +212,23 @@ describe("/register metadata", () => {
     })
   })
 
+  it("names the metadata it refuses, down to the entry of a list", async () => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/register",
+      json: { redirect_uris: [REDIRECT_URI, "javascript:alert(1)"], client_name: 1 },
+    })
+
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_client_metadata",
+        error_description: "Invalid or missing client metadata: redirect_uris.1, client_name",
+      },
+    })
+  })
+
   it("refuses a registration sent as a form", async () => {
     const server = await startOAuthServer()
 

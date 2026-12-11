@@ -127,6 +127,35 @@ describe("/authorize parameters", () => {
     expect(await readRefusal(refused)).toEqual(INVALID_REQUEST)
   })
 
+  it("names the parameters it refuses", async () => {
+    const server = await startOAuthServer()
+    const params = authorizeParams(await server.registerClient())
+
+    const notAnAddress = await server.send({
+      path: "/authorize",
+      query: { ...params, redirect_uri: "callback" },
+    })
+    const twoMissing = await server.send({
+      path: "/authorize",
+      query: omitField(omitField(params, "code_challenge"), "response_type"),
+    })
+
+    expect(await readAnswer(notAnAddress)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_request",
+        error_description: "Invalid or missing parameter: redirect_uri",
+      },
+    })
+    expect(await readAnswer(twoMissing)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_request",
+        error_description: "Invalid or missing parameter: response_type, code_challenge",
+      },
+    })
+  })
+
   it("answers a failed client lookup with a 500 that says nothing about the cause", async () => {
     const server = await startOAuthServer()
     const query = authorizeParams(await server.registerClient())

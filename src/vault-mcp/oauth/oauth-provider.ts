@@ -30,17 +30,11 @@ import type {
   OAuthTokens,
   OAuthTokenRevocationRequest,
 } from "@modelcontextprotocol/sdk/shared/auth.js"
-import {
-  InvalidClientMetadataError,
-  InvalidGrantError,
-  InvalidRequestError,
-  InvalidScopeError,
-  InvalidTargetError,
-  InvalidTokenError,
-} from "@modelcontextprotocol/sdk/server/auth/errors.js"
+import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
 import { renderConsentPage } from "./consent-page.js"
+import { OAuthError } from "./oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
 
@@ -361,7 +355,7 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
    *  that never signed in.
    *
    *  A swept client cannot recover on its own. /authorize answers its unknown
-   *  ID with a page in the browser (authorize-guard.ts), where the client
+   *  ID with a page in the browser (authorize-endpoint.ts), where the client
    *  never sees the error, so the client keeps presenting that ID until its
    *  user follows the page and clears the saved sign-in. A client that
    *  signed in is therefore never swept. */
@@ -434,19 +428,18 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
     const parsed: OAuthClientInformationFull = JSON.parse(row.data)
 
     // registerClient always issues a secret; a row without one is database
-    // corruption. The SDK's authenticateClient middleware skips the secret
-    // check when client.client_secret is falsy, so returning the row would
-    // allow unauthenticated token requests — return undefined instead.
+    // corruption. Treating it as missing means no token request is ever
+    // accepted without a secret.
     if (!parsed.client_secret) return undefined
 
     // Rows written before this field was stored at registration time lack it;
-    // inject at read so the SDK enforces secret-based auth for every client.
+    // it is added at read, so every client reads as one that has a secret.
     return { ...parsed, token_endpoint_auth_method: "client_secret_post" }
   }
 
-  /** Overwrites the credentials the SDK's handler generated. Every client gets
-   *  a secret that never expires, including one that registered with
-   *  token_endpoint_auth_method "none", for which the SDK generates no secret. */
+  /** Generates the client's credentials. Every client gets a secret that never
+   *  expires, including one that registered with token_endpoint_auth_method
+   *  "none". */
   registerClient(
     client: Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">,
   ): OAuthClientInformationFull {
@@ -467,16 +460,16 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
 
     if (storedBytes > MAX_STORED_CLIENT_BYTES) {
       this.logger.warn("oauth_client_registration_refused", { reason: "too_large", storedBytes })
-      throw new InvalidClientMetadataError("Client metadata is too large to store")
+      throw new OAuthError("invalid_client_metadata", "Client metadata is too large to store")
     }
 
     // The sweep's index reads each new registration with SQLite's JSON
     // parser, which refuses nesting past 1,000 levels:
-    // - the SDK accepts any JSON as jwks, a client's inline public keys
+    // - /register accepts any JSON as jwks, a client's inline public keys
     //   (https://www.rfc-editor.org/rfc/rfc7591#section-2);
     // - the INSERT below would fail on such JSON with a raw SQLite error,
-    //   which the SDK answers with a 500, not the 400 it sends for
-    //   InvalidClientMetadataError;
+    //   which /register would answer with a 500, not the 400 an OAuthError
+    //   gets;
     // - the size cap above does not stop such JSON, since 1,001 levels fit in
     //   about 2 KB;
     // - asking SQLite itself keeps this check exact.
@@ -487,7 +480,10 @@ class SqliteClientsStore implements OAuthRegisteredClientsStore {
 
     if (!readableBySqlite) {
       this.logger.warn("oauth_client_registration_refused", { reason: "unreadable_json" })
-      throw new InvalidClientMetadataError("Client metadata is nested too deeply to store")
+      throw new OAuthError(
+        "invalid_client_metadata",
+        "Client metadata is nested too deeply to store",
+      )
     }
 
     // The /register rate limit bounds how fast rows arrive; sweeping before
@@ -534,9 +530,9 @@ export const createOAuthProvider = ({
   const authCodes = new Map<string, StoredAuthCode>()
   const { issuer, audience } = tokenBindingForServer(serverUrl)
 
-  // The root discovery document (/.well-known/oauth-protected-resource,
-  // served by the SDK) advertises the server URL itself as its resource
-  // identifier, so a client that discovers there sends this value.
+  // The root discovery document (rootResource in oauth-metadata.ts) advertises
+  // the server URL itself as its resource identifier, so a client that
+  // discovers there sends this value.
   const rootResource = canonicalResourceUri(serverUrl)
 
   /** RFC 8707: a `resource` the client names must be this server — either
@@ -556,7 +552,7 @@ export const createOAuthProvider = ({
       clientId,
       resource: resource.href,
     })
-    throw new InvalidTargetError("The resource parameter is not this server")
+    throw new OAuthError("invalid_target", "The resource parameter is not this server")
   }
 
   const verifyAccessJwt = (token: string): JwtPayload | null => {
@@ -745,7 +741,7 @@ export const createOAuthProvider = ({
   /** Stores a refresh token under its storage key. In the same transaction:
    *  - marks the token's client as signed in, so the client sweep never
    *    deletes it;
-   *  - refuses with InvalidGrantError, saving nothing, when the client's
+   *  - refuses with invalid_grant, saving nothing, when the client's
    *    registration is gone;
    *  - purges expired rows from refresh_tokens and consumed_refresh_tokens.
    *    A row in either table is only read when its own token is presented,
@@ -765,7 +761,7 @@ export const createOAuthProvider = ({
       const clientStillRegistered = store.markSignedInIfRegistered(clientId)
 
       // A late sign-in can lose its registration before this save runs:
-      // 1. The SDK checks the client, then awaits the PKCE lookup.
+      // 1. /token checks the client, then awaits the PKCE lookup.
       // 2. A /register during that wait runs the client sweep, which deletes
       //    this registration if it is over an hour old and never signed in.
       // A token saved after step 2 would still carry the client ID, but the
@@ -775,7 +771,7 @@ export const createOAuthProvider = ({
       // Throwing rolls the insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
-        throw new InvalidGrantError("Client is no longer registered")
+        throw new OAuthError("invalid_grant", "Client is no longer registered")
       }
     },
   )
@@ -942,9 +938,8 @@ export const createOAuthProvider = ({
       // from piling up.
       purgeExpiredPendingRequests()
 
-      // Thrown before anything is sent. The SDK's handler turns the error
-      // into an error=invalid_target redirect, which the /authorize guard
-      // (authorize-guard.ts) answers with a 400 instead.
+      // Thrown before anything is sent, so the endpoint's error handler can
+      // still answer a 400.
       assertResourceIsThisServer(params.resource, client.client_id)
       const requestId = randomUUID()
       const scopes = [VAULT_SCOPE]
@@ -958,7 +953,7 @@ export const createOAuthProvider = ({
           reason: "params_too_large",
           paramsBytes,
         })
-        throw new InvalidRequestError("Authorization request parameters are too large")
+        throw new OAuthError("invalid_request", "Authorization request parameters are too large")
       }
       pendingRequests.set(requestId, {
         clientId: client.client_id,
@@ -981,7 +976,7 @@ export const createOAuthProvider = ({
       )
     },
 
-    /** The SDK checks the PKCE verifier against this challenge, then calls
+    /** /token checks the PKCE verifier against this challenge, then calls
      *  exchangeAuthorizationCode, which checks the code's client. */
     async challengeForAuthorizationCode(
       _client: OAuthClientInformationFull,
@@ -993,18 +988,18 @@ export const createOAuthProvider = ({
         oauthLogger.warn("oauth_challenge_failed", {
           reason: "expired_or_invalid",
         })
-        throw new InvalidGrantError(INVALID_AUTH_CODE_MESSAGE)
+        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
       }
       return stored.params.codeChallenge
     },
 
     /** RFC 6749 §4.1.3: the code must have been issued to the authenticated
      *  client. https://www.rfc-editor.org/rfc/rfc6749#section-4.1.3
-     *  - `code_verifier` is not checked here, because the SDK has already
+     *  - `code_verifier` is not checked here, because /token has already
      *    checked it against challengeForAuthorizationCode's challenge.
      *  - `redirect_uri` is not compared because OAuth 2.1 removed it from the
      *    token request. PKCE already stops an authorization code injected by
-     *    an attacker, and the SDK's /authorize accepts only S256 challenges.
+     *    an attacker, and /authorize accepts only S256 challenges.
      *    https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13#section-10.2 */
     async exchangeAuthorizationCode(
       client: OAuthClientInformationFull,
@@ -1022,7 +1017,7 @@ export const createOAuthProvider = ({
         oauthLogger.warn("oauth_code_exchange_failed", {
           reason: "expired_or_invalid",
         })
-        throw new InvalidGrantError(INVALID_AUTH_CODE_MESSAGE)
+        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
       }
 
       // Also checked before the code is consumed, so a code presented by
@@ -1033,7 +1028,7 @@ export const createOAuthProvider = ({
           clientId: stored.clientId,
           presenterClientId: client.client_id,
         })
-        throw new InvalidGrantError(INVALID_AUTH_CODE_MESSAGE)
+        throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
       }
       authCodes.delete(authorizationCode)
 
@@ -1094,18 +1089,18 @@ export const createOAuthProvider = ({
           clientId: consumed.ownerClientId,
           ...(clientId !== consumed.ownerClientId ? { presenterClientId: clientId } : {}),
         })
-        throw new InvalidGrantError("Refresh token expired or invalid")
+        throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
       }
       if (consumed.status === "not_found") {
         oauthLogger.warn("oauth_token_refresh_failed", {
           reason: "expired_or_invalid",
           clientId,
         })
-        throw new InvalidGrantError("Refresh token expired or invalid")
+        throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
       }
 
       // An omitted or empty scope means the stored scope (RFC 6749 §6, linked
-      // above). The SDK splits `scope=` into [""], so blank entries count
+      // above). /token splits `scope=` into [""], so blank entries count
       // as empty.
       const requestedScopes = (scopes ?? []).filter((scope) => scope !== "")
       const grantedScopes = requestedScopes.length > 0 ? requestedScopes : consumed.scopes
@@ -1119,7 +1114,7 @@ export const createOAuthProvider = ({
           reason: "scope_exceeds_grant",
           clientId,
         })
-        throw new InvalidScopeError("Requested scope exceeds the granted scope")
+        throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
       }
       const accessToken = issueAccessToken(clientId, grantedScopes)
       const newRefreshToken = randomBytes(32).toString("hex")

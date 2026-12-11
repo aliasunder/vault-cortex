@@ -39,6 +39,8 @@ type OAuthRequest = {
   query?: RequestFields
   form?: RequestFields
   json?: unknown
+  /** A raw body, for one the form and JSON fields cannot express. */
+  body?: string
   headers?: Record<string, string>
   /** The address the rate limiters count. Each request gets its own by
    *  default, so no test meets the limit by accident. */
@@ -140,6 +142,7 @@ export const startOAuthServer = async ({ serverUrl = LOCAL_SERVER_URL } = {}) =>
     query,
     form,
     json,
+    body,
     headers,
     clientIp = nextClientIp(),
   }: OAuthRequest): Promise<Response> => {
@@ -157,6 +160,7 @@ export const startOAuthServer = async ({ serverUrl = LOCAL_SERVER_URL } = {}) =>
       },
       ...(form ? { body: new URLSearchParams(form).toString() } : {}),
       ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+      ...(body === undefined ? {} : { body }),
       redirect: "manual",
     })
   }

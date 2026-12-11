@@ -5,15 +5,9 @@ import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
 import Database from "better-sqlite3"
 import { DateTime, Settings } from "luxon"
-import {
-  InvalidClientMetadataError,
-  InvalidGrantError,
-  InvalidRequestError,
-  InvalidScopeError,
-  InvalidTargetError,
-  InvalidTokenError,
-} from "@modelcontextprotocol/sdk/server/auth/errors.js"
+import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { signJwt } from "../../../jwt.js"
+import { OAuthError } from "../oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { ConsentApproval, OAuthProvider } from "../oauth-provider.js"
 import type {
@@ -357,7 +351,7 @@ describe("OAuth refresh token sliding expiry", () => {
     )
 
     await expect(oauth.provider.exchangeRefreshToken(client, "expired-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -372,7 +366,7 @@ describe("OAuth refresh token sliding expiry", () => {
     )
 
     await expect(oauth.provider.exchangeRefreshToken(client, "expired-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -423,7 +417,7 @@ describe("OAuth refresh token sliding expiry", () => {
     await oauth.provider.exchangeRefreshToken(client, "first-token")
 
     await expect(oauth.provider.exchangeRefreshToken(client, "first-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -433,13 +427,13 @@ describe("OAuth refresh token sliding expiry", () => {
 
     await expect(
       oauth.provider.exchangeRefreshToken(client, "pre-migration-token"),
-    ).rejects.toThrow(new InvalidGrantError("Refresh token expired or invalid"))
+    ).rejects.toThrow(new OAuthError("invalid_grant", "Refresh token expired or invalid"))
   })
 
   it("rejects a non-existent refresh token", async () => {
     const { oauth, client } = await createSlidingExpiryTest()
     await expect(oauth.provider.exchangeRefreshToken(client, "never-existed")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 })
@@ -912,7 +906,7 @@ describe("OAuth audit logging", () => {
     const { logs, oauth, client } = await setupAuditTest()
 
     await expect(exchangeAuthorizationCode(oauth, client, "bogus-code")).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
     const event = logs.find((log) => log.message === "oauth_code_exchange_failed")
@@ -933,7 +927,7 @@ describe("OAuth audit logging", () => {
     logs.length = 0
 
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
     expect(logs).toEqual([
@@ -958,7 +952,7 @@ describe("OAuth audit logging", () => {
     logs.length = 0
 
     await expect(exchangeAuthorizationCode(oauth, client, code)).rejects.toThrow(
-      new InvalidGrantError("Client is no longer registered"),
+      new OAuthError("invalid_grant", "Client is no longer registered"),
     )
 
     expect(db.prepare("SELECT * FROM refresh_tokens").all()).toEqual([])
@@ -1002,7 +996,7 @@ describe("OAuth audit logging", () => {
     const { logs, oauth, client } = await setupAuditTest()
 
     await expect(oauth.provider.exchangeRefreshToken(client, "nonexistent")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     const event = logs.find((log) => log.message === "oauth_token_refresh_failed")
@@ -1180,7 +1174,7 @@ describe("OAuth authorization code client binding", () => {
     const requestId = await startAuthFlow(oauth, client)
     const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
     await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
     const ownerTokens = await exchangeAuthorizationCode(oauth, client, code)
@@ -1251,7 +1245,9 @@ describe("OAuth pending consent request storage", () => {
         { ...BASE_PARAMS, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) },
         response,
       ),
-    ).rejects.toThrow(new InvalidRequestError("Authorization request parameters are too large"))
+    ).rejects.toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
 
     expect(getHtml()).toBe("")
     const authorizeLogs = logs.filter((log) => log.message.startsWith("oauth_authorize"))
@@ -1280,7 +1276,9 @@ describe("OAuth pending consent request storage", () => {
         { ...BASE_PARAMS, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) },
         response,
       ),
-    ).rejects.toThrow(new InvalidRequestError("Authorization request parameters are too large"))
+    ).rejects.toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
 
     // Both requests arrived at startedAt and are expired by now. The next
     // request purges only the valid one, because the rejected one was never held.
@@ -1528,7 +1526,7 @@ describe("OAuth refresh token reuse revocation", () => {
     const rotated = await exchangeRefreshToken(oauth, client, originalRefreshToken)
 
     await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
@@ -1542,7 +1540,7 @@ describe("OAuth refresh token reuse revocation", () => {
     expect(storedRefreshTokenKeys(db)).toEqual([])
     await expect(
       exchangeRefreshToken(oauth, client, refreshTokenOf(rotated)),
-    ).rejects.toStrictEqual(new InvalidGrantError("Refresh token expired or invalid"))
+    ).rejects.toStrictEqual(new OAuthError("invalid_grant", "Refresh token expired or invalid"))
 
     // A pre-revocation access token (iat strictly before the cutoff) is
     // rejected even though the JWT signature is valid.
@@ -1620,7 +1618,7 @@ describe("OAuth refresh token reuse revocation", () => {
     )
 
     await expect(exchangeRefreshToken(oauth, client, "stale-token")).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(logs.filter((log) => log.message === "oauth_refresh_token_reuse")).toEqual([])
@@ -1633,13 +1631,13 @@ describe("OAuth refresh token reuse revocation", () => {
     const originalRefreshToken = await issuedRefreshToken(oauth, client)
     await exchangeRefreshToken(oauth, client, originalRefreshToken)
     await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     const revokedAfterReuse = storedRevokedClients(db)
 
     const reissued = await issueTokens(oauth, client)
     await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(logs.filter((log) => log.message === "oauth_refresh_token_reuse")).toEqual([
@@ -1664,7 +1662,7 @@ describe("OAuth refresh token reuse revocation", () => {
 
     await expect(
       exchangeRefreshToken(oauth, otherClient, originalRefreshToken),
-    ).rejects.toStrictEqual(new InvalidGrantError("Refresh token expired or invalid"))
+    ).rejects.toStrictEqual(new OAuthError("invalid_grant", "Refresh token expired or invalid"))
 
     const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
     expect(reuseLogs).toEqual([
@@ -1803,7 +1801,9 @@ describe("OAuth resource parameter (RFC 8707)", () => {
         },
         response,
       ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).rejects.toStrictEqual(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
 
     expect(getHtml()).toBe("")
     expect(logs.filter((log) => log.message === "oauth_resource_rejected")).toEqual([
@@ -1906,7 +1906,9 @@ describe("OAuth resource parameter (RFC 8707)", () => {
 
     await expect(
       authorizeWithResource(oauth, client, new URL("http://localhost:8000/other")),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).rejects.toStrictEqual(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
   })
 
   it("rejects an authorization request for another server with invalid_target before rendering", async () => {
@@ -1924,7 +1926,9 @@ describe("OAuth resource parameter (RFC 8707)", () => {
         },
         response,
       ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).rejects.toStrictEqual(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
     expect(getHtml()).toBe("")
     const rejected = logs.find((log) => log.message === "oauth_resource_rejected")
     expect(rejected?.data).toEqual({
@@ -1947,7 +1951,9 @@ describe("OAuth resource parameter (RFC 8707)", () => {
         undefined,
         new URL("https://other.example/mcp"),
       ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).rejects.toStrictEqual(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
 
     const issued = await oauth.provider.exchangeAuthorizationCode(
       client,
@@ -1970,7 +1976,9 @@ describe("OAuth resource parameter (RFC 8707)", () => {
         undefined,
         new URL("https://other.example/mcp"),
       ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).rejects.toStrictEqual(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
 
     const refreshed = await oauth.provider.exchangeRefreshToken(
       client,
@@ -2146,7 +2154,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     })
 
     await expect(exchangeRefreshToken(rotated, client, firstToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual(
@@ -2189,7 +2197,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     expect(storedRefreshTokenKeys(db)).toEqual([])
     expect(storedRevokedTokens(db)).toEqual([])
     await expect(exchangeRefreshToken(oauth, client, refreshToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -2301,7 +2309,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     }
 
     await expect(exchangeRefreshToken(oauth, otherClient, refreshToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
@@ -2315,7 +2323,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     await expect(
       oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    ).rejects.toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
   })
 
   it("consumes the token on scope widening but does not trigger reuse detection on retry", async () => {
@@ -2324,12 +2332,12 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     await expect(
       oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    ).rejects.toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
 
     // Token is burned — retry is a plain miss, not a reuse signal
     expect(storedRefreshTokenKeys(db)).toEqual([])
     await expect(exchangeRefreshToken(oauth, client, refreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     expect(storedRevokedClients(db)).toEqual([])
   })
@@ -2423,7 +2431,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     await expect(
       oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    ).rejects.toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
 
     const event = logs.find((log) => log.message === "oauth_token_refresh_failed")
     expect(event).toEqual({
@@ -2870,7 +2878,7 @@ describe("OAuth registrations SQLite cannot read", () => {
     })
 
     await expect(registration).rejects.toThrow(
-      new InvalidClientMetadataError("Client metadata is nested too deeply to store"),
+      new OAuthError("invalid_client_metadata", "Client metadata is nested too deeply to store"),
     )
     expect(registeredClientIds(openDb(dbPath))).toEqual([])
     const refusedLogs = logs.filter((log) => log.message === "oauth_client_registration_refused")
@@ -3039,7 +3047,7 @@ describe("OAuth registration stored-size cap", () => {
     })
 
     await expect(registration).rejects.toThrow(
-      new InvalidClientMetadataError("Client metadata is too large to store"),
+      new OAuthError("invalid_client_metadata", "Client metadata is too large to store"),
     )
     expect(registeredClientIds(openDb(dbPath))).toEqual([])
     const refusedLogs = logs.filter((log) => log.message === "oauth_client_registration_refused")
@@ -3255,7 +3263,7 @@ describe("OAuth member secrets", () => {
     if (!bobTokens.refresh_token) throw new Error("no refresh token issued")
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(bobTokens.refresh_token)])
     await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
@@ -3355,7 +3363,7 @@ describe("OAuth member secrets", () => {
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
     await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),

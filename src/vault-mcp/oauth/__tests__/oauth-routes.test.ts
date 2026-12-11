@@ -17,6 +17,7 @@ import { createOAuthRoutes } from "../oauth-routes.js"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 import { renderAccessDeniedPage } from "../consent-page.js"
 import { logger, type Logger } from "../../../logger.js"
+import { authorizeParams, readAnswer, startOAuthServer } from "./helpers/oauth-test-server.js"
 
 type LogCall = {
   level: "debug" | "info" | "warn" | "error"
@@ -1083,7 +1084,7 @@ describe("OAuth endpoint rate limiting", () => {
   // are deliberately invalid: the limiter runs before request validation,
   // so invalid requests still count toward the window, and the pre-limit
   // status is each endpoint's own validation error.
-  it("rate-limits /authorize after 5 requests from one client IP, with the SDK's 429 body and headers", async () => {
+  it("rate-limits /authorize after 5 requests from one client IP, with the OAuth 429 body and headers", async () => {
     // An unknown client gets the recovery page, which counts like any request.
     for (let attempt = 0; attempt < 5; attempt++) {
       const response = await fetch(`${baseUrl}/authorize?client_id=unknown`)
@@ -1346,7 +1347,7 @@ describe("OAuth registration body cap", () => {
     })
   }
 
-  it("refuses a registration one byte over 8 KB before the SDK sees it", async () => {
+  it("refuses a registration one byte over 8 KB", async () => {
     const { baseUrl } = await createRegistrationTest()
 
     const response = await register(baseUrl, registrationOfBytes(8 * 1024 + 1))
@@ -1357,7 +1358,7 @@ describe("OAuth registration body cap", () => {
     })
   })
 
-  it("registers a client from a body of exactly 8 KB, and the SDK reads the parsed body", async () => {
+  it("registers a client from a body of exactly 8 KB", async () => {
     const { baseUrl } = await createRegistrationTest()
     const body = registrationOfBytes(8 * 1024)
 
@@ -1434,9 +1435,6 @@ describe("OAuth protected resource metadata", () => {
     })
   })
 
-  // Also the guard against a future `resourceServerUrl` pass to
-  // mcpAuthRouter: that would MOVE the SDK's metadata route to the suffixed
-  // path and this root fetch would 404.
   it("serves the root discovery document unchanged", async () => {
     const response = await fetch(`${baseUrl}/.well-known/oauth-protected-resource`)
     expect(response.status).toBe(200)
@@ -1452,8 +1450,7 @@ describe("OAuth protected resource metadata", () => {
     })
   })
 
-  // Relational guard that survives SDK bumps: if a future SDK adds a field
-  // to the root document, this fails until the suffixed document gains it.
+  // A field added to one document only would fail this.
   it("keeps the suffixed document identical to the live root document except for resource", async () => {
     const rootResponse = await fetch(`${baseUrl}/.well-known/oauth-protected-resource`)
     const suffixedResponse = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)
@@ -1637,7 +1634,7 @@ describe("OAuth refresh over HTTP", () => {
     return { code, verifier }
   }
 
-  /** The parameters of a request the SDK accepts up to the consent page. */
+  /** The parameters of a request /authorize answers with the consent page. */
   const validAuthorizeParams = (client: RegisteredClient): Record<string, string> => ({
     response_type: "code",
     client_id: client.client_id,
@@ -1647,7 +1644,7 @@ describe("OAuth refresh over HTTP", () => {
     state: "test-state",
   })
 
-  /** What the guard answers: the status and body, whether a Location header
+  /** What /authorize answers: the status and body, whether a Location header
    *  was sent, and the cache directive. */
   const authorizeOutcome = async (
     response: Response,
@@ -1677,22 +1674,18 @@ describe("OAuth refresh over HTTP", () => {
       return rest
     }
 
-    // The SDK's own refusals describe the request with its schema library's
-    // issue list, so only the descriptions this server writes are pinned.
-    const SDK_DESCRIPTION = expect.any(String)
-
     it.each([
       {
         label: "a wrong response_type",
         malform: (params: Record<string, string>) => ({ ...params, response_type: "token" }),
         error: "invalid_request",
-        description: SDK_DESCRIPTION,
+        description: "Invalid or missing parameter: response_type",
       },
       {
         label: "a missing code_challenge",
         malform: withoutCodeChallenge,
         error: "invalid_request",
-        description: SDK_DESCRIPTION,
+        description: "Invalid or missing parameter: code_challenge",
       },
       {
         label: "a plain code_challenge_method",
@@ -1701,7 +1694,7 @@ describe("OAuth refresh over HTTP", () => {
           code_challenge_method: "plain",
         }),
         error: "invalid_request",
-        description: SDK_DESCRIPTION,
+        description: "Invalid or missing parameter: code_challenge_method",
       },
       {
         label: "a resource naming another server",
@@ -1746,7 +1739,10 @@ describe("OAuth refresh over HTTP", () => {
 
       expect(await authorizeOutcome(response)).toEqual({
         status: 400,
-        body: { error: "invalid_request", error_description: expect.any(String) },
+        body: {
+          error: "invalid_request",
+          error_description: "Invalid or missing parameter: state",
+        },
         location: null,
         cache: "no-store",
       })
@@ -1792,7 +1788,10 @@ describe("OAuth refresh over HTTP", () => {
 
       expect(await authorizeOutcome(response)).toEqual({
         status: 400,
-        body: { error: "invalid_request", error_description: expect.any(String) },
+        body: {
+          error: "invalid_request",
+          error_description: "Invalid or missing parameter: response_type",
+        },
         location: null,
         cache: "no-store",
       })
@@ -1811,15 +1810,16 @@ describe("OAuth refresh over HTTP", () => {
         "203.0.113.44",
       )
 
-      // The provider logs its own oauth_resource_rejected first; the guard
+      // The provider logs its own oauth_resource_rejected first; this line
       // records what the visitor was answered.
-      expect(logs.filter((log) => log.message === "oauth_authorize_error_answered")).toEqual([
+      expect(logs.filter((log) => log.message === "oauth_request_refused")).toEqual([
         {
           level: "warn",
-          message: "oauth_authorize_error_answered",
+          message: "oauth_request_refused",
           data: {
             component: "oauth-routes",
             clientIp: "203.0.113.44",
+            path: "/authorize",
             error: "invalid_target",
             errorDescription: "The resource parameter is not this server",
           },
@@ -1832,7 +1832,9 @@ describe("OAuth refresh over HTTP", () => {
       recordingLogger(logs)
       const { baseUrl, oauth } = await createRefreshTest()
       const client = await registerClient(baseUrl, "203.0.113.45")
-      vi.spyOn(oauth.provider, "authorize").mockRejectedValue(new Error("store unavailable"))
+      const failure = new Error("store unavailable")
+      failure.stack = "Error: store unavailable\n    at authorize"
+      vi.spyOn(oauth.provider, "authorize").mockRejectedValue(failure)
       logs.length = 0
 
       const outcome = await authorizeOutcome(
@@ -1845,15 +1847,16 @@ describe("OAuth refresh over HTTP", () => {
         location: null,
         cache: "no-store",
       })
-      expect(logs.filter((log) => log.message === "oauth_authorize_failed")).toEqual([
+      expect(logs.filter((log) => log.message === "oauth_request_failed")).toEqual([
         {
           level: "error",
-          message: "oauth_authorize_failed",
+          message: "oauth_request_failed",
           data: {
             component: "oauth-routes",
             clientIp: "203.0.113.45",
-            error: "server_error",
-            errorDescription: "Internal Server Error",
+            path: "/authorize",
+            error: "[Error]: store unavailable",
+            stack: "Error: store unavailable\n    at authorize",
           },
         },
       ])
@@ -1907,7 +1910,7 @@ describe("OAuth refresh over HTTP", () => {
       },
     )
 
-    it("leaves a request that names no client to the SDK's JSON error", async () => {
+    it("answers a request that names no client with a JSON error, not the recovery page", async () => {
       const { baseUrl } = await createRefreshTest()
       const client = await registerClient(baseUrl, "203.0.113.48")
       const { client_id: _omitted, ...params } = validAuthorizeParams(client)
@@ -1916,7 +1919,10 @@ describe("OAuth refresh over HTTP", () => {
 
       expect(outcome).toEqual({
         status: 400,
-        body: { error: "invalid_request", error_description: expect.any(String) },
+        body: {
+          error: "invalid_request",
+          error_description: "Invalid or missing parameter: client_id",
+        },
         location: null,
         cache: "no-store",
       })
@@ -2182,5 +2188,131 @@ describe("OAuth refresh over HTTP", () => {
       error: "invalid_grant",
       error_description: "Refresh token expired or invalid",
     })
+  })
+})
+
+describe("sign-in endpoint order", () => {
+  const ENDPOINTS = [
+    { path: "/authorize", contentType: "application/x-www-form-urlencoded" },
+    { path: "/token", contentType: "application/x-www-form-urlencoded" },
+    { path: "/register", contentType: "application/json" },
+    { path: "/revoke", contentType: "application/x-www-form-urlencoded" },
+  ]
+
+  it.each(ENDPOINTS)(
+    "limits $path before it reads the body, so refused bodies count and a sixth is not read",
+    async ({ path, contentType }) => {
+      const server = await startOAuthServer()
+      const sendOversizedBody = (): Promise<Response> => {
+        return server.send({
+          path,
+          method: "POST",
+          headers: { "content-type": contentType },
+          body: "x".repeat(101 * 1024),
+          clientIp: "192.0.2.1",
+        })
+      }
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await sendOversizedBody()).status).toBe(413)
+      }
+      expect((await sendOversizedBody()).status).toBe(429)
+    },
+  )
+
+  it.each(ENDPOINTS)("keeps every refusal at $path out of caches", async ({ path }) => {
+    const server = await startOAuthServer()
+    const sendEmptyPost = (): Promise<Response> => {
+      return server.send({ path, method: "POST", clientIp: "192.0.2.1" })
+    }
+
+    const wrongMethod = await server.send({ path, method: "DELETE" })
+    const refused = await sendEmptyPost()
+    for (let attempt = 0; attempt < 4; attempt++) await sendEmptyPost()
+    const limited = await sendEmptyPost()
+
+    expect(
+      [wrongMethod, refused, limited].map((response) => ({
+        status: response.status,
+        cache: response.headers.get("cache-control"),
+      })),
+    ).toEqual([
+      { status: 405, cache: "no-store" },
+      { status: 400, cache: "no-store" },
+      { status: 429, cache: "no-store" },
+    ])
+  })
+
+  it.each([
+    { label: "over 8 KB", body: "x".repeat(8 * 1024 + 1), status: 413 },
+    { label: "malformed", body: "{", status: 400 },
+  ])(
+    "lets a browser client read the refusal of a registration $label",
+    async ({ body, status }) => {
+      const server = await startOAuthServer()
+
+      const response = await server.send({
+        path: "/register",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      })
+
+      expect({
+        status: response.status,
+        allowOrigin: response.headers.get("access-control-allow-origin"),
+      }).toEqual({ status, allowOrigin: "*" })
+    },
+  )
+
+  it("answers a failure in the consent decision with the server's own 500", async () => {
+    const server = await startOAuthServer()
+    const consentPage = await server.send({
+      path: "/authorize",
+      query: authorizeParams(await server.registerClient()),
+    })
+    const requestId = REQUEST_ID_PATTERN.exec(await consentPage.text())?.[1]
+
+    if (!requestId) throw new Error("no request_id in consent HTML")
+    server.breakClientLookups()
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+    })
+
+    expect(await readAnswer(response)).toEqual({
+      status: 500,
+      body: { error: "internal server error" },
+    })
+  })
+})
+
+describe("sign-in refusal logging", () => {
+  it("logs a wrong client secret without the secret", async () => {
+    const server = await startOAuthServer()
+    const { client_id } = await server.registerClient()
+    const logs: LogCall[] = []
+    recordingLogger(logs)
+
+    await server.send({
+      path: "/token",
+      form: { client_id, client_secret: "wrong-secret", grant_type: "refresh_token" },
+      clientIp: "192.0.2.9",
+    })
+
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_request_refused",
+        data: {
+          component: "oauth-routes",
+          clientIp: "192.0.2.9",
+          path: "/token",
+          error: "invalid_client",
+          errorDescription: "Invalid client_secret",
+        },
+      },
+    ])
   })
 })

@@ -201,7 +201,7 @@ const refresh = ({
 
 describe("JSON parser placement", () => {
   it.each([{ path: "/token" }, { path: "/revoke" }])(
-    "returns the SDK OAuth 400 for a JSON body on $path",
+    "answers a JSON body on $path like a form without its parameters",
     async ({ path }) => {
       const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: TOKEN_A })
       onTestFinished(server.cleanup)
@@ -215,18 +215,7 @@ describe("JSON parser placement", () => {
         status: 400,
         body: {
           error: "invalid_request",
-          error_description: JSON.stringify(
-            [
-              {
-                expected: "object",
-                code: "invalid_type",
-                path: [],
-                message: "Invalid input: expected object, received undefined",
-              },
-            ],
-            null,
-            2,
-          ),
+          error_description: "Invalid or missing parameter: client_id",
         },
       })
       await server.cleanup()
@@ -337,7 +326,7 @@ describe("JSON parser placement", () => {
   it.each([
     { label: "authenticated MCP", path: "/mcp", bytes: 6 * 1024 * 1024 },
     // One byte over the 8 KB registration cap, well under the 100 KB the
-    // SDK's own parser would accept.
+    // parser's default limit would accept.
     { label: "public registration", path: "/register", bytes: 8 * 1024 + 1 },
   ])("answers oversized $label JSON with 413", async ({ path, bytes }) => {
     const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: TOKEN_A })
@@ -770,7 +759,7 @@ describe("client registration sweep", () => {
     const port = await freePort()
     const before = await startServer(port, sameDataDir)
     onTestFinished(before.cleanup)
-    // SQLite's JSON parser refuses nesting past 1,000 levels; the SDK's
+    // SQLite's JSON parser refuses nesting past 1,000 levels; /register's
     // client metadata schema accepts any jwks value.
     const nestedJwks = `${"[".repeat(1000)}${"]".repeat(1000)}`
 
