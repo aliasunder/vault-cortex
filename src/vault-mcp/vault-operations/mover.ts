@@ -867,15 +867,15 @@ const movedModeOption = (params: {
  *    a copy would publish the target's bytes as a regular file. symlink fails
  *    with EEXIST on a taken destination, as link does.
  *  - A hard link names the same bytes under the new name and fails with
- *    EEXIST when the destination appeared since the destination check inside
- *    the lock.
- *  - Where a hard link is impossible (a Windows-drive bind mount, or a
- *    destination on another filesystem, EXDEV), atomicCopyFileExclusive
+ *    EEXIST when the destination appeared after moveNoteOrFile found it free
+ *    inside the lock.
+ *  - Where the link is not made (a Windows-drive bind mount, or a link that
+ *    fails for any reason but a taken name), atomicCopyFileExclusive
  *    streams the bytes into a staged temp name, so a file of any size moves
  *    without being held in memory, then publishes it without replacing a file
- *    already there. An EXDEV copy takes the source's mode through
- *    movedModeOption, so a private file (0600) is never readable by others at
- *    its new name. */
+ *    already there. A copy takes the source's mode through movedModeOption,
+ *    except on a Windows-drive bind mount, so a private file (0600) is never
+ *    readable by others at its new name. */
 const placeFileBytes = async (
   params: { oldFullPath: string; newFullPath: string; hardLinksSupported: boolean },
   logger: Logger,
@@ -895,11 +895,24 @@ const placeFileBytes = async (
     try {
       await link(oldFullPath, newFullPath)
       return
-    } catch (error) {
-      if (!isErrnoException(error, "EXDEV")) throw error
+    } catch (linkError) {
+      if (isErrnoException(linkError, "EEXIST")) throw linkError
+
+      // EXDEV, a destination folder mounted from another filesystem inside the
+      // vault, is the ordinary reason to copy. Any other failure is logged: a
+      // disk without hard links, or Linux's fs.protected_hardlinks refusing a
+      // file the server reads but does not own.
+      if (!isErrnoException(linkError, "EXDEV")) {
+        logger.warn("could not hard-link the moved file, so it is copied instead", {
+          path: newFullPath,
+          error: describeError(linkError),
+        })
+      }
     }
   }
 
+  // The copy is still published by link: fs.protected_hardlinks refuses only a
+  // file the server does not own, and the server owns the staged copy.
   await atomicCopyFileExclusive(
     {
       sourcePath: oldFullPath,
@@ -925,11 +938,11 @@ type CommitParams = {
 /** Puts the moved note or file at a destination that is not a letter-case
  *  rename of its source.
  *  - A note's content is written exclusively and a file goes through
- *    placeFileBytes, so a destination that appeared since the destination check
- *    inside the lock is never replaced.
- *  - On a Windows-drive bind mount, the exclusive write reserves the
- *    destination's name and then renames the staged file over it, so a
- *    writer outside the server that replaces the reservation in between is
+ *    placeFileBytes, so a destination that appeared after moveNoteOrFile found
+ *    it free inside the lock is never replaced.
+ *  - Where the link is not made (a Windows-drive bind mount, or a link that
+ *    fails for any reason but a taken name), a writer outside the server that
+ *    replaces the destination in the instant before the publish is
  *    overwritten.
  *  Returns how many of the note's own links it rewrote, or 0 for a file. Throws
  *  the move's own errors, or the error of the spelling check and folder creation

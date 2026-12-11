@@ -179,11 +179,13 @@ These effects are by design:
 
 ### TOCTOU race prevention
 
-- `atomicWriteFileExclusive()` creates the destination with `link()` on
-  POSIX, so there is no check-then-write window. Under `WINDOWS_MODE`, where
-  a Windows-drive bind mount has no hard links, it reserves the path with an
-  `O_EXCL` create and renames the staged file over it, so a file that lands
-  between the reserve and the rename is replaced
+- `atomicWriteFileExclusive()` creates a new note, a new file and a moved
+  note with `link()` on POSIX, and `moveFile` hard-links a moved file to its
+  new name, so there is no check-then-write window
+- Without hard links (`WINDOWS_MODE`, or a disk such as FAT that refuses
+  `link()`), the path is reserved with an `O_EXCL` create and a temp file
+  holding the content is renamed over it, so a file that lands between the
+  reserve and the rename is replaced
 - `moveNote` and `moveFile` read and plan every rewrite before writing
   anything, and check existence inside a lock on every file the move
   touches, so no other tool call can change those files in between
@@ -223,7 +225,8 @@ The server, and the `:remote` image's setup mode, set these headers:
 
 ### Data corruption prevention
 
-- Atomic writes: temp-then-rename — readers never see partial content
+- Atomic writes: temp-then-rename — readers never see partial content;
+  without hard links, a newly created file can be seen empty for an instant
 - Per-file mutex: three modes (serializing, fail-fast, multi-file)
   prevent concurrent writes from corrupting each other
 - Properties-block guard: a write leaves the text of every property it does

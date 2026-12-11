@@ -3319,6 +3319,42 @@ describe("file tool handlers", () => {
   )
 
   it.each([
+    { label: "on", env: { WINDOWS_MODE: "true" }, windowsBindMount: true },
+    { label: "off", env: {}, windowsBindMount: false },
+  ])(
+    "vault_write_note hands the write the WINDOWS_MODE setting when it is $label",
+    async ({ env, windowsBindMount }) => {
+      // The write is stubbed, so the test sees the arguments the handler maps
+      const writeSpy = vi.spyOn(vaultFs, "writeNote").mockResolvedValueOnce(undefined)
+      onTestFinished(() => writeSpy.mockRestore())
+      const writeCall = registerWithConfig(env, { vaultPath: "/test-vault" }).find(
+        ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_NOTE,
+      )
+
+      if (!writeCall) throw new Error("vault_write_note was not registered")
+      const [, , writeHandler] = writeCall
+
+      const result = await writeHandler({ path: "Inbox.md", body: "# Inbox\n" }, mockExtra)
+
+      expect(result).toEqual({ content: [{ type: "text", text: "Wrote Inbox.md" }] })
+      expect(writeSpy).toHaveBeenCalledTimes(1)
+      expect(writeSpy).toHaveBeenCalledWith(
+        {
+          vaultPath: "/test-vault",
+          path: "Inbox.md",
+          body: "# Inbox\n",
+          properties: undefined,
+          overwrite: undefined,
+          windowsBindMount,
+        },
+        // The handler builds its request logger inside the call, so the test
+        // cannot hold that object to compare
+        expect.anything(),
+      )
+    },
+  )
+
+  it.each([
     {
       label: "the trash setting and the sweep hooks when the server does not sync",
       env: {},

@@ -453,13 +453,13 @@ Example: vault_write_note({ path: "Projects/notes.md", body: "Updated content.",
 When to use: Creating a new note, or replacing a whole note's body.${writeNoteAlternativeLines}
 
 Behavior:
-- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties leaves the properties block as it is.
+- Properties merge with any existing properties when overwriting (new keys added, matching keys overwritten, keys set to null removed, unmentioned keys preserved); overwriting without properties keeps the properties block.
 - A new note leaves out keys set to null.
 
 Errors:
 - "note already exists" — set overwrite: true to replace it
 - 'path must end in ".md"' — add the extension to a note's path${whenToolEnabledText("vault_write_file", "; write other files (.canvas, .base, .json) with vault_write_file")}
-- "cannot write note …: that path is not a file" — a folder already has this name; choose another path
+- "cannot write note …: that path is not a file" — a folder or a broken symlink has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 ${CONCURRENT_WRITE_REREAD_ERROR_ENTRY}
 - "body contains a control character" — remove the character the message names
@@ -505,7 +505,13 @@ Returns: "Wrote <path>".`,
       })
       return safeHandler(
         reqLogger,
-        () => vaultFs.writeNote({ vaultPath, path, body, properties, overwrite }, reqLogger),
+        () => {
+          const { windowsBindMount } = config
+          return vaultFs.writeNote(
+            { vaultPath, path, body, properties, overwrite, windowsBindMount },
+            reqLogger,
+          )
+        },
         () => {
           reqLogger.info("tool_result", { outcome: "written" })
           return `Wrote ${path}`
