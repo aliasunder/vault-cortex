@@ -6,7 +6,7 @@
 #
 # 1. cp .env.example .env   (then fill in required values)
 # 2. docker compose up -d
-# 3. Connect your MCP client to http://<your-server>:8000/mcp
+# 3. Connect your MCP client to <PUBLIC_URL>/mcp
 #
 # Compose is optional — the same container runs with plain `docker run`
 # (or podman/nerdctl); see the README for the one-liner.
