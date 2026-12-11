@@ -45,7 +45,7 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "
 
 /** Whether a requested redirect address is the registered one. A native
  *  client listens on whatever loopback port is free, so for two loopback
- *  addresses the port may differ; everything else must match.
+ *  addresses the port may differ; the scheme, host, path and query must match.
  *  https://www.rfc-editor.org/rfc/rfc8252#section-7.3 */
 const redirectUriMatches = ({
   requestedUri,

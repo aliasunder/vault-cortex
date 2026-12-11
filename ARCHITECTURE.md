@@ -1034,10 +1034,11 @@ is parsed. A tripped limiter emits an `oauth_rate_limited` warn log with the
 client IP and endpoint path before returning the 429.
 
 **Authorization errors:** `/authorize` answers a malformed request directly
-with a 400 (500 for a server error). It never redirects to the client's
-registered address, as OAuth servers usually do, because anyone can register
-one. A denied consent is answered with a page for the same reason: the denial
-needs no token, so a page anyone serves could submit it.
+with a 400 (500 for a server error). OAuth servers usually send such an error
+to the client's registered address in a redirect; this one never does, because
+anyone can register an address. A denied consent is answered with a page for
+the same reason: the denial needs no token, so a page anyone serves could
+submit it.
 
 **Registrations that never signed in:** every MCP client registers itself
 through `/register` on first connect, and some register more than once per
