@@ -229,6 +229,20 @@ describe("/register metadata", () => {
     })
   })
 
+  it("names the request body when the client sends a list in place of its metadata", async () => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({ path: "/register", json: [] })
+
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_client_metadata",
+        error_description: "Invalid or missing client metadata: request body",
+      },
+    })
+  })
+
   it("refuses a registration sent as a form", async () => {
     const server = await startOAuthServer()
 

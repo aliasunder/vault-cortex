@@ -37,7 +37,9 @@ export class OAuthError extends Error {
 /** The names of the fields a schema refused, for an error_description. Only
  *  names the schema defines appear, never a value the client sent. */
 export const listRefusedFields = (schemaError: z.ZodError): string => {
-  const fieldNames = schemaError.issues.map((issue) => issue.path.join("."))
+  // An issue with the whole body, such as a JSON list sent in place of an
+  // object, has an empty path.
+  const fieldNames = schemaError.issues.map((issue) => issue.path.join(".") || "request body")
   return [...new Set(fieldNames)].join(", ")
 }
 
