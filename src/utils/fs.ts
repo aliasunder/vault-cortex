@@ -31,7 +31,8 @@ export const readFileOrNull = async (path: string): Promise<string | null> => {
 
 /** Decodes as UTF-8 the way readFile does: an invalid byte becomes a
  *  replacement character and a byte-order mark stays. Reads at most one byte
- *  past maxBytes, and leaves out a character that the maxBytes cut splits. */
+ *  past maxBytes, and leaves out a character that the maxBytes cut splits.
+ *  Throws when no file exists at the path. */
 export const readFileTextPrefix = async (params: {
   path: string
   maxBytes: number
@@ -110,31 +111,27 @@ const readSubfolderEntriesOrNone = async (subfolderPath: string): Promise<Dirent
   }
 }
 
-/** Reads every entry under a folder, at any depth, and throws when no folder
- *  exists at the path.
+/** Reads every entry under a folder, at any depth and in no set order, and
+ *  throws when no folder exists at the path.
  *  - A symlinked folder is returned as the link and never entered. `readdir`'s
  *    own `recursive` option can't be used here: on Node 26 it enters symlinked
- *    folders, so links that form a loop keep it running until memory runs out.
- *  - A subfolder that is deleted during the walk is returned without contents,
- *    so one deletion never costs the caller the rest of the listing. */
+ *    folders, so two links to a parent folder keep it running until memory runs
+ *    out.
+ *  - A subfolder that is deleted, or replaced by a file, during the walk is
+ *    returned without contents, so one change never costs the caller the rest
+ *    of the listing. */
 export const readDescendantEntries = async (path: string): Promise<Dirent[]> => {
   const descendants = await readdir(path, { withFileTypes: true })
-  // isDirectory is false for a symlink, whatever it points to
-  const unreadFolders = descendants.filter((entry) => entry.isDirectory())
-  let folder = unreadFolders.pop()
 
-  // folder changes on each pass, because reading one folder finds more of them
-  while (folder) {
-    const entries = await readSubfolderEntriesOrNone(join(folder.parentPath, folder.name))
+  // for...of also visits the entries added while it runs, so every folder is read
+  for (const entry of descendants) {
+    // False for a symlink, whatever it points to
+    if (!entry.isDirectory()) continue
 
-    for (const entry of entries) {
-      descendants.push(entry)
-      if (entry.isDirectory()) unreadFolders.push(entry)
-    }
+    const subfolderEntries = await readSubfolderEntriesOrNone(join(entry.parentPath, entry.name))
 
-    folder = unreadFolders.pop()
+    for (const subfolderEntry of subfolderEntries) descendants.push(subfolderEntry)
   }
-
   return descendants
 }
 

@@ -376,8 +376,8 @@ export default $config({
           handler: "src/functions/authorizer.handler",
           link: [mcpAuthToken],
           environment: { PUBLIC_URL: resolvePublicUrl() },
-          // The newest Node.js runtime SST accepts. CI's checks job runs this
-          // function's tests on the same major.
+          // The newest Node.js runtime SST's types accept. ci.yml runs this
+          // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",
           timeout: "5 seconds",
           memory: "128 MB",

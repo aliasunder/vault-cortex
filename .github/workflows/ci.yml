@@ -76,7 +76,8 @@ jobs:
       # The Lambda authorizer runs on Node 24 (sst.config.ts), while the steps
       # above run on .nvmrc's Node 26 with Node 26 types. Only this run catches
       # a Node 26 API in code the Lambda loads, which would otherwise fail
-      # every protected route after a deploy.
+      # every protected route after a deploy. When the authorizer imports
+      # another src/ module, add that module's test file to the list.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"

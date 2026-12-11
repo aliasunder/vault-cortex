@@ -33,8 +33,8 @@ const describeSystemErrorRemedy = (error: SystemError): string => {
         return "A folder in the path is an existing file; choose a path whose folders are folders."
       }
       // Listings absorb a folder that is gone or is now a file (utils/fs.ts). A
-      // raw scandir failure comes from stored-path.ts reading one folder's
-      // names, and means that folder changed during the call.
+      // raw scandir failure comes from reading one folder's names, and means
+      // that folder changed during the call.
       if (error.syscall === "scandir") {
         return "The folder changed while it was being listed; retry."
       }

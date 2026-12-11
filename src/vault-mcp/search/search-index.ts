@@ -3108,6 +3108,8 @@ export const createSearchIndex = (
     //   removes deleted notes' chunks and vectors before it embeds notes, and
     //   deleted files' before it embeds files.
 
+    // Throws when the vault folder is missing, so startup stops instead of
+    // serving an empty index
     const allEntries = await readDescendantEntries(vaultPath)
     const normalizedVault = resolve(vaultPath)
 

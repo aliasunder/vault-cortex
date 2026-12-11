@@ -50,7 +50,8 @@ to get started.
    npm run build
    ```
 
-   Run the same npm checks as CI's `checks` job with:
+   Run the same npm checks as CI's `checks` job, except the authorizer's tests
+   on Node 24, with:
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build

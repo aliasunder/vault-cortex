@@ -13,8 +13,8 @@
 # v13 bundles its prebuilds in the tarball, and the linux-arm64 one needs
 # glibc >= 2.38 — hence trixie (glibc 2.41), not bookworm (2.36), which
 # shipped arm64 images that crash-looped at startup. `npm rebuild` is NOT
-# a safety net: npm's allow-scripts gating turns it into a silent no-op
-# (exit 0, nothing built), and v13 tarballs no longer produce a working
+# a safety net: it exits 0 with nothing built when the tarball holds a
+# prebuild for the platform, and v13 tarballs no longer produce a working
 # binding from source. The deps stage instead EXECUTES both bindings —
 # release builds run linux/amd64 and linux/arm64, so a glibc or arch
 # mismatch fails the build on that arch instead of shipping broken.

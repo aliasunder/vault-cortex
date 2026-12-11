@@ -299,23 +299,6 @@ describe("readDescendantEntries", () => {
     ])
   })
 
-  it("reads the last folder it found first", async () => {
-    const dir = await makeTempDir()
-    await mkdir(join(dir, "a"))
-    await mkdir(join(dir, "b"))
-    await writeFile(join(dir, "a", "a.md"), "x", "utf8")
-    await writeFile(join(dir, "b", "b.md"), "x", "utf8")
-    const topFolders = (await readdir(dir)).map((name) => `${name}/`)
-
-    const entries = await readDescendantEntries(dir)
-
-    // The disk decides the order within one folder, so the expected order
-    // starts from what readdir returns for the top folder.
-    const filesByFolder: Record<string, string> = { "a/": "a/a.md", "b/": "b/b.md" }
-    const expectedFiles = topFolders.toReversed().map((folder) => filesByFolder[folder])
-    expect(describeEntries(dir, entries)).toEqual([...topFolders, ...expectedFiles])
-  })
-
   it("returns a symlinked folder as the link, without its contents", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "real"))

@@ -785,9 +785,8 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return
     }
 
-    // readDescendantEntriesOrNull lists every descendant recursively, or returns null when the
-    // directory is gone. It does not enter symlinked directories; the loop
-    // below rescans those.
+    // The listing does not enter symlinked directories; the loop below rescans
+    // those.
     const entries = await readDescendantEntriesOrNull(dirPath)
 
     if (!entries) {
@@ -908,8 +907,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   /** Lists a folder's entry names for the startup batch's presence checks. */
   const listFolderNames = async (folderPath: string): Promise<FolderListing> => {
     try {
-      // A plain readdir, not readDescendantEntriesOrNull: the check needs only this folder's
-      // own names, and readDescendantEntriesOrNull lists every descendant.
+      // A plain readdir, because the check needs only this folder's own names
       const names = await readdir(folderPath)
       return { status: "listed", names: new Set(names) }
     } catch (error) {
