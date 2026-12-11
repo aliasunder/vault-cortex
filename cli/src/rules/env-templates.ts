@@ -41,9 +41,9 @@ PUBLIC_URL=http://localhost:8000
 # secret with: openssl rand -hex 32
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
-# connection. Removing an entry, or changing its secret, ends that person's
-# sign-ins once the container is re-created. Everyone still has full access
-# to the vault. See
+# connection. Removing or renaming an entry, or changing its secret, ends
+# that person's sign-ins once the container is re-created. Everyone still
+# has full access to the vault. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/local/README.md#sharing-a-vault-with-several-people
 # MEMBER_SECRETS=alex:<secret>,sam:<secret>
 
@@ -271,9 +271,9 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # secret with: openssl rand -hex 32
 # A person types their own secret on the consent page in place of
 # MCP_AUTH_TOKEN, and their name goes on the server's log lines for that
-# connection. Removing an entry, or changing its secret, ends that person's
-# sign-ins once the container is re-created. Everyone still has full access
-# to the vault. See
+# connection. Removing or renaming an entry, or changing its secret, ends
+# that person's sign-ins once the container is re-created. Everyone still
+# has full access to the vault. See
 # https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#sharing-a-vault-with-several-people
 # MEMBER_SECRETS=alex:<secret>,sam:<secret>
 
