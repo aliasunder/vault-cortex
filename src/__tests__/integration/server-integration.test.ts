@@ -3151,7 +3151,8 @@ describe("session limit", () => {
       distinctSessionIds: new Set(fillerSessions.map((filler) => filler.sessionId)).size,
     }).toEqual({ statuses: new Set([200]), distinctSessionIds: SESSION_LIMIT })
     await expect(evictedClient.listTools()).rejects.toEqual(
-      // The v2 client gives every failed POST this code; the status says which.
+      // The client uses this code for every failed POST except sign-in failures,
+      // so the status is what identifies an unknown session.
       new SdkHttpError(
         SdkErrorCode.ClientHttpNotImplemented,
         'Error POSTing to endpoint: {"error":"session not found"}',
