@@ -278,7 +278,8 @@ export const parseMemberSecrets = ({
  *  - The CLI refuses the same values before it starts a container
  *    (validatePublicUrl in cli/src/rules/env-values.ts). */
 export const parsePublicUrl = (publicUrl: string): URL => {
-  // trim() also drops a pasted non-breaking space, which the URL parser keeps.
+  // trim() also drops a pasted non-breaking space, which would make the URL
+  // parser refuse the address.
   const serverUrl = URL.parse(publicUrl.trim())
 
   if (!serverUrl || (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:")) {

@@ -581,6 +581,23 @@ describe("setup-server entry point", () => {
     })
   })
 
+  it("exits 1 on a MEMBER_SECRETS list the full server would refuse after the sign-in", async () => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      MEMBER_SECRETS: "alice:short",
+    })
+
+    const exitCode = await server.exited
+
+    expect(exitCode).toBe(1)
+    expect(lastLogRecord(server.stderr())).toMatchObject({
+      level: "error",
+      message: "failed to start setup server",
+      error: '[Error]: env-var: "MEMBER_SECRETS" entry 1 has a secret shorter than 32 characters',
+    })
+  })
+
   it("exits 1 on a PUBLIC_URL the full server would refuse after the sign-in", async () => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),
