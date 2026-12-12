@@ -31,7 +31,6 @@ export const registerTaskTools = ({
   whenToolEnabledText,
   vaultPath,
   search,
-  logger: sessionLogger,
 }: ToolRegistrationContext): void => {
   // The note-not-found Errors entry of both task write tools.
   const noteNotFoundErrorEntry = `- "note not found" — path does not exist; check the path${whenToolEnabledText("vault_list_notes", " with vault_list_notes")}`
@@ -185,12 +184,8 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
         sort_by,
         sort_direction,
       },
-      requestContext,
+      reqLogger,
     ) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_LIST_TASKS,
-      })
       reqLogger.info("tool_call", {
         status,
         due,
@@ -420,12 +415,8 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
         subtasks,
         format,
       },
-      requestContext,
+      reqLogger,
     ) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_CREATE_TASK,
-      })
       reqLogger.info("tool_call", {
         path,
         blockId: block_id,
@@ -715,12 +706,8 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, next_occur
         position,
         format,
       },
-      requestContext,
+      reqLogger,
     ) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_UPDATE_TASK,
-      })
       // Task text is note content, which this call line leaves out, as the
       // note-writing tools' call lines do.
       reqLogger.info("tool_call", {

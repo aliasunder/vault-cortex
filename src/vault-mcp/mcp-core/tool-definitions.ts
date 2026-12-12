@@ -1,7 +1,7 @@
 /** MCP tool definitions — computes the enabled tool set from the registry
  *  and orchestrates tool group registration through the gated wrapper. */
 
-import type { McpServer } from "@modelcontextprotocol/server"
+import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
@@ -45,8 +45,9 @@ const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
+  sessionLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search } = params
+  const { server, enabledToolNames, search, sessionLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -56,19 +57,20 @@ const createGatedRegisterTool = (params: {
     }
     if (!enabledToolNames.has(name)) return
 
-    // The index counts the call as in flight and returns the handler's own result. Background
-    // embedding shares the one JavaScript thread, so before each model call it waits, for a few
-    // seconds at most, until no call is in flight.
-    const trackedHandler: typeof handler = (args, requestContext) => {
-      // The async wrapper turns a handler's synchronous result into a promise
-      return search.trackForegroundWork(async () => handler(args, requestContext))
+    const inputSchema = createStrictInputObject(toolConfig.inputSchema)
+    const trackedHandler: ToolCallback<typeof inputSchema> = (args, requestContext) => {
+      const reqLogger = sessionLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
+      // The index counts the call as in flight and returns the handler's own result. Background
+      // embedding shares the one JavaScript thread, so before each model call it waits, for a few
+      // seconds at most, until no call is in flight.
+      return search.trackForegroundWork(() => handler(args, reqLogger))
     }
 
     server.registerTool(
       name,
       {
         ...toolConfig,
-        inputSchema: createStrictInputObject(toolConfig.inputSchema),
+        inputSchema,
         annotations: entry.annotations,
       },
       trackedHandler,
@@ -110,11 +112,11 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
+      sessionLogger: params.logger,
     }),
     vaultPath: params.vaultPath,
     search: params.search,
     pdfExtractor: params.pdfExtractor,
-    logger: params.logger,
     config: params.config,
     approvedBy: params.approvedBy,
   }

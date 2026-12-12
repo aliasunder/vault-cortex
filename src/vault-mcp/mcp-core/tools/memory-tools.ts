@@ -45,7 +45,6 @@ export const registerMemoryTools = ({
   whenToolEnabledText,
   vaultPath,
   search,
-  logger: sessionLogger,
   config,
 }: ToolRegistrationContext): void => {
   const memoryStore = createMemoryStore({ memoryDir: config.memoryDir })
@@ -141,11 +140,7 @@ Returns: Without on_or_after, raw markdown with the properties block stripped. W
         on_or_after: z.string().min(1).optional().describe("Inclusive date filter (YYYY-MM-DD)."),
       },
     },
-    async ({ file, section, on_or_after: onOrAfter }, requestContext) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_GET_MEMORY,
-      })
+    async ({ file, section, on_or_after: onOrAfter }, reqLogger) => {
       reqLogger.info("tool_call", { file, section, onOrAfter })
 
       const returnError = (message: string) => toolInputErrorResult({ message, logger: reqLogger })
@@ -214,11 +209,7 @@ Errors:
 Returns: JSON array of file outlines, each { file, title, bytes, entry_policy, leading_callout, headings } — file is the name the other memory tools take as file (no .md); title is the title property, or file when there is none; bytes is the on-disk file size; headings lists H1 and H2 headings in order, each { level, text }, with entry_count on H2s; leading_callout is the top-of-file callout ({ type, title, body }; by convention a "Scope of this file" block describing what belongs in the file), or null; entry_policy is "append-only" (the default: by convention, entries are never edited or deleted) or "living" (a current-state file whose expired entries may be pruned; declared by an \`entry-policy\` property). The server does not enforce either policy.`,
       inputSchema: {},
     },
-    async (_args, requestContext) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_LIST_MEMORY_FILES,
-      })
+    async (_args, reqLogger) => {
       reqLogger.info("tool_call")
       return safeHandler(
         reqLogger,
@@ -303,11 +294,7 @@ ${recallReturnsLead} In keyword-only mode search_mode is always "fts" and rerank
           .describe("Cap on returned entries (default 50)."),
       },
     },
-    async ({ query, file, limit }, requestContext) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_MEMORY_RECALL,
-      })
+    async ({ query, file, limit }, reqLogger) => {
       reqLogger.info("tool_call", {
         query,
         ...(file ? { file } : {}),
@@ -410,11 +397,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .describe("Optional date and position overrides"),
       },
     },
-    async ({ file, section, entry, options }, requestContext) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_UPDATE_MEMORY,
-      })
+    async ({ file, section, entry, options }, reqLogger) => {
       reqLogger.info("tool_call", { file, section })
       return safeHandler(
         reqLogger,
@@ -510,11 +493,7 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
           .describe('Exact entry text, without the "- **YYYY-MM-DD**: " prefix or bullet.'),
       },
     },
-    async ({ file, section, date, entry }, requestContext) => {
-      const reqLogger = sessionLogger.child({
-        requestId: requestContext.mcpReq.id,
-        tool: TOOL_NAMES.VAULT_DELETE_MEMORY,
-      })
+    async ({ file, section, date, entry }, reqLogger) => {
       reqLogger.info("tool_call", { file, section, date })
       return safeHandler(
         reqLogger,

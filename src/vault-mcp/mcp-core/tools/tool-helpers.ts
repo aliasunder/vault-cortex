@@ -5,7 +5,7 @@
  *  tool-description-text.ts. */
 
 import { z } from "zod"
-import type { CallToolResult, ToolCallback } from "@modelcontextprotocol/server"
+import type { CallToolResult } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
@@ -30,11 +30,13 @@ import {
  *  modules never restate them — the config type carries no annotations key,
  *  making an inline block a compile error. Throws on a name missing from the
  *  registry (a typo'd registration would otherwise be invisible forever).
- *  inputSchema is required because the SDK validates nothing without one. */
+ *  Each call hands the handler a logger that carries the request's ID and the
+ *  tool's name. inputSchema is required because the SDK validates nothing
+ *  without one. */
 export type RegisterGatedTool = <InputShape extends z.ZodRawShape>(
   name: ToolName,
   config: { title: string; description: string; inputSchema: InputShape },
-  handler: ToolCallback<z.ZodObject<InputShape>>,
+  handler: (args: z.output<z.ZodObject<InputShape>>, reqLogger: Logger) => Promise<CallToolResult>,
 ) => void
 
 /** An input object that rejects keys its shape lacks, naming the accepted
@@ -66,7 +68,6 @@ export type ToolRegistrationContext = ToolAvailability &
     vaultPath: string
     search: SearchIndex
     pdfExtractor: PdfExtractor
-    logger: Logger
     config: VaultConfig
     /** The name of the member who approved the session's client, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
