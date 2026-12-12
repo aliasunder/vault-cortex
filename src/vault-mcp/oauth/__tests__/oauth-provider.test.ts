@@ -208,9 +208,13 @@ describe("OAuth client authentication metadata", () => {
     return { oauth, db }
   }
 
-  it.each(["none", "client_secret_post", undefined])(
-    "returns and persists client_secret_post when the requested method is %s",
-    async (method) => {
+  it.each([
+    { label: "none", method: "none" },
+    { label: "client_secret_post", method: "client_secret_post" },
+    { label: "absent", method: undefined },
+  ])(
+    "returns and persists client_secret_post when the requested method is $label",
+    async ({ method }) => {
       const { oauth, db } = await createClientTest()
       const client = oauth.registerClient({
         redirect_uris: ["https://example.com/cb"],
