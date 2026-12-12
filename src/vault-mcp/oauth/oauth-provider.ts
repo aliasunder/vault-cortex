@@ -459,14 +459,7 @@ class SqliteClientsStore {
     // corruption. Treating it as missing means no token request is ever
     // accepted without a secret.
     if (!clientSecret) return undefined
-
-    // Rows written before this field was stored at registration time lack it;
-    // it is added at read, so every client reads as one that has a secret.
-    return {
-      ...parsed,
-      client_secret: clientSecret,
-      token_endpoint_auth_method: "client_secret_post",
-    }
+    return { ...parsed, client_secret: clientSecret }
   }
 
   /** Generates the client's credentials. Every client gets a secret that never

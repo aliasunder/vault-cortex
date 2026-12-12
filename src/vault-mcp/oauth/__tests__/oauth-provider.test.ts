@@ -247,16 +247,13 @@ describe("OAuth client authentication metadata", () => {
     expect(oauth.getClient(secretless.client_id)).toBeUndefined()
   })
 
-  it("normalizes legacy metadata without rewriting credentials or refresh tokens", async () => {
+  it("reads a client whose registration names no sign-in method, and rewrites neither it nor its tokens", async () => {
     const { oauth, db } = await createClientTest()
     const legacy = seedClient(db)
     seedRefreshToken(db, "existing-refresh", legacy.client_id, ["vault"], 9_999_999_999)
     const storedTokens = db.prepare("SELECT * FROM refresh_tokens").all()
 
-    expect(oauth.getClient(legacy.client_id)).toEqual({
-      ...legacy,
-      token_endpoint_auth_method: "client_secret_post",
-    })
+    expect(oauth.getClient(legacy.client_id)).toEqual(legacy)
     expect(
       db.prepare("SELECT data FROM clients WHERE client_id = ?").get(legacy.client_id),
     ).toEqual({
@@ -1145,12 +1142,6 @@ describe("OAuth authorization code client binding", () => {
   })
 })
 
-/** A client as the provider loads it from the database, which sets
- *  `client_secret_post` on every registration. */
-const loadedClient = (client: RegisteredClient): RegisteredClient => {
-  return { ...client, token_endpoint_auth_method: "client_secret_post" }
-}
-
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TEN_MINUTES_MS = 10 * 60 * 1000
 
@@ -1258,7 +1249,7 @@ describe("OAuth pending consent request expiry", () => {
     vi.setSystemTime(startedAt + TEN_MINUTES_MS)
     const pending = oauth.getPendingRequest(requestId, testLogger)
 
-    expect(pending?.client).toEqual(loadedClient(client))
+    expect(pending?.client).toEqual(client)
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([])
   })
@@ -1312,7 +1303,7 @@ describe("OAuth pending consent request expiry", () => {
         data: { component: "oauth", purgedRequestCount: 1 },
       },
     ])
-    expect(oauth.getPendingRequest(liveRequestId, testLogger)?.client).toEqual(loadedClient(client))
+    expect(oauth.getPendingRequest(liveRequestId, testLogger)?.client).toEqual(client)
     // The purge already removed the abandoned request, so this lookup finds
     // nothing to expire and logs no oauth_request_expired.
     expect(oauth.getPendingRequest(abandonedRequestId, testLogger)).toBeUndefined()
@@ -1330,9 +1321,7 @@ describe("OAuth pending consent request expiry", () => {
 
     const purgeLogs = logs.filter((log) => log.message === "oauth_pending_requests_purged")
     expect(purgeLogs).toEqual([])
-    expect(oauth.getPendingRequest(firstRequestId, testLogger)?.client).toEqual(
-      loadedClient(client),
-    )
+    expect(oauth.getPendingRequest(firstRequestId, testLogger)?.client).toEqual(client)
   })
 })
 

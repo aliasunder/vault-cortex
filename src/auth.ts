@@ -47,11 +47,6 @@ export const canonicalResourceUri = (resource: URL): string => {
   return `${resource.origin}${stripTrailingSlashes(resource.pathname)}`
 }
 
-/** The MCP endpoint's URL, derived from a deployment's public URL. Resolved
- *  as an absolute path, so a path prefix on the public URL is not carried
- *  over. */
-export const mcpResourceUrl = (serverUrl: URL): URL => new URL("/mcp", serverUrl)
-
 export type TokenBinding = {
   /** The `iss` claim: the issuer URL as the metadata advertises it. */
   issuer: string
@@ -66,7 +61,8 @@ export type TokenBinding = {
  */
 export const tokenBindingForServer = (serverUrl: URL): TokenBinding => ({
   issuer: serverUrl.href,
-  audience: canonicalResourceUri(mcpResourceUrl(serverUrl)),
+  // An absolute path, so a path prefix on the public URL is not carried over.
+  audience: canonicalResourceUri(new URL("/mcp", serverUrl)),
 })
 
 /** Extracts the token from an `Authorization: Bearer <token>` header. Case-insensitive prefix. */
