@@ -216,6 +216,10 @@ describe("default config", () => {
       })
     })
 
+    it("negotiates protocol 2025-11-25", () => {
+      expect(client.getNegotiatedProtocolVersion()).toBe("2025-11-25")
+    })
+
     it("lists 3 prompts", async () => {
       const names = await promptNames(client)
       expect(names).toHaveLength(3)

@@ -16,6 +16,7 @@ import { McpServer } from "@modelcontextprotocol/server"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
+import { recordingLogger, type LogCall } from "../prompts/__tests__/prompt-test-harness.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
@@ -4976,6 +4977,28 @@ describe("foreground tracking", () => {
       ],
       isError: true,
     })
+  })
+})
+
+describe("request logging", () => {
+  // Each handler logs its call before it does any work, so the arguments can be
+  // left out. Only vault_replace_in_note reads one, new_text, to write the line.
+  it.each(ALL_TOOL_NAMES)("%s logs its call under the request's ID", async (toolName) => {
+    const emptyVault = await mkdtemp(join(tmpdir(), "tool-definitions-request-id-"))
+    onTestFinished(() => rm(emptyVault, { recursive: true, force: true }))
+    const logs: LogCall[] = []
+    const toolCall = registerWithConfig(
+      {},
+      { vaultPath: emptyVault, logger: recordingLogger(logs) },
+    ).find(([registeredName]) => registeredName === toolName)
+
+    if (!toolCall) throw new Error(`${toolName} was not registered`)
+    await toolCall[2]({ new_text: "" }, { mcpReq: { id: "request-7" }, sessionId: "session-1" })
+
+    const loggedCalls = logs.filter((logCall) => logCall.message === "tool_call")
+    expect(loggedCalls.map(({ data }) => ({ tool: data.tool, requestId: data.requestId }))).toEqual(
+      [{ tool: toolName, requestId: "request-7" }],
+    )
   })
 })
 

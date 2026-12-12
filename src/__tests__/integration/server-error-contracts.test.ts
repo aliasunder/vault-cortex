@@ -3554,6 +3554,21 @@ describe("unknown parameters", () => {
   })
 })
 
+// ── Prompt arguments ─────────────────────────────────────────
+
+describe("prompt arguments", () => {
+  it("refuses a daily-review date in another format with a protocol error that names the field", async () => {
+    await expect(
+      client.getPrompt({ name: "daily-review", arguments: { date: "15/01/2026" } }),
+    ).rejects.toThrow(
+      new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Invalid arguments for prompt daily-review: date: use YYYY-MM-DD",
+      ),
+    )
+  })
+})
+
 // ── Task tool path guards ────────────────────────────────────
 
 describe("task tool path guards", () => {

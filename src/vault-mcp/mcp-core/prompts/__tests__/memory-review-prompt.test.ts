@@ -142,7 +142,7 @@ describe("memory-review handler", () => {
     const { vault } = await setupVault()
 
     expect(await completeFileArgument({ vault, typedText: "" })).toEqual(["Opinions", "Principles"])
-    expect(await completeFileArgument({ vault, typedText: "pr" })).toEqual(["Principles"])
+    expect(await completeFileArgument({ vault, typedText: "PR" })).toEqual(["Principles"])
   })
 
   it("truncates memory content with a marker when max_chars is passed", async () => {
