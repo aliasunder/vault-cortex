@@ -59,6 +59,10 @@ const startSetupServer = (): void => {
   const hostingPlatform = detectHostingPlatform()
 
   const setupUrl = publicUrl ? new URL("/setup", publicUrl).href : "/setup"
+  // An https address takes a browser that came in over plain http to the
+  // encrypted page. A localhost one would send a browser on another computer
+  // to that computer, so there the redirect stays on the address it used.
+  const browserRedirect = publicUrl?.protocol === "https:" ? setupUrl : "/setup"
 
   const app = express()
   // First, so a response that later middleware ends early, such as an error
@@ -111,9 +115,7 @@ const startSetupServer = (): void => {
     const browserGet = req.method === "GET" && /\btext\/html\b/.test(acceptHeader)
 
     if (browserGet) {
-      // Relative, so a browser that reached the server at another address than
-      // PUBLIC_URL stays on it.
-      res.redirect(302, "/setup")
+      res.redirect(302, browserRedirect)
       return
     }
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
