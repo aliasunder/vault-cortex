@@ -3944,6 +3944,15 @@ describe("listNotes", () => {
       "valid-link.md",
     ])
   })
+
+  it("lists a symlinked folder's contents when folder names the link", async () => {
+    await mkdir(join(vault, "realdir"))
+    await writeFile(join(vault, "realdir/inner.md"), "inner", "utf8")
+    await symlink(join(vault, "realdir"), join(vault, "linked"))
+
+    const files = await listNotes({ vaultPath: vault, folder: "linked" }, logger)
+    expect(files).toEqual(["linked/inner.md"])
+  })
 })
 
 describe("listAssets", () => {
