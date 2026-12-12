@@ -163,8 +163,8 @@ and claude.ai web still need the [remote quickstart](../remote/).
    address); on Linux, `hostname -I`.
 2. In `.env`, set `BIND_ADDRESS=0.0.0.0`. The server then accepts connections
    from your network as well as from this computer. Leave `PUBLIC_URL` as it
-   is, at `http://localhost` with your port: it is the address for OAuth
-   sign-in, and the server refuses to start with any other `http` host there.
+   is. The server refuses to start with any `http` host there other than
+   `localhost`.
 3. Apply the change. Set up with the CLI? Run
    `npx vault-cortex@latest restart` from the folder you ran `init` in. Set
    up with Docker Compose? Run `docker compose up -d`.
@@ -186,8 +186,10 @@ and claude.ai web still need the [remote quickstart](../remote/).
    under [Troubleshooting](#troubleshooting).
 
 Clients on this computer keep signing in at `http://localhost:8000/mcp`. A
-person with a [member secret](#sharing-a-vault-with-several-people) signs in
-with OAuth, so from another computer they need an `https` address.
+member secret works only on the consent page, so a person on another computer
+needs an `https` address;
+[Sharing a vault with several people](#sharing-a-vault-with-several-people) has
+the steps.
 
 Anyone on that network can now reach the server, and your `MCP_AUTH_TOKEN` and
 any member secrets are what keep them out. The token crosses the network
@@ -449,7 +451,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 
 | Setting                     | Default                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL`                | `http://localhost:8000`                       | The URL clients connect to, used for OAuth sign-in. When you change `PORT` or give the server an `https` address, change it to match, or MCP clients can't sign in. It must be `https`, or `http://localhost` with your port                                                                                                                                                                                                            |
+| `PUBLIC_URL`                | `http://localhost:8000`                       | The address OAuth clients sign in through: `https`, or `http://localhost` with your port. When you change `PORT` or put the server behind an `https` address, change it to match, or MCP clients can't sign in                                                                                                                                                                                                                          |
 | `PORT`                      | `8000`                                        | Host port the server is published on                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `BIND_ADDRESS`              | `127.0.0.1`                                   | Address on this computer the port is published on. `127.0.0.1` keeps the server reachable from this machine only; `0.0.0.0` lets other devices on your network reach it (see [Other computers on your network](#other-computers-on-your-network))                                                                                                                                                                                       |
 | `INSTANCE_NAME`             | `vault-cortex`                                | Names this install's container, Compose project and search-index volume. Set it before the first start to run another vault on this machine (see [Run more than one vault](#run-more-than-one-vault)). Valid values: two or more lowercase letters, digits, hyphens or underscores, starting with a letter or digit                                                                                                                     |
