@@ -4,7 +4,7 @@ import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/do
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde } from "../adapters/vault.js"
-import { describeStrandedLoopbackPublicUrl } from "../rules/bind-address.js"
+import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
   parseEnvValues,
@@ -188,14 +188,14 @@ export const resolveDeployment = (
     prompts.error(describeEnvFix({ problem: publicUrlValidation.message, targetDir }))
     return undefined
   }
-  const strandedPublicUrlWarning = describeStrandedLoopbackPublicUrl({
+  const unreachablePublicUrlWarning = describeUnreachableLoopbackPublicUrl({
     targetDir,
     port,
     bindAddress,
     publicUrl,
   })
 
-  if (strandedPublicUrlWarning) prompts.warn(strandedPublicUrlWarning)
+  if (unreachablePublicUrlWarning) prompts.warn(unreachablePublicUrlWarning)
   return { mode, instanceName, targetDir, envFilePath, port, bindAddress, vaultPath, publicUrl }
 }
 

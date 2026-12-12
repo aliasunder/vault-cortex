@@ -514,20 +514,15 @@ export const buildRemoteConnectMessage = (params: {
 
   const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
 
-  // Both branches share the connect walkthrough; only the caveat differs. Over
-  // https every client converges — nothing to set up. Over http the Claude
+  // Over https every client converges — nothing to set up. Over http the Claude
   // apps' connector dialog needs TLS, and other clients can sign in only on
   // this server. We already know which case it is, so the http branch states
   // it rather than asking.
   // Case-insensitive: askPublicUrl stores the scheme as typed, so an HTTPS://
   // input is valid and must still route to the https branch.
-  const clientGuidance = isHttpsUrl(publicUrl)
-    ? `${connectGuidance(`${publicUrl}/mcp`, instanceName)}
-
-${HTTPS_CLIENTS_CAVEAT}`
-    : `${connectGuidance(`${publicUrl}/mcp`, instanceName)}
-
-Over http, these steps work only on this server, because MCP clients
+  const clientCaveat = isHttpsUrl(publicUrl)
+    ? HTTPS_CLIENTS_CAVEAT
+    : `Over http, these steps work only on this server, because MCP clients
 refuse to sign in over http from another computer. To connect from one,
 use this server's address and send the token as a header:
 https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only
@@ -544,7 +539,9 @@ ${sectionRule("MCP client")}
 
 ${connectUrlBlock(`${publicUrl}/mcp`, tokenLine)}
 
-${clientGuidance}
+${connectGuidance(`${publicUrl}/mcp`, instanceName)}
+
+${clientCaveat}
 
 ${sectionRule("Non-OAuth")}
 
