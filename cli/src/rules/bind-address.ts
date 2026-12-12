@@ -91,7 +91,7 @@ export const describeUnreachableLoopbackPublicUrl = (params: {
     return undefined
   }
   return (
-    `BIND_ADDRESS publishes the port on ${bindAddress} only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}) and no client can sign in with OAuth. ` +
+    `BIND_ADDRESS publishes the port on ${bindAddress} only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}), the only address where OAuth sign-in works. ` +
     `Connect every client to http://${bindAddress}:${port}/mcp with MCP_AUTH_TOKEN as a bearer token. ` +
     `Or, to sign in with OAuth on this computer, set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, which publishes the port on every address.`
   )

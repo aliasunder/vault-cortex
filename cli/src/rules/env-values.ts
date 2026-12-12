@@ -234,7 +234,7 @@ export type PublicUrlValidation = { kind: "ok"; url: string } | { kind: "error";
 
 /**
  * Validates a PUBLIC_URL value.
- * - The server refuses to start on what it refuses (parsePublicUrl in
+ * - It refuses what the server refuses to start on (parsePublicUrl in
  *   src/vault-mcp/config.ts): a path, credentials, a query or fragment, and
  *   http at any host but localhost.
  * - The host and character checks are the CLI's own, for text it prints.

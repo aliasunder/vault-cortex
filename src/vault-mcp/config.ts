@@ -277,9 +277,9 @@ export const parseMemberSecrets = ({
  *  - The CLI refuses the same values before it starts a container
  *    (validatePublicUrl in cli/src/rules/env-values.ts). */
 export const parsePublicUrl = (publicUrl: string): URL => {
-  const serverUrl = new URL(publicUrl)
+  const serverUrl = URL.parse(publicUrl)
 
-  if (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:") {
+  if (!serverUrl || (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:")) {
     throw new Error(
       "PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)",
     )

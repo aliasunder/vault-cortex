@@ -140,7 +140,7 @@ then approve the consent page with the token. For example, Claude Code:
      never sits in client config
 
 Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost or home-network address.
+and Claude Mobile can't reach a localhost address.
 Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
   "vault-cortex": {
@@ -228,9 +228,7 @@ ${expectedBottomRule()}`)
   it("says claude.ai and Claude Mobile can't reach a local install's address", () => {
     const message = buildLocalConnectMessage(localDefaults)
 
-    expect(message).toContain(
-      "claude.ai\nand Claude Mobile can't reach a localhost or home-network address.\n",
-    )
+    expect(message).toContain("claude.ai\nand Claude Mobile can't reach a localhost address.\n")
   })
 
   it.each([
@@ -271,7 +269,7 @@ ${expectedBottomRule()}`)
         "── Non-OAuth",
     )
     expect(message).not.toContain("mcp-remote")
-    expect(message).not.toContain("can't reach a localhost or home-network address")
+    expect(message).not.toContain("can't reach a localhost address")
   })
 
   it("routes an upper-case HTTPS PUBLIC_URL to the https guidance", () => {
@@ -654,9 +652,14 @@ ${expectedBottomRule()}`)
       publicUrl: "http://localhost:8000",
     })
 
-    expect(message).toContain("only accept https URLs")
     expect(message).toContain(
-      "To connect from one,\nuse this server's address and send the token as a header:\n",
+      "Over http, these steps work only on the machine the server runs on,\n" +
+        "because MCP clients refuse to sign in over http from another computer.\n" +
+        "To connect from one, use that machine's address and send the token as\n" +
+        "a header:\n" +
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only\n" +
+        "claude.ai and Claude Desktop only accept https URLs — set up HTTPS for\n" +
+        "those clients (see the HTTPS section in the remote guide).\n",
     )
     expect(message).not.toContain("Reachable over https from any MCP client")
   })
