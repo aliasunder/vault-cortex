@@ -16,7 +16,7 @@ type DiscoveryDocuments = {
   authorizationServer: OAuthMetadata
   /** https://www.rfc-editor.org/rfc/rfc9728, for the server's root address. */
   rootResource: OAuthProtectedResourceMetadata
-  /** The same for the MCP endpoint. RFC 9728 §3.1 requires a document's
+  /** The same for the MCP endpoint. RFC 9728 §3.3 requires a document's
    *  `resource` to equal the address its own path derives from, so the two
    *  documents differ there. */
   mcpResource: OAuthProtectedResourceMetadata
