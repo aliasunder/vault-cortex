@@ -4,17 +4,12 @@ import { DateTime } from "luxon"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
 import { logger } from "../../logger.js"
+import { readSstConfigLines } from "../../../scripts/__tests__/helpers/sst-config-lines.js"
 
 const SECRET = "test-lambda-secret"
 const PUBLIC_URL = "https://mcp.example.com"
 
-// `Resource` is a Proxy that throws on any read outside a deployed
-// function, so the mock must replace the module rather than spy on it.
-vi.mock("sst", () => ({
-  Resource: {
-    McpAuthToken: { value: SECRET },
-  },
-}))
+vi.stubEnv("MCP_AUTH_TOKEN", SECRET)
 vi.stubEnv("PUBLIC_URL", PUBLIC_URL)
 
 // Records log data so tests can distinguish the branch that produced an
@@ -324,6 +319,30 @@ describe("authorizer handler", () => {
     })
   })
 
+  it.each([
+    { label: "unset", value: undefined },
+    { label: "empty", value: "" },
+  ])("denies a JWT signed with an empty key when MCP_AUTH_TOKEN is $label", async ({ value }) => {
+    vi.stubEnv("MCP_AUTH_TOKEN", value)
+    recordedLogs.length = 0
+    onTestFinished(() => {
+      vi.stubEnv("MCP_AUTH_TOKEN", SECRET)
+    })
+    // Anyone can sign with an empty key, so without the guard this token
+    // would verify.
+    const token = accessToken({
+      iss: "https://mcp.example.com/",
+      aud: "https://mcp.example.com/mcp",
+      secret: "",
+    })
+    const result = await handler(protectedRequest(`Bearer ${token}`))
+    expect(result).toEqual({ isAuthorized: false })
+    expect(recordedLogs.at(-1)).toEqual({
+      level: "error",
+      message: "auth_failed: MCP_AUTH_TOKEN is empty",
+    })
+  })
+
   it("denies when PUBLIC_URL is not a URL", async () => {
     vi.stubEnv("PUBLIC_URL", "mcp.example.com")
     recordedLogs.length = 0
@@ -383,5 +402,15 @@ describe("authorizer handler", () => {
       level: "error",
       message: "auth_failed: PUBLIC_URL is empty",
     })
+  })
+})
+
+// sst.config.ts cannot be imported into a test (its globals come from SST), so
+// this compares source lines: a variable missing there denies every request.
+describe("authorizer environment in sst.config.ts", () => {
+  it("passes the two variables the handler reads", () => {
+    expect(readSstConfigLines()).toContain(
+      "environment: { MCP_AUTH_TOKEN: mcpAuthToken.value, PUBLIC_URL: resolvePublicUrl() },",
+    )
   })
 })

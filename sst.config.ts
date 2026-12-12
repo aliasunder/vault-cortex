@@ -374,8 +374,9 @@ export default $config({
       lambda: {
         function: {
           handler: "src/functions/authorizer.handler",
-          link: [mcpAuthToken],
-          environment: { PUBLIC_URL: resolvePublicUrl() },
+          // The token is passed here instead of through `link:`, so the
+          // function's code needs nothing from SST.
+          environment: { MCP_AUTH_TOKEN: mcpAuthToken.value, PUBLIC_URL: resolvePublicUrl() },
           // The newest Node.js runtime SST's types accept. ci.yml runs this
           // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",

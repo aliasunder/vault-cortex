@@ -4,7 +4,7 @@
  * Attached only to protected routes (see sst.config.ts) — the OAuth
  * endpoints and /healthz are separate unauthenticated routes that never
  * invoke this Lambda. Validates the bearer token as defense in depth
- * with Express: accepts the static McpAuthToken and JWT access tokens
+ * with Express: accepts the static MCP_AUTH_TOKEN and JWT access tokens
  * signed with it and bound to this deployment, expired ones included,
  * so Express can answer those with the 401 that makes clients refresh.
  *
@@ -23,7 +23,6 @@
  *   - `event.rawPath` gives the request path without query string.
  */
 
-import { Resource } from "sst"
 import env from "env-var"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { safeEqual, parseBearer, tokenBindingForServer } from "../auth.js"
@@ -50,11 +49,10 @@ export const handler = async (
     return { isAuthorized: false }
   }
 
-  // The SST secret holding the value Express reads as MCP_AUTH_TOKEN.
-  const secret = Resource.McpAuthToken.value
+  const secret = env.get("MCP_AUTH_TOKEN").asString()
 
   if (!secret) {
-    logger.error("auth_failed: McpAuthToken secret is empty")
+    logger.error("auth_failed: MCP_AUTH_TOKEN is empty")
     return { isAuthorized: false }
   }
 
