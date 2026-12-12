@@ -164,7 +164,7 @@ MCP server logs are structured JSON with `timestamp`, `level`, `message`, `sourc
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.level == "error")'
 
 # Trace a single request across all layers
-docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.requestId == "1")'
+docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.requestId == 1)'
 
 # All activity from a specific client IP
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.113.42")'
