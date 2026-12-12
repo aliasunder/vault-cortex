@@ -905,10 +905,13 @@ describe("loadConfig", () => {
       expect(config.trustForwardedHops).toBe(0)
     })
 
-    it.each(["0", "1", "2"])("accepts hop count %s", (value) => {
-      const config = loadConfig({ TRUST_FORWARDED_HOPS: value })
-      expect(config.trustForwardedHops).toBe(Number(value))
-    })
+    it.each([{ value: "0" }, { value: "1" }, { value: "2" }])(
+      "accepts hop count $value",
+      ({ value }) => {
+        const config = loadConfig({ TRUST_FORWARDED_HOPS: value })
+        expect(config.trustForwardedHops).toBe(Number(value))
+      },
+    )
 
     it("rejects a non-integer value", () => {
       expect(() => loadConfig({ TRUST_FORWARDED_HOPS: "abc" })).toThrow(
