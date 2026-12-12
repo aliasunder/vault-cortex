@@ -443,11 +443,11 @@ error:
   and a denied consent with a page, never with a redirect to the client's
   registered address, so a link or form on this server's domain cannot
   send a visitor to a site a client registered
-- **The approval names the server** — its redirect carries the issuer from the
-  server's OAuth metadata in `iss`
-  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client signed in to
-  several servers can check it before redeeming a code, so a malicious server
-  cannot get the client to hand over another server's code (a mix-up attack)
+- **Approvals name the server** — the redirect that returns the code carries the
+  server's `issuer`, as its OAuth metadata states it, in `iss`
+  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
+  cannot be tricked by another server it uses into sending that server a code
+  this one issued (a mix-up attack)
 
 ### MCP endpoint
 

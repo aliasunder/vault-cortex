@@ -927,8 +927,8 @@ cryptographic or binding checks. The binding claims
 ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)):
 
 - `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash),
-  the same string as `issuer` in the OAuth metadata and `iss` on the sign-in
-  redirect.
+  the same string as `issuer` in the OAuth metadata and `iss` on the redirect
+  that carries the code.
 - `aud` — the MCP endpoint's canonical URI: the origin of `PUBLIC_URL` plus
   `/mcp`. `PUBLIC_URL` must be a bare origin; path prefixes are rejected when
   the MCP server starts.
