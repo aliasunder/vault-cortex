@@ -632,9 +632,12 @@ describe("verifyAccessToken", () => {
   it("accepts the static auth token", async () => {
     const { oauth } = await createVerifyTokenTest()
     const result = await oauth.verifyAccessToken(AUTH_TOKEN)
-    expect(result.clientId).toBe("static")
-    expect(result.scopes).toEqual(["vault"])
-    expect(result.token).toBe(AUTH_TOKEN)
+    expect(result).toEqual({
+      token: AUTH_TOKEN,
+      clientId: "static",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
   })
 
   it("gives the static token a future expiresAt so requireBearerAuth accepts it", async () => {
@@ -649,23 +652,24 @@ describe("verifyAccessToken", () => {
 
   it("returns correct auth info for a valid JWT", async () => {
     const { oauth } = await createVerifyTokenTest()
+    const expiresAt = DateTime.now().plus({ hours: 1 }).toUnixInteger()
     const token = signJwt(
       {
         sub: "client-123",
         scope: "vault",
-        exp: DateTime.now().plus({ hours: 1 }).toUnixInteger(),
+        exp: expiresAt,
         iss: TEST_ISSUER,
         aud: TEST_AUDIENCE,
       },
       AUTH_TOKEN,
     )
 
-    const result = await oauth.verifyAccessToken(token)
-    expect(result.clientId).toBe("client-123")
-    expect(result.scopes).toEqual(["vault"])
-    expect(result.token).toBe(token)
-    if (!result.expiresAt) throw new Error("expiresAt missing")
-    expect(result.expiresAt).toBeGreaterThan(DateTime.now().toUnixInteger())
+    expect(await oauth.verifyAccessToken(token)).toEqual({
+      token,
+      clientId: "client-123",
+      scopes: ["vault"],
+      expiresAt,
+    })
   })
 
   it("parses multiple scopes from JWT scope claim", async () => {
@@ -1897,10 +1901,14 @@ describe("OAuth vault scope", () => {
   it("grants vault at sign-in and on the access and refresh tokens that follow", async () => {
     const { logs, oauth, client } = await setupAuditTest()
 
-    const issued = issueTokens(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
+    const issued = exchangeAuthorizationCode(oauth, client, approveConsent(oauth, requestId))
 
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
+    expect(logs.find((log) => log.message === "oauth_authorize_started")).toEqual({
+      level: "info",
+      message: "oauth_authorize_started",
+      data: { component: "oauth", clientId: "test-client", requestId, scopes: "vault" },
+    })
     expect(issued.scope).toBe("vault")
     const verified = await oauth.verifyAccessToken(issued.access_token)
     expect(verified.scopes).toEqual(["vault"])

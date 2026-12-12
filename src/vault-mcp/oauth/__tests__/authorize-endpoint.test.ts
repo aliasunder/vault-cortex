@@ -3,15 +3,13 @@ import type { MemberSecret } from "../../config.js"
 import {
   authorizeParams,
   omitField,
+  parameterRefusal,
   readAnswer,
-  readRefusal,
   REDIRECT_URI,
   repeatField,
   startOAuthServer,
   startPkce,
 } from "./helpers/oauth-test-server.js"
-
-const INVALID_REQUEST = { status: 400, error: "invalid_request" }
 
 describe("/authorize methods and paths", () => {
   it.each([{ method: "PUT" }, { method: "DELETE" }, { method: "OPTIONS" }])(
@@ -69,7 +67,7 @@ describe("/authorize parameters", () => {
     const inQuery = await server.send({ path: "/authorize", method: "POST", query: params })
 
     expect(inBody.status).toBe(200)
-    expect(await readRefusal(inQuery)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(inQuery)).toEqual(parameterRefusal("client_id"))
   })
 
   it.each([
@@ -94,7 +92,7 @@ describe("/authorize parameters", () => {
     const sentTwice = await server.send({ path: "/authorize", query: repeatField(params, name) })
 
     expect(sentOnce.status).toBe(200)
-    expect(await readRefusal(sentTwice)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(sentTwice)).toEqual(parameterRefusal(name))
   })
 
   it.each([
@@ -110,52 +108,35 @@ describe("/authorize parameters", () => {
     const incomplete = await server.send({ path: "/authorize", query: omitField(params, name) })
 
     expect(complete.status).toBe(200)
-    expect(await readRefusal(incomplete)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(incomplete)).toEqual(parameterRefusal(name))
   })
 
   it.each([
-    { label: "a response_type other than code", changed: { response_type: "token" } },
-    { label: "a plain code_challenge_method", changed: { code_challenge_method: "plain" } },
-    { label: "a resource that is not a URL", changed: { resource: "mcp" } },
-    { label: "a redirect_uri that is not a URL", changed: { redirect_uri: "callback" } },
-  ])("refuses $label", async ({ changed }) => {
+    { label: "a response_type other than code", name: "response_type", value: "token" },
+    { label: "a plain code_challenge_method", name: "code_challenge_method", value: "plain" },
+    { label: "a resource that is not a URL", name: "resource", value: "mcp" },
+    { label: "a redirect_uri that is not a URL", name: "redirect_uri", value: "callback" },
+  ])("refuses $label", async ({ name, value }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())
 
     const unchanged = await server.send({ path: "/authorize", query: params })
-    const refused = await server.send({ path: "/authorize", query: { ...params, ...changed } })
+    const refused = await server.send({ path: "/authorize", query: { ...params, [name]: value } })
 
     expect(unchanged.status).toBe(200)
-    expect(await readRefusal(refused)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(refused)).toEqual(parameterRefusal(name))
   })
 
-  it("names the parameters it refuses", async () => {
+  it("names every parameter it refuses", async () => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient())
 
-    const notAnAddress = await server.send({
-      path: "/authorize",
-      query: { ...params, redirect_uri: "callback" },
-    })
     const twoMissing = await server.send({
       path: "/authorize",
       query: omitField(omitField(params, "code_challenge"), "response_type"),
     })
 
-    expect(await readAnswer(notAnAddress)).toEqual({
-      status: 400,
-      body: {
-        error: "invalid_request",
-        error_description: "Invalid or missing parameter: redirect_uri",
-      },
-    })
-    expect(await readAnswer(twoMissing)).toEqual({
-      status: 400,
-      body: {
-        error: "invalid_request",
-        error_description: "Invalid or missing parameter: response_type, code_challenge",
-      },
-    })
+    expect(await readAnswer(twoMissing)).toEqual(parameterRefusal("response_type, code_challenge"))
   })
 
   it("answers a failed client lookup with a 500 that says nothing about the cause", async () => {

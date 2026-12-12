@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest"
 import { DateTime } from "luxon"
 import {
   omitField,
+  parameterRefusal,
   readAnswer,
-  readRefusal,
   repeatField,
   startOAuthServer,
 } from "./helpers/oauth-test-server.js"
 
-const INVALID_REQUEST = { status: 400, error: "invalid_request" }
+const WRONG_SECRET_REFUSAL = {
+  status: 400,
+  body: { error: "invalid_client", error_description: "Invalid client_secret" },
+}
 
 /** What a successful /token answer holds; both tokens are random. */
 const ISSUED_TOKENS = {
@@ -25,6 +28,22 @@ const ISSUED_TOKENS = {
 const ENDPOINTS = [
   { path: "/token", limitedRequests: "token requests" },
   { path: "/revoke", limitedRequests: "token revocation requests" },
+]
+
+// What each endpoint answers a registered client whose form names an unknown
+// grant type and an unknown token, which shows the form was read.
+const READ_FORM_ANSWERS = [
+  {
+    path: "/token",
+    answer: {
+      status: 400,
+      body: {
+        error: "unsupported_grant_type",
+        error_description: "The grant type is not supported by this authorization server.",
+      },
+    },
+  },
+  { path: "/revoke", answer: { status: 200, body: {} } },
 ]
 
 describe("/token and /revoke methods, origins and limits", () => {
@@ -113,7 +132,7 @@ describe("/token and /revoke methods, origins and limits", () => {
     expect({ token: token.status, revoke: revoke.status }).toEqual({ token: 429, revoke: 400 })
   })
 
-  it.each(ENDPOINTS)("refuses a $path form over 100 KB", async ({ path }) => {
+  it.each(READ_FORM_ANSWERS)("refuses a $path form over 100 KB", async ({ path, answer }) => {
     const server = await startOAuthServer()
     const client = await server.registerClient()
     const form = { ...client, grant_type: "other", token: "unknown", padding: "" }
@@ -121,33 +140,39 @@ describe("/token and /revoke methods, origins and limits", () => {
     const small = await server.send({ path, form: { ...form, padding: "p".repeat(90 * 1024) } })
     const large = await server.send({ path, form: { ...form, padding: "p".repeat(100 * 1024) } })
 
-    expect(small.status).not.toBe(413)
+    expect(await readAnswer(small)).toEqual(answer)
     expect(await readAnswer(large)).toEqual({
       status: 413,
       body: { error: "request body too large" },
     })
   })
 
-  it.each(ENDPOINTS)("refuses a $path form of over 1,000 fields", async ({ path }) => {
-    const server = await startOAuthServer()
-    const client = await server.registerClient()
-    const fields = Object.entries({ ...client, grant_type: "other", token: "unknown" })
-    const fillerFields = (count: number): string[][] => {
-      return Array.from({ length: count }, (_, i) => [`f${i}`, "x"])
-    }
+  it.each(READ_FORM_ANSWERS)(
+    "refuses a $path form of over 1,000 fields",
+    async ({ path, answer }) => {
+      const server = await startOAuthServer()
+      const client = await server.registerClient()
+      const fields = Object.entries({ ...client, grant_type: "other", token: "unknown" })
+      const fillerFields = (count: number): string[][] => {
+        return Array.from({ length: count }, (_, i) => [`f${i}`, "x"])
+      }
 
-    const allowed = await server.send({
-      path,
-      form: [...fields, ...fillerFields(1000 - fields.length)],
-    })
-    const refused = await server.send({
-      path,
-      form: [...fields, ...fillerFields(1001 - fields.length)],
-    })
+      const allowed = await server.send({
+        path,
+        form: [...fields, ...fillerFields(1000 - fields.length)],
+      })
+      const refused = await server.send({
+        path,
+        form: [...fields, ...fillerFields(1001 - fields.length)],
+      })
 
-    expect(allowed.status).not.toBe(413)
-    expect(refused.status).toBe(413)
-  })
+      expect(await readAnswer(allowed)).toEqual(answer)
+      expect(await readAnswer(refused)).toEqual({
+        status: 413,
+        body: { error: "invalid request body" },
+      })
+    },
+  )
 })
 
 describe("/token and /revoke client authentication", () => {
@@ -180,10 +205,7 @@ describe("/token and /revoke client authentication", () => {
       status: 400,
       body: { error: "invalid_client", error_description: "Client secret is required" },
     })
-    expect(await readAnswer(wrong)).toEqual({
-      status: 400,
-      body: { error: "invalid_client", error_description: "Invalid client_secret" },
-    })
+    expect(await readAnswer(wrong)).toEqual(WRONG_SECRET_REFUSAL)
   })
 
   it("refuses a secret past its expiry and accepts one before it", async () => {
@@ -212,7 +234,7 @@ describe("/token and /revoke client authentication", () => {
       const sentTwice = await server.send({ path: "/token", form: repeatField(grant, name) })
       const sentOnce = await server.send({ path: "/token", form: grant })
 
-      expect(await readRefusal(sentTwice)).toEqual(INVALID_REQUEST)
+      expect(await readAnswer(sentTwice)).toEqual(parameterRefusal(name))
       expect(sentOnce.status).toBe(200)
     },
   )
@@ -222,7 +244,7 @@ describe("/token and /revoke client authentication", () => {
 
     const response = await server.send({ path, form: { client_secret: "secret" } })
 
-    expect(await readRefusal(response)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(response)).toEqual(parameterRefusal("client_id"))
   })
 
   it("checks the client before the grant, so a wrong secret learns nothing about it", async () => {
@@ -234,7 +256,7 @@ describe("/token and /revoke client authentication", () => {
       form: { client_id, client_secret: "wrong", grant_type: "client_credentials" },
     })
 
-    expect(await readRefusal(response)).toEqual({ status: 400, error: "invalid_client" })
+    expect(await readAnswer(response)).toEqual(WRONG_SECRET_REFUSAL)
   })
 
   it.each(ENDPOINTS)(
@@ -286,8 +308,8 @@ describe("/token grants", () => {
       const repeated = await server.send({ path: "/token", form: repeatField(grant, name) })
       const complete = await server.send({ path: "/token", form: grant })
 
-      expect(await readRefusal(missing)).toEqual(INVALID_REQUEST)
-      expect(await readRefusal(repeated)).toEqual(INVALID_REQUEST)
+      expect(await readAnswer(missing)).toEqual(parameterRefusal(name))
+      expect(await readAnswer(repeated)).toEqual(parameterRefusal(name))
       expect(await readAnswer(complete)).toEqual(ISSUED_TOKENS)
     },
   )
@@ -309,7 +331,7 @@ describe("/token grants", () => {
     const withAddress = await server.send({ path: "/token", form: named })
 
     expect(await readAnswer(withoutAddress)).toEqual(ISSUED_TOKENS)
-    expect(await readRefusal(twiceNamed)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(twiceNamed)).toEqual(parameterRefusal("redirect_uri"))
     expect(await readAnswer(withAddress)).toEqual(ISSUED_TOKENS)
   })
 
@@ -397,8 +419,8 @@ describe("/token grants", () => {
       })
       const own = await server.send({ path: "/token", form: ownResource })
 
-      expect(await readRefusal(malformed)).toEqual(INVALID_REQUEST)
-      expect(await readRefusal(repeated)).toEqual(INVALID_REQUEST)
+      expect(await readAnswer(malformed)).toEqual(parameterRefusal("resource"))
+      expect(await readAnswer(repeated)).toEqual(parameterRefusal("resource"))
       expect(await readAnswer(foreign)).toEqual({
         status: 400,
         body: {
@@ -423,9 +445,9 @@ describe("/token grants", () => {
     const repeatedScope = await server.send({ path: "/token", form: repeatField(scoped, "scope") })
     const complete = await server.send({ path: "/token", form: scoped })
 
-    expect(await readRefusal(missing)).toEqual(INVALID_REQUEST)
-    expect(await readRefusal(repeatedToken)).toEqual(INVALID_REQUEST)
-    expect(await readRefusal(repeatedScope)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(missing)).toEqual(parameterRefusal("refresh_token"))
+    expect(await readAnswer(repeatedToken)).toEqual(parameterRefusal("refresh_token"))
+    expect(await readAnswer(repeatedScope)).toEqual(parameterRefusal("scope"))
     expect(await readAnswer(complete)).toEqual(ISSUED_TOKENS)
   })
 
@@ -513,9 +535,9 @@ describe("/revoke", () => {
     })
     const refresh = await server.send({ path: "/token", form: grant })
 
-    expect(await readRefusal(missing)).toEqual(INVALID_REQUEST)
-    expect(await readRefusal(repeatedToken)).toEqual(INVALID_REQUEST)
-    expect(await readRefusal(repeatedHint)).toEqual(INVALID_REQUEST)
+    expect(await readAnswer(missing)).toEqual(parameterRefusal("token"))
+    expect(await readAnswer(repeatedToken)).toEqual(parameterRefusal("token"))
+    expect(await readAnswer(repeatedHint)).toEqual(parameterRefusal("token_type_hint"))
     expect(await readAnswer(refresh)).toEqual(ISSUED_TOKENS)
   })
 
@@ -529,8 +551,8 @@ describe("/revoke", () => {
       form: { ...client, client_secret: "wrong-secret" },
     })
 
-    expect(await readRefusal(rightSecret)).toEqual(INVALID_REQUEST)
-    expect(await readRefusal(wrongSecret)).toEqual({ status: 400, error: "invalid_client" })
+    expect(await readAnswer(rightSecret)).toEqual(parameterRefusal("token"))
+    expect(await readAnswer(wrongSecret)).toEqual(WRONG_SECRET_REFUSAL)
   })
 
   it("answers /revoke/x with a 404 that revokes nothing", async () => {

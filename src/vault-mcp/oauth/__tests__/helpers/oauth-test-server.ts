@@ -93,15 +93,15 @@ export const readAnswer = async (
   return { status: response.status, body: await response.json() }
 }
 
-/** A refusal's status and error code. The description is left out, for
- *  refusals whose wording is not fixed. */
-export const readRefusal = async (
-  response: Response,
-): Promise<{ status: number; error: unknown }> => {
-  const body: unknown = await response.json()
-  const error = typeof body === "object" && body !== null && "error" in body ? body.error : body
-  return { status: response.status, error }
-}
+/** The answer to a request whose parameter is missing, repeated or
+ *  malformed. */
+export const parameterRefusal = (name: string): { status: number; body: unknown } => ({
+  status: 400,
+  body: {
+    error: "invalid_request",
+    error_description: `Invalid or missing parameter: ${name}`,
+  },
+})
 
 export const startOAuthServer = async ({
   serverUrl = LOCAL_SERVER_URL,

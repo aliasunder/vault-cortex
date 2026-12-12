@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  readAnswer,
-  readRefusal,
-  REDIRECT_URI,
-  startOAuthServer,
-} from "./helpers/oauth-test-server.js"
+import { readAnswer, REDIRECT_URI, startOAuthServer } from "./helpers/oauth-test-server.js"
 
 /** The credentials the server generates for every registration. */
 const GENERATED_CREDENTIALS = {
@@ -14,6 +9,15 @@ const GENERATED_CREDENTIALS = {
   client_secret_expires_at: 0,
   token_endpoint_auth_method: "client_secret_post",
 }
+
+/** The answer to a registration whose named field is missing or malformed. */
+const metadataRefusal = (field: string): { status: number; body: unknown } => ({
+  status: 400,
+  body: {
+    error: "invalid_client_metadata",
+    error_description: `Invalid or missing client metadata: ${field}`,
+  },
+})
 
 describe("/register methods, origins and limits", () => {
   it("refuses a GET with a 405", async () => {
@@ -149,7 +153,10 @@ describe("/register metadata", () => {
       body: { redirect_uris: [REDIRECT_URI], ...GENERATED_CREDENTIALS },
     })
     expect(answer).not.toHaveProperty("body.client_id_issued_at", 1)
-    expect(await readRefusal(chosenClient)).toEqual({ status: 400, error: "invalid_client" })
+    expect(await readAnswer(chosenClient)).toEqual({
+      status: 400,
+      body: { error: "invalid_client", error_description: "Invalid client_id" },
+    })
   })
 
   // Some clients send these two as empty strings instead of leaving them out.
@@ -168,51 +175,67 @@ describe("/register metadata", () => {
   })
 
   it.each([
-    { label: "no redirect_uris", json: {} },
-    { label: "redirect_uris that is not a list", json: { redirect_uris: REDIRECT_URI } },
-    { label: "a redirect address that is not a URL", json: { redirect_uris: ["callback"] } },
+    { label: "no redirect_uris", json: {}, field: "redirect_uris" },
+    {
+      label: "redirect_uris that is not a list",
+      json: { redirect_uris: REDIRECT_URI },
+      field: "redirect_uris",
+    },
+    {
+      label: "a redirect address that is not a URL",
+      json: { redirect_uris: ["callback"] },
+      field: "redirect_uris.0",
+    },
     {
       label: "a javascript: redirect address beside a safe one",
       json: { redirect_uris: [REDIRECT_URI, "javascript:alert(1)"] },
+      field: "redirect_uris.1",
     },
     {
       label: "a data: redirect address",
       json: { redirect_uris: ["data:text/html,<script>alert(1)</script>"] },
+      field: "redirect_uris.0",
     },
-    { label: "a vbscript: redirect address", json: { redirect_uris: ["vbscript:msgbox(1)"] } },
+    {
+      label: "a vbscript: redirect address",
+      json: { redirect_uris: ["vbscript:msgbox(1)"] },
+      field: "redirect_uris.0",
+    },
     {
       label: "a javascript: client_uri",
       json: { redirect_uris: [REDIRECT_URI], client_uri: "javascript:alert(1)" },
+      field: "client_uri",
     },
     {
       label: "a javascript: logo_uri",
       json: { redirect_uris: [REDIRECT_URI], logo_uri: "javascript:alert(1)" },
+      field: "logo_uri",
     },
     {
       label: "a javascript: tos_uri",
       json: { redirect_uris: [REDIRECT_URI], tos_uri: "javascript:alert(1)" },
+      field: "tos_uri",
     },
     {
       label: "a javascript: jwks_uri",
       json: { redirect_uris: [REDIRECT_URI], jwks_uri: "javascript:alert(1)" },
+      field: "jwks_uri",
     },
     {
       label: "a client_name that is not text",
       json: { redirect_uris: [REDIRECT_URI], client_name: 1 },
+      field: "client_name",
     },
-    { label: "a body that is a list", json: [] },
-  ])("refuses $label", async ({ json }) => {
+    { label: "a list in place of the metadata", json: [], field: "request body" },
+  ])("refuses $label, naming $field", async ({ json, field }) => {
     const server = await startOAuthServer()
 
     const response = await server.send({ path: "/register", json })
 
-    expect(await readRefusal(response)).toEqual({
-      status: 400,
-      error: "invalid_client_metadata",
-    })
+    expect(await readAnswer(response)).toEqual(metadataRefusal(field))
   })
 
-  it("names the metadata it refuses, down to the entry of a list", async () => {
+  it("names every metadata field it refuses", async () => {
     const server = await startOAuthServer()
 
     const response = await server.send({
@@ -220,27 +243,7 @@ describe("/register metadata", () => {
       json: { redirect_uris: [REDIRECT_URI, "javascript:alert(1)"], client_name: 1 },
     })
 
-    expect(await readAnswer(response)).toEqual({
-      status: 400,
-      body: {
-        error: "invalid_client_metadata",
-        error_description: "Invalid or missing client metadata: redirect_uris.1, client_name",
-      },
-    })
-  })
-
-  it("names the request body when the client sends a list in place of its metadata", async () => {
-    const server = await startOAuthServer()
-
-    const response = await server.send({ path: "/register", json: [] })
-
-    expect(await readAnswer(response)).toEqual({
-      status: 400,
-      body: {
-        error: "invalid_client_metadata",
-        error_description: "Invalid or missing client metadata: request body",
-      },
-    })
+    expect(await readAnswer(response)).toEqual(metadataRefusal("redirect_uris.1, client_name"))
   })
 
   it("refuses a registration sent as a form", async () => {
@@ -251,10 +254,7 @@ describe("/register metadata", () => {
       form: { redirect_uris: REDIRECT_URI },
     })
 
-    expect(await readRefusal(response)).toEqual({
-      status: 400,
-      error: "invalid_client_metadata",
-    })
+    expect(await readAnswer(response)).toEqual(metadataRefusal("redirect_uris"))
   })
 
   it("answers a failed save with a 500 that says nothing about the cause", async () => {
