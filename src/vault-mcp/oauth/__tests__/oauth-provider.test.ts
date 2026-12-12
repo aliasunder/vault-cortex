@@ -1332,6 +1332,39 @@ describe("OAuth pending consent request expiry", () => {
   })
 })
 
+describe("OAuth authorization code expiry", () => {
+  it("redeems a code ten minutes after its approval", async () => {
+    const { oauth, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS)
+
+    expect(exchangeAuthorizationCode(oauth, client, code).scope).toBe("vault")
+  })
+
+  it("refuses a code older than ten minutes and saves no token", async () => {
+    const { logs, oauth, db, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+    logs.length = 0
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
+
+    expect(() => exchangeAuthorizationCode(oauth, client, code)).toThrow(
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
+    )
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_code_exchange_failed",
+        data: { component: "oauth", reason: "expired_or_invalid" },
+      },
+    ])
+  })
+})
+
 describe("OAuth token audience and issuer", () => {
   const decodeJwtPayload = (token: string): Record<string, unknown> => {
     const [, body] = token.split(".")

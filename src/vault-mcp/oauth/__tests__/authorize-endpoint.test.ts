@@ -243,6 +243,11 @@ describe("/authorize redirect addresses", () => {
       registered: "http://localhost:9999/callback",
       requested: "http://app.example:9999/callback",
     },
+    {
+      label: "the registered address with a space after it",
+      registered: "https://app.example/callback",
+      requested: "https://app.example/callback ",
+    },
   ])("refuses $label", async ({ registered, requested }) => {
     const server = await startOAuthServer()
     const params = authorizeParams(await server.registerClient([registered]))
@@ -349,6 +354,27 @@ describe("/authorize consent page", () => {
       expect(await issued.json()).toHaveProperty("scope", "vault")
     },
   )
+
+  it("names the client, its ID and the address the code goes to", async () => {
+    const server = await startOAuthServer()
+    const client = await server.registerClient([REDIRECT_URI], "Test Client")
+
+    const response = await server.send({
+      path: "/authorize",
+      query: { ...authorizeParams(client), redirect_uri: "http://localhost:51234/callback" },
+    })
+
+    const html = await response.text()
+    const shownValues = [...html.matchAll(/<div class="value">([^<]*)<\/div>/g)].map(
+      (match) => match[1],
+    )
+    expect(shownValues).toEqual([
+      "Test Client",
+      client.client_id,
+      "http://localhost:51234",
+      "Everything this server's tools can do in your vault",
+    ])
+  })
 
   it("shows a visitor the same page whether or not the server has member secrets", async () => {
     /** The page for a fresh request, with the values that differ per request

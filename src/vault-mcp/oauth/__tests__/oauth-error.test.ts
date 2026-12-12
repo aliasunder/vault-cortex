@@ -17,7 +17,7 @@ describe("parseParameters", () => {
     expect(parseParameters(schema, { client_id: "abc", extra: "x" })).toEqual({ client_id: "abc" })
   })
 
-  it("names each refused parameter once and repeats no value the client sent", () => {
+  it("names each refused parameter and repeats no value the client sent", () => {
     const parse = (): unknown => {
       return parseParameters(schema, {
         client_id: ["sent-first", "sent-second"],
@@ -31,6 +31,14 @@ describe("parseParameters", () => {
         "invalid_request",
         "Invalid or missing parameter: client_id, redirect_uris.1, scope",
       ),
+    )
+  })
+
+  it("names a parameter that fails two checks once", () => {
+    const twoChecks = z.object({ state: z.string().min(5).startsWith("state-") })
+
+    expect(() => parseParameters(twoChecks, { state: "abc" })).toThrow(
+      new OAuthError("invalid_request", "Invalid or missing parameter: state"),
     )
   })
 

@@ -182,8 +182,12 @@ export const startOAuthServer = async ({
 
   const registerClient = async (
     redirectUris: ReadonlyArray<string> = [REDIRECT_URI],
+    clientName?: string,
   ): Promise<RegisteredClient> => {
-    const response = await send({ path: "/register", json: { redirect_uris: redirectUris } })
+    const response = await send({
+      path: "/register",
+      json: { redirect_uris: redirectUris, client_name: clientName },
+    })
     const { client_id, client_secret } = OAuthClientInformationFullSchema.parse(
       await response.json(),
     )

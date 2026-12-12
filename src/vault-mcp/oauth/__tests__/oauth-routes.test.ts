@@ -2172,6 +2172,74 @@ describe("OAuth refresh over HTTP", () => {
   })
 })
 
+/** Opens the consent page for a new client and returns its request ID. */
+const openConsentPage = async (
+  server: Awaited<ReturnType<typeof startOAuthServer>>,
+): Promise<string> => {
+  const consentPage = await server.send({
+    path: "/authorize",
+    query: authorizeParams(await server.registerClient()),
+  })
+  const requestId = REQUEST_ID_PATTERN.exec(await consentPage.text())?.[1]
+
+  if (!requestId) throw new Error("no request_id in consent HTML")
+  return requestId
+}
+
+describe("OAuth consent decision", () => {
+  it.each([
+    { label: "approved", action: "approve", decidedStatus: 302 },
+    { label: "denied", action: "deny", decidedStatus: 200 },
+  ])("refuses to approve a request already $label", async ({ action, decidedStatus }) => {
+    const server = await startOAuthServer()
+    const form = { request_id: await openConsentPage(server), token: AUTH_TOKEN }
+
+    const decided = await server.send({ path: "/oauth/decide", form: { ...form, action } })
+    const approvedAgain = await server.send({
+      path: "/oauth/decide",
+      form: { ...form, action: "approve" },
+    })
+
+    expect(decided.status).toBe(decidedStatus)
+    expect({ status: approvedAgain.status, body: await approvedAgain.text() }).toEqual({
+      status: 400,
+      body: "Authorization request expired or invalid.",
+    })
+  })
+
+  it("denies an action that is neither approve nor deny, even with the right token", async () => {
+    const server = await startOAuthServer()
+    const requestId = await openConsentPage(server)
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      form: { request_id: requestId, token: AUTH_TOKEN, action: "Approve" },
+    })
+
+    expect({
+      status: response.status,
+      location: response.headers.get("location"),
+      html: await response.text(),
+    }).toEqual({ status: 200, location: null, html: renderAccessDeniedPage() })
+  })
+
+  it("lets no page on another origin read whether a token was right", async () => {
+    const server = await startOAuthServer()
+    const requestId = await openConsentPage(server)
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      headers: { origin: "https://other.example" },
+      form: { request_id: requestId, token: "wrong-token", action: "approve" },
+    })
+
+    expect({
+      status: response.status,
+      allowOrigin: response.headers.get("access-control-allow-origin"),
+    }).toEqual({ status: 200, allowOrigin: null })
+  })
+})
+
 describe("sign-in endpoint order", () => {
   const ENDPOINTS = [
     { path: "/authorize", contentType: "application/x-www-form-urlencoded" },
@@ -2248,13 +2316,7 @@ describe("sign-in endpoint order", () => {
 
   it("answers a failure in the consent decision with the server's own 500", async () => {
     const server = await startOAuthServer()
-    const consentPage = await server.send({
-      path: "/authorize",
-      query: authorizeParams(await server.registerClient()),
-    })
-    const requestId = REQUEST_ID_PATTERN.exec(await consentPage.text())?.[1]
-
-    if (!requestId) throw new Error("no request_id in consent HTML")
+    const requestId = await openConsentPage(server)
     server.breakClientLookups()
 
     const response = await server.send({
