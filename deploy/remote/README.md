@@ -333,8 +333,8 @@ unencrypted, so use this only for a short test, best on a private network.
 1. Set `PUBLIC_URL` to `http://localhost:8000`, with your own port if you
    changed it.
 2. Open the port in your provider's firewall.
-3. Send the token in a header, because MCP clients refuse OAuth over plain
-   `http` to another computer. For Claude Code:
+3. Send the token in a header, because clients refuse OAuth over `http` to
+   another computer. For Claude Code:
 
    ```bash
    claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
