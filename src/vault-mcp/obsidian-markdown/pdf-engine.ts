@@ -16,9 +16,9 @@ import type { PDFDocumentProxy } from "unpdf/pdfjs"
  * glyph is silently dropped while vector graphics still draw.
  *
  * The fix:
- * 1. Swap in `pdfjs-dist/legacy/build/pdf.mjs` (the Node-targeted build with
- *    runtime polyfills; the modern build requires newer JS APIs than Node 24
- *    ships, e.g. `Math.sumPrecise`).
+ * 1. Swap in `pdfjs-dist/legacy/build/pdf.mjs`, the build with runtime
+ *    polyfills that pdf.js asks Node to load. The modern build calls JS APIs
+ *    that Node may lack (Node 26 has no `Math.sumPrecise`).
  * 2. Create proxies with `disableFontFace: true` + `useSystemFonts: false`
  *    so glyphs are always drawn from font data — embedded fonts from the PDF,
  *    base-14 fonts from pdfjs-dist's bundled standard fonts — never from the

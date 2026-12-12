@@ -10,6 +10,7 @@ import {
   getDailyNotePath,
   getDailyNote,
 } from "../daily-notes.js"
+import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
 const createVault = async (): Promise<string> => {
   const vaultDir = await mkdtemp(join(tmpdir(), "daily-notes-test-"))
@@ -518,7 +519,8 @@ describe("readProtectedDailyNotesFolder", () => {
 
   it("throws when daily-notes.json is a directory", async () => {
     const vaultDir = await createVault()
-    await mkdir(join(vaultDir, ".obsidian", "daily-notes.json"), { recursive: true })
+    const configPath = join(vaultDir, ".obsidian", "daily-notes.json")
+    await mkdir(configPath, { recursive: true })
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
 
@@ -528,7 +530,7 @@ describe("readProtectedDailyNotesFolder", () => {
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("cannot read daily notes config", {
-      error: "[Error]: EISDIR: illegal operation on a directory, read",
+      error: `[Error]: ${await folderReadFailureMessage(configPath)}`,
     })
   })
 

@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { logger } from "../../../logger.js"
 import { readTrashConfig } from "../trash-config.js"
+import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
 const createVault = async (): Promise<string> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "trash-config-test-"))
@@ -124,7 +125,8 @@ describe("readTrashConfig", () => {
     const vault = await createVault()
     // A directory at the config path fails the read with EISDIR. Only a
     // missing file (ENOENT) takes the default.
-    await mkdir(join(vault, ".obsidian", "app.json"), { recursive: true })
+    const configPath = join(vault, ".obsidian", "app.json")
+    await mkdir(configPath, { recursive: true })
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
 
@@ -134,7 +136,7 @@ describe("readTrashConfig", () => {
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("cannot read trash config", {
-      error: "[Error]: EISDIR: illegal operation on a directory, read",
+      error: `[Error]: ${await folderReadFailureMessage(configPath)}`,
     })
   })
 

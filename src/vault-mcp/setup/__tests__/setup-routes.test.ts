@@ -486,8 +486,8 @@ describe("POST /setup — sign-in outcomes", () => {
       },
     })
     const writeSyncToken = syncTokenStore.writeSyncToken
-    // node:http request whose socket we can destroy — Node 24's fetch
-    // abort does not reliably close the server-side TCP socket.
+    // A node:http request, because the test can destroy its socket. Aborting
+    // a fetch does not promise to close the connection.
     let clientRequest: ReturnType<typeof httpRequest> | undefined
     // Hold the token write until the browser's connection is gone, so the
     // completion page can only ever be sent to a closed connection.

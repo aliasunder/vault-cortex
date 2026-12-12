@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs"
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import {
   chmod,
@@ -10,7 +11,7 @@ import {
   writeFile,
   mkdir,
 } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { tmpdir } from "node:os"
 
 // Every node:fs/promises export becomes a pass-through spy, so the real
@@ -20,7 +21,7 @@ import {
   readFileOrNull,
   readFileBytePrefixOrNull,
   readFileTextPrefix,
-  readdirOrNull,
+  readDescendantEntriesOrNull,
   realpathOrNull,
   lstatOrNull,
   statOrNull,
@@ -47,6 +48,17 @@ const makeUnreadableDir = async (parent: string): Promise<string> => {
     await chmod(dir, 0o700)
   })
   return dir
+}
+
+/** The error Node raises when a system call is refused, for a whole-error comparison. */
+const permissionDenied = (params: { syscall: string; path: string }): Error => {
+  const { syscall, path } = params
+  return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
+    errno: -13,
+    code: "EACCES",
+    syscall,
+    path,
+  })
 }
 
 describe("readFileOrNull", () => {
@@ -78,8 +90,10 @@ describe("readFileOrNull", () => {
     "rethrows a permission error rather than swallowing it as missing",
     async () => {
       const dir = await makeTempDir()
-      const lockedDir = await makeUnreadableDir(dir)
-      await expect(readFileOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+      const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+      await expect(readFileOrNull(lockedPath)).rejects.toThrow(
+        permissionDenied({ syscall: "open", path: lockedPath }),
+      )
     },
   )
 })
@@ -249,53 +263,161 @@ describe("readFileBytePrefixOrNull", () => {
     "rethrows a permission error rather than swallowing it as missing",
     async () => {
       const dir = await makeTempDir()
-      const lockedDir = await makeUnreadableDir(dir)
+      const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
 
-      await expect(
-        readFileBytePrefixOrNull({ path: join(lockedDir, "inner.md"), maxBytes: 8 }),
-      ).rejects.toThrow(/EACCES/)
+      await expect(readFileBytePrefixOrNull({ path: lockedPath, maxBytes: 8 })).rejects.toThrow(
+        permissionDenied({ syscall: "open", path: lockedPath }),
+      )
     },
   )
 })
 
-describe("readdirOrNull", () => {
-  it("returns recursive directory entries when the directory exists", async () => {
+/** Each entry as its path under `root`, marked "/" for a folder and "@" for a symlink. */
+const describeEntries = (root: string, entries: ReadonlyArray<Dirent> | null): string[] => {
+  return (entries ?? []).map((entry) => {
+    const entryPath = relative(root, join(entry.parentPath, entry.name))
+
+    if (entry.isDirectory()) return `${entryPath}/`
+    return entry.isSymbolicLink() ? `${entryPath}@` : entryPath
+  })
+}
+
+/** Makes the next readdir call return `entries`; later calls read the disk. The
+ *  type argument picks the readdir overload that returns Dirents. */
+const mockNextFolderRead = (entries: Dirent[]): void => {
+  vi.mocked<(path: string, options: { withFileTypes: true }) => Promise<Dirent[]>>(
+    readdir,
+  ).mockResolvedValueOnce(entries)
+}
+
+/** Makes the next readdir call fail as it does on a disk that reports no entry
+ *  types, when the entry at `entryPath` is deleted before Node looks it up. */
+const mockEntryDeletedDuringNextFolderRead = (entryPath: string): Error => {
+  const lookupError = Object.assign(
+    new Error(`ENOENT: no such file or directory, lstat '${entryPath}'`),
+    { errno: -2, code: "ENOENT", syscall: "lstat", path: entryPath },
+  )
+  vi.mocked(readdir).mockRejectedValueOnce(lookupError)
+  return lookupError
+}
+
+describe("readDescendantEntriesOrNull", () => {
+  it("returns every file and folder at any depth", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "projects", "archive"), { recursive: true })
+    await mkdir(join(dir, "empty"))
+    await writeFile(join(dir, "root.md"), "x", "utf8")
+    await writeFile(join(dir, "projects", "plan.md"), "x", "utf8")
+    await writeFile(join(dir, "projects", "archive", "old.md"), "x", "utf8")
+
+    const entries = await readDescendantEntriesOrNull(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual([
+      "empty/",
+      "projects/",
+      "projects/archive/",
+      "projects/archive/old.md",
+      "projects/plan.md",
+      "root.md",
+    ])
+  })
+
+  it("returns a symlinked folder as the link, without its contents", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "real"))
+    await writeFile(join(dir, "real", "note.md"), "x", "utf8")
+    await symlink("real", join(dir, "linked"))
+
+    const entries = await readDescendantEntriesOrNull(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["linked@", "real/", "real/note.md"])
+  })
+
+  it("returns each entry once when a symlink points back at a parent folder", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "sub"))
-    await writeFile(join(dir, "sub", "a.md"), "x", "utf8")
-    const entries = await readdirOrNull(dir)
-    const names = entries?.map((entry) => entry.name).toSorted()
-    expect(names).toEqual(["a.md", "sub"])
+    await writeFile(join(dir, "sub", "note.md"), "x", "utf8")
+    // One loop link only: a walk that follows links never ends on two, and
+    // uses up the machine's memory instead of failing the test.
+    await symlink("..", join(dir, "sub", "loop"))
+
+    const entries = await readDescendantEntriesOrNull(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["sub/", "sub/loop@", "sub/note.md"])
+  })
+
+  it("returns the other entries when a subfolder is deleted during the walk", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "deleted"))
+    await mkdir(join(dir, "kept"))
+    await writeFile(join(dir, "kept", "note.md"), "x", "utf8")
+    // The walk's first read returns the folder as it was before the deletion
+    const entriesBeforeDeletion = await readdir(dir, { withFileTypes: true })
+    await rm(join(dir, "deleted"), { recursive: true })
+    mockNextFolderRead(entriesBeforeDeletion)
+
+    const entries = await readDescendantEntriesOrNull(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["deleted/", "kept/", "kept/note.md"])
+  })
+
+  it("returns the other entries when a file replaces a subfolder during the walk", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "kept"))
+    await mkdir(join(dir, "replaced"))
+    await writeFile(join(dir, "kept", "note.md"), "x", "utf8")
+    const entriesBeforeReplacement = await readdir(dir, { withFileTypes: true })
+    await rm(join(dir, "replaced"), { recursive: true })
+    await writeFile(join(dir, "replaced"), "now a file", "utf8")
+    mockNextFolderRead(entriesBeforeReplacement)
+
+    const entries = await readDescendantEntriesOrNull(dir)
+
+    expect(describeEntries(dir, entries).toSorted()).toEqual(["kept/", "kept/note.md", "replaced/"])
   })
 
   it("returns null when the directory does not exist", async () => {
     const dir = await makeTempDir()
-    expect(await readdirOrNull(join(dir, "nope"))).toBeNull()
+    expect(await readDescendantEntriesOrNull(join(dir, "nope"))).toBeNull()
   })
 
   it("returns null when the path names a file, not a directory", async () => {
     const dir = await makeTempDir()
     const filePath = join(dir, "note.md")
     await writeFile(filePath, "x", "utf8")
-    expect(await readdirOrNull(filePath)).toBeNull()
+    expect(await readDescendantEntriesOrNull(filePath)).toBeNull()
   })
 
   it("returns null when a parent of the path is a file", async () => {
     const dir = await makeTempDir()
     const filePath = join(dir, "note.md")
     await writeFile(filePath, "x", "utf8")
-    expect(await readdirOrNull(join(filePath, "child"))).toBeNull()
+    expect(await readDescendantEntriesOrNull(join(filePath, "child"))).toBeNull()
   })
 
-  it("rethrows ENOTDIR raised from inside a folder that still exists", async () => {
+  it("rejects, not null, when an entry's lookup fails in a folder that is still there", async () => {
     const dir = await makeTempDir()
-    // What the walk raises when a folder inside it becomes a file mid-walk,
-    // while the listed folder itself is still there.
-    const midWalkError = Object.assign(new Error("ENOTDIR: not a directory, scandir"), {
-      code: "ENOTDIR",
-    })
-    vi.mocked(readdir).mockRejectedValueOnce(midWalkError)
-    await expect(readdirOrNull(dir)).rejects.toBe(midWalkError)
+    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "save.tmp"))
+
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(lookupError)
+  })
+
+  it("rejects, not null, when an entry's lookup fails in a subfolder that is still there", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "sub"))
+    mockNextFolderRead(await readdir(dir, { withFileTypes: true }))
+    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "sub", "save.tmp"))
+
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(lookupError)
+  })
+
+  it.skipIf(runsAsRoot)("rethrows a permission error from a folder below the path", async () => {
+    const dir = await makeTempDir()
+    const lockedDir = await makeUnreadableDir(dir)
+
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(
+      permissionDenied({ syscall: "scandir", path: lockedDir }),
+    )
   })
 })
 
@@ -323,8 +445,10 @@ describe("statOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(statOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(statOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "stat", path: lockedPath }),
+    )
   })
 })
 
@@ -360,8 +484,10 @@ describe("lstatOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(lstatOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(lstatOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "lstat", path: lockedPath }),
+    )
   })
 })
 
@@ -390,7 +516,9 @@ describe("realpathOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(realpathOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(realpathOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "realpath", path: lockedPath }),
+    )
   })
 })

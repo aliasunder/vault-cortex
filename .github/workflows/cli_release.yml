@@ -103,7 +103,7 @@ jobs:
 
       # No registry-url / auth token: publishing uses npm Trusted Publishing
       # (OIDC) — the trusted publisher is configured on npmjs.com for this
-      # repo + workflow file, and needs npm >= 11.5.1 (bundled with Node 24).
+      # repo + workflow file, and needs npm >= 11.5.1 (bundled with Node 26).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc

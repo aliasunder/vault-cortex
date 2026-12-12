@@ -20,7 +20,7 @@
 
 import { createHash, randomBytes } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, inject, it, onTestFinished } from "vitest"
-import { callTool, textContent } from "../integration/test-harness.js"
+import { callTool, createTestClient, textContent } from "../integration/test-harness.js"
 import {
   FAKE_OBSIDIAN_ACCOUNT,
   FAKE_OBSIDIAN_API_PORT,
@@ -28,7 +28,6 @@ import {
   containerLogs,
   containerLogStreams,
   countSyncStateFiles,
-  createClient,
   docker,
   dockerOrThrow,
   execInContainer,
@@ -213,7 +212,7 @@ const bootedStartedAt = async (name: string): Promise<string> => {
 }
 
 const readSyncedNoteOverMcp = async (port: number): Promise<string> => {
-  const client = await createClient(port, FAKE_MCP_TOKEN)
+  const client = await createTestClient(port, FAKE_MCP_TOKEN)
   try {
     const result = await callTool({
       client,
@@ -349,7 +348,7 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
   })
 
   it("indexes the first-sync notes before reporting healthy", async () => {
-    const client = await createClient(port, FAKE_MCP_TOKEN)
+    const client = await createTestClient(port, FAKE_MCP_TOKEN)
     try {
       const result = await callTool({
         client,
@@ -697,7 +696,7 @@ describe("remote image boot — first sync keeps failing (OB_STUB_SYNC_FAIL=1)",
     })
 
     it("serves an empty vault over MCP rather than refusing requests", async () => {
-      const client = await createClient(port, FAKE_MCP_TOKEN)
+      const client = await createTestClient(port, FAKE_MCP_TOKEN)
       try {
         const result = await callTool({
           client,

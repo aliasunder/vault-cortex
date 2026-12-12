@@ -1,7 +1,7 @@
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
-import { readFile, readdir, stat } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import type { Dirent } from "node:fs"
 import { join, basename, posix, relative, resolve } from "node:path"
 import { setImmediate as setImmediateAsync } from "node:timers/promises"
@@ -30,7 +30,7 @@ import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-e
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { readFileTextPrefix, statOrNull } from "../../utils/fs.js"
+import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../utils/fs.js"
 import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -3108,11 +3108,12 @@ export const createSearchIndex = (
     //   removes deleted notes' chunks and vectors before it embeds notes, and
     //   deleted files' before it embeds files.
 
+    const allEntries = await readDescendantEntriesOrNull(vaultPath)
+
+    // Startup stops here instead of serving an empty index
+    if (!allEntries) throw new Error(`vault folder not found: ${vaultPath}`)
+
     const normalizedVault = resolve(vaultPath)
-    const allEntries = await readdir(vaultPath, {
-      recursive: true,
-      withFileTypes: true,
-    })
 
     // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
     // ~/Code/repo/ARCHITECTURE.md) — Obsidian supports this natively, so we

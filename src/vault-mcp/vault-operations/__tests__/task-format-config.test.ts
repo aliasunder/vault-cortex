@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { readTaskFormatConfig } from "../task-format-config.js"
 import type { StatusClassification } from "../task-format-config.js"
 import { logger } from "../../../logger.js"
+import { folderReadFailureMessage } from "./helpers/folder-read-failure-message.js"
 
 const createVault = async (): Promise<string> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "task-format-config-test-"))
@@ -288,9 +289,8 @@ describe("readTaskFormatConfig", () => {
 
   it("falls back to defaults when data.json is a directory", async () => {
     const vault = await createVault()
-    await mkdir(join(vault, ".obsidian", "plugins", "obsidian-tasks-plugin", "data.json"), {
-      recursive: true,
-    })
+    const configPath = join(vault, ".obsidian", "plugins", "obsidian-tasks-plugin", "data.json")
+    await mkdir(configPath, { recursive: true })
     const warnSpy = vi.spyOn(logger, "warn")
     onTestFinished(() => warnSpy.mockRestore())
 
@@ -299,7 +299,7 @@ describe("readTaskFormatConfig", () => {
     expect(config).toEqual(DEFAULT_CONFIG)
     expect(warnSpy).toHaveBeenCalledTimes(1)
     expect(warnSpy).toHaveBeenCalledWith("cannot read Tasks plugin config, using defaults", {
-      error: "[Error]: EISDIR: illegal operation on a directory, read",
+      error: `[Error]: ${await folderReadFailureMessage(configPath)}`,
     })
   })
 

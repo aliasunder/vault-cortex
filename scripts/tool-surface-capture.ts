@@ -6,9 +6,8 @@
  *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
-import type { Prompt, Tool } from "@modelcontextprotocol/sdk/types.js"
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
+import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { loadConfig } from "../src/vault-mcp/config.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import {
@@ -104,16 +103,6 @@ const silentLogger: Logger = {
   child: () => silentLogger,
 }
 
-/** Fails loudly if the SDK ever starts paginating these lists — a truncated
- *  capture would silently understate the surface in the baseline. */
-const assertSinglePage = (listName: string, nextCursor?: string): void => {
-  if (nextCursor) {
-    throw new Error(
-      `${listName} returned a paginated response; the surface capture reads one page only`,
-    )
-  }
-}
-
 /** Bytewise name sort so registration-order refactors don't churn the
  *  baseline — list order is not part of the stability contract. Tool and
  *  prompt names are unique, so the comparator never needs to return 0. */
@@ -167,13 +156,13 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
   const client = new Client({ name: "tool-surface-capture", version: "0.0.0" })
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
 
+  // Called without a cursor, the client reads every page, so neither list can
+  // be cut short.
   const toolsResult = await client.listTools()
   const promptsResult = await client.listPrompts()
   const capturedInstructions = client.getInstructions()
   await client.close()
 
-  assertSinglePage("tools/list", toolsResult.nextCursor)
-  assertSinglePage("prompts/list", promptsResult.nextCursor)
   if (!capturedInstructions) {
     throw new Error("server sent no instructions; buildServerMetadata always provides them")
   }

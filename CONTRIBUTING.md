@@ -5,7 +5,7 @@ to get started.
 
 ## Quick Start
 
-1. **Prerequisites:** Node.js >= 24 (see `.nvmrc`), Docker (optional, for
+1. **Prerequisites:** Node.js 26 (see `.nvmrc`), Docker (optional, for
    container mode), `curl`, and `tar` with xz support (both preinstalled on
    macOS and most Linux distributions). The first `npm run lint:shell`, or
    the first commit that changes a shell script, uses them to download the
@@ -54,6 +54,13 @@ to get started.
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
+   ```
+
+   After a change to the Lambda authorizer or a module it imports, switch your
+   shell to Node 24, the version the Lambda runs, and run its tests:
+
+   ```bash
+   npx vitest run src/functions
    ```
 
 `npm test` runs the default suite (the CLI PTY, remote-boot and embedding
@@ -272,11 +279,12 @@ updating each doc or generated file the change affects.
    each blocks the merge and the finding details are in its job log:
    - `pr-title` — the PR title starts with a type (step 4)
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
-     build
+     build, then the Lambda authorizer's tests on Node 24, the version the
+     Lambda runs
    - `cli-smoke (22)` / `cli-smoke (24)` — builds the
-     CLI and runs `init` on the engines floor (22.12) and the newest
-     major (24), catching APIs too new for the CLI's `engines` range;
-     the floor row also asserts the too-old refusal on Node 20
+     CLI and runs `init` on the engines floor (22.12) and on Node 24,
+     catching APIs too new for the CLI's `engines` range; `cli-smoke (22)`
+     also asserts the too-old refusal on Node 20
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
      and boots it on a native runner for each architecture, then boots the
      remote image with a stubbed Sync client to run its init chain
@@ -285,6 +293,9 @@ updating each doc or generated file the change affects.
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
      branch; a fixable CRITICAL/HIGH CVE fails it
+
+   `cli-smoke (26)` runs the same CLI build and `init` on Node 26. It is not
+   a required check, so a failure there does not block the merge.
 
 ## Issues
 
