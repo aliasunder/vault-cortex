@@ -458,7 +458,11 @@ describe("authorization errors answered directly", () => {
     {
       label: "a link carrying only the client_id",
       query: {},
-      error: "invalid_request",
+      body: {
+        error: "invalid_request",
+        error_description:
+          "Invalid or missing parameter: response_type, code_challenge, code_challenge_method",
+      },
     },
     {
       label: "a request naming another server as the resource",
@@ -468,11 +472,14 @@ describe("authorization errors answered directly", () => {
         code_challenge_method: "S256",
         resource: "https://other.example/mcp",
       },
-      error: "invalid_target",
+      body: {
+        error: "invalid_target",
+        error_description: "The resource parameter is not this server",
+      },
     },
   ])(
     "answers $label with a 400 instead of a redirect to the registered address",
-    async ({ query, error }) => {
+    async ({ query, body }) => {
       const port = await freePort()
       const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
       onTestFinished(() => server.cleanup())
@@ -494,7 +501,7 @@ describe("authorization errors answered directly", () => {
         status: 400,
         location: null,
         cacheControl: "no-store",
-        body: { error, error_description: expect.any(String) },
+        body,
       })
       expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
     },
