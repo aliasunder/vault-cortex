@@ -179,8 +179,7 @@ and claude.ai web still need the [remote quickstart](../remote/).
      ```
 
    - For Claude Desktop, use the [mcp-remote config](#claude-desktop) with
-     that address and add `"--allow-http"` to its `args`: mcp-remote refuses
-     `http` addresses other than localhost without it.
+     that address, and add `"--allow-http"` to its `args`.
 
    Not connecting? Follow "Another computer on your network can't connect"
    under [Troubleshooting](#troubleshooting).

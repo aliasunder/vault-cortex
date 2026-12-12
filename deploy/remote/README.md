@@ -327,15 +327,14 @@ The proxy runs on the same machine and reaches `localhost:8000`. Then:
 
 ### Direct access (testing only)
 
-Connect to the server at `http://<your-server-ip>:8000`, with no domain and no
-TLS. Your token crosses the network unencrypted, so use this only for a short
-test, best on a private network, and never for production.
+Connect at `http://<your-server-ip>:8000`, without TLS. Your token travels
+unencrypted, so use this only for a short test, best on a private network.
 
 1. Set `PUBLIC_URL` to `http://localhost:8000`, with your own port if you
-   changed it. `localhost` is the only host the server accepts over `http`.
+   changed it.
 2. Open the port in your provider's firewall.
-3. Connect your client with the token in a header, because MCP clients refuse
-   to sign in with OAuth over plain `http` to another computer. For Claude Code:
+3. Send the token in a header, because MCP clients refuse OAuth over plain
+   `http` to another computer. For Claude Code:
 
    ```bash
    claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
