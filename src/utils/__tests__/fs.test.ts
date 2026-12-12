@@ -51,6 +51,17 @@ const makeUnreadableDir = async (parent: string): Promise<string> => {
   return dir
 }
 
+/** The error Node raises when a system call is refused, for a whole-error comparison. */
+const permissionDenied = (params: { syscall: string; path: string }): Error => {
+  const { syscall, path } = params
+  return Object.assign(new Error(`EACCES: permission denied, ${syscall} '${path}'`), {
+    errno: -13,
+    code: "EACCES",
+    syscall,
+    path,
+  })
+}
+
 describe("readFileOrNull", () => {
   it("returns the file contents when the file exists", async () => {
     const dir = await makeTempDir()
@@ -80,8 +91,10 @@ describe("readFileOrNull", () => {
     "rethrows a permission error rather than swallowing it as missing",
     async () => {
       const dir = await makeTempDir()
-      const lockedDir = await makeUnreadableDir(dir)
-      await expect(readFileOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+      const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+      await expect(readFileOrNull(lockedPath)).rejects.toThrow(
+        permissionDenied({ syscall: "open", path: lockedPath }),
+      )
     },
   )
 })
@@ -251,11 +264,11 @@ describe("readFileBytePrefixOrNull", () => {
     "rethrows a permission error rather than swallowing it as missing",
     async () => {
       const dir = await makeTempDir()
-      const lockedDir = await makeUnreadableDir(dir)
+      const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
 
-      await expect(
-        readFileBytePrefixOrNull({ path: join(lockedDir, "inner.md"), maxBytes: 8 }),
-      ).rejects.toThrow(/EACCES/)
+      await expect(readFileBytePrefixOrNull({ path: lockedPath, maxBytes: 8 })).rejects.toThrow(
+        permissionDenied({ syscall: "open", path: lockedPath }),
+      )
     },
   )
 })
@@ -365,13 +378,12 @@ describe("readDescendantEntries", () => {
 })
 
 describe("readDescendantEntriesOrNull", () => {
-  it("returns recursive directory entries when the directory exists", async () => {
+  it("returns every entry at any depth when the directory exists", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "sub"))
     await writeFile(join(dir, "sub", "a.md"), "x", "utf8")
     const entries = await readDescendantEntriesOrNull(dir)
-    const names = entries?.map((entry) => entry.name).toSorted()
-    expect(names).toEqual(["a.md", "sub"])
+    expect(describeEntries(dir, entries ?? []).toSorted()).toEqual(["sub/", "sub/a.md"])
   })
 
   it("returns null when the directory does not exist", async () => {
@@ -395,9 +407,11 @@ describe("readDescendantEntriesOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error from a folder below the path", async () => {
     const dir = await makeTempDir()
-    await makeUnreadableDir(dir)
+    const lockedDir = await makeUnreadableDir(dir)
 
-    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(/EACCES/)
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(
+      permissionDenied({ syscall: "scandir", path: lockedDir }),
+    )
   })
 })
 
@@ -425,8 +439,10 @@ describe("statOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(statOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(statOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "stat", path: lockedPath }),
+    )
   })
 })
 
@@ -462,8 +478,10 @@ describe("lstatOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(lstatOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(lstatOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "lstat", path: lockedPath }),
+    )
   })
 })
 
@@ -492,7 +510,9 @@ describe("realpathOrNull", () => {
 
   it.skipIf(runsAsRoot)("rethrows a permission error rather than swallowing it", async () => {
     const dir = await makeTempDir()
-    const lockedDir = await makeUnreadableDir(dir)
-    await expect(realpathOrNull(join(lockedDir, "inner.md"))).rejects.toThrow(/EACCES/)
+    const lockedPath = join(await makeUnreadableDir(dir), "inner.md")
+    await expect(realpathOrNull(lockedPath)).rejects.toThrow(
+      permissionDenied({ syscall: "realpath", path: lockedPath }),
+    )
   })
 })
