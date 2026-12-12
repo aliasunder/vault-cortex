@@ -2,12 +2,8 @@ import { pollHealth, probeHealth, type DockerRunner } from "../adapters/docker.j
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
-import {
-  buildContainerRemovalFailedMessage,
-  healthPollTimeoutMs,
-  healthTimeoutMessage,
-  type StartStatus,
-} from "../rules/messages.js"
+import { healthPollTimeoutMs, healthTimeoutMessage } from "../rules/health-wait.js"
+import { buildContainerRemovalFailedMessage, type StartStatus } from "../rules/messages.js"
 import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }

@@ -17,10 +17,12 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import {
-  buildDaemonUnavailableMessage,
-  describeEnvFix,
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
+} from "../rules/install-folder.js"
+import {
+  buildDaemonUnavailableMessage,
+  describeEnvFix,
   vaultCortexCommand,
 } from "../rules/messages.js"
 
