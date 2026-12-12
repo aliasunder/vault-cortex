@@ -458,7 +458,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
+      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }
