@@ -185,7 +185,12 @@ export const createOAuthRoutes = ({
     "/oauth/decide",
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
-    createConsentDecisionHandler({ oauthProvider, resolveClientIp, logger: routeLogger }),
+    createConsentDecisionHandler({
+      issuer: documents.authorizationServer.issuer,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    }),
   )
 
   return router

@@ -10,10 +10,13 @@ import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
 export const createConsentDecisionHandler = ({
+  issuer,
   oauthProvider,
   resolveClientIp,
   logger,
 }: {
+  /** The discovery document's `issuer`, character for character. */
+  issuer: string
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
@@ -91,6 +94,12 @@ export const createConsentDecisionHandler = ({
     if (pendingRequest.params.state) {
       redirectUrl.searchParams.set("state", pendingRequest.params.state)
     }
+    // Lets a client that signs in to several servers check which one sent the
+    // code before it redeems it. Clients compare this with the discovery
+    // document's issuer as a plain string and refuse the sign-in when the two
+    // differ, even by a trailing slash.
+    // https://www.rfc-editor.org/rfc/rfc9207#section-2
+    redirectUrl.searchParams.set("iss", issuer)
     res.redirect(redirectUrl.toString())
   }
 }

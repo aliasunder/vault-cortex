@@ -60,6 +60,10 @@ export const createDiscoveryDocuments = ({
       revocation_endpoint: endpointUrl("/revoke"),
       revocation_endpoint_auth_methods_supported: ["client_secret_post"],
       registration_endpoint: endpointUrl("/register"),
+      // Clients refuse a redirect without `iss` once they read this, so every
+      // redirect to a client must carry it. The approval is the only one
+      // (consent-decision-endpoint.ts).
+      authorization_response_iss_parameter_supported: true,
     },
     rootResource,
     mcpResource: { ...rootResource, resource: audience },

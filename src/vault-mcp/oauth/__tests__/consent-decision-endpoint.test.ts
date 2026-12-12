@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest"
+import { OAuthMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { authorizeParams, REDIRECT_URI, startOAuthServer } from "./helpers/oauth-test-server.js"
+
+const AUTHORIZATION_CODE = expect.stringMatching(/^[a-f0-9]{64}$/)
+
+type OAuthServer = Awaited<ReturnType<typeof startOAuthServer>>
+
+/** Registers a client, approves its sign-in, and returns the address the
+ *  browser is sent to. */
+const approveSignIn = async (
+  server: OAuthServer,
+  {
+    redirectUri = REDIRECT_URI,
+    extraParams = {},
+  }: { redirectUri?: string; extraParams?: Record<string, string> } = {},
+): Promise<URL> => {
+  const client = await server.registerClient([redirectUri])
+  const consentPage = await server.send({
+    path: "/authorize",
+    query: { ...authorizeParams(client), redirect_uri: redirectUri, ...extraParams },
+  })
+  return server.approveConsent(consentPage)
+}
+
+describe("the redirect after an approval", () => {
+  it("carries the code, the client's state and the server's issuer", async () => {
+    const server = await startOAuthServer()
+
+    const redirect = await approveSignIn(server, { extraParams: { state: "test-state" } })
+
+    expect(redirect.origin + redirect.pathname).toBe(REDIRECT_URI)
+    expect([...redirect.searchParams]).toEqual([
+      ["code", AUTHORIZATION_CODE],
+      ["state", "test-state"],
+      ["iss", "http://localhost:8000/"],
+    ])
+  })
+
+  it("carries no state when the client sent none", async () => {
+    const server = await startOAuthServer()
+
+    const redirect = await approveSignIn(server)
+
+    expect([...redirect.searchParams]).toEqual([
+      ["code", AUTHORIZATION_CODE],
+      ["iss", "http://localhost:8000/"],
+    ])
+  })
+
+  it("keeps the registered address's own query, except an iss of its own", async () => {
+    const server = await startOAuthServer()
+
+    const redirect = await approveSignIn(server, {
+      redirectUri: `${REDIRECT_URI}?app=one&iss=https%3A%2F%2Fother.example%2F&iss=second`,
+    })
+
+    expect([...redirect.searchParams]).toEqual([
+      ["app", "one"],
+      ["iss", "http://localhost:8000/"],
+      ["code", AUTHORIZATION_CODE],
+    ])
+  })
+
+  // Clients compare the two as plain strings and refuse the sign-in when they
+  // differ, even by a trailing slash.
+  it.each([
+    { publicUrl: "https://vault.example.com", issuer: "https://vault.example.com/" },
+    { publicUrl: "https://VAULT.Example.com:443", issuer: "https://vault.example.com/" },
+    { publicUrl: "http://localhost:8000", issuer: "http://localhost:8000/" },
+    { publicUrl: "http://localhost:80", issuer: "http://localhost/" },
+    { publicUrl: "http://127.0.0.1:8000", issuer: "http://127.0.0.1:8000/" },
+    { publicUrl: "http://[::1]:8000", issuer: "http://[::1]:8000/" },
+  ])(
+    "names the issuer the discovery document names, for $publicUrl",
+    async ({ publicUrl, issuer }) => {
+      const server = await startOAuthServer({ serverUrl: new URL(publicUrl) })
+
+      const redirect = await approveSignIn(server)
+      const response = await server.send({ path: "/.well-known/oauth-authorization-server" })
+      const document = OAuthMetadataSchema.parse(await response.json())
+
+      expect({
+        redirect: redirect.searchParams.get("iss"),
+        document: document.issuer,
+      }).toEqual({ redirect: issuer, document: issuer })
+    },
+  )
+})
