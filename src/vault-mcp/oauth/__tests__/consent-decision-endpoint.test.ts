@@ -62,6 +62,21 @@ describe("the redirect after an approval", () => {
     ])
   })
 
+  it("replaces a code and a state in the registered address's own query", async () => {
+    const server = await startOAuthServer()
+
+    const redirect = await approveSignIn(server, {
+      redirectUri: `${REDIRECT_URI}?code=registered-code&state=registered-state`,
+      extraParams: { state: "test-state" },
+    })
+
+    expect([...redirect.searchParams]).toEqual([
+      ["code", AUTHORIZATION_CODE],
+      ["state", "test-state"],
+      ["iss", "http://localhost:8000/"],
+    ])
+  })
+
   // Clients compare the two as plain strings and refuse the sign-in when they
   // differ, even by a trailing slash.
   it.each([
