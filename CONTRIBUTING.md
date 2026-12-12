@@ -56,8 +56,8 @@ to get started.
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
    ```
 
-   After a change to the Lambda authorizer or a module it imports, also run
-   its tests on Node 24, the version the Lambda runs, as CI does:
+   After a change to the Lambda authorizer or a module it imports, switch your
+   shell to Node 24, the version the Lambda runs, and run its tests:
 
    ```bash
    npx vitest run src/functions
