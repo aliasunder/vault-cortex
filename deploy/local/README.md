@@ -162,9 +162,9 @@ and claude.ai web still need the [remote quickstart](../remote/).
    Settings → Network & internet → your connection's properties (IPv4
    address); on Linux, `hostname -I`.
 2. In `.env`, set `BIND_ADDRESS=0.0.0.0`. The server then accepts connections
-   from your network as well as from this computer. Leave `PUBLIC_URL` at
-   `http://localhost:8000`: it is the address for OAuth sign-in, and the
-   server refuses to start with any other `http` address there.
+   from your network as well as from this computer. Leave `PUBLIC_URL` as it
+   is, at `http://localhost` with your port: it is the address for OAuth
+   sign-in, and the server refuses to start with any other `http` host there.
 3. Apply the change. Set up with the CLI? Run
    `npx vault-cortex@latest restart` from the folder you ran `init` in. Set
    up with Docker Compose? Run `docker compose up -d`.
@@ -532,12 +532,12 @@ signs out only them:
    MEMBER_SECRETS=alice:<alice-secret>,sam:<sam-secret>
    ```
 
-3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
-   says.
-4. For a person on another computer, first set up a
+3. For a person on another computer, set up a
    [tunnel or reverse proxy](../remote/#https-access) as the remote guide
    shows, and set `PUBLIC_URL` to its `https` address. Your own OAuth clients
    then connect there too.
+4. Apply the edits as the **Changed `.env`?** note under [Restart](#restart)
+   says.
 5. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
    on the consent page in place of `MCP_AUTH_TOKEN`.
 
