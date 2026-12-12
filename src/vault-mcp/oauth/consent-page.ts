@@ -21,8 +21,8 @@ const GRANT_DESCRIPTION = "Everything this server's tools can do in your vault"
  *    always shows, so an app link never reads as a website.
  *  - an address with no host, such as the app link `claude.ai:callback`: the
  *    address as written.
- *  The SDK passes only addresses URL.parse can read; one it cannot would also
- *  show as written. */
+ *  /authorize accepts only addresses URL.parse can read; one it cannot would
+ *  also show as written. */
 const redirectUriToDestination = (redirectUri: string): string => {
   const redirectUrl = URL.parse(redirectUri)
 

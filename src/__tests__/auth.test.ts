@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process"
 import { describe, it, expect } from "vitest"
 import {
   canonicalResourceUri,
-  mcpResourceUrl,
   safeEqual,
   parseBearer,
   removeTypedTokenWhitespace,
@@ -38,20 +37,6 @@ describe("tokenBindingForServer", () => {
       issuer: "https://mcp.example.com/vault/",
       audience: "https://mcp.example.com/mcp",
     })
-  })
-})
-
-describe("mcpResourceUrl", () => {
-  it("appends /mcp to the origin", () => {
-    expect(mcpResourceUrl(new URL("https://mcp.example.com")).href).toBe(
-      "https://mcp.example.com/mcp",
-    )
-  })
-
-  it("replaces a path prefix rather than nesting under it", () => {
-    expect(mcpResourceUrl(new URL("https://mcp.example.com/vault/")).href).toBe(
-      "https://mcp.example.com/mcp",
-    )
   })
 })
 

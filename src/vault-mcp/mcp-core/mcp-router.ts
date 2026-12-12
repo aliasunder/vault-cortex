@@ -10,8 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
-import { getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js"
-import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js"
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
@@ -19,16 +18,16 @@ import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString, mcpResourceUrl } from "../../auth.js"
+import { headerAsString } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 
 type McpRouterOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
-  provider: OAuthServerProvider
-  /** The name of the member who approved a client's consent, or undefined
-   *  for MCP_AUTH_TOKEN and the static bearer. */
+  tokenVerifier: OAuthTokenVerifier
+  /** The name of the member who approved a client's consent, or undefined when
+   *  MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
@@ -118,7 +117,7 @@ export const createMcpRouter = ({
   vaultPath,
   search,
   pdfExtractor,
-  provider,
+  tokenVerifier,
   resolveApprovedBy,
   config,
   resolveClientIp,
@@ -130,8 +129,8 @@ export const createMcpRouter = ({
   // parameter so clients can start discovery straight from the rejection —
   // pointed at the RFC 9728 path-suffixed URL for the /mcp resource.
   const bearerAuth = requireBearerAuth({
-    verifier: provider,
-    resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpResourceUrl(serverUrl)),
+    verifier: tokenVerifier,
+    resourceMetadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", serverUrl).href,
   })
   // Insertion order is recency order: admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the
@@ -245,9 +244,9 @@ export const createMcpRouter = ({
   // The MCP Streamable HTTP spec requires servers to validate Origin against
   // DNS rebinding, where a page on another site points its own hostname at
   // a local install and reads the answers. Bearer auth stops such a page
-  // unless it has the token; this check stops it either way. MCP clients
-  // send no Origin, so only the server's own origin, PUBLIC_URL's, is
-  // admitted.
+  // unless it has the token; this check stops it either way. MCP clients call
+  // /mcp from outside a browser, so they send no Origin, and only the server's
+  // own origin, PUBLIC_URL's, is admitted.
   const originCheck = (req: Request, res: Response, next: NextFunction): void => {
     const origin = headerAsString(req.headers.origin)
 
@@ -274,7 +273,7 @@ export const createMcpRouter = ({
   //   rest of the window; see server.ts for why the limiter is on at all.
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
-    max: MCP_FAILED_AUTH_LIMIT,
+    limit: MCP_FAILED_AUTH_LIMIT,
     skipSuccessfulRequests: true,
     requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
     keyGenerator: (req: Request) => {

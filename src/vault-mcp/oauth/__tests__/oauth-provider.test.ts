@@ -5,21 +5,12 @@ import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
 import Database from "better-sqlite3"
 import { DateTime, Settings } from "luxon"
-import {
-  InvalidClientMetadataError,
-  InvalidGrantError,
-  InvalidRequestError,
-  InvalidScopeError,
-  InvalidTargetError,
-  InvalidTokenError,
-} from "@modelcontextprotocol/sdk/server/auth/errors.js"
+import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { signJwt } from "../../../jwt.js"
+import { OAuthError } from "../oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { ConsentApproval, OAuthProvider } from "../oauth-provider.js"
-import type {
-  OAuthClientInformationFull,
-  OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthProvider, RegisteredClient } from "../oauth-provider.js"
+import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { logger, type Logger } from "../../../logger.js"
 
 type LogCall = {
@@ -57,12 +48,6 @@ const TEST_URLS = { serverUrl: new URL("http://localhost:8000") }
 const TEST_ISSUER = "http://localhost:8000/"
 const TEST_AUDIENCE = "http://localhost:8000/mcp"
 
-/** Matches the request_id hidden input in rendered consent HTML. */
-const REQUEST_ID_PATTERN = /name="request_id"\s+value="([^"]+)"/
-
-// An approval with MCP_AUTH_TOKEN, which records no name on the client row.
-const OWNER_APPROVAL = { kind: "authToken" } as const
-
 // Mirrors the provider's storage-key derivation so tests can seed and
 // inspect rows without importing production as its own oracle.
 const refreshTokenKey = (token: string, secret = AUTH_TOKEN): string => {
@@ -85,92 +70,68 @@ const storedRevokedTokens = (db: Database.Database): string[] => {
     .map((revokedTokenRow) => revokedTokenRow.token)
 }
 
-const exchangeRefreshToken = (
-  oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
-  refreshToken: string,
-): Promise<OAuthTokens> => {
-  return oauth.provider.exchangeRefreshToken(client, refreshToken)
+// The verifier and challenge pair of RFC 7636 appendix B. Every test sign-in
+// starts with the challenge, so every code is redeemed with the verifier.
+const TEST_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+const TEST_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+/** What every test sign-in asks for, unless the test is about one part. */
+const SIGN_IN_REQUEST = {
+  redirectUri: "https://example.com/cb",
+  codeChallenge: TEST_CHALLENGE,
+  state: undefined,
+  resource: undefined,
 }
 
-// verifyAccessToken, exchangeAuthorizationCode, revokeToken, and
-// registerClient are optional on the SDK's provider type; this
-// provider always implements them.
-const verifyAccessToken = (
+const exchangeRefreshToken = (
   oauth: OAuthProvider,
-  token: string,
-): Promise<{
-  clientId: string
-  scopes: string[]
-  token: string
-  expiresAt?: number
-}> => {
-  if (!oauth.provider.verifyAccessToken) throw new Error("verifyAccessToken not implemented")
-  return oauth.provider.verifyAccessToken(token)
+  client: RegisteredClient,
+  refreshToken: string,
+  { scopes, resource }: { scopes?: string[]; resource?: URL } = {},
+): OAuthTokens => {
+  return oauth.exchangeRefreshToken({ client, refreshToken, scopes, resource })
 }
 
 const exchangeAuthorizationCode = (
   oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
+  client: RegisteredClient,
   code: string,
-): Promise<OAuthTokens> => {
-  if (!oauth.provider.exchangeAuthorizationCode) {
-    throw new Error("exchangeAuthorizationCode not implemented")
-  }
-  return oauth.provider.exchangeAuthorizationCode(client, code)
+  { codeVerifier = TEST_VERIFIER, resource }: { codeVerifier?: string; resource?: URL } = {},
+): OAuthTokens => {
+  return oauth.exchangeAuthorizationCode({ client, code, codeVerifier, resource })
 }
 
-const revokeToken = async (
+/** Approves a pending request, with MCP_AUTH_TOKEN by default, and returns
+ *  the code it issues. */
+const approveConsent = (
   oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
-  token: string,
-): Promise<void> => {
-  if (!oauth.provider.revokeToken) throw new Error("revokeToken not implemented")
-  await oauth.provider.revokeToken(client, { token })
-}
+  requestId: string,
+  {
+    submittedToken = AUTH_TOKEN,
+    reqLogger = logger,
+  }: { submittedToken?: string; reqLogger?: Logger } = {},
+): string => {
+  const outcome = oauth.approveRequest({ requestId, submittedToken }, reqLogger)
 
-const registerClient = async (
-  oauth: OAuthProvider,
-  clientInfo: {
-    client_name?: string
-    redirect_uris: string[]
-    grant_types?: string[]
-    response_types?: string[]
-    token_endpoint_auth_method?: string
-    jwks?: unknown
-  },
-): Promise<OAuthClientInformationFull> => {
-  const { clientsStore } = oauth.provider
-
-  if (!clientsStore?.registerClient) throw new Error("registerClient not implemented")
-  return clientsStore.registerClient(clientInfo)
+  if (outcome.status !== "approved") throw new Error("the submitted token was refused")
+  return outcome.code
 }
 
 /** Runs the real consent → code → token flow and returns the issued tokens. */
-const issueTokens = async (
-  oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
-): Promise<OAuthTokens> => {
-  const requestId = await startAuthFlow(oauth, client)
-  const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, logger)
+const issueTokens = (oauth: OAuthProvider, client: RegisteredClient): OAuthTokens => {
+  const code = approveConsent(oauth, startAuthFlow(oauth, client))
   return exchangeAuthorizationCode(oauth, client, code)
 }
 
-const issuedRefreshToken = async (
-  oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
-): Promise<string> => {
-  const tokens = await issueTokens(oauth, client)
+const issuedRefreshToken = (oauth: OAuthProvider, client: RegisteredClient): string => {
+  const tokens = issueTokens(oauth, client)
 
   if (!tokens.refresh_token) throw new Error("no refresh token issued")
   return tokens.refresh_token
 }
 
-const seedClient = (
-  db: Database.Database,
-  clientId = "test-client",
-): OAuthClientInformationFull => {
-  const client: OAuthClientInformationFull = {
+const seedClient = (db: Database.Database, clientId = "test-client"): RegisteredClient => {
+  const client: RegisteredClient = {
     client_id: clientId,
     client_id_issued_at: DateTime.now().toUnixInteger(),
     client_secret: "test-secret",
@@ -247,11 +208,15 @@ describe("OAuth client authentication metadata", () => {
     return { oauth, db }
   }
 
-  it.each(["none", "client_secret_post", undefined])(
-    "returns and persists client_secret_post when the requested method is %s",
-    async (method) => {
+  it.each([
+    { label: "none", method: "none" },
+    { label: "client_secret_post", method: "client_secret_post" },
+    { label: "absent", method: undefined },
+  ])(
+    "returns and persists client_secret_post when the requested method is $label",
+    async ({ method }) => {
       const { oauth, db } = await createClientTest()
-      const client = await registerClient(oauth, {
+      const client = oauth.registerClient({
         redirect_uris: ["https://example.com/cb"],
         ...(method ? { token_endpoint_auth_method: method } : {}),
       })
@@ -264,13 +229,13 @@ describe("OAuth client authentication metadata", () => {
       ).toEqual({
         data: JSON.stringify(client),
       })
-      expect(await oauth.provider.clientsStore.getClient(client.client_id)).toEqual(client)
+      expect(oauth.getClient(client.client_id)).toEqual(client)
     },
   )
 
   it("rejects a secretless client row as not found", async () => {
     const { oauth, db } = await createClientTest()
-    const secretless: OAuthClientInformationFull = {
+    const secretless = {
       client_id: "no-secret-client",
       client_id_issued_at: DateTime.now().toUnixInteger(),
       redirect_uris: ["https://example.com/cb"],
@@ -283,19 +248,16 @@ describe("OAuth client authentication metadata", () => {
       JSON.stringify(secretless),
     )
 
-    expect(await oauth.provider.clientsStore.getClient(secretless.client_id)).toBeUndefined()
+    expect(oauth.getClient(secretless.client_id)).toBeUndefined()
   })
 
-  it("normalizes legacy metadata without rewriting credentials or refresh tokens", async () => {
+  it("reads a client whose registration names no sign-in method, and rewrites neither it nor its tokens", async () => {
     const { oauth, db } = await createClientTest()
     const legacy = seedClient(db)
     seedRefreshToken(db, "existing-refresh", legacy.client_id, ["vault"], 9_999_999_999)
     const storedTokens = db.prepare("SELECT * FROM refresh_tokens").all()
 
-    expect(await oauth.provider.clientsStore.getClient(legacy.client_id)).toEqual({
-      ...legacy,
-      token_endpoint_auth_method: "client_secret_post",
-    })
+    expect(oauth.getClient(legacy.client_id)).toEqual(legacy)
     expect(
       db.prepare("SELECT data FROM clients WHERE client_id = ?").get(legacy.client_id),
     ).toEqual({
@@ -339,7 +301,7 @@ describe("OAuth refresh token sliding expiry", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    const tokens = await oauth.provider.exchangeRefreshToken(client, "fresh-token")
+    const tokens = exchangeRefreshToken(oauth, client, "fresh-token")
 
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     expect(tokens.refresh_token).not.toBe("fresh-token")
@@ -356,8 +318,8 @@ describe("OAuth refresh token sliding expiry", () => {
       DateTime.now().minus({ seconds: 1 }).toUnixInteger(),
     )
 
-    await expect(oauth.provider.exchangeRefreshToken(client, "expired-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "expired-token")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -371,8 +333,8 @@ describe("OAuth refresh token sliding expiry", () => {
       DateTime.now().minus({ seconds: 1 }).toUnixInteger(),
     )
 
-    await expect(oauth.provider.exchangeRefreshToken(client, "expired-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "expired-token")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -390,7 +352,7 @@ describe("OAuth refresh token sliding expiry", () => {
       DateTime.now().plus({ days: 1 }).toUnixInteger(),
     )
 
-    const tokens = await exchangeRefreshToken(oauth, client, "first-token")
+    const tokens = exchangeRefreshToken(oauth, client, "first-token")
     const newToken = tokens.refresh_token
 
     if (!newToken) throw new Error("no refresh token issued")
@@ -420,10 +382,10 @@ describe("OAuth refresh token sliding expiry", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    await oauth.provider.exchangeRefreshToken(client, "first-token")
+    exchangeRefreshToken(oauth, client, "first-token")
 
-    await expect(oauth.provider.exchangeRefreshToken(client, "first-token")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "first-token")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -431,15 +393,15 @@ describe("OAuth refresh token sliding expiry", () => {
     const { oauth, db, client } = await createSlidingExpiryTest()
     seedRefreshToken(db, "pre-migration-token", client.client_id, ["vault"], 0)
 
-    await expect(
-      oauth.provider.exchangeRefreshToken(client, "pre-migration-token"),
-    ).rejects.toThrow(new InvalidGrantError("Refresh token expired or invalid"))
+    expect(() => exchangeRefreshToken(oauth, client, "pre-migration-token")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
+    )
   })
 
   it("rejects a non-existent refresh token", async () => {
     const { oauth, client } = await createSlidingExpiryTest()
-    await expect(oauth.provider.exchangeRefreshToken(client, "never-existed")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "never-existed")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 })
@@ -566,7 +528,7 @@ describe("OAuth refresh token schema migration", () => {
     })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey("keyed-token")])
-    const tokens = await exchangeRefreshToken(reopened, client, "keyed-token")
+    const tokens = exchangeRefreshToken(reopened, client, "keyed-token")
     expect(tokens.scope).toBe("vault")
   })
 
@@ -642,7 +604,7 @@ describe("OAuth refresh token schema migration", () => {
     })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey("live-token")])
-    const tokens = await exchangeRefreshToken(reopened, client, "live-token")
+    const tokens = exchangeRefreshToken(reopened, client, "live-token")
     expect(tokens.scope).toBe("vault")
   })
 })
@@ -670,15 +632,18 @@ describe("verifyAccessToken", () => {
 
   it("accepts the static auth token", async () => {
     const { oauth } = await createVerifyTokenTest()
-    const result = await verifyAccessToken(oauth, AUTH_TOKEN)
-    expect(result.clientId).toBe("static")
-    expect(result.scopes).toEqual(["vault"])
-    expect(result.token).toBe(AUTH_TOKEN)
+    const result = await oauth.verifyAccessToken(AUTH_TOKEN)
+    expect(result).toEqual({
+      token: AUTH_TOKEN,
+      clientId: "static",
+      scopes: ["vault"],
+      expiresAt: expect.any(Number),
+    })
   })
 
   it("gives the static token a future expiresAt so requireBearerAuth accepts it", async () => {
     const { oauth } = await createVerifyTokenTest()
-    const result = await verifyAccessToken(oauth, AUTH_TOKEN)
+    const result = await oauth.verifyAccessToken(AUTH_TOKEN)
 
     // requireBearerAuth rejects any AuthInfo where expiresAt is not a number,
     // or is in the past. The static token must carry a future numeric expiry.
@@ -688,23 +653,24 @@ describe("verifyAccessToken", () => {
 
   it("returns correct auth info for a valid JWT", async () => {
     const { oauth } = await createVerifyTokenTest()
+    const expiresAt = DateTime.now().plus({ hours: 1 }).toUnixInteger()
     const token = signJwt(
       {
         sub: "client-123",
         scope: "vault",
-        exp: DateTime.now().plus({ hours: 1 }).toUnixInteger(),
+        exp: expiresAt,
         iss: TEST_ISSUER,
         aud: TEST_AUDIENCE,
       },
       AUTH_TOKEN,
     )
 
-    const result = await verifyAccessToken(oauth, token)
-    expect(result.clientId).toBe("client-123")
-    expect(result.scopes).toEqual(["vault"])
-    expect(result.token).toBe(token)
-    if (!result.expiresAt) throw new Error("expiresAt missing")
-    expect(result.expiresAt).toBeGreaterThan(DateTime.now().toUnixInteger())
+    expect(await oauth.verifyAccessToken(token)).toEqual({
+      token,
+      clientId: "client-123",
+      scopes: ["vault"],
+      expiresAt,
+    })
   })
 
   it("parses multiple scopes from JWT scope claim", async () => {
@@ -720,7 +686,7 @@ describe("verifyAccessToken", () => {
       AUTH_TOKEN,
     )
 
-    const result = await verifyAccessToken(oauth, token)
+    const result = await oauth.verifyAccessToken(token)
     expect(result.scopes).toEqual(["vault", "read", "write"])
   })
 
@@ -737,7 +703,7 @@ describe("verifyAccessToken", () => {
       AUTH_TOKEN,
     )
 
-    const result = await verifyAccessToken(oauth, token)
+    const result = await oauth.verifyAccessToken(token)
     expect(result.scopes).toEqual([])
   })
 
@@ -755,7 +721,7 @@ describe("verifyAccessToken", () => {
     )
     seedRevokedToken(db, token)
 
-    await expect(verifyAccessToken(oauth, token)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(token)).rejects.toThrow(
       new InvalidTokenError("Token has been revoked"),
     )
   })
@@ -776,7 +742,7 @@ describe("verifyAccessToken", () => {
 
     // The padded copy is a string the revocation list does not hold, so the
     // signature check is what must reject it.
-    await expect(verifyAccessToken(oauth, `${token}=`)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(`${token}=`)).rejects.toThrow(
       new InvalidTokenError("Token expired or invalid"),
     )
   })
@@ -794,14 +760,14 @@ describe("verifyAccessToken", () => {
       AUTH_TOKEN,
     )
 
-    await expect(verifyAccessToken(oauth, token)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(token)).rejects.toThrow(
       new InvalidTokenError("Token expired or invalid"),
     )
   })
 
   it("rejects a garbage token", async () => {
     const { oauth } = await createVerifyTokenTest()
-    await expect(verifyAccessToken(oauth, "not-a-jwt-not-the-static-token")).rejects.toThrow(
+    await expect(oauth.verifyAccessToken("not-a-jwt-not-the-static-token")).rejects.toThrow(
       new InvalidTokenError("Token expired or invalid"),
     )
   })
@@ -814,7 +780,7 @@ const setupAuditTest = async (
   testLogger: Logger
   oauth: OAuthProvider
   db: Database.Database
-  client: OAuthClientInformationFull
+  client: RegisteredClient
 }> => {
   const dir = await mkdtemp(join(tmpdir(), "oauth-audit-test-"))
   const dbPath = join(dir, "oauth.db")
@@ -839,11 +805,11 @@ const setupAuditTest = async (
 describe("OAuth audit logging", () => {
   it("caps repeated refresh scopes in logs without truncating the grant", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
     const scopes = Array.from({ length: 1_000 }, () => "vault")
     logs.length = 0
 
-    const tokens = await oauth.provider.exchangeRefreshToken(client, refreshToken, scopes)
+    const tokens = exchangeRefreshToken(oauth, client, refreshToken, { scopes })
 
     expect(tokens.scope).toBe(scopes.join(" "))
     expect(logs).toEqual([
@@ -861,7 +827,7 @@ describe("OAuth audit logging", () => {
   it("logs oauth_client_registered on dynamic client registration", async () => {
     const { logs, oauth } = await setupAuditTest()
 
-    const registered = await registerClient(oauth, {
+    const registered = oauth.registerClient({
       client_name: "Audit Test Client",
       redirect_uris: ["https://example.com/cb"],
       grant_types: ["authorization_code"],
@@ -885,14 +851,13 @@ describe("OAuth audit logging", () => {
 
   it("logs oauth_code_exchanged on successful authorization code exchange", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest(
-      { requestId, approval: OWNER_APPROVAL },
-      testLogger.child({ clientId: client.client_id }),
-    )
+    const requestId = startAuthFlow(oauth, client)
+    const code = approveConsent(oauth, requestId, {
+      reqLogger: testLogger.child({ clientId: client.client_id }),
+    })
     logs.length = 0
 
-    await exchangeAuthorizationCode(oauth, client, code)
+    exchangeAuthorizationCode(oauth, client, code)
 
     const event = logs.find((log) => log.message === "oauth_code_exchanged")
 
@@ -911,8 +876,8 @@ describe("OAuth audit logging", () => {
   it("logs oauth_code_exchange_failed when auth code is invalid", async () => {
     const { logs, oauth, client } = await setupAuditTest()
 
-    await expect(exchangeAuthorizationCode(oauth, client, "bogus-code")).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+    expect(() => exchangeAuthorizationCode(oauth, client, "bogus-code")).toThrow(
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
     const event = logs.find((log) => log.message === "oauth_code_exchange_failed")
@@ -928,12 +893,12 @@ describe("OAuth audit logging", () => {
   it("logs oauth_code_exchange_failed when another client redeems the code", async () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
+    const requestId = startAuthFlow(oauth, client)
+    const code = approveConsent(oauth, requestId, { reqLogger: testLogger })
     logs.length = 0
 
-    await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+    expect(() => exchangeAuthorizationCode(oauth, otherClient, code)).toThrow(
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
     expect(logs).toEqual([
@@ -950,15 +915,33 @@ describe("OAuth audit logging", () => {
     ])
   })
 
+  it("logs oauth_code_exchange_failed when the verifier does not match", async () => {
+    const { logs, oauth, client } = await setupAuditTest()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+    logs.length = 0
+
+    expect(() => {
+      return exchangeAuthorizationCode(oauth, client, code, { codeVerifier: "wrong-verifier" })
+    }).toThrow(new OAuthError("invalid_grant", "code_verifier does not match the challenge"))
+
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_code_exchange_failed",
+        data: { component: "oauth", reason: "wrong_verifier", clientId: client.client_id },
+      },
+    ])
+  })
+
   it("saves no token for a client whose registration was deleted before the exchange", async () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
+    const requestId = startAuthFlow(oauth, client)
+    const code = approveConsent(oauth, requestId, { reqLogger: testLogger })
     db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
     logs.length = 0
 
-    await expect(exchangeAuthorizationCode(oauth, client, code)).rejects.toThrow(
-      new InvalidGrantError("Client is no longer registered"),
+    expect(() => exchangeAuthorizationCode(oauth, client, code)).toThrow(
+      new OAuthError("invalid_grant", "Client is no longer registered"),
     )
 
     expect(db.prepare("SELECT * FROM refresh_tokens").all()).toEqual([])
@@ -982,7 +965,7 @@ describe("OAuth audit logging", () => {
     )
     logs.length = 0
 
-    await oauth.provider.exchangeRefreshToken(client, "audit-refresh")
+    exchangeRefreshToken(oauth, client, "audit-refresh")
 
     const event = logs.find((log) => log.message === "oauth_token_refreshed")
 
@@ -1001,8 +984,8 @@ describe("OAuth audit logging", () => {
   it("logs oauth_token_refresh_failed when refresh token is invalid", async () => {
     const { logs, oauth, client } = await setupAuditTest()
 
-    await expect(oauth.provider.exchangeRefreshToken(client, "nonexistent")).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "nonexistent")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     const event = logs.find((log) => log.message === "oauth_token_refresh_failed")
@@ -1022,7 +1005,7 @@ describe("OAuth audit logging", () => {
   it("logs oauth_token_revoked with the client and an unknown token type when nothing matched", async () => {
     const { logs, oauth, client } = await setupAuditTest()
 
-    await revokeToken(oauth, client, "some-token")
+    oauth.revokeToken({ client, token: "some-token" })
 
     expect(logs.filter((log) => log.message === "oauth_token_revoked")).toEqual([
       {
@@ -1039,9 +1022,9 @@ describe("OAuth audit logging", () => {
 
   it("logs tokenType refresh_token when a stored refresh token is revoked", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    await revokeToken(oauth, client, refreshToken)
+    oauth.revokeToken({ client, token: refreshToken })
 
     const event = logs.find((log) => log.message === "oauth_token_revoked")
     expect(event?.data).toEqual({
@@ -1053,9 +1036,9 @@ describe("OAuth audit logging", () => {
 
   it("logs tokenType access_token when a valid access JWT is revoked", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const { access_token: accessToken } = await issueTokens(oauth, client)
+    const { access_token: accessToken } = issueTokens(oauth, client)
 
-    await revokeToken(oauth, client, accessToken)
+    oauth.revokeToken({ client, token: accessToken })
 
     const event = logs.find((log) => log.message === "oauth_token_revoked")
     expect(event?.data).toEqual({
@@ -1079,7 +1062,7 @@ describe("OAuth audit logging", () => {
     )
     seedRevokedToken(db, validJwt)
 
-    await expect(verifyAccessToken(oauth, validJwt)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(validJwt)).rejects.toThrow(
       new InvalidTokenError("Token has been revoked"),
     )
 
@@ -1095,14 +1078,14 @@ describe("OAuth audit logging", () => {
 
   it("logs oauth_consent_approved on consent approval", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
-    const requestId = await startAuthFlow(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
     const consentLogger = testLogger.child({
       clientIp: "127.0.0.1",
       requestId,
       clientId: client.client_id,
     })
 
-    oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, consentLogger)
+    approveConsent(oauth, requestId, { reqLogger: consentLogger })
 
     const event = logs.find((log) => log.message === "oauth_consent_approved")
 
@@ -1123,7 +1106,7 @@ describe("OAuth audit logging", () => {
     const reqLogger = testLogger.child({ requestId: "nonexistent" })
 
     expect(() => {
-      oauth.approveRequest({ requestId: "nonexistent", approval: OWNER_APPROVAL }, reqLogger)
+      oauth.approveRequest({ requestId: "nonexistent", submittedToken: AUTH_TOKEN }, reqLogger)
     }).toThrow(new Error("No pending request"))
 
     const event = logs.find((log) => log.message === "oauth_consent_approve_failed")
@@ -1137,55 +1120,24 @@ describe("OAuth audit logging", () => {
   })
 })
 
-// authorize() expects an Express Response; the mock implements only
-// type() and send(). The as-never cast is contained here.
-const createMockResponse = () => {
-  const state = { html: "" }
-  const res = {
-    type: () => res,
-    send: (body: string) => {
-      state.html = body
-      return res
-    },
-  }
-  return { response: res as never, getHtml: () => state.html }
-}
-
-/** Starts an authorization flow and returns the requestId extracted from
- *  the rendered consent HTML. */
-const startAuthFlow = async (
-  oauth: OAuthProvider,
-  client: OAuthClientInformationFull,
-): Promise<string> => {
-  const { response, getHtml } = createMockResponse()
-  await oauth.provider.authorize(
-    client,
-    {
-      codeChallenge: "test-challenge",
-      redirectUri: "https://example.com/cb",
-      scopes: ["vault"],
-    },
-    response,
-  )
-  const match = REQUEST_ID_PATTERN.exec(getHtml())
-
-  if (!match?.[1]) throw new Error("no request_id in consent HTML")
-  return match[1]
+/** Starts an authorization flow and returns its request ID. */
+const startAuthFlow = (oauth: OAuthProvider, client: RegisteredClient): string => {
+  return oauth.startAuthorization({ client, request: SIGN_IN_REQUEST })
 }
 
 describe("OAuth authorization code client binding", () => {
   it("leaves a code another client presented redeemable by the client it was issued to", async () => {
     const { testLogger, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    await expect(exchangeAuthorizationCode(oauth, otherClient, code)).rejects.toThrow(
-      new InvalidGrantError("Authorization code expired or invalid"),
+    const requestId = startAuthFlow(oauth, client)
+    const code = approveConsent(oauth, requestId, { reqLogger: testLogger })
+    expect(() => exchangeAuthorizationCode(oauth, otherClient, code)).toThrow(
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
 
-    const ownerTokens = await exchangeAuthorizationCode(oauth, client, code)
+    const ownerTokens = exchangeAuthorizationCode(oauth, client, code)
 
-    expect(await verifyAccessToken(oauth, ownerTokens.access_token)).toEqual({
+    expect(await oauth.verifyAccessToken(ownerTokens.access_token)).toEqual({
       token: ownerTokens.access_token,
       clientId: "test-client",
       scopes: ["vault"],
@@ -1193,12 +1145,6 @@ describe("OAuth authorization code client binding", () => {
     })
   })
 })
-
-/** A client as the provider loads it from the database, which sets
- *  `client_secret_post` on every registration. */
-const loadedClient = (client: OAuthClientInformationFull): OAuthClientInformationFull => {
-  return { ...client, token_endpoint_auth_method: "client_secret_post" }
-}
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TEN_MINUTES_MS = 10 * 60 * 1000
@@ -1216,44 +1162,33 @@ const freezeClock = (): number => {
 
 describe("OAuth pending consent request storage", () => {
   const PARAMS_CAP_BYTES = 8192
-  const BASE_PARAMS = {
-    codeChallenge: "test-challenge",
-    redirectUri: "https://example.com/cb",
-    scopes: ["vault"],
-  }
+  // What the server stores for SIGN_IN_REQUEST: the request and the scope it
+  // was granted.
+  const STORED_PARAMS = { ...SIGN_IN_REQUEST, scopes: ["vault"] }
 
   /** A `state` that makes the stored parameters exactly `totalBytes` long. */
   const stateForParamsBytes = (totalBytes: number): string => {
-    const emptyStateBytes = Buffer.byteLength(JSON.stringify({ ...BASE_PARAMS, state: "" }))
+    const emptyStateBytes = Buffer.byteLength(JSON.stringify({ ...STORED_PARAMS, state: "" }))
     return "s".repeat(totalBytes - emptyStateBytes)
   }
 
   it("accepts a consent request whose parameters are exactly 8 KB", async () => {
-    const { oauth, client } = await setupAuditTest()
-    const { response, getHtml } = createMockResponse()
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const state = stateForParamsBytes(PARAMS_CAP_BYTES)
 
-    await oauth.provider.authorize(
-      client,
-      { ...BASE_PARAMS, state: stateForParamsBytes(PARAMS_CAP_BYTES) },
-      response,
-    )
+    const requestId = oauth.startAuthorization({ client, request: { ...SIGN_IN_REQUEST, state } })
 
-    expect(REQUEST_ID_PATTERN.test(getHtml())).toBe(true)
+    expect(oauth.getPendingRequest(requestId, testLogger)?.params.state).toBe(state)
   })
 
-  it("rejects a consent request whose parameters exceed 8 KB before rendering consent", async () => {
+  it("rejects a consent request whose parameters exceed 8 KB", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const { response, getHtml } = createMockResponse()
+    const request = { ...SIGN_IN_REQUEST, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) }
 
-    await expect(
-      oauth.provider.authorize(
-        client,
-        { ...BASE_PARAMS, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) },
-        response,
-      ),
-    ).rejects.toThrow(new InvalidRequestError("Authorization request parameters are too large"))
+    expect(() => oauth.startAuthorization({ client, request })).toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
 
-    expect(getHtml()).toBe("")
     const authorizeLogs = logs.filter((log) => log.message.startsWith("oauth_authorize"))
     expect(authorizeLogs).toEqual([
       {
@@ -1272,20 +1207,16 @@ describe("OAuth pending consent request storage", () => {
   it("holds nothing for a consent request rejected as too large", async () => {
     const { logs, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    await startAuthFlow(oauth, client)
-    const { response } = createMockResponse()
-    await expect(
-      oauth.provider.authorize(
-        client,
-        { ...BASE_PARAMS, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) },
-        response,
-      ),
-    ).rejects.toThrow(new InvalidRequestError("Authorization request parameters are too large"))
+    startAuthFlow(oauth, client)
+    const request = { ...SIGN_IN_REQUEST, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) }
+    expect(() => oauth.startAuthorization({ client, request })).toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
 
     // Both requests arrived at startedAt and are expired by now. The next
     // request purges only the valid one, because the rejected one was never held.
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
-    await startAuthFlow(oauth, client)
+    startAuthFlow(oauth, client)
 
     const purgeLogs = logs.filter((log) => log.message === "oauth_pending_requests_purged")
     expect(purgeLogs).toEqual([
@@ -1299,7 +1230,7 @@ describe("OAuth pending consent request storage", () => {
 
   it("drops a held consent request whose client was deleted after it started", async () => {
     const { logs, testLogger, oauth, db, client } = await setupAuditTest()
-    const requestId = await startAuthFlow(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
     db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
 
     expect(oauth.getPendingRequest(requestId, testLogger)).toBeUndefined()
@@ -1317,12 +1248,12 @@ describe("OAuth pending consent request expiry", () => {
   it("keeps a consent request pending for ten minutes", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    const requestId = await startAuthFlow(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS)
     const pending = oauth.getPendingRequest(requestId, testLogger)
 
-    expect(pending?.client).toEqual(loadedClient(client))
+    expect(pending?.client).toEqual(client)
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([])
   })
@@ -1330,7 +1261,7 @@ describe("OAuth pending consent request expiry", () => {
   it("expires a consent request older than ten minutes and logs oauth_request_expired", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    const requestId = await startAuthFlow(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
     const pending = oauth.getPendingRequest(requestId, testLogger)
@@ -1339,7 +1270,7 @@ describe("OAuth pending consent request expiry", () => {
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
     expect(expiryLogs).toEqual([{ level: "info", message: "oauth_request_expired", data: {} }])
     // Expiry deletes the request, so a later approval finds nothing.
-    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
+    expect(() => approveConsent(oauth, requestId, { reqLogger: testLogger })).toThrow(
       new Error("No pending request"),
     )
   })
@@ -1347,11 +1278,11 @@ describe("OAuth pending consent request expiry", () => {
   it("refuses to approve a consent request older than ten minutes", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    const requestId = await startAuthFlow(oauth, client)
+    const requestId = startAuthFlow(oauth, client)
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
 
-    expect(() => oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)).toThrow(
+    expect(() => approveConsent(oauth, requestId, { reqLogger: testLogger })).toThrow(
       new Error("No pending request"),
     )
     const expiryLogs = logs.filter((log) => log.message === "oauth_request_expired")
@@ -1361,12 +1292,12 @@ describe("OAuth pending consent request expiry", () => {
   it("purges consent requests older than ten minutes when a new one starts, keeping younger ones", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    const abandonedRequestId = await startAuthFlow(oauth, client)
+    const abandonedRequestId = startAuthFlow(oauth, client)
     vi.setSystemTime(startedAt + FIVE_MINUTES_MS)
-    const liveRequestId = await startAuthFlow(oauth, client)
+    const liveRequestId = startAuthFlow(oauth, client)
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
-    await startAuthFlow(oauth, client)
+    startAuthFlow(oauth, client)
 
     const purgeLogs = logs.filter((log) => log.message === "oauth_pending_requests_purged")
     expect(purgeLogs).toEqual([
@@ -1376,7 +1307,7 @@ describe("OAuth pending consent request expiry", () => {
         data: { component: "oauth", purgedRequestCount: 1 },
       },
     ])
-    expect(oauth.getPendingRequest(liveRequestId, testLogger)?.client).toEqual(loadedClient(client))
+    expect(oauth.getPendingRequest(liveRequestId, testLogger)?.client).toEqual(client)
     // The purge already removed the abandoned request, so this lookup finds
     // nothing to expire and logs no oauth_request_expired.
     expect(oauth.getPendingRequest(abandonedRequestId, testLogger)).toBeUndefined()
@@ -1387,16 +1318,47 @@ describe("OAuth pending consent request expiry", () => {
   it("purges nothing when a new consent request starts while the others are ten minutes old or younger", async () => {
     const { logs, testLogger, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
-    const firstRequestId = await startAuthFlow(oauth, client)
+    const firstRequestId = startAuthFlow(oauth, client)
 
     vi.setSystemTime(startedAt + TEN_MINUTES_MS)
-    await startAuthFlow(oauth, client)
+    startAuthFlow(oauth, client)
 
     const purgeLogs = logs.filter((log) => log.message === "oauth_pending_requests_purged")
     expect(purgeLogs).toEqual([])
-    expect(oauth.getPendingRequest(firstRequestId, testLogger)?.client).toEqual(
-      loadedClient(client),
+    expect(oauth.getPendingRequest(firstRequestId, testLogger)?.client).toEqual(client)
+  })
+})
+
+describe("OAuth authorization code expiry", () => {
+  it("redeems a code ten minutes after its approval", async () => {
+    const { oauth, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS)
+
+    expect(exchangeAuthorizationCode(oauth, client, code).scope).toBe("vault")
+  })
+
+  it("refuses a code older than ten minutes and saves no token", async () => {
+    const { logs, oauth, db, client } = await setupAuditTest()
+    const startedAt = freezeClock()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+    logs.length = 0
+
+    vi.setSystemTime(startedAt + TEN_MINUTES_MS + 1000)
+
+    expect(() => exchangeAuthorizationCode(oauth, client, code)).toThrow(
+      new OAuthError("invalid_grant", "Authorization code expired or invalid"),
     )
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_code_exchange_failed",
+        data: { component: "oauth", reason: "expired_or_invalid" },
+      },
+    ])
   })
 })
 
@@ -1421,7 +1383,7 @@ describe("OAuth token audience and issuer", () => {
     const { oauth, client } = await setupAuditTest()
 
     const issuedAtLowerBound = DateTime.now().toUnixInteger()
-    const issued = await issueTokens(oauth, client)
+    const issued = issueTokens(oauth, client)
     const issuedAtUpperBound = DateTime.now().toUnixInteger()
     const payload = decodeJwtPayload(issued.access_token)
 
@@ -1446,7 +1408,7 @@ describe("OAuth token audience and issuer", () => {
   it("keeps a subpath prefix in the minted issuer but not the audience", async () => {
     const { oauth, client } = await setupAuditTest(new URL("http://localhost:8000/vault/"))
 
-    const issued = await issueTokens(oauth, client)
+    const issued = issueTokens(oauth, client)
     const payload = decodeJwtPayload(issued.access_token)
 
     expect(payload).toEqual({
@@ -1472,7 +1434,7 @@ describe("OAuth token audience and issuer", () => {
       AUTH_TOKEN,
     )
 
-    await expect(oauth.provider.verifyAccessToken(foreignAudience)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(foreignAudience)).rejects.toThrow(
       new InvalidTokenError("Token expired or invalid"),
     )
     const rejected = logs.find((log) => log.message === "oauth_token_rejected")
@@ -1492,7 +1454,7 @@ describe("OAuth token audience and issuer", () => {
       AUTH_TOKEN,
     )
 
-    await expect(oauth.provider.verifyAccessToken(foreignIssuer)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(foreignIssuer)).rejects.toThrow(
       new InvalidTokenError("Token expired or invalid"),
     )
   })
@@ -1510,7 +1472,7 @@ describe("OAuth token audience and issuer", () => {
       AUTH_TOKEN,
     )
 
-    await revokeToken(oauth, client, foreignAudience)
+    oauth.revokeToken({ client, token: foreignAudience })
 
     expect(storedRevokedTokens(db)).toEqual([])
   })
@@ -1524,11 +1486,11 @@ describe("OAuth refresh token reuse revocation", () => {
 
   it("revokes the whole grant when a rotated refresh token is presented again", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
-    const originalRefreshToken = await issuedRefreshToken(oauth, client)
-    const rotated = await exchangeRefreshToken(oauth, client, originalRefreshToken)
+    const originalRefreshToken = issuedRefreshToken(oauth, client)
+    const rotated = exchangeRefreshToken(oauth, client, originalRefreshToken)
 
-    await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, originalRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
@@ -1540,9 +1502,9 @@ describe("OAuth refresh token reuse revocation", () => {
       },
     ])
     expect(storedRefreshTokenKeys(db)).toEqual([])
-    await expect(
-      exchangeRefreshToken(oauth, client, refreshTokenOf(rotated)),
-    ).rejects.toStrictEqual(new InvalidGrantError("Refresh token expired or invalid"))
+    expect(() => exchangeRefreshToken(oauth, client, refreshTokenOf(rotated))).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
+    )
 
     // A pre-revocation access token (iat strictly before the cutoff) is
     // rejected even though the JWT signature is valid.
@@ -1557,7 +1519,7 @@ describe("OAuth refresh token reuse revocation", () => {
       },
       AUTH_TOKEN,
     )
-    await expect(oauth.provider.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
     const rejectedLogs = logs.filter((log) => {
@@ -1578,7 +1540,7 @@ describe("OAuth refresh token reuse revocation", () => {
 
   it("records the consumed key with the parent row's expiry when a refresh token rotates", async () => {
     const { oauth, db, client } = await setupAuditTest()
-    const originalRefreshToken = await issuedRefreshToken(oauth, client)
+    const originalRefreshToken = issuedRefreshToken(oauth, client)
     const parentRow = db
       .prepare<[string], { expires_at: number }>(
         "SELECT expires_at FROM refresh_tokens WHERE token = ?",
@@ -1587,7 +1549,7 @@ describe("OAuth refresh token reuse revocation", () => {
 
     if (!parentRow) throw new Error("parent row not found")
 
-    await exchangeRefreshToken(oauth, client, originalRefreshToken)
+    exchangeRefreshToken(oauth, client, originalRefreshToken)
 
     const consumedRows = db
       .prepare<[], { token: string; client_id: string; expires_at: number }>(
@@ -1619,8 +1581,8 @@ describe("OAuth refresh token reuse revocation", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    await expect(exchangeRefreshToken(oauth, client, "stale-token")).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, "stale-token")).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(logs.filter((log) => log.message === "oauth_refresh_token_reuse")).toEqual([])
@@ -1630,16 +1592,16 @@ describe("OAuth refresh token reuse revocation", () => {
 
   it("makes a second replay after re-consent a plain miss, not another revocation", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
-    const originalRefreshToken = await issuedRefreshToken(oauth, client)
-    await exchangeRefreshToken(oauth, client, originalRefreshToken)
-    await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    const originalRefreshToken = issuedRefreshToken(oauth, client)
+    exchangeRefreshToken(oauth, client, originalRefreshToken)
+    expect(() => exchangeRefreshToken(oauth, client, originalRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     const revokedAfterReuse = storedRevokedClients(db)
 
-    const reissued = await issueTokens(oauth, client)
-    await expect(exchangeRefreshToken(oauth, client, originalRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    const reissued = issueTokens(oauth, client)
+    expect(() => exchangeRefreshToken(oauth, client, originalRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(logs.filter((log) => log.message === "oauth_refresh_token_reuse")).toEqual([
@@ -1652,19 +1614,19 @@ describe("OAuth refresh token reuse revocation", () => {
     expect(storedRevokedClients(db)).toEqual(revokedAfterReuse)
     // The re-consented grant survives the second replay: its refresh
     // token still rotates.
-    const refreshedAfter = await exchangeRefreshToken(oauth, client, refreshTokenOf(reissued))
+    const refreshedAfter = exchangeRefreshToken(oauth, client, refreshTokenOf(reissued))
     expect(typeof refreshedAfter.access_token).toBe("string")
   })
 
   it("revokes the recorded owner when another client replays its token", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
-    const originalRefreshToken = await issuedRefreshToken(oauth, client)
-    await exchangeRefreshToken(oauth, client, originalRefreshToken)
+    const originalRefreshToken = issuedRefreshToken(oauth, client)
+    exchangeRefreshToken(oauth, client, originalRefreshToken)
 
-    await expect(
-      exchangeRefreshToken(oauth, otherClient, originalRefreshToken),
-    ).rejects.toStrictEqual(new InvalidGrantError("Refresh token expired or invalid"))
+    expect(() => exchangeRefreshToken(oauth, otherClient, originalRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
+    )
 
     const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
     expect(reuseLogs).toEqual([
@@ -1691,8 +1653,8 @@ describe("OAuth refresh token reuse revocation", () => {
       DateTime.now().minus({ seconds: 10 }).toUnixInteger(),
     )
 
-    const issued = await issueTokens(oauth, client)
-    const authInfo = await oauth.provider.verifyAccessToken(issued.access_token)
+    const issued = issueTokens(oauth, client)
+    const authInfo = await oauth.verifyAccessToken(issued.access_token)
 
     expect(authInfo.clientId).toBe("test-client")
   })
@@ -1718,7 +1680,7 @@ describe("OAuth refresh token reuse revocation", () => {
 
     // A client that signs in again within the revocation's second keeps its
     // new token; the attacker's refresh tokens are already deleted.
-    const authInfo = await oauth.provider.verifyAccessToken(sameSecondToken)
+    const authInfo = await oauth.verifyAccessToken(sameSecondToken)
     expect(authInfo.clientId).toBe(client.client_id)
   })
 
@@ -1741,7 +1703,7 @@ describe("OAuth refresh token reuse revocation", () => {
       AUTH_TOKEN,
     )
 
-    await expect(oauth.provider.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
   })
@@ -1763,7 +1725,7 @@ describe("OAuth refresh token reuse revocation", () => {
       AUTH_TOKEN,
     )
 
-    await expect(oauth.provider.verifyAccessToken(preUpgradeToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(preUpgradeToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
   })
@@ -1778,7 +1740,7 @@ describe("OAuth refresh token reuse revocation", () => {
     )
 
     // Minting any refresh token runs the sweep.
-    await issueTokens(oauth, client)
+    issueTokens(oauth, client)
 
     const consumedRows = db
       .prepare<[], { token: string }>("SELECT token FROM consumed_refresh_tokens")
@@ -1788,24 +1750,23 @@ describe("OAuth refresh token reuse revocation", () => {
 })
 
 describe("OAuth resource parameter (RFC 8707)", () => {
+  /** Starts a sign-in that names `resource` and returns its request ID. */
+  const authorizeWithResource = (
+    oauth: OAuthProvider,
+    client: RegisteredClient,
+    resource: URL | undefined,
+  ): string => {
+    return oauth.startAuthorization({ client, request: { ...SIGN_IN_REQUEST, resource } })
+  }
+
   it("caps the rejected resource URL in audit logs", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const { response, getHtml } = createMockResponse()
+    const resource = new URL("https://other.example/" + "x".repeat(1_000))
 
-    await expect(
-      oauth.provider.authorize(
-        client,
-        {
-          codeChallenge: "test-challenge",
-          redirectUri: "https://example.com/cb",
-          scopes: ["vault"],
-          resource: new URL("https://other.example/" + "x".repeat(1_000)),
-        },
-        response,
-      ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    expect(() => authorizeWithResource(oauth, client, resource)).toThrow(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
 
-    expect(getHtml()).toBe("")
     expect(logs.filter((log) => log.message === "oauth_resource_rejected")).toEqual([
       {
         level: "warn",
@@ -1821,10 +1782,7 @@ describe("OAuth resource parameter (RFC 8707)", () => {
 
   it("caps a registered client's name without changing the stored name", async () => {
     const { logs, oauth } = await setupAuditTest()
-    const store = oauth.provider.clientsStore
-
-    if (!store.registerClient) throw new Error("registerClient not implemented")
-    const client = await store.registerClient({
+    const client = oauth.registerClient({
       client_name: "🎉".repeat(1_000),
       redirect_uris: ["https://example.com/cb"],
     })
@@ -1836,96 +1794,60 @@ describe("OAuth resource parameter (RFC 8707)", () => {
       data: { component: "oauth", clientId: client.client_id, clientName: "🎉".repeat(255) + "…" },
     })
   })
-  const authorizeWithResource = async (
-    oauth: OAuthProvider,
-    client: OAuthClientInformationFull,
-    resource: URL | undefined,
-  ): Promise<{ sent: boolean; requestId: string | undefined }> => {
-    const { response, getHtml } = createMockResponse()
-    await oauth.provider.authorize(
-      client,
-      {
-        codeChallenge: "test-challenge",
-        redirectUri: "https://example.com/cb",
-        scopes: ["vault"],
-        ...(!resource ? {} : { resource }),
-      },
-      response,
-    )
-    const consentHtml = getHtml()
-    const requestId = REQUEST_ID_PATTERN.exec(consentHtml)?.[1]
-    return { sent: consentHtml !== "", requestId }
-  }
-
   it("accepts an authorization request that names this server", async () => {
-    const { logs, oauth, client } = await setupAuditTest()
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const resource = new URL("http://localhost:8000/mcp")
 
-    const { sent, requestId } = await authorizeWithResource(
-      oauth,
-      client,
-      new URL("http://localhost:8000/mcp"),
-    )
+    const requestId = authorizeWithResource(oauth, client, resource)
 
-    expect(sent).toBe(true)
-    expect(typeof requestId).toBe("string")
-    expect(logs.some((log) => log.message === "oauth_authorize_started")).toBe(true)
+    expect(oauth.getPendingRequest(requestId, testLogger)?.params.resource).toEqual(resource)
   })
 
   it("accepts a resource that differs only by a trailing slash", async () => {
-    const { oauth, client } = await setupAuditTest()
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const resource = new URL("http://localhost:8000/mcp/")
 
-    const { sent } = await authorizeWithResource(
-      oauth,
-      client,
-      new URL("http://localhost:8000/mcp/"),
-    )
+    const requestId = authorizeWithResource(oauth, client, resource)
 
-    expect(sent).toBe(true)
+    expect(oauth.getPendingRequest(requestId, testLogger)?.params.resource).toEqual(resource)
   })
 
   it("accepts an authorization request that names no resource", async () => {
-    const { oauth, client } = await setupAuditTest()
+    const { testLogger, oauth, client } = await setupAuditTest()
 
-    const { sent } = await authorizeWithResource(oauth, client, undefined)
+    const requestId = authorizeWithResource(oauth, client, undefined)
 
-    expect(sent).toBe(true)
+    expect(oauth.getPendingRequest(requestId, testLogger)?.client).toEqual(
+      oauth.getClient(client.client_id),
+    )
   })
 
   it("accepts the root discovery document's resource identifier", async () => {
-    // The SDK's root /.well-known/oauth-protected-resource advertises the
+    // The root /.well-known/oauth-protected-resource document advertises the
     // server URL itself; a client that discovers there sends it verbatim.
-    const { oauth, client } = await setupAuditTest()
+    const { testLogger, oauth, client } = await setupAuditTest()
+    const resource = new URL("http://localhost:8000/")
 
-    const { sent } = await authorizeWithResource(oauth, client, new URL("http://localhost:8000/"))
+    const requestId = authorizeWithResource(oauth, client, resource)
 
-    expect(sent).toBe(true)
+    expect(oauth.getPendingRequest(requestId, testLogger)?.params.resource).toEqual(resource)
   })
 
   it("rejects a resource on this server's host with any other path", async () => {
     const { oauth, client } = await setupAuditTest()
 
-    await expect(
+    expect(() =>
       authorizeWithResource(oauth, client, new URL("http://localhost:8000/other")),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    ).toThrow(new OAuthError("invalid_target", "The resource parameter is not this server"))
   })
 
-  it("rejects an authorization request for another server with invalid_target before rendering", async () => {
+  it("rejects an authorization request for another server with invalid_target", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const { response, getHtml } = createMockResponse()
+    const resource = new URL("https://other.example/mcp")
 
-    await expect(
-      oauth.provider.authorize(
-        client,
-        {
-          codeChallenge: "test-challenge",
-          redirectUri: "https://example.com/cb",
-          scopes: ["vault"],
-          resource: new URL("https://other.example/mcp"),
-        },
-        response,
-      ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
-    expect(getHtml()).toBe("")
+    expect(() => authorizeWithResource(oauth, client, resource)).toThrow(
+      new OAuthError("invalid_target", "The resource parameter is not this server"),
+    )
     const rejected = logs.find((log) => log.message === "oauth_resource_rejected")
     expect(rejected?.data).toEqual({
       component: "oauth",
@@ -1936,167 +1858,56 @@ describe("OAuth resource parameter (RFC 8707)", () => {
 
   it("rejects a code exchange for another server and leaves the code redeemable", async () => {
     const { oauth, testLogger, client } = await setupAuditTest()
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
+    const requestId = startAuthFlow(oauth, client)
+    const code = approveConsent(oauth, requestId, { reqLogger: testLogger })
 
-    await expect(
-      oauth.provider.exchangeAuthorizationCode(
-        client,
-        code,
-        undefined,
-        undefined,
-        new URL("https://other.example/mcp"),
-      ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    expect(() =>
+      exchangeAuthorizationCode(oauth, client, code, {
+        resource: new URL("https://other.example/mcp"),
+      }),
+    ).toThrow(new OAuthError("invalid_target", "The resource parameter is not this server"))
 
-    const issued = await oauth.provider.exchangeAuthorizationCode(
-      client,
-      code,
-      undefined,
-      undefined,
-      new URL("http://localhost:8000/mcp"),
-    )
+    const issued = exchangeAuthorizationCode(oauth, client, code, {
+      resource: new URL("http://localhost:8000/mcp"),
+    })
     expect(issued.token_type).toBe("Bearer")
   })
 
   it("rejects a refresh for another server and leaves the refresh token usable", async () => {
     const { oauth, client } = await setupAuditTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    await expect(
-      oauth.provider.exchangeRefreshToken(
-        client,
-        refreshToken,
-        undefined,
-        new URL("https://other.example/mcp"),
-      ),
-    ).rejects.toStrictEqual(new InvalidTargetError("The resource parameter is not this server"))
+    expect(() =>
+      exchangeRefreshToken(oauth, client, refreshToken, {
+        resource: new URL("https://other.example/mcp"),
+      }),
+    ).toThrow(new OAuthError("invalid_target", "The resource parameter is not this server"))
 
-    const refreshed = await oauth.provider.exchangeRefreshToken(
-      client,
-      refreshToken,
-      undefined,
-      new URL("http://localhost:8000/mcp"),
-    )
+    const refreshed = exchangeRefreshToken(oauth, client, refreshToken, {
+      resource: new URL("http://localhost:8000/mcp"),
+    })
     expect(refreshed.token_type).toBe("Bearer")
   })
 })
 
 describe("OAuth vault scope", () => {
-  const GRANT_ROW_VALUE =
-    '<div class="value">Everything this server\'s tools can do in your vault</div>'
+  it("grants vault at sign-in and on the access and refresh tokens that follow", async () => {
+    const { logs, oauth, client } = await setupAuditTest()
 
-  /** Starts an authorization flow with the given scopes and returns the
-   *  rendered consent HTML plus the request id it carries. */
-  const startAuthFlowWithScopes = async (
-    oauth: OAuthProvider,
-    client: OAuthClientInformationFull,
-    scopes: string[] | undefined,
-  ): Promise<{ consentHtml: string; requestId: string }> => {
-    const { response, getHtml } = createMockResponse()
-    await oauth.provider.authorize(
-      client,
-      {
-        codeChallenge: "test-challenge",
-        redirectUri: "https://example.com/cb",
-        ...(!scopes ? {} : { scopes }),
-      },
-      response,
-    )
-    const consentHtml = getHtml()
-    const requestId = REQUEST_ID_PATTERN.exec(consentHtml)?.[1]
+    const requestId = startAuthFlow(oauth, client)
+    const issued = exchangeAuthorizationCode(oauth, client, approveConsent(oauth, requestId))
 
-    if (!requestId) throw new Error("no request_id in consent HTML")
-    return { consentHtml, requestId }
-  }
-
-  it("grants vault when the request names no scope", async () => {
-    const { logs, testLogger, oauth, client } = await setupAuditTest()
-
-    const { consentHtml, requestId } = await startAuthFlowWithScopes(oauth, client, [])
-
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
-    expect(consentHtml).toContain(GRANT_ROW_VALUE)
-
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
+    expect(logs.find((log) => log.message === "oauth_authorize_started")).toEqual({
+      level: "info",
+      message: "oauth_authorize_started",
+      data: { component: "oauth", clientId: "test-client", requestId, scopes: "vault" },
+    })
     expect(issued.scope).toBe("vault")
-    const verified = await oauth.provider.verifyAccessToken(issued.access_token)
+    const verified = await oauth.verifyAccessToken(issued.access_token)
     expect(verified.scopes).toEqual(["vault"])
 
     if (!issued.refresh_token) throw new Error("no refresh token issued")
-    const refreshed = await exchangeRefreshToken(oauth, client, issued.refresh_token)
-    expect(refreshed.scope).toBe("vault")
-  })
-
-  it("grants vault when the request's scope is blank", async () => {
-    const { logs, testLogger, oauth, client } = await setupAuditTest()
-
-    // The SDK turns `scope=` into [""].
-    const { consentHtml, requestId } = await startAuthFlowWithScopes(oauth, client, [""])
-
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
-    expect(consentHtml).toContain(GRANT_ROW_VALUE)
-
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
-    expect(issued.scope).toBe("vault")
-  })
-
-  it("grants vault when the request names vault", async () => {
-    const { logs, testLogger, oauth, client } = await setupAuditTest()
-
-    const { consentHtml, requestId } = await startAuthFlowWithScopes(oauth, client, ["vault"])
-
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
-    expect(consentHtml).toContain(GRANT_ROW_VALUE)
-
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
-    expect(issued.scope).toBe("vault")
-  })
-
-  it("grants vault when the request names another scope", async () => {
-    const { logs, oauth, testLogger, client } = await setupAuditTest()
-
-    const { requestId } = await startAuthFlowWithScopes(oauth, client, ["read"])
-
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
-
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
-    expect(issued.scope).toBe("vault")
-    const verified = await oauth.provider.verifyAccessToken(issued.access_token)
-    expect(verified.scopes).toEqual(["vault"])
-  })
-
-  it("leaves the scope a request names off the consent page", async () => {
-    const { oauth, client } = await setupAuditTest()
-
-    const { consentHtml } = await startAuthFlowWithScopes(oauth, client, ["admin-zq9"])
-
-    expect(consentHtml).toContain('<div class="value">https://example.com</div>')
-    expect(consentHtml).toContain(GRANT_ROW_VALUE)
-    expect(consentHtml).not.toContain("admin-zq9")
-  })
-
-  it("grants vault when the scopes key is absent from the request", async () => {
-    const { logs, testLogger, oauth, client } = await setupAuditTest()
-
-    // When the SDK receives no `scope` parameter at all, params.scopes is undefined.
-    const { consentHtml, requestId } = await startAuthFlowWithScopes(oauth, client, undefined)
-
-    const started = logs.find((log) => log.message === "oauth_authorize_started")
-    expect(started?.data.scopes).toBe("vault")
-    expect(consentHtml).toContain(GRANT_ROW_VALUE)
-
-    const code = oauth.approveRequest({ requestId, approval: OWNER_APPROVAL }, testLogger)
-    const issued = await oauth.provider.exchangeAuthorizationCode(client, code)
-    expect(issued.scope).toBe("vault")
+    expect(exchangeRefreshToken(oauth, client, issued.refresh_token).scope).toBe("vault")
   })
 })
 
@@ -2105,7 +1916,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     dbPath: string
     oauth: OAuthProvider
     db: Database.Database
-    client: OAuthClientInformationFull
+    client: RegisteredClient
   }> => {
     const dir = await mkdtemp(join(tmpdir(), "oauth-keyed-test-"))
     const dbPath = join(dir, "oauth.db")
@@ -2128,15 +1939,15 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
   it("stores an issued refresh token only under its HMAC key", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
 
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
   })
 
   it("rejects a refresh token issued under a different auth token and leaves its row in place", async () => {
     const { dbPath, oauth, db, client } = await createKeyedStorageTest()
-    const firstToken = await issuedRefreshToken(oauth, client)
-    const secondToken = await issuedRefreshToken(oauth, client)
+    const firstToken = issuedRefreshToken(oauth, client)
+    const secondToken = issuedRefreshToken(oauth, client)
     const rotated = createOAuthProvider({
       ...TEST_URLS,
       memberSecrets: [],
@@ -2145,14 +1956,14 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       logger,
     })
 
-    await expect(exchangeRefreshToken(rotated, client, firstToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(rotated, client, firstToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(firstToken), refreshTokenKey(secondToken)].toSorted(),
     )
-    const tokens = await exchangeRefreshToken(oauth, client, secondToken)
+    const tokens = exchangeRefreshToken(oauth, client, secondToken)
     expect(tokens.scope).toBe("vault")
   })
 
@@ -2173,7 +1984,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    const issued = await issuedRefreshToken(oauth, client)
+    const issued = issuedRefreshToken(oauth, client)
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey("live-token"), refreshTokenKey(issued)].toSorted(),
@@ -2182,14 +1993,14 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
   it("revoking a refresh token removes its row without recording it in revoked_tokens", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    await revokeToken(oauth, client, refreshToken)
+    oauth.revokeToken({ client, token: refreshToken })
 
     expect(storedRefreshTokenKeys(db)).toEqual([])
     expect(storedRevokedTokens(db)).toEqual([])
-    await expect(exchangeRefreshToken(oauth, client, refreshToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, refreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
   })
 
@@ -2239,9 +2050,9 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
     // revocation below can purge them.
     seedRevokedToken(db, "revoked-7h-ago", DateTime.now().minus({ hours: 7 }).toUnixInteger())
     seedRevokedToken(db, "revoked-5h-ago", DateTime.now().minus({ hours: 5 }).toUnixInteger())
-    const { access_token: accessToken } = await issueTokens(oauth, client)
+    const { access_token: accessToken } = issueTokens(oauth, client)
 
-    await revokeToken(oauth, client, accessToken)
+    oauth.revokeToken({ client, token: accessToken })
 
     expect(storedRevokedTokens(db)).toEqual([accessToken, "revoked-5h-ago"].toSorted())
   })
@@ -2282,54 +2093,54 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
   it("revoking an access token records it in revoked_tokens and rejects it afterwards", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
-    const { access_token: accessToken } = await issueTokens(oauth, client)
+    const { access_token: accessToken } = issueTokens(oauth, client)
 
-    await revokeToken(oauth, client, accessToken)
+    oauth.revokeToken({ client, token: accessToken })
 
     expect(storedRevokedTokens(db)).toEqual([accessToken])
-    await expect(oauth.provider.verifyAccessToken(accessToken)).rejects.toThrow(
+    await expect(oauth.verifyAccessToken(accessToken)).rejects.toThrow(
       new InvalidTokenError("Token has been revoked"),
     )
   })
 
   it("rejects a refresh token presented by a client other than the one it was issued to and leaves its row in place", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
-    const otherClient: OAuthClientInformationFull = {
+    const refreshToken = issuedRefreshToken(oauth, client)
+    const otherClient: RegisteredClient = {
       ...client,
       client_id: "other-client",
     }
 
-    await expect(exchangeRefreshToken(oauth, otherClient, refreshToken)).rejects.toThrow(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, otherClient, refreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
-    const tokens = await exchangeRefreshToken(oauth, client, refreshToken)
+    const tokens = exchangeRefreshToken(oauth, client, refreshToken)
     expect(tokens.scope).toBe("vault")
   })
 
   it("rejects a refresh that requests a scope outside the granted scope", async () => {
     const { oauth, client } = await createKeyedStorageTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    await expect(
-      oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    expect(() =>
+      exchangeRefreshToken(oauth, client, refreshToken, { scopes: ["vault", "admin"] }),
+    ).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
   })
 
   it("consumes the token on scope widening but does not trigger reuse detection on retry", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    await expect(
-      oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    expect(() =>
+      exchangeRefreshToken(oauth, client, refreshToken, { scopes: ["vault", "admin"] }),
+    ).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
 
     // Token is burned — retry is a plain miss, not a reuse signal
     expect(storedRefreshTokenKeys(db)).toEqual([])
-    await expect(exchangeRefreshToken(oauth, client, refreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, refreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     expect(storedRevokedClients(db)).toEqual([])
   })
@@ -2344,7 +2155,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    const tokens = await exchangeRefreshToken(oauth, client, "two-scope-token")
+    const tokens = exchangeRefreshToken(oauth, client, "two-scope-token")
 
     expect(tokens.scope).toBe("vault extra")
   })
@@ -2359,7 +2170,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
 
-    const tokens = await oauth.provider.exchangeRefreshToken(client, "two-scope-token", ["vault"])
+    const tokens = exchangeRefreshToken(oauth, client, "two-scope-token", { scopes: ["vault"] })
 
     expect(tokens.scope).toBe("vault")
   })
@@ -2373,20 +2184,20 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       ["vault", "extra"],
       DateTime.now().plus({ days: 60 }).toUnixInteger(),
     )
-    const narrowed = await oauth.provider.exchangeRefreshToken(client, "two-scope-token", ["vault"])
+    const narrowed = exchangeRefreshToken(oauth, client, "two-scope-token", { scopes: ["vault"] })
 
     if (!narrowed.refresh_token) throw new Error("no refresh token issued")
 
-    const tokens = await exchangeRefreshToken(oauth, client, narrowed.refresh_token)
+    const tokens = exchangeRefreshToken(oauth, client, narrowed.refresh_token)
 
     expect(tokens.scope).toBe("vault")
   })
 
   it("issues the stored scope when a refresh sends a blank scope", async () => {
     const { oauth, client } = await createKeyedStorageTest()
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
 
-    const tokens = await oauth.provider.exchangeRefreshToken(client, refreshToken, [""])
+    const tokens = exchangeRefreshToken(oauth, client, refreshToken, { scopes: [""] })
 
     expect(tokens.scope).toBe("vault")
   })
@@ -2394,7 +2205,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
   it("revoking an unknown string records nothing", async () => {
     const { oauth, db, client } = await createKeyedStorageTest()
 
-    await revokeToken(oauth, client, "not-a-token")
+    oauth.revokeToken({ client, token: "not-a-token" })
 
     expect(storedRevokedTokens(db)).toEqual([])
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -2418,12 +2229,12 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
       await rm(dir, { recursive: true, force: true })
     })
     const client = seedClient(db)
-    const refreshToken = await issuedRefreshToken(oauth, client)
+    const refreshToken = issuedRefreshToken(oauth, client)
     logs.length = 0
 
-    await expect(
-      oauth.provider.exchangeRefreshToken(client, refreshToken, ["vault", "admin"]),
-    ).rejects.toThrow(new InvalidScopeError("Requested scope exceeds the granted scope"))
+    expect(() =>
+      exchangeRefreshToken(oauth, client, refreshToken, { scopes: ["vault", "admin"] }),
+    ).toThrow(new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"))
 
     const event = logs.find((log) => log.message === "oauth_token_refresh_failed")
     expect(event).toEqual({
@@ -2530,16 +2341,16 @@ describe("OAuth client sign-in stamp", () => {
 
   it("stamps the client a code exchange issues tokens to, and no other client", async () => {
     const { oauth, db } = await createStampTest()
-    const signingIn = await registerClient(oauth, {
+    const signingIn = oauth.registerClient({
       client_name: "signing-in",
       redirect_uris: ["https://example.com/cb"],
     })
-    const bystander = await registerClient(oauth, {
+    const bystander = oauth.registerClient({
       client_name: "bystander",
       redirect_uris: ["https://example.com/cb"],
     })
 
-    await issueTokens(oauth, signingIn)
+    issueTokens(oauth, signingIn)
 
     expect(signInStates(db)).toEqual({
       [signingIn.client_id]: true,
@@ -2759,13 +2570,8 @@ describe("OAuth never-signed-in client sweep", () => {
     })
     // Seeded after the boot so the registration itself has to sweep it.
     seedClientIssuedAt(db, "old-never-signed-in", sixtyOneMinutesAgo())
-    const { clientsStore } = oauth.provider
 
-    if (!clientsStore.registerClient) {
-      throw new Error("registerClient not implemented")
-    }
-
-    const registered = await clientsStore.registerClient({
+    const registered = oauth.registerClient({
       client_name: "fresh",
       redirect_uris: ["https://example.com/cb"],
     })
@@ -2864,13 +2670,15 @@ describe("OAuth registrations SQLite cannot read", () => {
       logger: recordingLogger(logs),
     })
 
-    const registration = registerClient(oauth, {
-      redirect_uris: ["https://example.com/cb"],
-      jwks: nestedArrays(1000),
-    })
+    const register = (): RegisteredClient => {
+      return oauth.registerClient({
+        redirect_uris: ["https://example.com/cb"],
+        jwks: nestedArrays(1000),
+      })
+    }
 
-    await expect(registration).rejects.toThrow(
-      new InvalidClientMetadataError("Client metadata is nested too deeply to store"),
+    expect(register).toThrow(
+      new OAuthError("invalid_client_metadata", "Client metadata is nested too deeply to store"),
     )
     expect(registeredClientIds(openDb(dbPath))).toEqual([])
     const refusedLogs = logs.filter((log) => log.message === "oauth_client_registration_refused")
@@ -2893,7 +2701,7 @@ describe("OAuth registrations SQLite cannot read", () => {
       logger,
     })
 
-    const registered = await registerClient(oauth, {
+    const registered = oauth.registerClient({
       redirect_uris: ["https://example.com/cb"],
       jwks: nestedArrays(999),
     })
@@ -2989,7 +2797,7 @@ const storedBytesWithEmptyName = async (): Promise<number> => {
     dbPath,
     logger,
   })
-  const registered = await registerClient(oauth, {
+  const registered = oauth.registerClient({
     client_name: "",
     redirect_uris: [SIZE_TEST_REDIRECT_URI],
   })
@@ -3008,7 +2816,7 @@ describe("OAuth registration stored-size cap", () => {
       logger,
     })
 
-    const registered = await registerClient(oauth, {
+    const registered = oauth.registerClient({
       client_name: "n".repeat(9216 - emptyNameBytes),
       redirect_uris: [SIZE_TEST_REDIRECT_URI],
     })
@@ -3033,13 +2841,15 @@ describe("OAuth registration stored-size cap", () => {
     // bytes long but only 9,216 units: a cap on string length would store it.
     const clientName = `${"n".repeat(9217 - emptyNameBytes - 2)}é`
 
-    const registration = registerClient(oauth, {
-      client_name: clientName,
-      redirect_uris: [SIZE_TEST_REDIRECT_URI],
-    })
+    const register = (): RegisteredClient => {
+      return oauth.registerClient({
+        client_name: clientName,
+        redirect_uris: [SIZE_TEST_REDIRECT_URI],
+      })
+    }
 
-    await expect(registration).rejects.toThrow(
-      new InvalidClientMetadataError("Client metadata is too large to store"),
+    expect(register).toThrow(
+      new OAuthError("invalid_client_metadata", "Client metadata is too large to store"),
     )
     expect(registeredClientIds(openDb(dbPath))).toEqual([])
     const refusedLogs = logs.filter((log) => log.message === "oauth_client_registration_refused")
@@ -3095,24 +2905,20 @@ describe("OAuth member secrets", () => {
 
   type SignInParams = {
     oauth: OAuthProvider
-    client: OAuthClientInformationFull
-    approval: ConsentApproval
+    client: RegisteredClient
+    /** MCP_AUTH_TOKEN or a member's secret, typed on the consent page. */
+    submittedToken: string
   }
 
-  /** Runs consent with the given approval, then the code exchange. */
-  const signInForTokens = async ({
-    oauth,
-    client,
-    approval,
-  }: SignInParams): Promise<OAuthTokens> => {
-    const requestId = await startAuthFlow(oauth, client)
-    const code = oauth.approveRequest({ requestId, approval }, logger)
+  /** Runs consent with the given token, then the code exchange. */
+  const signInForTokens = ({ oauth, client, submittedToken }: SignInParams): OAuthTokens => {
+    const code = approveConsent(oauth, startAuthFlow(oauth, client), { submittedToken })
     return exchangeAuthorizationCode(oauth, client, code)
   }
 
   /** Signs in as signInForTokens does and returns the refresh token. */
-  const signIn = async (params: SignInParams): Promise<string> => {
-    const tokens = await signInForTokens(params)
+  const signIn = (params: SignInParams): string => {
+    const tokens = signInForTokens(params)
 
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     return tokens.refresh_token
@@ -3134,9 +2940,6 @@ describe("OAuth member secrets", () => {
       authToken,
     )
   }
-
-  const aliceMemberApproval: ConsentApproval = { kind: "member", memberSecret: ALICE }
-  const bobMemberApproval: ConsentApproval = { kind: "member", memberSecret: BOB }
 
   it("adds empty approval columns to a database created before them", async () => {
     const dbPath = await createOAuthDbPath()
@@ -3168,7 +2971,7 @@ describe("OAuth member secrets", () => {
     const db = openDb(dbPath)
     const client = seedClient(db)
 
-    await signIn({ oauth, client, approval: aliceMemberApproval })
+    signIn({ oauth, client, submittedToken: ALICE.secret })
 
     expect(storedApprovals(db)).toEqual([
       {
@@ -3184,7 +2987,7 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn({ oauth, client, approval: aliceMemberApproval })
+    signIn({ oauth, client, submittedToken: ALICE.secret })
     expect(storedApprovals(db)).toEqual([
       {
         client_id: "test-client",
@@ -3193,7 +2996,7 @@ describe("OAuth member secrets", () => {
       },
     ])
 
-    await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    signIn({ oauth, client, submittedToken: AUTH_TOKEN })
 
     expect(storedApprovals(db)).toEqual([
       { client_id: "test-client", approved_by: null, approved_key: null },
@@ -3210,7 +3013,7 @@ describe("OAuth member secrets", () => {
       BEGIN SELECT RAISE(ABORT, 'approval blocked'); END;
     `)
 
-    await expect(signIn({ oauth, client, approval: aliceMemberApproval })).rejects.toThrow(
+    expect(() => signIn({ oauth, client, submittedToken: ALICE.secret })).toThrow(
       new Database.SqliteError("approval blocked", "SQLITE_CONSTRAINT_TRIGGER"),
     )
     expect(storedRefreshTokenKeys(db)).toEqual([])
@@ -3221,12 +3024,12 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn({ oauth, client, approval: aliceMemberApproval })
+    signIn({ oauth, client, submittedToken: ALICE.secret })
 
     // Bob approves a consent for Alice's client, but the code goes to her
     // client's callback, which never redeems it.
-    const requestId = await startAuthFlow(oauth, client)
-    oauth.approveRequest({ requestId, approval: bobMemberApproval }, logger)
+    const requestId = startAuthFlow(oauth, client)
+    approveConsent(oauth, requestId, { submittedToken: BOB.secret })
 
     expect(storedApprovals(db)).toEqual([
       {
@@ -3247,20 +3050,20 @@ describe("OAuth member secrets", () => {
     })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const aliceRefreshToken = signIn({ oauth, client, submittedToken: ALICE.secret })
     const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
+    const bobTokens = signInForTokens({ oauth, client, submittedToken: BOB.secret })
 
     if (!bobTokens.refresh_token) throw new Error("no refresh token issued")
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(bobTokens.refresh_token)])
-    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, aliceRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
-    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(aliceAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
-    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+    expect(await oauth.verifyAccessToken(bobTokens.access_token)).toEqual({
       token: bobTokens.access_token,
       clientId: "test-client",
       scopes: ["vault"],
@@ -3283,7 +3086,7 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn({ oauth, client, approval: aliceMemberApproval })
+    signIn({ oauth, client, submittedToken: ALICE.secret })
     const originalNow = Settings.now
     onTestFinished(() => {
       Settings.now = originalNow
@@ -3297,9 +3100,9 @@ describe("OAuth member secrets", () => {
       return steppedMillis
     }
 
-    const bobTokens = await signInForTokens({ oauth, client, approval: bobMemberApproval })
+    const bobTokens = signInForTokens({ oauth, client, submittedToken: BOB.secret })
 
-    expect(await verifyAccessToken(oauth, bobTokens.access_token)).toEqual({
+    expect(await oauth.verifyAccessToken(bobTokens.access_token)).toEqual({
       token: bobTokens.access_token,
       clientId: "test-client",
       scopes: ["vault"],
@@ -3312,7 +3115,7 @@ describe("OAuth member secrets", () => {
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn({ oauth: firstBoot, client, approval: aliceMemberApproval })
+    signIn({ oauth: firstBoot, client, submittedToken: ALICE.secret })
     bootProvider({ dbPath, memberSecrets: [] })
     const logs: LogCall[] = []
     const thirdBoot = bootProvider({
@@ -3321,7 +3124,7 @@ describe("OAuth member secrets", () => {
       logger: recordingLogger(logs),
     })
 
-    const refreshToken = await signIn({ oauth: thirdBoot, client, approval: aliceMemberApproval })
+    const refreshToken = signIn({ oauth: thirdBoot, client, submittedToken: ALICE.secret })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
     expect(logs.filter((log) => log.message === "oauth_earlier_approval_revoked")).toEqual([])
@@ -3332,13 +3135,13 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    signIn({ oauth, client, submittedToken: AUTH_TOKEN })
     const ownerAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const aliceRefreshToken = signIn({ oauth, client, submittedToken: ALICE.secret })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(aliceRefreshToken)])
-    await expect(verifyAccessToken(oauth, ownerAccessToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(ownerAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
   })
@@ -3348,16 +3151,16 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const aliceRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const aliceRefreshToken = signIn({ oauth, client, submittedToken: ALICE.secret })
     const aliceAccessToken = accessTokenMintedBeforeBoot("test-client")
 
-    const ownerRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    const ownerRefreshToken = signIn({ oauth, client, submittedToken: AUTH_TOKEN })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(ownerRefreshToken)])
-    await expect(exchangeRefreshToken(oauth, client, aliceRefreshToken)).rejects.toStrictEqual(
-      new InvalidGrantError("Refresh token expired or invalid"),
+    expect(() => exchangeRefreshToken(oauth, client, aliceRefreshToken)).toThrow(
+      new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
-    await expect(verifyAccessToken(oauth, aliceAccessToken)).rejects.toStrictEqual(
+    await expect(oauth.verifyAccessToken(aliceAccessToken)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
   })
@@ -3368,9 +3171,9 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const firstRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    const firstRefreshToken = signIn({ oauth, client, submittedToken: AUTH_TOKEN })
 
-    const secondRefreshToken = await signIn({ oauth, client, approval: OWNER_APPROVAL })
+    const secondRefreshToken = signIn({ oauth, client, submittedToken: AUTH_TOKEN })
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
@@ -3385,9 +3188,9 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
     const client = seedClient(db)
-    const firstRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const firstRefreshToken = signIn({ oauth, client, submittedToken: ALICE.secret })
 
-    const secondRefreshToken = await signIn({ oauth, client, approval: aliceMemberApproval })
+    const secondRefreshToken = signIn({ oauth, client, submittedToken: ALICE.secret })
 
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(firstRefreshToken), refreshTokenKey(secondRefreshToken)].toSorted(),
@@ -3402,10 +3205,10 @@ describe("OAuth member secrets", () => {
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE], logger: recordingLogger(logs) })
     const db = openDb(dbPath)
 
-    const refreshToken = await signIn({
+    const refreshToken = signIn({
       oauth,
       client: seedClient(db),
-      approval: aliceMemberApproval,
+      submittedToken: ALICE.secret,
     })
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
@@ -3417,8 +3220,8 @@ describe("OAuth member secrets", () => {
     const dbPath = await createOAuthDbPath()
     const oauth = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn({ oauth, client: seedClient(db, "alice-client"), approval: aliceMemberApproval })
-    await signIn({ oauth, client: seedClient(db, "owner-client"), approval: OWNER_APPROVAL })
+    signIn({ oauth, client: seedClient(db, "alice-client"), submittedToken: ALICE.secret })
+    signIn({ oauth, client: seedClient(db, "owner-client"), submittedToken: AUTH_TOKEN })
 
     expect({
       alice: oauth.resolveApprovedBy("alice-client"),
@@ -3435,20 +3238,20 @@ describe("OAuth member secrets", () => {
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE, BOB] })
     const db = openDb(dbPath)
     const refreshTokens = {
-      alice: await signIn({
+      alice: signIn({
         oauth: firstBoot,
         client: seedClient(db, "alice-client"),
-        approval: aliceMemberApproval,
+        submittedToken: ALICE.secret,
       }),
-      bob: await signIn({
+      bob: signIn({
         oauth: firstBoot,
         client: seedClient(db, "bob-client"),
-        approval: bobMemberApproval,
+        submittedToken: BOB.secret,
       }),
-      owner: await signIn({
+      owner: signIn({
         oauth: firstBoot,
         client: seedClient(db, "owner-client"),
-        approval: OWNER_APPROVAL,
+        submittedToken: AUTH_TOKEN,
       }),
     }
     const accessTokens = {
@@ -3472,12 +3275,12 @@ describe("OAuth member secrets", () => {
     expect(storedRefreshTokenKeys(db)).toEqual(
       [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
     )
-    await expect(verifyAccessToken(secondBoot, accessTokens.alice)).rejects.toStrictEqual(
+    await expect(secondBoot.verifyAccessToken(accessTokens.alice)).rejects.toStrictEqual(
       new InvalidTokenError("Token has been revoked"),
     )
     const keptClientIds = await Promise.all([
-      verifyAccessToken(secondBoot, accessTokens.bob),
-      verifyAccessToken(secondBoot, accessTokens.owner),
+      secondBoot.verifyAccessToken(accessTokens.bob),
+      secondBoot.verifyAccessToken(accessTokens.owner),
     ])
     expect(keptClientIds.map((authInfo) => authInfo.clientId)).toEqual([
       "bob-client",
@@ -3586,15 +3389,15 @@ describe("OAuth member secrets", () => {
     const dbPath = await createOAuthDbPath()
     const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
     const db = openDb(dbPath)
-    await signIn({
+    signIn({
       oauth: firstBoot,
       client: seedClient(db, "alice-desktop"),
-      approval: aliceMemberApproval,
+      submittedToken: ALICE.secret,
     })
-    await signIn({
+    signIn({
       oauth: firstBoot,
       client: seedClient(db, "alice-phone"),
-      approval: aliceMemberApproval,
+      submittedToken: ALICE.secret,
     })
     const logs: LogCall[] = []
 
@@ -3611,32 +3414,6 @@ describe("OAuth member secrets", () => {
         data: { component: "oauth", names: ["alice"], revokedClientCount: 2 },
       },
     ])
-  })
-
-  it("shows the same consent page, which needs no sign-in, whether or not member secrets are listed", async () => {
-    /** The page one provider renders for a fresh request, with its random
-     *  request id masked so two renders compare whole. */
-    const renderConsentPage = async (
-      memberSecrets: ReadonlyArray<typeof ALICE>,
-    ): Promise<string> => {
-      const dbPath = await createOAuthDbPath()
-      const oauth = bootProvider({ dbPath, memberSecrets })
-      const client = seedClient(openDb(dbPath))
-      const { response, getHtml } = createMockResponse()
-
-      await oauth.provider.authorize(
-        client,
-        { codeChallenge: "test-challenge", redirectUri: "https://example.com/cb", scopes: [] },
-        response,
-      )
-      return getHtml().replace(/name="request_id" value="[^"]+"/, 'name="request_id" value=""')
-    }
-
-    const pageWithoutMemberSecrets = await renderConsentPage([])
-    const pageWithMemberSecret = await renderConsentPage([ALICE])
-
-    expect(pageWithoutMemberSecrets).toContain('name="request_id" value=""')
-    expect(pageWithMemberSecret).toBe(pageWithoutMemberSecrets)
   })
 
   it("revokes every member's grant when MCP_AUTH_TOKEN changes", async () => {
