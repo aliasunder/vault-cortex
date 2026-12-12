@@ -414,7 +414,7 @@ other client with 503. The page has these protections:
 `/authorize` and its consent form need no sign-in, so the server names the
 destination before approval, bounds the consent requests it holds and the
 submissions it accepts while the owner decides, and never redirects on an
-error. The redirect an approval sends names the server:
+error:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
