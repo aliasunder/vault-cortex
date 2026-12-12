@@ -121,8 +121,8 @@ export type SurfaceCapture = {
 /**
  * Boots the real registration path for one combo and reads the tools, prompts
  * and instructions a connected client sees — the SDK's own schema
- * serialization, not a re-derived copy. The capabilities and server details
- * mcp-router.ts sends are not captured. The search index is an empty in-memory
+ * serialization, not a re-derived copy. Of what else mcp-router.ts sends, only
+ * the server description is captured. The search index is an empty in-memory
  * database and the vault path is never read: registration only declares
  * metadata, and no tool handler runs.
  */

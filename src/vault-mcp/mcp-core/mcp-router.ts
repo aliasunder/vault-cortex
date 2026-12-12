@@ -12,8 +12,9 @@ import {
   getOAuthProtectedResourceMetadataUrl,
   isInitializeRequest,
   McpServer,
+  OAuthError,
 } from "@modelcontextprotocol/server"
-import type { OAuthTokenVerifier } from "@modelcontextprotocol/server"
+import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
@@ -137,11 +138,26 @@ export const createMcpRouter = ({
   failedAuthLimiterEnabled,
 }: McpRouterOptions): Router => {
   const router = Router()
+
+  /** The token check, with a log line when it fails for any reason but a
+   *  refused token, such as an unreadable sign-in database. requireBearerAuth
+   *  answers that failure with a 500 and logs nothing. */
+  const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
+    try {
+      return await tokenVerifier.verifyAccessToken(token)
+    } catch (error) {
+      if (!(error instanceof OAuthError)) {
+        logger.error("mcp_token_check_failed", describeErrorForLog(error))
+      }
+      throw error
+    }
+  }
+
   // MCP spec: a 401 MUST carry WWW-Authenticate with a resource_metadata
   // parameter so clients can start discovery straight from the rejection —
   // pointed at the RFC 9728 path-suffixed URL for the /mcp resource.
   const bearerAuth = requireBearerAuth({
-    verifier: tokenVerifier,
+    verifier: { verifyAccessToken },
     resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL("/mcp", serverUrl)),
   })
   // Insertion order is recency order: admitSession stamps a new session and

@@ -11,7 +11,12 @@ import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node"
-import { isInitializeRequest, McpServer } from "@modelcontextprotocol/server"
+import {
+  isInitializeRequest,
+  McpServer,
+  OAuthError,
+  OAuthErrorCode,
+} from "@modelcontextprotocol/server"
 import type { OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import { registerTools } from "../tool-definitions.js"
 import { registerPrompts } from "../prompt-definitions.js"
@@ -118,7 +123,6 @@ type Harness = {
   transportInstances: TransportMock[]
   serverInstances: ServerMock[]
   search: SearchIndex
-  tokenVerifier: OAuthTokenVerifier
 }
 
 /** Mimics the SDK's initialize: the session id doesn't exist at construction;
@@ -161,6 +165,9 @@ const denyAuth: express.RequestHandler = (_req, res) => {
 const setupHarness = async (
   opts: {
     authMiddleware?: express.RequestHandler
+    /** Runs the SDK's real bearer check over this token check, in place of
+     *  authMiddleware. */
+    verifyAccessToken?: OAuthTokenVerifier["verifyAccessToken"]
     config?: ReturnType<typeof loadConfig>
     failedAuthLimiterEnabled?: boolean
     resolveApprovedBy?: (clientId: string) => string | undefined
@@ -183,12 +190,21 @@ const setupHarness = async (
     return server
   } as unknown as typeof McpServer)
 
-  vi.mocked(requireBearerAuth).mockReturnValue(
-    (opts.authMiddleware ?? allowAuth) as unknown as ReturnType<typeof requireBearerAuth>,
-  )
+  const { verifyAccessToken } = opts
+
+  if (verifyAccessToken) {
+    const realSdk = await vi.importActual<typeof import("@modelcontextprotocol/express")>(
+      "@modelcontextprotocol/express",
+    )
+    vi.mocked(requireBearerAuth).mockImplementation(realSdk.requireBearerAuth)
+  } else {
+    vi.mocked(requireBearerAuth).mockReturnValue(
+      (opts.authMiddleware ?? allowAuth) as unknown as ReturnType<typeof requireBearerAuth>,
+    )
+  }
 
   const search = stubSearchIndex()
-  const tokenVerifier = {} as OAuthTokenVerifier
+  const tokenVerifier = { verifyAccessToken } as OAuthTokenVerifier
   const config = opts.config ?? DEFAULT_CONFIG
 
   const app = express()
@@ -241,7 +257,6 @@ const setupHarness = async (
     transportInstances,
     serverInstances,
     search,
-    tokenVerifier,
   }
 }
 
@@ -326,6 +341,7 @@ beforeEach(() => {
   vi.spyOn(logger, "info").mockImplementation(() => {})
   vi.spyOn(logger, "warn").mockImplementation(() => {})
   vi.spyOn(logger, "child")
+  vi.spyOn(logger, "error").mockImplementation(() => {})
 })
 
 it.each([
@@ -395,20 +411,47 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe("createMcpRouter — construction", () => {
-  it("wires the token verifier and the path-suffixed metadata URL into requireBearerAuth", async () => {
-    const harness = await setupHarness()
+describe("createMcpRouter — the bearer check", () => {
+  const postWithToken = (harness: Harness): Promise<Response> => {
+    return fetch(harness.url(), {
+      method: "POST",
+      headers: { ...baseHeaders, authorization: "Bearer some-token" },
+      body: JSON.stringify(initializeBody),
+    })
+  }
 
-    // The mocked requireBearerAuth swallows the real WWW-Authenticate
-    // behavior, so the contract under test is the options the router hands
-    // the SDK — resourceMetadataUrl becomes the resource_metadata parameter
-    // the SDK stamps on every 401 (RFC 9728 discovery from the rejection).
-    // toHaveBeenCalledTimes(1) keeps the calledWith check single-call-strict
-    // (calledWith alone passes if ANY call matches).
-    expect(requireBearerAuth).toHaveBeenCalledTimes(1)
-    expect(requireBearerAuth).toHaveBeenCalledWith({
-      verifier: harness.tokenVerifier,
-      resourceMetadataUrl: "http://localhost:8000/.well-known/oauth-protected-resource/mcp",
+  it("answers a refused token with a 401 that names the resource metadata, and logs no error", async () => {
+    const harness = await setupHarness({
+      verifyAccessToken: async () => {
+        throw new OAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
+      },
+    })
+
+    const response = await postWithToken(harness)
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(
+      'Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://localhost:8000/.well-known/oauth-protected-resource/mcp"',
+    )
+    expect(mockedLogger.error).not.toHaveBeenCalled()
+  })
+
+  it("answers a token check that fails unexpectedly with a 500, and logs the reason", async () => {
+    const harness = await setupHarness({
+      verifyAccessToken: async () => {
+        throw new Error("no such table: revoked_tokens")
+      },
+    })
+
+    const response = await postWithToken(harness)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      error: "server_error",
+      error_description: "Internal Server Error",
+    })
+    expect(mockedLogger.error).toHaveBeenCalledExactlyOnceWith("mcp_token_check_failed", {
+      error: "[Error]: no such table: revoked_tokens",
     })
   })
 })
