@@ -850,8 +850,8 @@ same routes refuse two kinds of request:
   valid tokens included; this limiter runs only while `MCP_AUTH_TOKEN` is
   under 32 characters, so a generated token leaves it off
 
-Both layers share the same HMAC key (`MCP_AUTH_TOKEN`) for JWT verification
-and `safeEqual`/`parseBearer` from `src/auth.ts`.
+Both layers verify JWTs with the same HMAC key (`MCP_AUTH_TOKEN`) and compare
+the static token with `safeEqual` from `src/auth.ts`.
 
 **Why both layers:** Lightsail port 8000 is open to the internet by default.
 If the API Gateway authorizer is misconfigured, or someone hits the public IP

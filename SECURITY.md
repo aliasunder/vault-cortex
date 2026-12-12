@@ -552,7 +552,7 @@ server's own auth tokens) are handled:
   committed to the repository. In the reference deployment, `MCP_AUTH_TOKEN`
   is also an SST secret and a variable in the Lambda authorizer's
   environment, which AWS encrypts at rest. Anyone in that AWS account who
-  may read the function's settings can read the token.
+  can read the function's configuration can read the token.
 - **Access** — the maintainer is the only person with access to project
   credentials; workflows receive only the scoped secrets they need (see
   [GOVERNANCE.md](./GOVERNANCE.md) for the full access list).

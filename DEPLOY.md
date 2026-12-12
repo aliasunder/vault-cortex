@@ -54,7 +54,7 @@ fi
 npm run sst -- secret set McpAuthToken "$MCP_AUTH_TOKEN"
 ```
 
-`McpAuthToken` is the only SST secret the base deployment needs. (The optional [Port 8000 Hardening](#port-8000-hardening-optional) adds two more.) The deploy passes `McpAuthToken` to the Lambda authorizer as an environment variable, so `aws lambda list-functions` and `aws lambda get-function-configuration` print it. Obsidian credentials (`OBSIDIAN_AUTH_TOKEN`, `VAULT_NAME`) flow to Docker containers via the `.env` file, not through SST.
+`McpAuthToken` is the only SST secret the base deployment needs. The deploy passes it to the Lambda authorizer as an environment variable, so `aws lambda list-functions` and `aws lambda get-function-configuration` print it. (The optional [Port 8000 Hardening](#port-8000-hardening-optional) adds two more secrets.) Obsidian credentials (`OBSIDIAN_AUTH_TOKEN`, `VAULT_NAME`) flow to Docker containers via the `.env` file, not through SST.
 
 Then open `~/.config/vault-cortex/.env` and fill in the remaining values:
 

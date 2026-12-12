@@ -1268,10 +1268,10 @@ keywords whatever the vectors do.
 
 - Secrets via `sst.Secret`, PascalCase names. Never hardcode.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
-  haven't used in this repo (linking, secrets, outputs) — don't infer from
-  other IaC tools or older SST versions.
-- A Lambda reads its settings, secrets included, from the function's
-  `environment:`, never through `link:`.
+  haven't used in this repo (secrets, outputs) — don't infer from other IaC
+  tools or older SST versions.
+- A Lambda reads settings and secrets from its `environment:`, never through
+  `link:`, so handlers import nothing from SST.
 - `$interpolate` for `Output<string>` composition.
 - Raw Pulumi `aws.*` for Lightsail (no SST component exists).
 - `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.
@@ -1279,9 +1279,9 @@ keywords whatever the vectors do.
 
 ## Build pipeline gotcha
 
-SST writes `sst-env.d.ts` at the project root, and `npm run deploy` changes it
-after you add or rename a secret in `sst.config.ts`. No code reads its types,
-but the `Dockerfile` copies the file, so keep it committed.
+`npm run deploy` rewrites `sst-env.d.ts` at the project root after you add or
+rename a secret or an SST component in `sst.config.ts`. No code reads its
+types, but the `Dockerfile` copies the file, so keep it committed.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
