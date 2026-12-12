@@ -332,18 +332,18 @@ Connect to the server at `http://<your-server-ip>:8000`, with no domain and no
 TLS. Your token crosses the network unencrypted, so use this only for a short
 test, best on a private network, and never for production.
 
-Set `PUBLIC_URL` to `http://localhost:8000`, with your own port if you changed
-it. `localhost` is the only host the server accepts over `http`. Open that port
-in your provider's firewall. MCP clients refuse to sign in with OAuth over
-plain `http` to another computer, so send the token in a header instead. For
-Claude Code:
+1. Set `PUBLIC_URL` to `http://localhost:8000`, with your own port if you
+   changed it. `localhost` is the only host the server accepts over `http`.
+2. Open the port in your provider's firewall.
+3. Connect your client with the token in a header, because MCP clients refuse
+   to sign in with OAuth over plain `http` to another computer. For Claude Code:
 
-```bash
-claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
-```
+   ```bash
+   claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
+   ```
 
-The CLI and the container logs print links to `http://localhost:8000`. On
-another computer, put `<your-server-ip>` in place of `localhost`.
+The CLI prints its commands with `http://localhost:8000`. On another computer,
+put `<your-server-ip>` in place of `localhost`.
 
 Claude's "Add custom connector" dialog (claude.ai and Claude Desktop) only
 accepts `https` URLs. Claude Desktop can connect through the
@@ -362,8 +362,8 @@ sign-in page until you connect it to Obsidian Sync. Do this over the
 your Obsidian password to the server.
 
 With [direct access](#direct-access-testing-only), don't use this page, because
-your password would cross the network unencrypted. Get a token with
-[`get-sync-token`](../../cli/#get-sync-token) instead, set it as
+your password would cross the network unencrypted. Get a token as step 3 of
+**Manual setup** under [Setup](#setup) shows instead, set it as
 `OBSIDIAN_AUTH_TOKEN` in `.env`, and apply the edit as the
 **Changed `.env`?** note under [Restart](#restart) says.
 
@@ -411,8 +411,8 @@ claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 
 ### Static bearer token (CLI tools, curl)
 
-With [direct access](#direct-access-testing-only), use `http://<your-server-ip>:8000`
-in place of `<PUBLIC_URL>`:
+With [direct access](#direct-access-testing-only), use
+`http://<your-server-ip>:8000` in place of `<PUBLIC_URL>`:
 
 ```bash
 curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
