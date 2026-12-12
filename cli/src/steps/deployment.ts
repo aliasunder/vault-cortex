@@ -4,7 +4,7 @@ import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/do
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { expandTilde } from "../adapters/vault.js"
-import { describeStrandedLoopbackPublicUrl } from "../rules/bind-address.js"
+import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
   parseEnvValues,
@@ -17,10 +17,12 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import {
-  buildDaemonUnavailableMessage,
-  describeEnvFix,
   describeUnprintableInstallFolder,
   describeUntrustedInstallFolder,
+} from "../rules/install-folder.js"
+import {
+  buildDaemonUnavailableMessage,
+  describeEnvFix,
   vaultCortexCommand,
 } from "../rules/messages.js"
 
@@ -131,7 +133,7 @@ const missingPublicUrlFix = (mode: Mode, port: number): string => {
 /**
  * Resolves --dir to the on-disk deployment and validates its .env for a
  * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local), and
- * PUBLIC_URL (present, and a bare http(s) origin as the server requires).
+ * PUBLIC_URL (present, and one the server accepts).
  * Reports each failure via prompts.error and returns undefined, and warns
  * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
  * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
@@ -180,23 +182,22 @@ export const resolveDeployment = (
     prompts.error(`${envFix}\n${missingPublicUrlFix(mode, port)}`)
     return undefined
   }
-  // The server refuses to boot on a PUBLIC_URL that is not a bare http(s)
-  // origin, so a container started with one restarts until the health poll
-  // gives up.
+  // The server refuses to boot on most of what validatePublicUrl refuses, so a
+  // container started with such a value restarts until the health poll gives up.
   const publicUrlValidation = validatePublicUrl(publicUrl)
 
   if (publicUrlValidation.kind === "error") {
     prompts.error(describeEnvFix({ problem: publicUrlValidation.message, targetDir }))
     return undefined
   }
-  const strandedPublicUrlWarning = describeStrandedLoopbackPublicUrl({
+  const unreachablePublicUrlWarning = describeUnreachableLoopbackPublicUrl({
     targetDir,
     port,
     bindAddress,
     publicUrl,
   })
 
-  if (strandedPublicUrlWarning) prompts.warn(strandedPublicUrlWarning)
+  if (unreachablePublicUrlWarning) prompts.warn(unreachablePublicUrlWarning)
   return { mode, instanceName, targetDir, envFilePath, port, bindAddress, vaultPath, publicUrl }
 }
 

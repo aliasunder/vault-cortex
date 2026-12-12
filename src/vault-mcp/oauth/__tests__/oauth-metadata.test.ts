@@ -107,16 +107,11 @@ describe("discovery documents", () => {
 })
 
 describe("the server's public address", () => {
-  it("refuses a plain http address that is not this machine", async () => {
-    const start = startOAuthServer({ serverUrl: new URL("http://192.168.1.20:8000") })
-
-    await expect(start).rejects.toThrow(new Error("Issuer URL must be HTTPS"))
-  })
-
   it.each([
     { address: "https://vault.example.com" },
     { address: "http://localhost:8000" },
     { address: "http://127.0.0.1:8000" },
+    { address: "http://[::1]:8000" },
   ])("serves documents that name $address", async ({ address }) => {
     const server = await startOAuthServer({ serverUrl: new URL(address) })
 

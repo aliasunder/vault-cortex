@@ -929,8 +929,8 @@ cryptographic or binding checks. The binding claims
   the MCP server starts.
 - Each verifier checks both claims against its own copy of `PUBLIC_URL` — the
   Lambda reads its function environment, Express the instance `.env` — so a
-  token minted by another deployment is rejected even when the two share a
-  secret.
+  token minted for another `PUBLIC_URL` is rejected even when the two
+  deployments share a secret.
 - A client's `resource` parameter, when sent, must name one of the two
   identifiers the server's discovery documents advertise — the MCP endpoint
   or the server URL itself — compared in canonical form, so a trailing slash

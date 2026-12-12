@@ -2,12 +2,8 @@ import { pollHealth, probeHealth, type DockerRunner } from "../adapters/docker.j
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
-import {
-  buildContainerRemovalFailedMessage,
-  healthPollTimeoutMs,
-  healthTimeoutMessage,
-  type StartStatus,
-} from "../rules/messages.js"
+import { healthPollTimeoutMs, healthTimeoutMessage } from "../rules/health-wait.js"
+import { buildContainerRemovalFailedMessage, type StartStatus } from "../rules/messages.js"
 import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
@@ -39,7 +35,7 @@ const reportPublicUrlProbe = async (
   spinner.stop(`No answer from ${healthUrl} yet.`)
   prompts.warn(
     "The server is up, but its public URL didn't answer from this machine.\n" +
-      "That's expected until HTTPS (or direct port) access is set up — and\n" +
+      "That's expected until HTTPS access is set up — and\n" +
       "some networks keep a server from reaching its own public address even\n" +
       "when other devices can. Once access is set up, check from any device:\n" +
       `  curl ${healthUrl}`,

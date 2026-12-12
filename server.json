@@ -72,7 +72,7 @@
         },
         {
           "name": "PUBLIC_URL",
-          "description": "Public URL clients use to reach this server. Used as the OAuth issuer URL in discovery metadata. Override when exposing the server outside localhost or on a non-default port.",
+          "description": "Public URL clients use to reach this server. Used as the OAuth issuer URL in discovery metadata. Override when exposing the server at an https URL or on a non-default port.",
           "default": "http://localhost:8000"
         },
         {
