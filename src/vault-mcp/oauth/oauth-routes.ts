@@ -114,7 +114,7 @@ export const createOAuthRoutes = ({
    *  for no other route. */
   const mountEndpoint = ({
     path,
-    answersAnyOrigin,
+    readableFromAnyOrigin,
     methods,
     limitedRequests,
     parseBody,
@@ -124,7 +124,7 @@ export const createOAuthRoutes = ({
     /** Whether a page on another origin may read the answers, so a client that
      *  runs in a browser can sign in. /mcp itself refuses such a page
      *  (originCheck in mcp-router.ts). */
-    answersAnyOrigin: boolean
+    readableFromAnyOrigin: boolean
     methods: ReadonlyArray<"GET" | "POST">
     /** What the 429 says there were too many of. */
     limitedRequests: string
@@ -133,9 +133,10 @@ export const createOAuthRoutes = ({
   }): void => {
     const endpoint = Router()
     endpoint.use(forbidCaching)
-    // cors() also answers a preflight OPTIONS, which allowMethods would refuse
-    // with a 405.
-    if (answersAnyOrigin) endpoint.use(cors())
+    // Ahead of allowMethods and the limiter, so a page can read their refusals
+    // too. cors() also answers a preflight OPTIONS, which allowMethods would
+    // refuse with a 405.
+    if (readableFromAnyOrigin) endpoint.use(cors())
     endpoint.use(allowMethods(methods))
     endpoint.use(
       rateLimit({
@@ -154,8 +155,8 @@ export const createOAuthRoutes = ({
 
   mountEndpoint({
     path: "/authorize",
-    // A page the browser itself opens, never a request another page makes.
-    answersAnyOrigin: false,
+    // The browser opens this page itself, so no other page needs to read it.
+    readableFromAnyOrigin: false,
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
     parseBody: express.urlencoded({ extended: false }),
@@ -163,7 +164,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/token",
-    answersAnyOrigin: true,
+    readableFromAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "token requests",
     parseBody: express.urlencoded({ extended: false }),
@@ -171,7 +172,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/register",
-    answersAnyOrigin: true,
+    readableFromAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "client registration requests",
     parseBody: express.json({ limit: REGISTRATION_BODY_LIMIT_BYTES }),
@@ -179,7 +180,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/revoke",
-    answersAnyOrigin: true,
+    readableFromAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "token revocation requests",
     parseBody: express.urlencoded({ extended: false }),
@@ -262,8 +263,6 @@ export const createOAuthRoutes = ({
         )
         return
       }
-
-      consentLogger.info("oauth_consent_completed", { approvedBy: outcome.approvedBy })
 
       const redirectUrl = new URL(pendingRequest.params.redirectUri)
       redirectUrl.searchParams.set("code", outcome.code)

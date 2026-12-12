@@ -121,14 +121,7 @@ type StoredAuthCode = {
 
 /** What a consent submission's token did: approved the request, or matched
  *  neither MCP_AUTH_TOKEN nor a member secret. */
-type ConsentOutcome =
-  | {
-      status: "approved"
-      code: string
-      /** The member whose secret it was, or undefined for MCP_AUTH_TOKEN. */
-      approvedBy: string | undefined
-    }
-  | { status: "wrong_token" }
+type ConsentOutcome = { status: "approved"; code: string } | { status: "wrong_token" }
 
 type ConsentTokenMatch =
   | {
@@ -1305,7 +1298,7 @@ export const createOAuthProvider = ({
     })
     const approvedBy = tokenMatch.approval?.name
     reqLogger.info("oauth_consent_approved", { approvedBy })
-    return { status: "approved", code, approvedBy }
+    return { status: "approved", code }
   }
 
   const denyRequest = (requestId: string): void => {

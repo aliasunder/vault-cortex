@@ -380,7 +380,7 @@ describe("OAuth member secret submission", () => {
     return location ? new URL(location).searchParams.get("code") : null
   }
 
-  it("approves a listed secret and puts its name on the consent lines", async () => {
+  it("approves a listed secret and puts its name on the consent line", async () => {
     const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({
       oauth,
@@ -402,7 +402,6 @@ describe("OAuth member secret submission", () => {
     }
     expect(consentLogLines(logs)).toEqual([
       { message: "oauth_consent_approved", data: consentLineData },
-      { message: "oauth_consent_completed", data: consentLineData },
     ])
   })
 
@@ -426,7 +425,6 @@ describe("OAuth member secret submission", () => {
     }
     expect(consentLogLines(logs)).toEqual([
       { message: "oauth_consent_approved", data: consentLineData },
-      { message: "oauth_consent_completed", data: consentLineData },
     ])
   })
 
@@ -462,7 +460,7 @@ describe("OAuth member secret submission", () => {
     ])
   })
 
-  it("approves MCP_AUTH_TOKEN with no name on the consent lines", async () => {
+  it("approves MCP_AUTH_TOKEN with no name on the consent line", async () => {
     const { oauth, baseUrl, logs, submitToken } = await startMemberSecretServer()
     const { requestId, clientId } = await startAuthorization({ oauth, baseUrl, clientName: "Own" })
     logs.length = 0
@@ -478,7 +476,6 @@ describe("OAuth member secret submission", () => {
     }
     expect(consentLogLines(logs)).toEqual([
       { message: "oauth_consent_approved", data: consentLineData },
-      { message: "oauth_consent_completed", data: consentLineData },
     ])
   })
 })
@@ -649,7 +646,7 @@ describe("OAuth consent audit logging", () => {
     return startAuthorization({ oauth, baseUrl, clientName: "Audit Client" })
   }
 
-  it("logs oauth_consent_completed on approved consent", async () => {
+  it("logs oauth_consent_approved on approved consent", async () => {
     const { requestId, clientId } = await startPendingRequest()
     logs.length = 0
 
@@ -664,10 +661,10 @@ describe("OAuth consent audit logging", () => {
       redirect: "manual",
     })
 
-    const event = logs.find((log) => log.message === "oauth_consent_completed")
+    const event = logs.find((log) => log.message === "oauth_consent_approved")
     expect(event).toEqual({
       level: "info",
-      message: "oauth_consent_completed",
+      message: "oauth_consent_approved",
       data: {
         component: "oauth-routes",
         clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
