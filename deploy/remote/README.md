@@ -329,29 +329,18 @@ The proxy runs on the same machine and reaches `localhost:8000`. Then:
 
 ### Direct access (testing only)
 
-Connect to the server directly at `http://<your-ip>:8000`, with no domain and
-no TLS. Your token crosses the network unencrypted, so use this for a short
-test, not for production. MCP clients refuse to sign in with OAuth over plain
-`http` to another computer, so they send the token in a header instead:
+Connect to the server at `http://<your-ip>:8000`, with no domain and no TLS.
+Your token crosses the network unencrypted, so use this for a short test, not
+for production.
 
-1. Set `PUBLIC_URL` to `http://localhost:8000`, the one `http` address the
-   server accepts. Give it as your answer when the CLI asks for the public
-   URL, or set it in `.env`. Already running? Apply the change as the
-   **Changed `.env`?** note under [Restart](#restart) says.
-2. Open port 8000 in your provider's firewall. Then open
-   `http://<your-ip>:8000/healthz` on your own computer: `"ok":true` means
-   you reach the server.
-3. Left `OBSIDIAN_AUTH_TOKEN` empty? Open `http://<your-ip>:8000/setup` to
-   [sign in to Obsidian Sync](#sign-in-to-obsidian-sync). To keep your
-   Obsidian password off an unencrypted connection, set `OBSIDIAN_AUTH_TOKEN`
-   instead; the CLI can
-   [capture it](../../cli/#get-sync-token).
-4. Connect clients to `http://<your-ip>:8000/mcp` with the header. For Claude
-   Code:
+Set `PUBLIC_URL` to `http://localhost:8000`, the one `http` address the server
+accepts, and open port 8000 in your provider's firewall. MCP clients refuse to
+sign in with OAuth over plain `http` to another computer, so send the token in
+a header instead. For Claude Code:
 
-   ```bash
-   claude mcp add --scope user --transport http vault-cortex http://<your-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
-   ```
+```bash
+claude mcp add --scope user --transport http vault-cortex http://<your-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
+```
 
 The CLI, the setup page and the container logs print links to
 `http://localhost:8000`. On another computer, put `<your-ip>` in place of
@@ -399,7 +388,7 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 ### OAuth (Claude Desktop, Claude Code, Claude Mobile, claude.ai)
 
 These steps need an `https` address. With
-[direct access](#direct-access-testing-only), connect as its step 4 says.
+[direct access](#direct-access-testing-only), connect as that section shows.
 
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
