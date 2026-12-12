@@ -433,7 +433,7 @@ Two methods:
 | **OAuth 2.1**     | Claude Desktop, Claude Code, claude.ai, any OAuth client | JWT (HS256), 6h access, 60-day sliding refresh |
 | **Static bearer** | MCP Inspector, curl                                      | Raw `MCP_AUTH_TOKEN`                           |
 
-Access tokens are bound to your server's URL, so a token minted for one address is never accepted at another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
+Access tokens are bound to your server's URL, so a token minted for one `PUBLIC_URL` is never accepted by a server with another. Rotating `MCP_AUTH_TOKEN` ends every session — each client re-authorizes through the consent page.
 
 Several people can share one server, each with their own consent-page secret: removing one person signs out only them, and the notes a person's agent creates can record their name. The [local](./deploy/local/README.md#sharing-a-vault-with-several-people) and [remote](./deploy/remote/README.md#sharing-a-vault-with-several-people) guides have the steps.
 
