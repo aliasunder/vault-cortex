@@ -130,11 +130,12 @@ A module's folder is decided by **what it depends on**, not just its topic:
   read/list/delete); `vault-patcher`, `mover` and `memory-store` are
   use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
-  holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readDescendantEntriesOrNull`,
-  `statOrNull`), while anything that encodes _how the vault is written or guarded_
-  — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
-  stays in `vault-filesystem.ts`, even when it would work on any file, as an
-  atomic write does.
+  holds only policy-free `node:fs` wrappers (`readFileOrNull`,
+  `readDescendantEntriesOrNull`, `statOrNull`), while anything that encodes
+  _how the vault is written or guarded_ — the atomic-write strategy,
+  vault-root path-safety, the `vaultFs` data API — stays in
+  `vault-filesystem.ts`, even when it would work on any file, as an atomic
+  write does.
 - **`mcp-core/`** — the MCP protocol surface.
   - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
     annotations in one leaf module with zero imports, so config validation and
@@ -575,10 +576,12 @@ The rest are the author's responsibility at write time.
 - Named constants over bare mode, permission and other magic literals,
   with the one-line why at the definition; scope constants to where they
   are used.
-- Platform built-ins over hand-rolled parsing: check Node 26's stdlib
-  (static `URL.parse`) before `split`/slice/regex over URLs, paths,
-  headers or dates. With no built-in parser, compare exact values; use a
-  doc-commented regex with named groups only when values genuinely vary.
+- Platform built-ins over hand-rolled parsing: check the stdlib (static
+  `URL.parse`) before `split`/slice/regex over URLs, paths, headers or
+  dates. The server runs on Node 26, but the Lambda authorizer and the CLI
+  also run on older versions. With no built-in parser, compare exact
+  values; use a doc-commented regex with named groups only when values
+  genuinely vary.
 - Cut user-visible text on whole graphemes: apply a code-point limit,
   then back up to the start of any grapheme the cut splits
   (`Intl.Segmenter`); never slice UTF-16 units. Internal byte caps only
