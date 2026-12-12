@@ -1281,7 +1281,7 @@ keywords whatever the vectors do.
 
 SST writes `sst-env.d.ts` at the project root, and `npm run deploy` changes it
 after you add or rename a secret in `sst.config.ts`. No code reads its types,
-but the `Dockerfile` copies the file, so commit the change and never delete it.
+but the `Dockerfile` copies the file, so keep it committed.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
