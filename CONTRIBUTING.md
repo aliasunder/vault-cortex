@@ -50,11 +50,17 @@ to get started.
    npm run build
    ```
 
-   To run the same npm checks as CI's `checks` job, except the Lambda
-   authorizer's tests on Node 24, use:
+   Run the same npm checks as CI's `checks` job with:
 
    ```bash
    npm run prettier:check && npm run lint && npm run markdownlint && npm run lint:shell && npm run knip && npm test && npm run build
+   ```
+
+   After a change to the Lambda authorizer or a module it imports, also run
+   its tests on Node 24, the version the Lambda runs, as CI does:
+
+   ```bash
+   npx vitest run src/functions
    ```
 
 `npm test` runs the default suite (the CLI PTY, remote-boot and embedding
@@ -277,9 +283,8 @@ updating each doc or generated file the change affects.
      Lambda runs
    - `cli-smoke (22)` / `cli-smoke (24)` — builds the
      CLI and runs `init` on the engines floor (22.12) and on Node 24,
-     catching APIs too new for the CLI's `engines` range; the floor row also
-     asserts the too-old refusal on Node 20. `cli-smoke (26)` runs the same
-     build and `init` on Node 26 and does not block the merge
+     catching APIs too new for the CLI's `engines` range; `cli-smoke (22)`
+     also asserts the too-old refusal on Node 20
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
      and boots it on a native runner for each architecture, then boots the
      remote image with a stubbed Sync client to run its init chain
@@ -288,6 +293,9 @@ updating each doc or generated file the change affects.
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
      branch; a fixable CRITICAL/HIGH CVE fails it
+
+   `cli-smoke (26)` runs the same CLI build and `init` on Node 26. It is not
+   a required check, so a failure there does not block the merge.
 
 ## Issues
 

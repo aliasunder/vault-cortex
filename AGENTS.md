@@ -475,6 +475,9 @@ The rest are the author's responsibility at write time.
 
 - TypeScript strict mode. `node:` prefix for built-ins. Explicit return
   types on exports. Zod for MCP tool schemas.
+- Call only built-ins that exist in every Node version the code runs on:
+  26 for the server, 24 for the Lambda authorizer and the modules it
+  imports, and 22.12 for the CLI.
 - Factory/closure pattern for stateful modules (see `search-index.ts`);
   export style is under "Module layering" above.
 - Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
@@ -578,10 +581,8 @@ The rest are the author's responsibility at write time.
   are used.
 - Platform built-ins over hand-rolled parsing: check the stdlib (static
   `URL.parse`) before `split`/slice/regex over URLs, paths, headers or
-  dates. The server runs on Node 26, the Lambda authorizer on Node 24, and
-  the CLI on Node 22.12 and later. With no built-in parser, compare exact
-  values; use a doc-commented regex with named groups only when values
-  genuinely vary.
+  dates. With no built-in parser, compare exact values; use a
+  doc-commented regex with named groups only when values genuinely vary.
 - Cut user-visible text on whole graphemes: apply a code-point limit,
   then back up to the start of any grapheme the cut splits
   (`Intl.Segmenter`); never slice UTF-16 units. Internal byte caps only
