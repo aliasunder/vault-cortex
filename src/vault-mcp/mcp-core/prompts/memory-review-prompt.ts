@@ -82,6 +82,9 @@ export const registerMemoryReviewPrompt = ({
       // performs. The append-only promise holds either way.
       description: `Reflect on the ${config.memoryDir}/ memory layer — review its structure and scopes, read dated entries as a timeline, surface scope-fit issues and coverage gaps, and propose append-only updates.${whenToolEnabledText("vault_delete_memory", " Never prunes entries for being old, except expired entries in files marked entry-policy: living.")}`,
       argsSchema: z.object({
+        // .optional() wraps completable(), because the SDK looks for the
+        // completer inside it. The other way round completes nothing, and no
+        // error says so.
         file: completable(
           z
             .string()
