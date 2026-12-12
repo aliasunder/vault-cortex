@@ -1440,9 +1440,10 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
 /** Recursively walks the vault (or a folder within it) and returns the sorted
  *  vault-relative paths of every file of the requested kind — "note"
  *  (.md files) or "file" (everything else). The .md extension is the
- *  single definition of that boundary. Lists a symlink to a file, but never a
- *  symlinked folder or its contents, and skips a path with a hidden name in any
- *  segment. A folder that does not exist gives an empty list. */
+ *  single definition of that boundary. Lists a symlink to a file. Lists a
+ *  symlinked folder's contents only when `folder` names that link. Skips a path
+ *  with a hidden name in any segment. A folder that does not exist gives an
+ *  empty list. */
 const listVaultFilePaths = async (
   params: {
     vaultPath: string
