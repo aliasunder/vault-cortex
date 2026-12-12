@@ -1,7 +1,7 @@
 /** Vault CRUD tool registrations — read, write, patch, replace, delete, move. */
 
 import { z } from "zod"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { CallToolResult } from "@modelcontextprotocol/server"
 import {
   vaultFs,
   resolveVaultRelativePath,
@@ -254,10 +254,10 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
     },
     async (
       { path, properties_only, outline, heading, heading_level, start_line, limit },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_READ_NOTE,
       })
       reqLogger.info("tool_call", {
@@ -426,9 +426,9 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
           .describe('Glob pattern for note paths (e.g. "**/*session-log*.md").'),
       },
     },
-    async ({ folder, glob }, extra) => {
+    async ({ folder, glob }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_NOTES,
       })
       reqLogger.info("tool_call", { folder, glob })
@@ -524,9 +524,9 @@ Returns: "Wrote <path>".`,
           .describe("Allow overwriting an existing note (default: false)."),
       },
     },
-    async ({ path, body, properties, overwrite }, extra) => {
+    async ({ path, body, properties, overwrite }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_WRITE_NOTE,
       })
       reqLogger.info("tool_call", {
@@ -672,9 +672,12 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           ),
       },
     },
-    async ({ path, operation, content, heading, heading_level, include_children }, extra) => {
+    async (
+      { path, operation, content, heading, heading_level, include_children },
+      requestContext,
+    ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_PATCH_NOTE,
       })
       reqLogger.info("tool_call", {
@@ -787,9 +790,9 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
           .describe("Replace all occurrences (default: false — replaces first occurrence only)"),
       },
     },
-    async ({ path, old_text, new_text, replace_all_occurrences }, extra) => {
+    async ({ path, old_text, new_text, replace_all_occurrences }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
       })
       reqLogger.info("tool_call", {
@@ -913,9 +916,9 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, first_match }, extra) => {
+    async ({ path, start_anchor, end_anchor, first_match }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_DELETE_SPAN,
       })
       reqLogger.info("tool_call", {
@@ -1021,9 +1024,9 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, content, first_match }, extra) => {
+    async ({ path, start_anchor, end_anchor, content, first_match }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_REPLACE_SPAN,
       })
       reqLogger.info("tool_call", {
@@ -1120,9 +1123,9 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
           ),
       },
     },
-    async ({ path, anchor, position, content, first_match }, extra) => {
+    async ({ path, anchor, position, content, first_match }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
       })
       reqLogger.info("tool_call", {
@@ -1230,9 +1233,9 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           ),
       },
     },
-    async ({ path, prune_empty_folders: pruneEmptyFolders }, extra) => {
+    async ({ path, prune_empty_folders: pruneEmptyFolders }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_DELETE_NOTE,
       })
       reqLogger.info("tool_call", { path, pruneEmptyFolders })
@@ -1342,10 +1345,10 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
     },
     async (
       { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_MOVE_NOTE,
       })
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
@@ -1443,9 +1446,9 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
           .describe("Replace instead of merging (default: false)."),
       },
     },
-    async ({ path, properties, replace }, extra) => {
+    async ({ path, properties, replace }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
       })
       reqLogger.info("tool_call", { path, replace })

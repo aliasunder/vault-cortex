@@ -12,7 +12,7 @@ import { z } from "zod"
 import { computeEnabledToolNames, registerTools } from "../tool-definitions.js"
 import { TOOL_NAMES, TOOL_REGISTRY } from "../tool-registry.js"
 import { loadConfig } from "../../config.js"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer } from "@modelcontextprotocol/server"
 import { createSearchIndex } from "../../search/search-index.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
@@ -946,18 +946,18 @@ describe("config interpolation in descriptions", () => {
 })
 
 describe("error handling", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it("vault_read_note handler returns isError on failure", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = toToolResult(await handler({ path: "nonexistent.md" }, mockExtra))
+    const result = toToolResult(await handler({ path: "nonexistent.md" }, requestContext))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe('[Error]: note not found: "nonexistent.md"')
   })
 
   it("error text does not contain stack traces", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = toToolResult(await handler({ path: "nonexistent.md" }, mockExtra))
+    const result = toToolResult(await handler({ path: "nonexistent.md" }, requestContext))
     expect(result.content[0]?.text).not.toContain("    at ")
     expect(result.content[0]?.text).not.toContain("node:internal")
   })
@@ -965,7 +965,7 @@ describe("error handling", () => {
   it("vault_get_memory rejects section without file", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_GET_MEMORY)
     const result = toToolResult(
-      await handler({ file: undefined, section: "Decision heuristics" }, mockExtra),
+      await handler({ file: undefined, section: "Decision heuristics" }, requestContext),
     )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("section requires a file")
@@ -974,7 +974,7 @@ describe("error handling", () => {
   it("vault_get_memory handler returns isError on failure", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_GET_MEMORY)
     const result = toToolResult(
-      await handler({ file: "Nonexistent", section: undefined }, mockExtra),
+      await handler({ file: "Nonexistent", section: undefined }, requestContext),
     )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
@@ -994,7 +994,7 @@ describe("error handling", () => {
     },
   ])("vault_read_note rejects $label", async ({ modes }) => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = toToolResult(await handler({ path: "note.md", ...modes }, mockExtra))
+    const result = toToolResult(await handler({ path: "note.md", ...modes }, requestContext))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
       "outline, heading, and properties_only are mutually exclusive — set at most one",
@@ -1003,14 +1003,16 @@ describe("error handling", () => {
 
   it("vault_read_note rejects heading_level without a heading", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
-    const result = toToolResult(await handler({ path: "note.md", heading_level: 2 }, mockExtra))
+    const result = toToolResult(
+      await handler({ path: "note.md", heading_level: 2 }, requestContext),
+    )
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe("heading_level requires a heading")
   })
 })
 
 describe("vault_read_note line paging", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   const createPagedNoteFixture = async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-defs-note-paging-"))
@@ -1037,7 +1039,7 @@ describe("vault_read_note line paging", () => {
   it("pages a full note and prepends the window metadata block", async () => {
     const { handler } = await createPagedNoteFixture()
     const result = toToolResult(
-      await handler({ path: "paged.md", start_line: 2, limit: 2 }, mockExtra),
+      await handler({ path: "paged.md", start_line: 2, limit: 2 }, requestContext),
     )
 
     expect(result.content).toEqual([
@@ -1052,7 +1054,7 @@ describe("vault_read_note line paging", () => {
   it("reports end of file on the final window", async () => {
     const { handler } = await createPagedNoteFixture()
     const result = toToolResult(
-      await handler({ path: "paged.md", start_line: 6, limit: 10 }, mockExtra),
+      await handler({ path: "paged.md", start_line: 6, limit: 10 }, requestContext),
     )
 
     expect(result.content).toEqual([
@@ -1071,7 +1073,7 @@ describe("vault_read_note line paging", () => {
     const result = toToolResult(
       await handler(
         { path: "sectioned.md", heading: "Active", start_line: 1, limit: 2 },
-        mockExtra,
+        requestContext,
       ),
     )
 
@@ -1087,7 +1089,7 @@ describe("vault_read_note line paging", () => {
   it("reports a zero-line window for an empty note", async () => {
     const { handler, tempVault } = await createPagedNoteFixture()
     await writeFile(join(tempVault, "empty.md"), "", "utf8")
-    const result = toToolResult(await handler({ path: "empty.md", start_line: 1 }, mockExtra))
+    const result = toToolResult(await handler({ path: "empty.md", start_line: 1 }, requestContext))
 
     expect(result.content).toEqual([
       { type: "text", text: "empty.md — 0 lines (end of file)" },
@@ -1097,7 +1099,7 @@ describe("vault_read_note line paging", () => {
 
   it("rejects start_line past the end of the note", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = toToolResult(await handler({ path: "paged.md", start_line: 99 }, mockExtra))
+    const result = toToolResult(await handler({ path: "paged.md", start_line: 99 }, requestContext))
 
     expect(result).toEqual({
       isError: true,
@@ -1113,7 +1115,7 @@ describe("vault_read_note line paging", () => {
   it("rejects paging with outline mode", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
     const result = toToolResult(
-      await handler({ path: "note.md", outline: true, start_line: 1 }, mockExtra),
+      await handler({ path: "note.md", outline: true, start_line: 1 }, requestContext),
     )
 
     expect(result.isError).toBe(true)
@@ -1123,7 +1125,7 @@ describe("vault_read_note line paging", () => {
   it("rejects paging with properties_only mode", async () => {
     const [, , handler] = requireCall(TOOL_NAMES.VAULT_READ_NOTE)
     const result = toToolResult(
-      await handler({ path: "note.md", properties_only: true, limit: 5 }, mockExtra),
+      await handler({ path: "note.md", properties_only: true, limit: 5 }, requestContext),
     )
 
     expect(result.isError).toBe(true)
@@ -1132,7 +1134,7 @@ describe("vault_read_note line paging", () => {
 
   it("returns byte-identical content without paging params", async () => {
     const { handler } = await createPagedNoteFixture()
-    const result = toToolResult(await handler({ path: "paged.md" }, mockExtra))
+    const result = toToolResult(await handler({ path: "paged.md" }, requestContext))
 
     expect(result.content).toHaveLength(1)
     expect(result.content[0]?.text).toBe("---\ntitle: Paged\n---\nline1\nline2\nline3\nline4\n")
@@ -1243,7 +1245,7 @@ describe("optional filter lists reject an empty array", () => {
 })
 
 describe("vault_update_memory handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** The registered handler over a real temp vault holding one memory file,
    *  so it exercises the actual memory store — the global harness registers
@@ -1273,7 +1275,7 @@ describe("vault_update_memory handler", () => {
 
     if (!updateMemoryCall) throw new Error("vault_update_memory not registered")
     const [, , handler] = updateMemoryCall
-    return (args) => handler(args, mockExtra)
+    return (args) => handler(args, requestContext)
   }
 
   it("reports the duplicate no-op instead of the append confirmation when retried", async () => {
@@ -1349,7 +1351,7 @@ describe("vault_update_memory handler", () => {
 })
 
 describe("vault_patch_note handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** A real temp vault seeded with one note, plus the registered patch handler —
    *  the global harness registers against a nonexistent path. */
@@ -1392,7 +1394,7 @@ describe("vault_patch_note handler", () => {
         operation: "prepend",
         content: "## New Section\n- entry",
       },
-      mockExtra,
+      requestContext,
     )
 
     // The heading is named by its bare text — that is what the `heading` param
@@ -1418,7 +1420,7 @@ describe("vault_patch_note handler", () => {
 
     const result = await handler(
       { path: "hash-only.md", operation: "prepend", content: "## New Section" },
-      mockExtra,
+      requestContext,
     )
 
     expect(result).toEqual({
@@ -1437,7 +1439,7 @@ describe("vault_patch_note handler", () => {
 
     const result = await handler(
       { path: "flat.md", operation: "prepend", content: "## New Section" },
-      mockExtra,
+      requestContext,
     )
 
     expect(result).toEqual({
@@ -1460,7 +1462,7 @@ describe("vault_patch_note handler", () => {
 
     const result = await handler(
       { path: "titled.md", operation: "prepend", content: "## New Section" },
-      mockExtra,
+      requestContext,
     )
 
     expect(result).toEqual({
@@ -1471,7 +1473,7 @@ describe("vault_patch_note handler", () => {
 })
 
 describe("vault_read_note outline mode", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it("serializes file metadata, leading content, and headings in that order", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-outline-"))
@@ -1495,7 +1497,7 @@ describe("vault_read_note outline mode", () => {
 
     if (!readCall) throw new Error("vault_read_note not registered")
 
-    const result = await readCall[2]({ path: "both.md", outline: true }, mockExtra)
+    const result = await readCall[2]({ path: "both.md", outline: true }, requestContext)
 
     const expectedOutline = JSON.stringify({
       bytes: Buffer.byteLength(content, "utf8"),
@@ -1981,7 +1983,7 @@ describe("READONLY_MODE=true", () => {
 })
 
 describe("vault_memory_recall handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** Registers tools against a real in-memory index (no embedder — recall
    *  serves its lexical leg) seeded with one memory file, so handler tests
@@ -2022,7 +2024,7 @@ describe("vault_memory_recall handler", () => {
 
   it("maps limit to the query layer and reports truncation", async () => {
     const [, , handler] = registerWithMemoryIndex()
-    const result = toToolResult(await handler({ query: "mutation", limit: 2 }, mockExtra))
+    const result = toToolResult(await handler({ query: "mutation", limit: 2 }, requestContext))
     expect(result.isError).toBeUndefined()
     // Three entries match "mutation"; limit: 2 must reach the query
     // layer (the truncation is only observable if the mapping worked).
@@ -2038,7 +2040,7 @@ describe("vault_memory_recall handler", () => {
 
   it("returns an empty evidence set for a no-match query, not an error", async () => {
     const [, , handler] = registerWithMemoryIndex()
-    const result = toToolResult(await handler({ query: "quantum chromodynamics" }, mockExtra))
+    const result = toToolResult(await handler({ query: "quantum chromodynamics" }, requestContext))
     expect(result.isError).toBeUndefined()
     expect(JSON.parse(requireTextContent(result))).toEqual({
       entries: [],
@@ -2051,7 +2053,7 @@ describe("vault_memory_recall handler", () => {
 })
 
 describe("vault_search handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** Registers tools against a real in-memory index seeded with three notes,
    *  so handler tests can observe the effect of top-level presentation params
@@ -2094,7 +2096,7 @@ describe("vault_search handler", () => {
 
   it("maps top-level limit to the search layer", async () => {
     const [, , handler] = registerWithSearchIndex()
-    const result = toToolResult(await handler({ query: "project", limit: 1 }, mockExtra))
+    const result = toToolResult(await handler({ query: "project", limit: 1 }, requestContext))
     expect(result.isError).toBeUndefined()
     const text = result.content[0]?.text
 
@@ -2108,7 +2110,7 @@ describe("vault_search handler", () => {
     expect(payload.results).toHaveLength(1)
 
     // Guard against vacuous pass: without limit, all three appear.
-    const unlimitedResult = toToolResult(await handler({ query: "project" }, mockExtra))
+    const unlimitedResult = toToolResult(await handler({ query: "project" }, requestContext))
     const unlimitedText = unlimitedResult.content[0]?.text
 
     if (!unlimitedText) throw new Error("expected text content from unlimited vault_search")
@@ -2182,7 +2184,7 @@ describe("vault_search_by_tag handler", () => {
         content: z.array(z.object({ text: z.string() })),
         isError: z.boolean().optional(),
       })
-      .parse(await searchByTagCall[2](parsedArgs, { requestId: "tag-request" }))
+      .parse(await searchByTagCall[2](parsedArgs, { mcpReq: { id: "tag-request" } }))
     expect(result.isError).toBeUndefined()
     return z
       .array(z.object({ path: z.string() }))
@@ -2269,7 +2271,7 @@ describe("vault_find_orphans live folder defaults", () => {
           content: z.array(z.object({ text: z.string() })),
           isError: z.boolean().optional(),
         })
-        .parse(await orphanCall[2](args, { requestId: "orphan-request" }))
+        .parse(await orphanCall[2](args, { mcpReq: { id: "orphan-request" } }))
       expect(result.isError).toBeUndefined()
       return z
         .array(z.object({ path: z.string() }))
@@ -2516,7 +2518,10 @@ describe("vault_get_outgoing_links daily forward references", () => {
       const result = z
         .object({ content: z.array(z.object({ text: z.string() })) })
         .parse(
-          await outgoingLinksCall[2]({ path: "Inbox/2026-06-16.md" }, { requestId: "links-1" }),
+          await outgoingLinksCall[2](
+            { path: "Inbox/2026-06-16.md" },
+            { mcpReq: { id: "links-1" } },
+          ),
         )
 
       expect(JSON.parse(requireTextContent(result))).toEqual({
@@ -2564,7 +2569,7 @@ describe("vault_get_outgoing_links daily forward references", () => {
 
     const result = z
       .object({ content: z.array(z.object({ text: z.string() })) })
-      .parse(await outgoingLinksCall[2]({ path: "plan.md" }, { requestId: "links-2" }))
+      .parse(await outgoingLinksCall[2]({ path: "plan.md" }, { mcpReq: { id: "links-2" } }))
 
     expect(JSON.parse(requireTextContent(result))).toEqual({
       path: "plan.md",
@@ -2592,7 +2597,7 @@ describe("vault_get_outgoing_links daily forward references", () => {
 })
 
 describe("vault_list_tasks handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** Registers tools against a real in-memory search index seeded with one
    *  task-bearing board (or caller-provided note content), so handler tests
@@ -2631,7 +2636,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns { total, tasks } with absent metadata omitted and structural fields present", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = toToolResult(await handler({}, mockExtra))
+    const result = toToolResult(await handler({}, requestContext))
     expect(result.isError).toBeUndefined()
     // The whole payload, so a key added at the top level fails here
     expect(JSON.parse(requireTextContent(result))).toEqual({
@@ -2658,7 +2663,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns folder as an empty string for a task in a root-level note", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Root errand", "inbox.md")
-    const result = toToolResult(await handler({}, mockExtra))
+    const result = toToolResult(await handler({}, requestContext))
     const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     expect(payload.tasks).toEqual([
       {
@@ -2678,7 +2683,7 @@ describe("vault_list_tasks handler", () => {
 
   it("keeps non-empty tags and depends_on arrays in the response", async () => {
     const [, , handler] = registerWithTaskIndex("- [ ] Errand run #errand ⛔ dep-1, dep-2")
-    const result = toToolResult(await handler({}, mockExtra))
+    const result = toToolResult(await handler({}, requestContext))
     const payload = parseTasksPayload(JSON.parse(requireTextContent(result)))
     // The whole-object match pins the wire shape: parsed arrays survive
     // intact and no absent-metadata key leaks through as null.
@@ -2701,7 +2706,7 @@ describe("vault_list_tasks handler", () => {
   it("maps sort_by and sort_direction through to the query", async () => {
     const [, , handler] = registerWithTaskIndex()
     const result = toToolResult(
-      await handler({ status: "all", sort_by: "done", sort_direction: "desc" }, mockExtra),
+      await handler({ status: "all", sort_by: "done", sort_direction: "desc" }, requestContext),
     )
     const payload = z
       .object({ tasks: z.array(z.object({ description: z.string() })) })
@@ -2712,7 +2717,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns isError with remediation text for a malformed date filter", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = toToolResult(await handler({ due: { before: "not-a-date" } }, mockExtra))
+    const result = toToolResult(await handler({ due: { before: "not-a-date" } }, requestContext))
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toBe(
       '[Error]: invalid due.before date: "not-a-date". Use YYYY-MM-DD (e.g. 2026-07-03).',
@@ -2721,7 +2726,7 @@ describe("vault_list_tasks handler", () => {
 
   it("returns { total: 0, tasks: [] } for no matches, not an error", async () => {
     const [, , handler] = registerWithTaskIndex()
-    const result = toToolResult(await handler({ tag: "no-such-tag" }, mockExtra))
+    const result = toToolResult(await handler({ tag: "no-such-tag" }, requestContext))
     expect(result.isError).toBeUndefined()
     expect(JSON.parse(requireTextContent(result))).toEqual({
       total: 0,
@@ -2731,7 +2736,7 @@ describe("vault_list_tasks handler", () => {
 })
 
 describe("file tool handlers", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   /** Registers against a real temp vault and returns the two file handlers —
    *  the global harness registers against a nonexistent path. */
@@ -2755,7 +2760,7 @@ describe("file tool handlers", () => {
 
       if (!call) throw new Error(`tool not registered: ${name}`)
       const [, , handler] = call
-      return async (args: unknown) => toToolResult(await handler(args, mockExtra))
+      return async (args: unknown) => toToolResult(await handler(args, requestContext))
     }
     return {
       vault: tempVault,
@@ -3264,7 +3269,7 @@ describe("file tool handlers", () => {
 
       const result = await writeHandler(
         { path: "Boards/plan.canvas", content: "{}", overwrite: true },
-        mockExtra,
+        requestContext,
       )
 
       expect(result).toEqual({ content: [{ type: "text", text: "Wrote Boards/plan.canvas" }] })
@@ -3299,7 +3304,7 @@ describe("file tool handlers", () => {
       if (!writeCall) throw new Error("vault_write_note was not registered")
       const [, , writeHandler] = writeCall
 
-      const result = await writeHandler({ path: "Inbox.md", body: "# Inbox\n" }, mockExtra)
+      const result = await writeHandler({ path: "Inbox.md", body: "# Inbox\n" }, requestContext)
 
       expect(result).toEqual({ content: [{ type: "text", text: "Wrote Inbox.md" }] })
       expect(writeSpy).toHaveBeenCalledTimes(1)
@@ -3357,7 +3362,7 @@ describe("file tool handlers", () => {
 
       const result = await deleteHandler(
         { path: "media/old.png", prune_empty_folders: true },
-        mockExtra,
+        requestContext,
       )
 
       expect(result).toEqual({ content: [{ type: "text", text: expectedText }] })
@@ -3380,7 +3385,7 @@ describe("file tool handlers", () => {
 })
 
 describe("vault_move_note handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it("hands the move the canonical paths, their backlinks, both path lists and the settings", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-note-"))
@@ -3417,7 +3422,7 @@ describe("vault_move_note handler", () => {
         new_path: "Archive/./Plan.md",
         prune_empty_folders: true,
       },
-      mockExtra,
+      requestContext,
     )
 
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
@@ -3445,7 +3450,7 @@ describe("vault_move_note handler", () => {
 })
 
 describe("vault_move_file handler", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it("hands the move the paths as sent, the canonical path's backlinks and both path lists", async () => {
     const tempVault = await mkdtemp(join(tmpdir(), "tool-definitions-move-file-"))
@@ -3481,7 +3486,7 @@ describe("vault_move_file handler", () => {
         new_path: "pictures/kyoto.png",
         prune_empty_folders: true,
       },
-      mockExtra,
+      requestContext,
     )
 
     expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify(moveResult) }] })
@@ -3509,7 +3514,7 @@ describe("vault_move_file handler", () => {
 })
 
 describe("the move tools while another move runs", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   // Each old_path has a "..", so a handler that checks the path as sent does not
   // see that the rename changes only letter case
@@ -3535,7 +3540,7 @@ describe("the move tools while another move runs", () => {
       if (!moveCall) throw new Error(`${toolName} was not registered`)
       const [, , moveHandler] = moveCall
 
-      const result = await moveHandler({ old_path: oldPath, new_path: newPath }, mockExtra)
+      const result = await moveHandler({ old_path: oldPath, new_path: newPath }, requestContext)
 
       expect(result).toEqual({
         content: [{ type: "text", text: "[Error]: concurrent write in progress" }],
@@ -3550,7 +3555,7 @@ describe("the move tools while another move runs", () => {
 })
 
 describe("the link tools refuse a path that is neither a note nor a canvas", () => {
-  const mockExtra = { requestId: "test-1", sessionId: "session-1" }
+  const requestContext = { mcpReq: { id: "test-1" }, sessionId: "session-1" }
 
   it.each([
     { tool: TOOL_NAMES.VAULT_GET_BACKLINKS, method: "getBacklinks" as const },
@@ -3563,7 +3568,7 @@ describe("the link tools refuse a path that is neither a note nor a canvas", () 
     if (!linkCall) throw new Error(`${tool} was not registered`)
     const [, , linkHandler] = linkCall
 
-    const result = await linkHandler({ path: "Projects/Plan" }, mockExtra)
+    const result = await linkHandler({ path: "Projects/Plan" }, requestContext)
 
     expect(result).toEqual({
       content: [
@@ -4958,7 +4963,7 @@ describe("foreground tracking", () => {
     if (!readNoteCall) throw new Error("vault_read_note was not registered")
     const result = await readNoteCall[2](
       { path: "note.md", outline: true, heading: "Active" },
-      { requestId: "test-1", sessionId: "session-1" },
+      { mcpReq: { id: "test-1" }, sessionId: "session-1" },
     )
 
     expect(trackForegroundWork).toHaveBeenCalledTimes(1)
@@ -5015,7 +5020,7 @@ describe("vault_write_note author property", () => {
     const [, , handler] = writeNoteCall
     await handler(
       { path: "New.md", body: "Body", overwrite: false },
-      { requestId: "test-1", sessionId: "session-1" },
+      { mcpReq: { id: "test-1" }, sessionId: "session-1" },
     )
     return writeNoteSpy
   }

@@ -5,12 +5,12 @@ import { tmpdir } from "node:os"
 import { createHmac } from "node:crypto"
 import Database from "better-sqlite3"
 import { DateTime, Settings } from "luxon"
-import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
+import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
 import { signJwt } from "../../../jwt.js"
 import { OAuthError } from "../oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider, RegisteredClient } from "../oauth-provider.js"
-import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../logger.js"
 
 type LogCall = {
@@ -722,7 +722,7 @@ describe("verifyAccessToken", () => {
     seedRevokedToken(db, token)
 
     await expect(oauth.verifyAccessToken(token)).rejects.toThrow(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -743,7 +743,7 @@ describe("verifyAccessToken", () => {
     // The padded copy is a string the revocation list does not hold, so the
     // signature check is what must reject it.
     await expect(oauth.verifyAccessToken(`${token}=`)).rejects.toThrow(
-      new InvalidTokenError("Token expired or invalid"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
     )
   })
 
@@ -761,14 +761,14 @@ describe("verifyAccessToken", () => {
     )
 
     await expect(oauth.verifyAccessToken(token)).rejects.toThrow(
-      new InvalidTokenError("Token expired or invalid"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
     )
   })
 
   it("rejects a garbage token", async () => {
     const { oauth } = await createVerifyTokenTest()
     await expect(oauth.verifyAccessToken("not-a-jwt-not-the-static-token")).rejects.toThrow(
-      new InvalidTokenError("Token expired or invalid"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
     )
   })
 })
@@ -1063,7 +1063,7 @@ describe("OAuth audit logging", () => {
     seedRevokedToken(db, validJwt)
 
     await expect(oauth.verifyAccessToken(validJwt)).rejects.toThrow(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
 
     const event = logs.find((log) => log.message === "oauth_token_rejected")
@@ -1435,7 +1435,7 @@ describe("OAuth token audience and issuer", () => {
     )
 
     await expect(oauth.verifyAccessToken(foreignAudience)).rejects.toThrow(
-      new InvalidTokenError("Token expired or invalid"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
     )
     const rejected = logs.find((log) => log.message === "oauth_token_rejected")
     expect(rejected?.data.reason).toBe("invalid_or_expired")
@@ -1455,7 +1455,7 @@ describe("OAuth token audience and issuer", () => {
     )
 
     await expect(oauth.verifyAccessToken(foreignIssuer)).rejects.toThrow(
-      new InvalidTokenError("Token expired or invalid"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid"),
     )
   })
 
@@ -1520,7 +1520,7 @@ describe("OAuth refresh token reuse revocation", () => {
       AUTH_TOKEN,
     )
     await expect(oauth.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
     const rejectedLogs = logs.filter((log) => {
       return log.message === "oauth_token_rejected" && log.data.reason === "client_revoked"
@@ -1704,7 +1704,7 @@ describe("OAuth refresh token reuse revocation", () => {
     )
 
     await expect(oauth.verifyAccessToken(preRevocationToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -1726,7 +1726,7 @@ describe("OAuth refresh token reuse revocation", () => {
     )
 
     await expect(oauth.verifyAccessToken(preUpgradeToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -2099,7 +2099,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
 
     expect(storedRevokedTokens(db)).toEqual([accessToken])
     await expect(oauth.verifyAccessToken(accessToken)).rejects.toThrow(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -3061,7 +3061,7 @@ describe("OAuth member secrets", () => {
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     await expect(oauth.verifyAccessToken(aliceAccessToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
     expect(await oauth.verifyAccessToken(bobTokens.access_token)).toEqual({
       token: bobTokens.access_token,
@@ -3142,7 +3142,7 @@ describe("OAuth member secrets", () => {
 
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(aliceRefreshToken)])
     await expect(oauth.verifyAccessToken(ownerAccessToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -3161,7 +3161,7 @@ describe("OAuth member secrets", () => {
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
     await expect(oauth.verifyAccessToken(aliceAccessToken)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
   })
 
@@ -3276,7 +3276,7 @@ describe("OAuth member secrets", () => {
       [refreshTokenKey(refreshTokens.bob), refreshTokenKey(refreshTokens.owner)].toSorted(),
     )
     await expect(secondBoot.verifyAccessToken(accessTokens.alice)).rejects.toStrictEqual(
-      new InvalidTokenError("Token has been revoked"),
+      new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked"),
     )
     const keptClientIds = await Promise.all([
       secondBoot.verifyAccessToken(accessTokens.bob),

@@ -45,9 +45,9 @@ Returns: JSON with path (string — resolved vault-relative path), content (stri
           ),
       },
     },
-    async ({ date }, extra) => {
+    async ({ date }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE,
       })
       reqLogger.info("tool_call", { date })

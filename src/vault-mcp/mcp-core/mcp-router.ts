@@ -6,11 +6,14 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime, Duration } from "luxon"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
-import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
-import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
+import { requireBearerAuth } from "@modelcontextprotocol/express"
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node"
+import {
+  getOAuthProtectedResourceMetadataUrl,
+  isInitializeRequest,
+  McpServer,
+} from "@modelcontextprotocol/server"
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
@@ -69,8 +72,8 @@ const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
 // limit below closes it first.
 const MCP_SESSION_IDLE_TIMEOUT = Duration.fromObject({ hours: 24 })
 
-// Each session holds its own server instance, about 0.9 MB, so 300 sessions
-// stay near 270 MB, within the 2 GB tiers the hosted deploy guides recommend.
+// Each session holds its own server instance, about 1.1 MB, so 300 sessions
+// stay near 330 MB, within the 2 GB tiers the hosted deploy guides recommend.
 const MAX_MCP_SESSIONS = 300
 
 // One admission can close many sessions; the log line lists the first IDs
@@ -79,10 +82,18 @@ const MAX_LOGGED_REMOVED_SESSION_IDS = 20
 
 type SessionRemovalReason = "idle" | "capacity"
 
+// The set of tools and prompts is fixed when a session starts, and GET /mcp
+// offers no stream a change could be announced on. The SDK advertises
+// listChanged: true unless it is told otherwise.
+const SERVER_CAPABILITIES = {
+  tools: { listChanged: false },
+  prompts: { listChanged: false },
+}
+
 /** One live MCP session. The record is mutated in place, because each routed
  *  request updates its start time. */
 type McpSession = {
-  transport: StreamableHTTPServerTransport
+  transport: NodeStreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
   /** The OAuth client whose token initialized the session ("static" for the
    *  raw bearer). Only that client's requests reach the session. */
@@ -130,7 +141,7 @@ export const createMcpRouter = ({
   // pointed at the RFC 9728 path-suffixed URL for the /mcp resource.
   const bearerAuth = requireBearerAuth({
     verifier: tokenVerifier,
-    resourceMetadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", serverUrl).href,
+    resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL("/mcp", serverUrl)),
   })
   // Insertion order is recency order: admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the
@@ -170,7 +181,7 @@ export const createMcpRouter = ({
    *  never holds more than MAX_MCP_SESSIONS. */
   const admitSession = (params: {
     sessionId: string
-    transport: StreamableHTTPServerTransport
+    transport: NodeStreamableHTTPServerTransport
     clientId: string | undefined
     approvedBy: string | undefined
   }): void => {
@@ -344,7 +355,7 @@ export const createMcpRouter = ({
 
     // The SDK calls onsessioninitialized only inside handleRequest, once it has
     // assigned the session ID, and never for a rejected initialize.
-    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+    const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => {
         admitSession({ sessionId: newSessionId, transport, clientId, approvedBy })
@@ -363,7 +374,7 @@ export const createMcpRouter = ({
         icons: SERVER_ICONS,
         websiteUrl: SERVER_WEBSITE_URL,
       },
-      { instructions },
+      { instructions, capabilities: SERVER_CAPABILITIES },
     )
 
     const sessionLogger = logger.child({

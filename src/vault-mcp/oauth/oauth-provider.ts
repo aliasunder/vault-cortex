@@ -18,13 +18,13 @@
 import Database from "better-sqlite3"
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
-import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
+import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
 import type {
+  AuthInfo,
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
-import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
+} from "@modelcontextprotocol/server"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
 import { OAuthError } from "./oauth-error.js"
@@ -1137,7 +1137,8 @@ export const createOAuthProvider = ({
 
   /** Checks in order: static token (fast path for CLI) → per-token
    *  revocation → JWT → the client's grant-revocation cutoff. Throws the SDK's
-   *  InvalidTokenError, the class its requireBearerAuth answers with a 401. */
+   *  OAuthError with the code invalid_token, the only error its
+   *  requireBearerAuth answers with a 401. */
   const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
     if (safeEqual(token, authToken)) {
       oauthLogger.debug("oauth_token_verified", { method: "static" })
@@ -1156,7 +1157,7 @@ export const createOAuthProvider = ({
 
     if (selectRevokedTokenStmt.get(token)) {
       oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
-      throw new InvalidTokenError("Token has been revoked")
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
     }
 
     const payload = verifyAccessJwt(token)
@@ -1176,7 +1177,7 @@ export const createOAuthProvider = ({
           reason: "client_revoked",
           clientId: payload.sub,
         })
-        throw new InvalidTokenError("Token has been revoked")
+        throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
       }
       oauthLogger.debug("oauth_token_verified", {
         method: "jwt",
@@ -1193,7 +1194,7 @@ export const createOAuthProvider = ({
     oauthLogger.warn("oauth_token_rejected", {
       reason: "invalid_or_expired",
     })
-    throw new InvalidTokenError("Token expired or invalid")
+    throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
   }
 
   /** RFC 7009: revoke whatever the client presents. A refresh token is

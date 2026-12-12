@@ -150,19 +150,19 @@ export const registerDailyReviewPrompt = ({
       description: config.memoryEnabled
         ? `Reconcile a day — daily note, vault-wide task status (due/overdue, scheduled), modified notes, and links — surface what happened, what's open, and durable facts worth saving to ${config.memoryDir}/ memory.`
         : `Reconcile a day — daily note, vault-wide task status (due/overdue, scheduled), modified notes, and links — surface what happened, what's open, and what needs follow-up.`,
-      argsSchema: {
+      argsSchema: z.object({
         date: z
           .string()
           .regex(STRICT_ISO_DATE_RE, "use YYYY-MM-DD")
           .optional()
           .describe("Day to review in YYYY-MM-DD format (defaults to today)"),
         max_chars: maxCharsArg,
-      },
+      }),
     },
     // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
-    trackedPromptHandler(search, async (args, extra) => {
+    trackedPromptHandler(search, async (args, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.DAILY_REVIEW,
       })
       reqLogger.info("prompt_call", {

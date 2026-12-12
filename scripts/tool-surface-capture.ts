@@ -5,7 +5,7 @@
  *  caps the tool list's size; `tool-surface-size.ts`, the size report; and
  *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer } from "@modelcontextprotocol/server"
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { loadConfig } from "../src/vault-mcp/config.js"

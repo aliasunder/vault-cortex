@@ -1,7 +1,7 @@
 /** Asset tool registration — reading, writing, deleting, moving and discovering non-markdown vault files. */
 
 import { z } from "zod"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { CallToolResult } from "@modelcontextprotocol/server"
 import { MAX_TEXT_OUTPUT_BYTES } from "../../vault-operations/asset-text.js"
 import { assetOperations } from "../../vault-operations/asset-operations.js"
 import type { AssetReadResult } from "../../vault-operations/asset-operations.js"
@@ -204,9 +204,9 @@ Returns: by file type:
           .describe("Maximum lines returned (default: all remaining)."),
       },
     },
-    async ({ path, raw, start_line, limit }, extra) => {
+    async ({ path, raw, start_line, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_READ_FILE,
       })
       reqLogger.info("tool_call", { path, raw, startLine: start_line, limit })
@@ -311,9 +311,9 @@ Returns: "Wrote <path>".`,
           .describe("Allow replacing an existing file (default: false)."),
       },
     },
-    async ({ path, content, overwrite }, extra) => {
+    async ({ path, content, overwrite }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_WRITE_FILE,
       })
       reqLogger.info("tool_call", { path, overwrite })
@@ -412,9 +412,9 @@ Returns: ${deleteFileText.returns} Notes how many empty folders were pruned when
           ),
       },
     },
-    async ({ path, prune_empty_folders: pruneEmptyFolders }, extra) => {
+    async ({ path, prune_empty_folders: pruneEmptyFolders }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_DELETE_FILE,
       })
       reqLogger.info("tool_call", { path, pruneEmptyFolders })
@@ -510,10 +510,10 @@ Returns: JSON with moved_to (the file's new vault-relative path), links_updated 
     },
     async (
       { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_MOVE_FILE,
       })
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
@@ -611,9 +611,9 @@ Returns: JSON with files (array of { path, extension, bytes }, sorted by path; e
           .describe("Max entries returned (default 50)."),
       },
     },
-    async ({ folder, extensions, glob, limit }, extra) => {
+    async ({ folder, extensions, glob, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_FILES,
       })
       reqLogger.info("tool_call", { folder, extensions, glob, limit })

@@ -8,7 +8,7 @@
  *  living` (a current-state snapshot, e.g. a Routines file): there, expired
  *  entries are maintenance debt, and the review may propose pruning them. */
 
-import { completable } from "@modelcontextprotocol/sdk/server/completable.js"
+import { completable } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { createMemoryStore, type MemoryFileOutline } from "../../vault-operations/memory-store.js"
 import { describeError, describeErrorForLog } from "../../../utils/describe-error.js"
@@ -81,11 +81,10 @@ export const registerMemoryReviewPrompt = ({
       // too — otherwise prompts/list advertises maintenance no invocation
       // performs. The append-only promise holds either way.
       description: `Reflect on the ${config.memoryDir}/ memory layer — review its structure and scopes, read dated entries as a timeline, surface scope-fit issues and coverage gaps, and propose append-only updates.${whenToolEnabledText("vault_delete_memory", " Never prunes entries for being old, except expired entries in files marked entry-policy: living.")}`,
-      argsSchema: {
+      argsSchema: z.object({
         file: completable(
           z
             .string()
-            .optional()
             .describe(
               `Memory file to review (e.g. one from ${config.memoryDir}/); omit to review all`,
             ),
@@ -96,7 +95,7 @@ export const registerMemoryReviewPrompt = ({
           async (value) => {
             try {
               const names = await memoryStore.listMemoryFileNames({ vaultPath }, sessionLogger)
-              const loweredValue = (value ?? "").toLowerCase()
+              const loweredValue = value.toLowerCase()
               return names.filter((name) => name.toLowerCase().startsWith(loweredValue))
             } catch (error) {
               // Recoverable and high-frequency (fires per keystroke), so warn
@@ -108,13 +107,13 @@ export const registerMemoryReviewPrompt = ({
               return []
             }
           },
-        ),
+        ).optional(),
         max_chars: maxCharsArg,
-      },
+      }),
     },
-    trackedPromptHandler(search, async (args, extra) => {
+    trackedPromptHandler(search, async (args, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.MEMORY_REVIEW,
       })
       reqLogger.info("prompt_call", {

@@ -31,7 +31,7 @@
 import type { RequestHandler } from "express"
 import { DateTime } from "luxon"
 import { z } from "zod"
-import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
 import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { readDailyNotesConfig } from "../../../vault-operations/daily-notes.js"
 import {
-  fakeExtra,
+  fakeRequestContext,
   recordingLogger,
   type LogCall,
   setupVault,
@@ -34,7 +34,7 @@ describe("vault-orientation foreground tracking", () => {
     const trackForegroundWork = vi.spyOn(search, "trackForegroundWork")
     const handler = findCall(registerWithSearch(vault, search), PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    const surveyText = textOf(await handler(fakeExtra))
+    const surveyText = textOf(await handler(fakeRequestContext))
 
     expect(trackForegroundWork).toHaveBeenCalledTimes(1)
     expect(surveyText.split("\n")[0]).toBe("# Vault orientation")
@@ -87,7 +87,7 @@ describe("vault-orientation live orphan folders", () => {
     const calls = registerWithSearch(vault, search, recordingLogger(logCalls), config)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
     const readSurveySections = async () => {
-      const text = textOf(await handler(fakeExtra))
+      const text = textOf(await handler(fakeRequestContext))
       const orphans = text.split("## Orphans\n")[1]?.split("\n\n---")[0]?.split("\n\n## ")[0]
       const stats = text.split("## Vault stats\n")[1]?.split("\n\n## Folders")[0]
 
@@ -478,7 +478,7 @@ describe("vault-orientation handler", () => {
       memoryFiles: false,
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedSurvey({
@@ -509,7 +509,7 @@ describe("vault-orientation handler", () => {
   it("shows the stats line with note, folder, tag, and property key counts", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Vault stats")).toBe(DEFAULT_FIXTURE_SECTIONS.stats)
   })
@@ -517,7 +517,7 @@ describe("vault-orientation handler", () => {
   it("shows folder note counts instead of bare names", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Folders")).toBe(DEFAULT_FIXTURE_SECTIONS.folders)
   })
@@ -537,7 +537,7 @@ describe("vault-orientation handler", () => {
     await writeFile(join(vault, "Zeta", "two.md"), "# Two\n")
     const calls = registerWithSearch(vault, createSearchIndex(":memory:"))
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     // The empty About Me folder holds no notes, so it is not listed
     expect(surveySection(text, "Folders")).toBe("- Zeta (1)\n- alpha (1)")
@@ -546,7 +546,7 @@ describe("vault-orientation handler", () => {
   it("shows orphan count and sample when orphans exist", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Orphans")).toBe(DEFAULT_FIXTURE_SECTIONS.orphans)
   })
@@ -577,7 +577,7 @@ describe("vault-orientation handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Orphans")).toBe("No orphans found after folder exclusions.")
   })
@@ -585,7 +585,7 @@ describe("vault-orientation handler", () => {
   it("shows each property key's adoption as count/total with sample values", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Property keys")).toBe(DEFAULT_FIXTURE_SECTIONS.propertyKeys)
   })
@@ -611,7 +611,7 @@ describe("vault-orientation handler", () => {
     }
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     // 1/21 rounds to 5% yet sits under the 5% threshold. Every title value
     // occurs once, so the three samples are the first in text order.
@@ -626,7 +626,7 @@ describe("vault-orientation handler", () => {
   it("suggests vault_find_orphans in footer when orphans exist", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveyFooter(text)).toBe(
       expectedFooter([
@@ -666,7 +666,7 @@ describe("vault-orientation handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveyFooter(text)).toBe(
       expectedFooter([
@@ -697,7 +697,7 @@ describe("vault-orientation handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Vault stats")).toBe(
       "1 notes across 0 folders, 0 tags, 0 property keys. 1 untagged. 1 without properties. 2 broken links.",
@@ -720,7 +720,7 @@ describe("vault-orientation error degradation", () => {
     const calls = registerWithSearch(vault, throwingSearch)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
     expect(text).toBe(
       "Could not fully survey the vault ([Error]: index unavailable). You can still explore it directly with the vault tools — try vault_list_tags, vault_list_property_keys, vault_find_orphans, or vault_list_memory_files.",
     )
@@ -741,7 +741,7 @@ describe("vault-orientation error degradation", () => {
     const calls = registerWithSearch(vault, throwingSearch)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
     expect(text).toBe(
       "Could not fully survey the vault ([Error]: EACCES: permission denied, open 'Projects/plan.md'. Ask the vault's owner to fix the file's or folder's permissions). You can still explore it directly with the vault tools — try vault_list_tags, vault_list_property_keys, vault_find_orphans, or vault_list_memory_files.",
     )
@@ -764,7 +764,7 @@ describe("vault-orientation logging", () => {
     const calls = registerWithSearch(vault, throwingSearch, recordingLogger(logs))
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    await handler(fakeExtra)
+    await handler(fakeRequestContext)
     expect(logs.filter((call) => call.message === "prompt_error")).toEqual([
       {
         level: "error",
@@ -787,7 +787,7 @@ describe("vault-orientation logging", () => {
     const calls = registerWithSearch(vault, throwingSearch, recordingLogger(logs))
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    await handler(fakeExtra)
+    await handler(fakeRequestContext)
     expect(logs.filter((call) => call.message === "prompt_error")).toEqual([
       {
         level: "error",
@@ -832,7 +832,7 @@ describe("vault-orientation full prompt output", () => {
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
 
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
     expect(text).toBe(
       [
         "# Vault orientation",
@@ -885,7 +885,7 @@ describe("vault-orientation with MEMORY_ENABLED=false", () => {
   it("omits the Memory section and the vault_get_memory suggestion", async () => {
     const { calls } = await setupVault({ config: disabledConfig })
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     // The memory files stay on disk, so their folder is still counted
     expect(text).toBe(
@@ -914,7 +914,7 @@ describe("vault-orientation with MEMORY_ENABLED=false", () => {
     })
     const calls = registerWithSearch(vault, throwingSearch, logger, disabledConfig)
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(text).toBe(
       "Could not fully survey the vault ([Error]: index unavailable). You can still explore it directly with the vault tools — try vault_list_tags, vault_list_property_keys, or vault_find_orphans.",
@@ -930,7 +930,7 @@ describe("vault-orientation with FILE_TOOLS_ENABLED=false", () => {
   it("omits vault_list_files from the go-deeper tools", async () => {
     const { calls } = await setupVault({ config: disabledConfig })
     const handler = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)[2]
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveyFooter(text)).toBe(
       expectedFooter([
@@ -955,7 +955,7 @@ describe("vault-orientation with READONLY_MODE=true", () => {
       memoryFiles: false,
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     // The empty-memory sentinel is present, so the fallback ran; only the
     // write-tool suggestion is dropped.
@@ -973,7 +973,7 @@ describe("vault-orientation genericness", () => {
       config: loadConfig({ MEMORY_DIR: "Profile" }),
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedSurvey({
@@ -1006,7 +1006,7 @@ describe("vault-orientation with DISABLED_TOOLS", () => {
       memoryFiles: false,
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveySection(text, "Memory (About Me/)")).toBe(
       "No memory files yet — the About Me/ layer is empty.",
@@ -1018,7 +1018,7 @@ describe("vault-orientation with DISABLED_TOOLS", () => {
       config: loadConfig({ DISABLED_TOOLS: "vault_get_memory" }),
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     // The rest of the menu survives — the memory group is still enabled.
     expect(surveyFooter(text)).toBe(
@@ -1038,7 +1038,7 @@ describe("vault-orientation with DISABLED_TOOLS", () => {
       config: loadConfig({ DISABLED_TOOLS: "vault_search" }),
     })
     const [, , handler] = findCall(calls, PROMPT_NAMES.VAULT_ORIENTATION)
-    const text = textOf(await handler(fakeExtra))
+    const text = textOf(await handler(fakeRequestContext))
 
     expect(surveyFooter(text)).toBe(
       expectedFooter([

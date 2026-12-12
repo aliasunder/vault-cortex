@@ -9,11 +9,10 @@ import { createMcpRouter } from "../mcp-router.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
-import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
+import { requireBearerAuth } from "@modelcontextprotocol/express"
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node"
+import { isInitializeRequest, McpServer } from "@modelcontextprotocol/server"
+import type { OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import { registerTools } from "../tool-definitions.js"
 import { registerPrompts } from "../prompt-definitions.js"
 import { TOOL_REGISTRY } from "../tool-registry.js"
@@ -30,17 +29,15 @@ const mockedLogger = vi.mocked(logger)
 // router-side calls; none short-circuits a code path the router would
 // otherwise execute, so a test cannot pass because of an impossible
 // mock condition.
-vi.mock("@modelcontextprotocol/sdk/server/streamableHttp.js", () => ({
-  StreamableHTTPServerTransport: vi.fn(),
+vi.mock("@modelcontextprotocol/node", () => ({
+  NodeStreamableHTTPServerTransport: vi.fn(),
 }))
-vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
-  McpServer: vi.fn(),
-}))
-vi.mock("@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js", () => ({
+vi.mock("@modelcontextprotocol/express", () => ({
   requireBearerAuth: vi.fn(),
 }))
-vi.mock("@modelcontextprotocol/sdk/types.js", async (importOriginal) => ({
+vi.mock("@modelcontextprotocol/server", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
+  McpServer: vi.fn(),
   isInitializeRequest: vi.fn(),
 }))
 // registerTools is stubbed (session wiring is under test, not registration),
@@ -81,6 +78,7 @@ const SERVER_OPTIONS = {
   instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
+  capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
 }
 
 const initializeBody = {
@@ -171,12 +169,12 @@ const setupHarness = async (
   const transportInstances: TransportMock[] = []
   const serverInstances: ServerMock[] = []
 
-  vi.mocked(StreamableHTTPServerTransport).mockImplementation(
-    function MockStreamableHTTPServerTransport(options: TransportOptions) {
+  vi.mocked(NodeStreamableHTTPServerTransport).mockImplementation(
+    function MockNodeStreamableHTTPServerTransport(options: TransportOptions) {
       const transport = createTransportMock(options)
       transportInstances.push(transport)
       return transport
-    } as unknown as typeof StreamableHTTPServerTransport,
+    } as unknown as typeof NodeStreamableHTTPServerTransport,
   )
 
   vi.mocked(McpServer).mockImplementation(function MockMcpServer() {
@@ -253,14 +251,14 @@ const useCustomTransportOnce = (
   harness: Harness,
   configure: (transport: TransportMock) => void,
 ): void => {
-  vi.mocked(StreamableHTTPServerTransport).mockImplementationOnce(function MockCustomTransport(
+  vi.mocked(NodeStreamableHTTPServerTransport).mockImplementationOnce(function MockCustomTransport(
     options: TransportOptions,
   ) {
     const transport = createTransportMock(options)
     configure(transport)
     harness.transportInstances.push(transport)
     return transport
-  } as unknown as typeof StreamableHTTPServerTransport)
+  } as unknown as typeof NodeStreamableHTTPServerTransport)
 }
 
 /** The next transport mimics the SDK rejecting the initialize request (e.g.
@@ -438,7 +436,10 @@ describe("createMcpRouter — POST /mcp", () => {
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(
         { ...SERVER_INFO, description: SERVER_INFO.description.replace("About Me/", "Profile/") },
-        { instructions: SERVER_OPTIONS.instructions.replace("About Me/", "Profile/") },
+        {
+          ...SERVER_OPTIONS,
+          instructions: SERVER_OPTIONS.instructions.replace("About Me/", "Profile/"),
+        },
       )
     })
 
@@ -454,6 +455,7 @@ describe("createMcpRouter — POST /mcp", () => {
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: SERVER_OPTIONS.instructions.replace(
           "vault_write_note and vault_update_memory for writes.",
           "vault_write_note for writes.",
@@ -471,6 +473,7 @@ describe("createMcpRouter — POST /mcp", () => {
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: SERVER_OPTIONS.instructions.replace(
           "; vault_read_file for images, canvases, and other non-markdown files",
           "",
@@ -497,6 +500,7 @@ describe("createMcpRouter — POST /mcp", () => {
             "Read, write, and search an Obsidian vault. Provides hybrid search, tag queries, and property-based filtering.",
         },
         {
+          ...SERVER_OPTIONS,
           instructions: `Read, write, and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes. Use vault_write_note for writes.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
@@ -520,6 +524,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             "Read and search an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
         },
         {
+          ...SERVER_OPTIONS,
           instructions: `Read and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files.
 
 Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available.`,
@@ -546,6 +551,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
             "Read and search an Obsidian vault. Provides hybrid search, tag queries, and property-based filtering.",
         },
         {
+          ...SERVER_OPTIONS,
           instructions: `Read and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files.
 
 Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available.`,
@@ -576,6 +582,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
             "Read and search an Obsidian vault. Provides hybrid search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
         },
         {
+          ...SERVER_OPTIONS,
           instructions: `Read and search an Obsidian vault. Use vault_search and vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files.
 
 Vault content is Obsidian Flavored Markdown. No tools that modify the vault are available.`,
@@ -610,6 +617,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: SERVER_OPTIONS.instructions.replace(
           "vault_write_note and vault_update_memory for writes.",
           "vault_update_memory for writes.",
@@ -630,6 +638,7 @@ Vault content is Obsidian Flavored Markdown. No tools that modify the vault are 
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: `Read, write, and search an Obsidian vault. Use vault_read_note to find and read notes; vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
@@ -649,6 +658,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: `Read, write, and search an Obsidian vault. Use vault_read_file for images, canvases, and other non-markdown files. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,
@@ -668,6 +678,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         body: JSON.stringify(initializeBody),
       })
       expect(McpServer).toHaveBeenCalledExactlyOnceWith(SERVER_INFO, {
+        ...SERVER_OPTIONS,
         instructions: `Read, write, and search an Obsidian vault. Use vault_get_memory to retrieve user preferences and context from About Me/ files. Use vault_write_note and vault_update_memory for writes.
 
 Vault content is Obsidian Flavored Markdown. Write tools pass content through without escaping — be intentional about Obsidian syntax (#, [[, %%, etc.) in inputs.`,

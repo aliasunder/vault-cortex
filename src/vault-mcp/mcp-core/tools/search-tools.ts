@@ -224,9 +224,9 @@ Returns: JSON with results array (${searchResultFieldsText}), total (results ret
           .describe("If true, include each result's leading callout."),
       },
     },
-    async ({ query, filters, limit, snippet_tokens, include_leading_callout }, extra) => {
+    async ({ query, filters, limit, snippet_tokens, include_leading_callout }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_SEARCH,
       })
       reqLogger.info("tool_call", {
@@ -294,9 +294,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ tag, exact, limit }, extra) => {
+    async ({ tag, exact, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_SEARCH_BY_TAG,
       })
       reqLogger.info("tool_call", { tag, exact, limit })
@@ -343,9 +343,9 @@ ${INDEX_ERROR_ENTRY}
 Returns: JSON array of { tag, count }; tag omits the "#" prefix.`,
       inputSchema: {},
     },
-    async (_args, extra) => {
+    async (_args, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_TAGS,
       })
       reqLogger.info("tool_call")
@@ -401,9 +401,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ sort_by, limit }, extra) => {
+    async ({ sort_by, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_RECENT_NOTES,
       })
       reqLogger.info("tool_call", { sort_by, limit })
@@ -468,9 +468,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ folder, recursive, limit }, extra) => {
+    async ({ folder, recursive, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_SEARCH_BY_FOLDER,
       })
       reqLogger.info("tool_call", { folder, recursive, limit })
@@ -523,9 +523,9 @@ Returns: JSON array of { key, count, sample_values } sorted by count descending,
         folder: z.string().min(1).optional().describe('Restrict to a folder (e.g. "Projects")'),
       },
     },
-    async ({ folder }, extra) => {
+    async ({ folder }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_PROPERTY_KEYS,
       })
       reqLogger.info("tool_call", { folder })
@@ -578,9 +578,9 @@ Returns: JSON array of { value, count } sorted by count descending, then by valu
           .describe("Max values to return (default 50)."),
       },
     },
-    async ({ key, folder, limit }, extra) => {
+    async ({ key, folder, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_PROPERTY_VALUES,
       })
       reqLogger.info("tool_call", { key, folder, limit })
@@ -655,9 +655,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ key, value, folder, limit }, extra) => {
+    async ({ key, value, folder, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_SEARCH_BY_PROPERTY,
       })
       reqLogger.info("tool_call", { key, value, folder, limit })
@@ -725,9 +725,9 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           ),
       },
     },
-    async ({ path }, extra) => {
+    async ({ path }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
       })
       reqLogger.info("tool_call", { path })
@@ -784,9 +784,9 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           ),
       },
     },
-    async ({ path }, extra) => {
+    async ({ path }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
       })
       reqLogger.info("tool_call", { path })
@@ -882,9 +882,9 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(50).describe("Max results (default 50)"),
       },
     },
-    async ({ exclude_folders, limit }, extra) => {
+    async ({ exclude_folders, limit }, requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_FIND_ORPHANS,
       })
       reqLogger.info("tool_call", { exclude_folders, limit })

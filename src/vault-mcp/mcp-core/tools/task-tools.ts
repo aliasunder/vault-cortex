@@ -185,10 +185,10 @@ Returns: JSON { total, tasks }. Every task carries path, line, status, status_ch
         sort_by,
         sort_direction,
       },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_LIST_TASKS,
       })
       reqLogger.info("tool_call", {
@@ -420,10 +420,10 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, changes, a
         subtasks,
         format,
       },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_CREATE_TASK,
       })
       reqLogger.info("tool_call", {
@@ -715,10 +715,10 @@ Returns: JSON { path, line, description, block_id, heading, subtasks, next_occur
         position,
         format,
       },
-      extra,
+      requestContext,
     ) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         tool: TOOL_NAMES.VAULT_UPDATE_TASK,
       })
       // Task text is note content, which this call line leaves out, as the

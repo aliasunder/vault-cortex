@@ -9,7 +9,7 @@ import {
   OAuthProtectedResourceMetadataSchema,
   OAuthMetadataSchema,
   OAuthClientInformationFullSchema,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
+} from "@modelcontextprotocol/core"
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
 import { createClientIpResolver } from "../../../client-ip.js"

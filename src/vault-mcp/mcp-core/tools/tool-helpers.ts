@@ -5,8 +5,7 @@
  *  tool-description-text.ts. */
 
 import { z } from "zod"
-import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { CallToolResult, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
@@ -28,7 +27,7 @@ import {
 
 // Zod's base object config would add an index signature to handler args, so a
 // misspelled parameter name would still compile
-export type ToolInputObject<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$strict>
+type ToolInputObject<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$strict>
 
 /** Registers one tool through the enabled-set gate: skips silently when the
  *  config disables the tool, and injects the registry's annotations so group
