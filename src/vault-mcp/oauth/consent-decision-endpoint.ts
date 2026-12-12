@@ -1,0 +1,96 @@
+/** /oauth/decide: answers one submission of the consent form. An approval sends
+ *  the browser back to the client with an authorization code. A denial, a wrong
+ *  token and an expired request are each answered here, for a person to read. */
+
+import type { RequestHandler } from "express"
+import { removeTypedTokenWhitespace } from "../../auth.js"
+import type { ClientIpResolver } from "../../client-ip.js"
+import type { Logger } from "../../logger.js"
+import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
+import type { OAuthProvider } from "./oauth-provider.js"
+
+export const createConsentDecisionHandler = ({
+  oauthProvider,
+  resolveClientIp,
+  logger,
+}: {
+  oauthProvider: OAuthProvider
+  resolveClientIp: ClientIpResolver
+  logger: Logger
+}): RequestHandler => {
+  return (req, res) => {
+    const formFields: Record<string, unknown> = req.body ?? {}
+    const { request_id: requestId, token, action } = formFields
+
+    /** The form submits all three fields for either action; only approval checks the token. */
+    const hasStringFields =
+      typeof requestId === "string" && typeof token === "string" && typeof action === "string"
+
+    if (!hasStringFields) {
+      res.status(400).send("Invalid form submission.")
+      return
+    }
+
+    const clientIp = resolveClientIp(req)
+    const pendingRequest = oauthProvider.getPendingRequest(
+      requestId,
+      logger.child({ clientIp, requestId }),
+    )
+
+    if (!pendingRequest) {
+      logger.warn("oauth_consent_expired", {
+        clientIp,
+        requestId,
+      })
+      res.status(400).send("Authorization request expired or invalid.")
+      return
+    }
+
+    const clientId = pendingRequest.client.client_id
+    const consentLogger = logger.child({
+      clientIp,
+      requestId,
+      clientId,
+    })
+
+    // Any action but an explicit Approve denies, so an unexpected form
+    // value can never grant access.
+    // A denial needs no token, so it is answered on the server: a redirect
+    // to the client's registered address would let a page that submits
+    // this form send a visitor from this server's domain to any site.
+    if (action !== "approve") {
+      consentLogger.info("oauth_consent_denied_by_user")
+      oauthProvider.denyRequest(requestId)
+      res.type("html").send(renderAccessDeniedPage())
+      return
+    }
+
+    // Removing all whitespace lets a token copied from a wrapped terminal
+    // line match, and never makes a wrong one match: no documented
+    // MCP_AUTH_TOKEN and no accepted member secret contains whitespace.
+    const submittedToken = removeTypedTokenWhitespace(token)
+    const outcome = oauthProvider.approveRequest({ requestId, submittedToken }, consentLogger)
+
+    if (outcome.status === "wrong_token") {
+      consentLogger.warn("oauth_consent_bad_token")
+      res.type("html").send(
+        renderConsentPage({
+          clientName: pendingRequest.client.client_name,
+          clientId,
+          redirectUri: pendingRequest.params.redirectUri,
+          requestId,
+          error: "Invalid token. Please try again.",
+        }),
+      )
+      return
+    }
+
+    const redirectUrl = new URL(pendingRequest.params.redirectUri)
+    redirectUrl.searchParams.set("code", outcome.code)
+
+    if (pendingRequest.params.state) {
+      redirectUrl.searchParams.set("state", pendingRequest.params.state)
+    }
+    res.redirect(redirectUrl.toString())
+  }
+}
