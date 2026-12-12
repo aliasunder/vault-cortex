@@ -326,9 +326,10 @@ in with OAuth over plain `http` to another computer, so they send your token
 in a header instead:
 
 1. Set `PUBLIC_URL` to `http://localhost:8000` in `.env`. The server refuses
-   to start on an `http` address that names another computer. The setup page
-   and the container logs show this address, so put `<your-ip>` in place of
-   `localhost` when you follow them.
+   to start on an `http` address that names another computer. The CLI, the
+   setup page and the container logs show this address: put `<your-ip>` in
+   place of `localhost` in the links you open, and connect clients as step 3
+   says.
 2. Left `OBSIDIAN_AUTH_TOKEN` empty? Open `http://<your-ip>:8000/setup` to
    [sign in to Obsidian Sync](#sign-in-to-obsidian-sync). Your Obsidian
    password crosses the network unencrypted, so on a network you don't trust

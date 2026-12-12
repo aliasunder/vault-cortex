@@ -516,8 +516,9 @@ export const buildRemoteConnectMessage = (params: {
 
   // Both branches share the connect walkthrough; only the caveat differs. Over
   // https every client converges — nothing to set up. Over http the Claude
-  // apps' connector dialog needs TLS while other clients are fine. We already
-  // know which case it is, so the http branch states it rather than asking.
+  // apps' connector dialog needs TLS, and other clients can sign in only on
+  // this server. We already know which case it is, so the http branch states
+  // it rather than asking.
   // Case-insensitive: askPublicUrl stores the scheme as typed, so an HTTPS://
   // input is valid and must still route to the https branch.
   const clientGuidance = isHttpsUrl(publicUrl)
@@ -526,9 +527,12 @@ export const buildRemoteConnectMessage = (params: {
 ${HTTPS_CLIENTS_CAVEAT}`
     : `${connectGuidance(`${publicUrl}/mcp`, instanceName)}
 
-Other clients (opencode, Cursor, …) work over http too. claude.ai and
-Claude Desktop only accept https URLs — set up HTTPS for those clients
-(see the HTTPS section in the remote guide).`
+Over http, these steps work only on this server, because MCP clients
+refuse to sign in over http from another computer. To connect from one,
+use this server's address and send the token as a header:
+https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only
+claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
+those clients (see the HTTPS section in the remote guide).`
 
   // Flush-left on purpose: this is printed as plain text (see paint), so
   // leading whitespace would render as literal indentation.

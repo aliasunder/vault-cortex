@@ -1065,7 +1065,8 @@ describe("runRestart", () => {
     expect(recording.runParams.map((runParams) => runParams.bindAddress)).toEqual(["192.168.1.20"])
     expect(scripted.warnings).toEqual([
       "BIND_ADDRESS publishes the port on 192.168.1.20 only, so this computer can't reach the server at PUBLIC_URL (http://localhost:8000) and no client can sign in with OAuth. " +
-        `Set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, or connect every client to http://192.168.1.20:8000/mcp with MCP_AUTH_TOKEN as a bearer token.`,
+        "Connect every client to http://192.168.1.20:8000/mcp with MCP_AUTH_TOKEN as a bearer token. " +
+        `Or, to sign in with OAuth on this computer, set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, which publishes the port on every address.`,
     ])
   })
 
