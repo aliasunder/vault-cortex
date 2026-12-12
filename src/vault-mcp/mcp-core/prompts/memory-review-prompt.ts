@@ -139,7 +139,8 @@ export const registerMemoryReviewPrompt = ({
 
         // A bad file name degrades to a friendly "valid names" message rather
         // than throwing through to the client. Bad client input → warn.
-        const isUnknownFile = args.file && !outlines.some((outline) => outline.file === args.file)
+        const isUnknownFile =
+          Boolean(args.file) && !outlines.some((outline) => outline.file === args.file)
 
         if (isUnknownFile) {
           reqLogger.warn("prompt_bad_argument", {

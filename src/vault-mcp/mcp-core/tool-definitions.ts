@@ -48,7 +48,7 @@ const createGatedRegisterTool = (params: {
 }): RegisterGatedTool => {
   const { server, enabledToolNames, search } = params
 
-  return (name, config, handler) => {
+  return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
 
     if (!entry) {
@@ -67,8 +67,8 @@ const createGatedRegisterTool = (params: {
     server.registerTool(
       name,
       {
-        ...config,
-        inputSchema: createStrictInputObject(config.inputSchema),
+        ...toolConfig,
+        inputSchema: createStrictInputObject(toolConfig.inputSchema),
         annotations: entry.annotations,
       },
       trackedHandler,

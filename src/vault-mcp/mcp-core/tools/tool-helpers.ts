@@ -25,10 +25,6 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../../obsidian-markdown/frontmatter.js"
 
-// Zod's base object config would add an index signature to handler args, so a
-// misspelled parameter name would still compile
-type ToolInputObject<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$strict>
-
 /** Registers one tool through the enabled-set gate: skips silently when the
  *  config disables the tool, and injects the registry's annotations so group
  *  modules never restate them — the config type carries no annotations key,
@@ -38,14 +34,14 @@ type ToolInputObject<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$s
 export type RegisterGatedTool = <InputShape extends z.ZodRawShape>(
   name: ToolName,
   config: { title: string; description: string; inputSchema: InputShape },
-  handler: ToolCallback<ToolInputObject<InputShape>>,
+  handler: ToolCallback<z.ZodObject<InputShape>>,
 ) => void
 
 /** An input object that rejects keys its shape lacks, naming the accepted
  *  ones in the error; a shape with no keys accepts any key. */
 export const createStrictInputObject = <Shape extends z.ZodRawShape>(
   shape: Shape,
-): ToolInputObject<Shape> => {
+): z.ZodObject<Shape> => {
   const acceptedKeys = Object.keys(shape)
 
   // Some clients send a placeholder argument to tools that take no parameters
