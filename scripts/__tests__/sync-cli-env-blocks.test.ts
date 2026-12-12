@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -72,5 +72,33 @@ describe("sync-cli-env-blocks script", () => {
       LOCAL_OPTIONAL_BLOCK: `${EXPECTED_HEADER}${localSection}`,
       REMOTE_OPTIONAL_BLOCK: `${EXPECTED_HEADER}${remoteSection}`,
     })
+  })
+
+  it("leaves the committed env-templates.ts unchanged (fix: npm run sync:cli-env-blocks)", () => {
+    const repoDir = makeRepoCopy({ local: "", remote: "" })
+    const templatesPath = join("cli", "src", "rules", "env-templates.ts")
+    const committedFiles = [
+      join("deploy", "local", ".env.example"),
+      join("deploy", "remote", ".env.example"),
+      templatesPath,
+    ]
+
+    for (const committedFile of committedFiles) {
+      copyFileSync(resolve(committedFile), join(repoDir, committedFile))
+    }
+
+    const run = spawnSync(
+      process.execPath,
+      [TSX_CLI, join(repoDir, "scripts", "sync-cli-env-blocks.ts")],
+      { encoding: "utf8" },
+    )
+
+    expect(run.stdout).toBe(
+      "synced deploy/local/.env.example optional section -> env-templates.ts LOCAL_OPTIONAL_BLOCK\n" +
+        "synced deploy/remote/.env.example optional section -> env-templates.ts REMOTE_OPTIONAL_BLOCK\n",
+    )
+    expect(readFileSync(join(repoDir, templatesPath), "utf8")).toBe(
+      readFileSync(resolve(templatesPath), "utf8"),
+    )
   })
 })

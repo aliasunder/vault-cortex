@@ -333,6 +333,29 @@ describe("remote connect message https routing", () => {
     return connectMessage
   }
 
+  it("suggests an https address when it asks for PUBLIC_URL", async () => {
+    const scripted = createScriptedPrompts([
+      "https://vault.example.com",
+      "MyVault",
+      false, // don't generate the token now (declined auto-capture)
+      false, // no encryption
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: makeTargetDir() },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.textCalls[0]).toEqual({
+      message:
+        "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
+      defaultValue: undefined,
+      placeholder: "https://vault.example.com",
+    })
+  })
+
   it("warns and offers claude mcp add when PUBLIC_URL is http", async () => {
     const connectMessage = await runRemoteInit("http://localhost:8000")
 

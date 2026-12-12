@@ -533,11 +533,11 @@ describe("validatePublicUrl", () => {
     })
   })
 
-  it("accepts an http URL with a port at localhost", () => {
-    expect(validatePublicUrl("http://localhost:8000")).toEqual({
-      kind: "ok",
-      url: "http://localhost:8000",
-    })
+  it.each([
+    { label: "localhost", publicUrl: "http://localhost:8000" },
+    { label: "127.0.0.1", publicUrl: "http://127.0.0.1:8000" },
+  ])("accepts an http URL with a port at $label", ({ publicUrl }) => {
+    expect(validatePublicUrl(publicUrl)).toEqual({ kind: "ok", url: publicUrl })
   })
 
   it("rejects an http URL at an address that is not this machine", () => {

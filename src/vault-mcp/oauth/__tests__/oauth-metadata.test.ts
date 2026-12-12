@@ -111,6 +111,7 @@ describe("the server's public address", () => {
     { address: "https://vault.example.com" },
     { address: "http://localhost:8000" },
     { address: "http://127.0.0.1:8000" },
+    { address: "http://[::1]:8000" },
   ])("serves documents that name $address", async ({ address }) => {
     const server = await startOAuthServer({ serverUrl: new URL(address) })
 
