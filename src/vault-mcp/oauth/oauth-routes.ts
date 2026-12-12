@@ -23,11 +23,12 @@ type OAuthRoutesOptions = {
   logger: Logger
 }
 
-// The largest registration a real client has stored is under 500 bytes. The
-// cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES), and
-// what is stored has its own (MAX_STORED_CLIENT_BYTES in oauth-provider.ts).
 // /register needs no sign-in, so without a cap anyone could make the server
 // parse 100 KB, the parser's default, per registration.
+// - The largest registration a real client has stored is under 500 bytes.
+// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES),
+//   and what is stored has its own (MAX_STORED_CLIENT_BYTES). Both are in
+//   oauth-provider.ts.
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an
@@ -175,7 +176,8 @@ export const createOAuthRoutes = ({
     handle: createRevokeHandler(oauthProvider),
   })
 
-  // Consent form submission (unauthenticated — part of authorize flow).
+  // The consent form posts here without a sign-in, because the form itself
+  // carries the token that approves the request.
   // - A person reads its refusals in the browser, so it is not built with
   //   mountEndpoint, which answers with OAuth JSON.
   // - The limiter runs before the form parser, so a refused token guess needs

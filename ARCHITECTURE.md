@@ -926,7 +926,8 @@ Express also enforces expiry and revocation. No shared state is needed for the
 cryptographic or binding checks. The binding claims
 ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)):
 
-- `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash).
+- `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash),
+  the same string the discovery document and the sign-in redirect carry.
 - `aud` — the MCP endpoint's canonical URI: the origin of `PUBLIC_URL` plus
   `/mcp`. `PUBLIC_URL` must be a bare origin; path prefixes are rejected when
   the MCP server starts.

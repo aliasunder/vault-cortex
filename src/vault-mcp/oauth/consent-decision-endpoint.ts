@@ -46,11 +46,12 @@ export const createConsentDecisionHandler = ({
     const clientId = pendingRequest.client.client_id
     const consentLogger = requestLogger.child({ clientId })
 
-    // Any action but an explicit Approve denies, so an unexpected form
-    // value can never grant access.
-    // A denial needs no token, so it is answered on the server: a redirect
-    // to the client's registered address would let a page that submits
-    // this form send a visitor from this server's domain to any site.
+    // - Any action but an explicit Approve denies, so an unexpected form value
+    //   can never grant access.
+    // - A denial is answered here, never by a redirect to the client's
+    //   registered address. A denial needs no token and anyone can register an
+    //   address, so a page that submits this form could otherwise send a
+    //   visitor from this server's domain to any site.
     if (action !== "approve") {
       consentLogger.info("oauth_consent_denied_by_user")
       oauthProvider.denyRequest(requestId)
@@ -86,10 +87,10 @@ export const createConsentDecisionHandler = ({
     }
 
     // Lets a client that signs in to several servers check which one sent the
-    // code before it redeems it. Clients compare this with the discovery
-    // document's issuer as a plain string and refuse the sign-in when the two
-    // differ, even by a trailing slash.
-    // https://www.rfc-editor.org/rfc/rfc9207#section-2
+    // code before it redeems it. Clients refuse the sign-in when `iss`:
+    // - differs from the discovery document's `issuer`, even by a trailing slash
+    // - is missing, because that document says the server always sends it
+    // https://www.rfc-editor.org/rfc/rfc9207#section-2.4
     redirectUrl.searchParams.set("iss", issuer)
     res.redirect(redirectUrl.toString())
   }
