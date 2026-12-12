@@ -865,9 +865,9 @@ Dynamic registration issues a per-client secret and declares
 Clients persist that secret and include it in the request body for token
 exchange, refresh, and revocation. S256 PKCE also protects the
 authorization-code exchange. The redirect that carries the code names the
-server in its `iss` parameter ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)),
-so a client that signs in to several servers can check which one sent the code
-before redeeming it.
+server in its `iss` parameter
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client that signs in
+to several servers can check which one sent the code before redeeming it.
 
 ```mermaid
 sequenceDiagram
@@ -927,7 +927,8 @@ cryptographic or binding checks. The binding claims
 ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)):
 
 - `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash),
-  the same string the discovery document and the sign-in redirect carry.
+  the same string as `issuer` in the OAuth metadata and `iss` on the sign-in
+  redirect.
 - `aud` — the MCP endpoint's canonical URI: the origin of `PUBLIC_URL` plus
   `/mcp`. `PUBLIC_URL` must be a bare origin; path prefixes are rejected when
   the MCP server starts.

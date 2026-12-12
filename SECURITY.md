@@ -413,8 +413,8 @@ other client with 503. The page has these protections:
 
 `/authorize` and its consent form need no sign-in, so the server names the
 destination before approval, bounds the consent requests it holds and the
-submissions it accepts while the owner decides, never redirects on an error,
-and names itself on the redirect an approval sends:
+submissions it accepts while the owner decides, and never redirects on an
+error. The redirect an approval sends names the server:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
@@ -445,9 +445,9 @@ and names itself on the redirect an approval sends:
   send a visitor to a site a client registered
 - **The approval names the server** — its redirect carries the issuer from the
   server's OAuth metadata in `iss`
-  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client signed in
-  to several servers can tell which one sent a code before it hands that code
-  to a malicious one (a mix-up attack)
+  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client signed in to
+  several servers can check it before redeeming a code, so a malicious server
+  cannot get the client to hand over another server's code (a mix-up attack)
 
 ### MCP endpoint
 
