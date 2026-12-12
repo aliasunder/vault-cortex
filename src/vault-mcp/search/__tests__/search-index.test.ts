@@ -5528,6 +5528,28 @@ describe("rebuildFromVault filesystem failures", () => {
     expect(warnSpy).toHaveBeenCalledTimes(1)
   })
 
+  it("rejects when the vault folder is missing, instead of finishing with an empty index", async () => {
+    const { vaultPath, search } = await createRebuildVault()
+    const missingVaultPath = join(vaultPath, "missing-vault")
+    // Node reports ENOENT as errno -2 on both Linux and macOS
+    const missingVaultError = Object.assign(
+      new Error(`ENOENT: no such file or directory, scandir '${missingVaultPath}'`),
+      { errno: -2, code: "ENOENT", syscall: "scandir", path: missingVaultPath },
+    )
+
+    await expect(
+      search.rebuildFromVault(
+        {
+          vaultPath: missingVaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: createInProcessPdfExtractor(missingVaultPath),
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(missingVaultError)
+  })
+
   it("warns and skips an unreadable text file while indexing healthy files", async () => {
     const { vaultPath, search } = await createRebuildVault()
     const filePath = join(vaultPath, "broken.txt")
