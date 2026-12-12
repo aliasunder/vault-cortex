@@ -54,7 +54,7 @@ fi
 npm run sst -- secret set McpAuthToken "$MCP_AUTH_TOKEN"
 ```
 
-`McpAuthToken` is the only SST secret the base deployment needs — it's linked to the Lambda authorizer. (The optional [Port 8000 Hardening](#port-8000-hardening-optional) adds two more.) Obsidian credentials (`OBSIDIAN_AUTH_TOKEN`, `VAULT_NAME`) flow to Docker containers via the `.env` file, not through SST.
+`McpAuthToken` is the only SST secret the base deployment needs. (The optional [Port 8000 Hardening](#port-8000-hardening-optional) adds two more.) The deploy passes `McpAuthToken` to the Lambda authorizer as an environment variable, so `aws lambda list-functions` and `aws lambda get-function-configuration` print it. Obsidian credentials (`OBSIDIAN_AUTH_TOKEN`, `VAULT_NAME`) flow to Docker containers via the `.env` file, not through SST.
 
 Then open `~/.config/vault-cortex/.env` and fill in the remaining values:
 
@@ -918,7 +918,6 @@ While the gateway requires the certificate:
 
 ## Troubleshooting
 
-- **`npm run build` fails with `Property 'McpAuthToken' does not exist`** — `sst-env.d.ts`, the committed file that holds this type, is missing or changed. Restore it with `git restore sst-env.d.ts`.
 - **Every request gets `403`, `<apiUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check both places that can refuse it:
   - **The tunnel:** look in Zero Trust for an expired service token. To replace it, create and store a new one (step 5 of [Port 8000 Hardening](#port-8000-hardening-optional)) and choose it in the existing application's policy. Then redeploy the gateway (`npm run deploy` or a CI deploy) so that it sends the new token.
   - **The custom domain, if it requires a client certificate:** let a running deploy finish, because turning the requirement on refuses every client for about three minutes. Otherwise make the checks in step 5 of [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).

@@ -1270,10 +1270,10 @@ keywords whatever the vectors do.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
   haven't used in this repo (linking, secrets, outputs) — don't infer from
   other IaC tools or older SST versions.
-- Plain configuration a Lambda needs (`PUBLIC_URL`) goes in the function's
-  `environment:`, read with `env-var`; `link:` is for SST resources a
-  handler reads through `Resource.*` (the `McpAuthToken` secret).
-  Type-generation timing is in "Build pipeline gotcha" below.
+- Every setting a Lambda needs goes in the function's `environment:`, read
+  with `env-var`: plain configuration (`PUBLIC_URL`) and a secret's value
+  (`MCP_AUTH_TOKEN: mcpAuthToken.value`) alike. Don't use `link:` or import
+  `sst` in a handler, because that ties the function's code to SST.
 - `$interpolate` for `Output<string>` composition.
 - Raw Pulumi `aws.*` for Lightsail (no SST component exists).
 - `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.
@@ -1281,11 +1281,9 @@ keywords whatever the vectors do.
 
 ## Build pipeline gotcha
 
-`Resource.McpAuthToken` (used by `src/functions/authorizer.ts`) is
-typed via `sst-env.d.ts` at the project root, which SST writes when
-it runs the resource graph. The file is committed, so a fresh clone builds
-without a deploy. If you add or rename a secret in `sst.config.ts`, run
-`npm run deploy` (setup: `DEPLOY.md` → One-time setup) to regenerate it.
+SST writes `sst-env.d.ts` at the project root, and `npm run deploy` changes it
+after you add or rename a secret in `sst.config.ts`. No code reads its types,
+but the `Dockerfile` copies the file, so commit the change and never delete it.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
