@@ -1168,39 +1168,39 @@ export const createOAuthProvider = ({
 
     const payload = verifyAccessJwt(token)
 
-    if (payload) {
-      const revokedClient = selectRevokedClientStmt.get(payload.sub)
-
-      // Rejects a token minted strictly before the revocation:
-      // - without iat the token cannot be proven newer, so it counts as
-      //   minted at 0 and is rejected;
-      // - a token minted in the revocation's own second passes, so a client
-      //   that signs in again within that second keeps working. An attacker
-      //   who refreshed in that same second keeps one access token until it
-      //   expires; their refresh tokens are already deleted.
-      if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
-        oauthLogger.warn("oauth_token_rejected", {
-          reason: "client_revoked",
-          clientId: payload.sub,
-        })
-        throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
-      }
-      oauthLogger.debug("oauth_token_verified", {
-        method: "jwt",
-        clientId: payload.sub,
+    if (!payload) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "invalid_or_expired",
       })
-      return {
-        token,
-        clientId: payload.sub,
-        scopes: payload.scope ? payload.scope.split(" ") : [],
-        expiresAt: payload.exp,
-      }
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
 
-    oauthLogger.warn("oauth_token_rejected", {
-      reason: "invalid_or_expired",
+    const revokedClient = selectRevokedClientStmt.get(payload.sub)
+
+    // Rejects a token minted strictly before the revocation:
+    // - without iat the token cannot be proven newer, so it counts as
+    //   minted at 0 and is rejected;
+    // - a token minted in the revocation's own second passes, so a client
+    //   that signs in again within that second keeps working. An attacker
+    //   who refreshed in that same second keeps one access token until it
+    //   expires; their refresh tokens are already deleted.
+    if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "client_revoked",
+        clientId: payload.sub,
+      })
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
+    }
+    oauthLogger.debug("oauth_token_verified", {
+      method: "jwt",
+      clientId: payload.sub,
     })
-    throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
+    return {
+      token,
+      clientId: payload.sub,
+      scopes: payload.scope ? payload.scope.split(" ") : [],
+      expiresAt: payload.exp,
+    }
   }
 
   /** RFC 7009: revoke whatever the client presents. A refresh token is
