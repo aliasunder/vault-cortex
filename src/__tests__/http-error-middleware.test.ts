@@ -229,6 +229,27 @@ describe("createErrorMiddleware", () => {
     })
   })
 
+  it("logs the cause a wrapped failure carries", () => {
+    const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
+    onTestFinished(() => errorSpy.mockRestore())
+    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const { req, res, next } = createMockReqRes({ ip: "192.0.2.5", path: "/token" })
+    const failure = new Error("could not save the token", { cause: new Error("disk I/O error") })
+    failure.stack = "Error: could not save the token\n    at test"
+
+    middleware(failure, req, res, next)
+
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith("unhandled_error", {
+      sessionId: undefined,
+      clientIp: "192.0.2.5",
+      method: "POST",
+      path: "/token",
+      error: "[Error]: could not save the token",
+      cause: "[Error]: disk I/O error",
+      stack: "Error: could not save the token\n    at test",
+    })
+  })
+
   // Every other test here resolves to req.ip, so a middleware that read
   // req.ip itself would pass them all.
   it("logs the client IP the deployment's resolver returns, not req.ip", () => {

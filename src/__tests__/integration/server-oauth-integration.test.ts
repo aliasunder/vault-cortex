@@ -202,7 +202,7 @@ const refresh = ({
 
 describe("JSON parser placement", () => {
   it.each([{ path: "/token" }, { path: "/revoke" }])(
-    "returns the SDK OAuth 400 for a JSON body on $path",
+    "answers a JSON body on $path like a form without its parameters",
     async ({ path }) => {
       const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: TOKEN_A })
       onTestFinished(server.cleanup)
@@ -216,18 +216,7 @@ describe("JSON parser placement", () => {
         status: 400,
         body: {
           error: "invalid_request",
-          error_description: JSON.stringify(
-            [
-              {
-                expected: "object",
-                code: "invalid_type",
-                path: [],
-                message: "Invalid input: expected object, received undefined",
-              },
-            ],
-            null,
-            2,
-          ),
+          error_description: "Invalid or missing parameter: client_id",
         },
       })
       await server.cleanup()
@@ -338,7 +327,7 @@ describe("JSON parser placement", () => {
   it.each([
     { label: "authenticated MCP", path: "/mcp", bytes: 6 * 1024 * 1024 },
     // One byte over the 8 KB registration cap, well under the 100 KB the
-    // SDK's own parser would accept.
+    // parser's default limit would accept.
     { label: "public registration", path: "/register", bytes: 8 * 1024 + 1 },
   ])("answers oversized $label JSON with 413", async ({ path, bytes }) => {
     const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: TOKEN_A })
@@ -470,7 +459,11 @@ describe("authorization errors answered directly", () => {
     {
       label: "a link carrying only the client_id",
       query: {},
-      error: "invalid_request",
+      body: {
+        error: "invalid_request",
+        error_description:
+          "Invalid or missing parameter: response_type, code_challenge, code_challenge_method",
+      },
     },
     {
       label: "a request naming another server as the resource",
@@ -480,11 +473,14 @@ describe("authorization errors answered directly", () => {
         code_challenge_method: "S256",
         resource: "https://other.example/mcp",
       },
-      error: "invalid_target",
+      body: {
+        error: "invalid_target",
+        error_description: "The resource parameter is not this server",
+      },
     },
   ])(
     "answers $label with a 400 instead of a redirect to the registered address",
-    async ({ query, error }) => {
+    async ({ query, body }) => {
       const port = await freePort()
       const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
       onTestFinished(() => server.cleanup())
@@ -506,7 +502,7 @@ describe("authorization errors answered directly", () => {
         status: 400,
         location: null,
         cacheControl: "no-store",
-        body: { error, error_description: expect.any(String) },
+        body,
       })
       expect(readSecurityHeaders(response)).toEqual(EXPECTED_SECURITY_HEADERS)
     },
@@ -771,7 +767,7 @@ describe("client registration sweep", () => {
     const port = await freePort()
     const before = await startServer(port, sameDataDir)
     onTestFinished(before.cleanup)
-    // SQLite's JSON parser refuses nesting past 1,000 levels; the SDK's
+    // SQLite's JSON parser refuses nesting past 1,000 levels; /register's
     // client metadata schema accepts any jwks value.
     const nestedJwks = `${"[".repeat(1000)}${"]".repeat(1000)}`
 

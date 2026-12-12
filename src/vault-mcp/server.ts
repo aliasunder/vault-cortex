@@ -315,8 +315,6 @@ export const startServer = async (): Promise<void> => {
 
     app.use(
       createOAuthRoutes({
-        authToken,
-        memberSecrets,
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
@@ -345,7 +343,7 @@ export const startServer = async (): Promise<void> => {
         search,
         pdfExtractor,
         serverUrl,
-        provider: oauthProvider.provider,
+        tokenVerifier: oauthProvider,
         resolveApprovedBy: oauthProvider.resolveApprovedBy,
         config,
         resolveClientIp,
