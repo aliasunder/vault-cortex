@@ -196,16 +196,25 @@ const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https
 /**
  * Without a Sync token in .env, a container that has never signed in serves
  * its sign-in page at PUBLIC_URL; one that signed in there before keeps that
- * login. The page asks for the MCP auth token and the Obsidian password.
+ * login. The page asks for the MCP auth token and the Obsidian password, so
+ * over http the message gives the token command in its place.
  */
-const syncSignInLines = (publicUrl: string): string => {
-  const signInLines =
-    "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-    `syncing. Open the page:\n  ${publicUrl}\n` +
-    "It asks for the auth token below and your Obsidian password."
+const syncSignInLines = (params: { publicUrl: string; targetDir: string }): string => {
+  const { publicUrl, targetDir } = params
+  const waitingLine =
+    "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\nsyncing."
 
-  if (isHttpsUrl(publicUrl)) return signInLines
-  return `${signInLines}\nSet up HTTPS first: the page sends your Obsidian password to the server.`
+  if (isHttpsUrl(publicUrl)) {
+    return (
+      `${waitingLine} Open the page:\n  ${publicUrl}\n` +
+      "It asks for the auth token below and your Obsidian password."
+    )
+  }
+  return (
+    `${waitingLine} Over http your Obsidian password would reach that page\n` +
+    "unencrypted, so add a token instead:\n" +
+    `  ${vaultCortexCommand("get-sync-token", targetDir)}`
+  )
 }
 
 /** Remote start line: running, starting, or ready to start, plus sign-in steps when .env has no Sync token. */
@@ -220,7 +229,7 @@ const remoteStartLine = (params: {
   const statusLine = startStatusLine({ startStatus, instanceName, targetDir })
 
   if (!obsidianTokenMissing) return statusLine
-  return `${statusLine}\n${syncSignInLines(publicUrl)}`
+  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
 }
 
 /**

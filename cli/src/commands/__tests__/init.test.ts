@@ -865,7 +865,7 @@ describe("runInit remote flow", () => {
     ])
     expect(scripted.warnings).toEqual([
       "The server is up, but its public URL didn't answer from this machine.\n" +
-        "That's expected until HTTPS (or direct port) access is set up — and\n" +
+        "That's expected until HTTPS access is set up — and\n" +
         "some networks keep a server from reaching its own public address even\n" +
         "when other devices can. Once access is set up, check from any device:\n" +
         "  curl https://vault.example.com/healthz",
