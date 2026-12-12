@@ -166,9 +166,8 @@ export const registerVaultOrientationPrompt = ({
         const memoryFiles = memoryStore
           ? await memoryStore.listMemoryFiles({ vaultPath }, reqLogger)
           : []
-        // Read the daily-notes settings here rather than through
-        // readEffectiveOrphanExcludeFolders, which reads them itself, because
-        // the broken-link count below needs the same settings.
+        // Read the daily-notes settings once here, because the orphan
+        // exclusions and the broken-link count below both need them.
         const dailyNotesConfig = await readDailyNotesConfig(
           {
             vaultPath,

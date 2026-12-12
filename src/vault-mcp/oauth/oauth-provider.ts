@@ -18,6 +18,8 @@
 import Database from "better-sqlite3"
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
+// SdkOAuthError is for the bearer check on /mcp (see verifyAccessToken). Every
+// sign-in endpoint refuses with the project's own OAuthError.
 import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
 import type {
   AuthInfo,
@@ -1135,10 +1137,14 @@ export const createOAuthProvider = ({
     }
   }
 
-  /** Checks in order: static token (fast path for CLI) → per-token
-   *  revocation → JWT → the client's grant-revocation cutoff. Throws the SDK's
-   *  OAuthError with the code invalid_token, the only error its
-   *  requireBearerAuth answers with a 401. */
+  /** Checks in order:
+   *  1. MCP_AUTH_TOKEN itself sent as the bearer token
+   *  2. the list of revoked tokens
+   *  3. the JWT
+   *  4. whether the JWT was minted before its client's grants were revoked
+   *
+   *  Throws the SDK's OAuthError with the code invalid_token, the only error
+   *  its requireBearerAuth answers with a 401. */
   const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
     if (safeEqual(token, authToken)) {
       oauthLogger.debug("oauth_token_verified", { method: "static" })

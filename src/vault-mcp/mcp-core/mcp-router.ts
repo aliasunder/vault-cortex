@@ -29,8 +29,8 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   tokenVerifier: OAuthTokenVerifier
-  /** The name of the member who approved a client's consent, or undefined when
-   *  MCP_AUTH_TOKEN approved it or is itself the bearer token. */
+  /** The name of the MEMBER_SECRETS entry that approved a client's consent, or
+   *  undefined when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
@@ -44,8 +44,7 @@ type McpRouterOptions = {
 // may collect before /mcp answers 429, when the limiter is on. A valid
 // client produces a 401 on its first request, which carries no token, when
 // its six-hour access token expires, and once more after a revocation or a
-// token rotation, so thirty a minute is far above any honest rate. The OAuth endpoints allow five because a sign-in
-// touches each of them at most twice a minute.
+// token rotation, so thirty a minute is far above any honest rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
@@ -84,7 +83,8 @@ type SessionRemovalReason = "idle" | "capacity"
 
 // The set of tools and prompts is fixed when a session starts, and GET /mcp
 // offers no stream a change could be announced on. The SDK advertises
-// listChanged: true unless it is told otherwise.
+// listChanged: true unless it is told otherwise. It adds the completions
+// capability itself when a prompt argument has a completer.
 const SERVER_CAPABILITIES = {
   tools: { listChanged: false },
   prompts: { listChanged: false },
@@ -95,8 +95,9 @@ const SERVER_CAPABILITIES = {
 type McpSession = {
   transport: NodeStreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
-  /** The OAuth client whose token initialized the session ("static" for the
-   *  raw bearer). Only that client's requests reach the session. */
+  /** The OAuth client whose token initialized the session ("static" when
+   *  MCP_AUTH_TOKEN itself is the bearer token). Only that client's requests
+   *  reach the session. */
   clientId: string | undefined
   /** The member name the session's tools act under, resolved at initialize.
    *  A request reaches the session only while the client's row still names
@@ -217,8 +218,8 @@ export const createMcpRouter = ({
   }
 
   /** The member name the request's client row records now. bearerAuth has
-   *  already set req.auth, whose clientId is "static" for the raw bearer,
-   *  which no client row matches. */
+   *  already set req.auth. Its clientId is "static" when MCP_AUTH_TOKEN itself
+   *  is the bearer token, and no client row matches that. */
   const approvedByForRequest = (req: Request): string | undefined => {
     const clientId = req.auth?.clientId
     return clientId ? resolveApprovedBy(clientId) : undefined
@@ -281,7 +282,8 @@ export const createMcpRouter = ({
   //   unfinished requests is therefore refused its next one too.
   // - Refusing before the token is checked is what bounds guessing, so a
   //   full bucket refuses a valid token from the same client IP for the
-  //   rest of the window; see server.ts for why the limiter is on at all.
+  //   rest of the window. That cost is why server.ts turns the limiter on
+  //   only for a token short enough to guess.
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
@@ -353,8 +355,9 @@ export const createMcpRouter = ({
     const clientId = req.auth?.clientId
     const approvedBy = approvedByForRequest(req)
 
-    // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID, and never for a rejected initialize.
+    // The SDK calls onsessioninitialized only inside handleRequest below, once
+    // it has assigned the session ID, so `transport` is set by then. It never
+    // calls it for a rejected initialize.
     const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => {

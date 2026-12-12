@@ -56,9 +56,9 @@ const createGatedRegisterTool = (params: {
     }
     if (!enabledToolNames.has(name)) return
 
-    // The index counts the call as in flight and returns the handler's own result; background
-    // embedding waits while the count is above zero, for a few seconds at most per model call,
-    // because model inference would share the one JavaScript thread with the call.
+    // The index counts the call as in flight and returns the handler's own result. Background
+    // embedding shares the one JavaScript thread, so before each model call it waits, for a few
+    // seconds at most, until no call is in flight.
     const trackedHandler: typeof handler = (args, requestContext) => {
       // The async wrapper turns a handler's synchronous result into a promise
       return search.trackForegroundWork(async () => handler(args, requestContext))
@@ -76,9 +76,7 @@ const createGatedRegisterTool = (params: {
   }
 }
 
-/** Group register functions, invoked in registration order. Groups whose
- *  tools are all disabled are skipped entirely, so a disabled group performs
- *  none of its per-group setup. */
+/** Group register functions, invoked in registration order. */
 const GROUP_REGISTRARS: readonly (readonly [
   ToolGroup,
   (context: ToolRegistrationContext) => void,
@@ -125,6 +123,8 @@ export const registerTools = (params: {
     return TOOL_REGISTRY.some((entry) => entry.group === group && enabledToolNames.has(entry.name))
   }
 
+  // A group whose tools are all disabled is skipped, so it performs none of its
+  // per-group setup
   for (const [group, registerGroup] of GROUP_REGISTRARS) {
     if (groupHasEnabledTools(group)) {
       registerGroup(context)
