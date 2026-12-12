@@ -65,10 +65,14 @@ export const tokenBindingForServer = (serverUrl: URL): TokenBinding => ({
   audience: canonicalResourceUri(new URL("/mcp", serverUrl)),
 })
 
+/** A trimmed `Bearer <token>` header, with the token as group 1. The token starts at a non-space character, so a long
+ *  run of spaces is read once instead of being retried from every position. */
+const BEARER_HEADER_PATTERN = /^Bearer\s+(\S.*)$/i
+
 /** Extracts the token from an `Authorization: Bearer <token>` header. Case-insensitive prefix. */
 export const parseBearer = (header: string | undefined): string | null => {
   if (!header) return null
 
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  const match = BEARER_HEADER_PATTERN.exec(header.trim())
   return match?.[1]?.trim() || null
 }
