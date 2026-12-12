@@ -754,6 +754,9 @@ ${expectedBottomRule()}`)
     })
 
     expect(message).toContain("only accept https URLs")
+    expect(message).toContain(
+      "To connect from one,\nuse this server's address and send the token as a header:\n",
+    )
     expect(message).not.toContain("Reachable over https from any MCP client")
   })
 
