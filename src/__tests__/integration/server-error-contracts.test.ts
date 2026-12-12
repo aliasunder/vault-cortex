@@ -5253,7 +5253,7 @@ describe("startup validation", () => {
       PUBLIC_URL: `http://192.168.1.20:${port}`,
     })
     expect(exitCode).toBe(1)
-    expect(stderr).toContain("PUBLIC_URL must be https, or http://localhost with the port")
+    expect(stderr).toContain("PUBLIC_URL must be https, or http://localhost with your port")
   }, 15_000)
 
   it("rejects a PUBLIC_URL with a query string at boot", async () => {

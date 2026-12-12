@@ -584,7 +584,7 @@ describe("setup-server entry point", () => {
       level: "error",
       message: "failed to start setup server",
       error:
-        "[Error]: PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
+        "[Error]: PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     })
   })
 })

@@ -1171,6 +1171,12 @@ describe("parsePublicUrl", () => {
     expect(parsePublicUrl(publicUrl)).toEqual(new URL(publicUrl))
   })
 
+  it("drops a non-breaking space pasted after the address, as the CLI does", () => {
+    expect(parsePublicUrl("https://vault.example.com\u00a0").href).toBe(
+      "https://vault.example.com/",
+    )
+  })
+
   it.each([
     { label: "a scheme other than http and https", publicUrl: "ws://vault.example.com" },
     { label: "an address without its scheme", publicUrl: "vault.example.com" },
@@ -1183,7 +1189,7 @@ describe("parsePublicUrl", () => {
   it("refuses plain http at an address that is not this machine", () => {
     expect(() => parsePublicUrl("http://192.168.1.20:8000")).toThrow(
       new Error(
-        "PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
+        "PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
       ),
     )
   })

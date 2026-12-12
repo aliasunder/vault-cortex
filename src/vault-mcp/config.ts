@@ -278,7 +278,8 @@ export const parseMemberSecrets = ({
  *  - The CLI refuses the same values before it starts a container
  *    (validatePublicUrl in cli/src/rules/env-values.ts). */
 export const parsePublicUrl = (publicUrl: string): URL => {
-  const serverUrl = URL.parse(publicUrl)
+  // trim() also drops a pasted non-breaking space, which the URL parser keeps.
+  const serverUrl = URL.parse(publicUrl.trim())
 
   if (!serverUrl || (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:")) {
     throw new Error(
@@ -290,7 +291,7 @@ export const parsePublicUrl = (publicUrl: string): URL => {
   // accept http only for a server on their own machine.
   if (serverUrl.protocol === "http:" && !isLoopbackHostname(serverUrl.hostname)) {
     throw new Error(
-      "PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
+      "PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     )
   }
 
