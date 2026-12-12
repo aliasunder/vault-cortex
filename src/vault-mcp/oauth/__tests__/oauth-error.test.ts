@@ -62,10 +62,8 @@ describe("createOAuthErrorHandler", () => {
   ): Promise<{ status: number; body: unknown; logs: LogCall[] }> => {
     const logs: LogCall[] = []
     const captureLine = (chunk: string | Uint8Array): boolean => {
-      const { level, message, error, errorDescription, clientIp, path, stack } = JSON.parse(
-        String(chunk),
-      )
-      logs.push({ level, message, error, errorDescription, clientIp, path, stack })
+      const { level, message, error, errorDescription, clientIp, path } = JSON.parse(String(chunk))
+      logs.push({ level, message, error, errorDescription, clientIp, path })
       return true
     }
     const spies = [process.stdout, process.stderr].map((stream) => {
@@ -126,42 +124,19 @@ describe("createOAuthErrorHandler", () => {
           errorDescription: "Invalid client_secret",
           clientIp: "203.0.113.7",
           path: "/token",
-          stack: undefined,
         },
       ],
     })
   })
 
-  it("hides an unexpected failure from the client and logs its cause and stack", async () => {
-    const failure = new Error("disk I/O error")
-    failure.stack = "Error: disk I/O error\n    at readClient"
-
-    const answer = await answerTo(failure)
-
-    expect(answer).toEqual({
-      status: 500,
-      body: { error: "server_error", error_description: "Internal Server Error" },
-      logs: [
-        {
-          level: "error",
-          message: "oauth_request_failed",
-          error: "[Error]: disk I/O error",
-          errorDescription: undefined,
-          clientIp: "203.0.113.7",
-          path: "/token",
-          stack: "Error: disk I/O error\n    at readClient",
-        },
-      ],
-    })
-  })
-
-  it("leaves a body parser's refusal to the server's own error handler", async () => {
-    const parserRefusal = Object.assign(new Error("request entity too large"), {
-      status: 413,
-      expose: true,
-    })
-
-    const answer = await answerTo(parserRefusal)
+  it.each([
+    {
+      label: "a body the parser refused",
+      error: Object.assign(new Error("request entity too large"), { status: 413, expose: true }),
+    },
+    { label: "an unexpected failure", error: new Error("disk I/O error") },
+  ])("leaves $label to the server's own error handler", async ({ error }) => {
+    const answer = await answerTo(error)
 
     expect(answer).toEqual({
       status: 418,

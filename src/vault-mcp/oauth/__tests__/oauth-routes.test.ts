@@ -13,6 +13,7 @@ import {
 import { createOAuthProvider } from "../oauth-provider.js"
 import type { OAuthProvider } from "../oauth-provider.js"
 import { createClientIpResolver } from "../../../client-ip.js"
+import { createErrorMiddleware } from "../../../http-error-middleware.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
 import { renderUnknownClientPage } from "../unknown-client-page.js"
 import { renderAccessDeniedPage } from "../consent-page.js"
@@ -1517,18 +1518,20 @@ describe("OAuth refresh over HTTP", () => {
       dbPath: join(dir, "oauth.db"),
       logger,
     })
+    const resolveClientIp = createClientIpResolver({
+      trustForwardedHops: 1,
+      trustCdnClientIpHeader: false,
+    })
     const router = createOAuthRoutes({
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
-      resolveClientIp: createClientIpResolver({
-        trustForwardedHops: 1,
-        trustCdnClientIpHeader: false,
-      }),
+      resolveClientIp,
       logger,
     })
     const app = express()
     app.use(router)
+    app.use(createErrorMiddleware({ resolveClientIp }))
     const server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, () => resolve(listening))
     })
@@ -1822,17 +1825,17 @@ describe("OAuth refresh over HTTP", () => {
 
       expect(outcome).toEqual({
         status: 500,
-        body: { error: "server_error", error_description: "Internal Server Error" },
+        body: { error: "internal server error" },
         location: null,
         cache: "no-store",
       })
-      expect(logs.filter((log) => log.message === "oauth_request_failed")).toEqual([
+      expect(logs.filter((log) => log.message === "unhandled_error")).toEqual([
         {
           level: "error",
-          message: "oauth_request_failed",
+          message: "unhandled_error",
           data: {
-            component: "oauth-routes",
             clientIp: "203.0.113.45",
+            method: "GET",
             path: "/authorize",
             error: "[Error]: store unavailable",
             stack: "Error: store unavailable\n    at startAuthorization",

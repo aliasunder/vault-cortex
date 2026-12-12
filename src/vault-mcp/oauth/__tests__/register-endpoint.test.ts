@@ -268,7 +268,7 @@ describe("/register metadata", () => {
 
     expect(await readAnswer(response)).toEqual({
       status: 500,
-      body: { error: "server_error", error_description: "Internal Server Error" },
+      body: { error: "internal server error" },
     })
   })
 })

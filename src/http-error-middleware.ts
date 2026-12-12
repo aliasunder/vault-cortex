@@ -6,7 +6,7 @@ import type { ErrorRequestHandler, NextFunction, Request, Response } from "expre
 import { logger } from "./logger.js"
 import type { ClientIpResolver } from "./client-ip.js"
 import { headerAsString } from "./auth.js"
-import { describeError } from "./utils/describe-error.js"
+import { describeErrorForLog } from "./utils/describe-error.js"
 import { isHttpClientError } from "./utils/is-http-client-error.js"
 
 /** The `type` body-parser gives the error for a body over its size limit. */
@@ -46,7 +46,7 @@ export const createErrorMiddleware = ({
 
     logger.error("unhandled_error", {
       ...requestContext,
-      error: describeError(err),
+      ...describeErrorForLog(err),
       stack: err.stack,
     })
     if (!res.headersSent) {

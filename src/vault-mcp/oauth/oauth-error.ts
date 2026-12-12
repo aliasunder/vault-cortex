@@ -5,8 +5,6 @@ import type { ErrorRequestHandler, NextFunction, Request, Response } from "expre
 import type { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
-import { describeErrorForLog } from "../../utils/describe-error.js"
-import { isHttpClientError } from "../../utils/is-http-client-error.js"
 
 /** The `error` value a client reads to decide what to do next.
  *  - Token requests: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
@@ -60,12 +58,10 @@ export const parseParameters = <Schema extends z.ZodType>(
   return result.data
 }
 
-/** Answers what an endpoint's middleware or handler threw:
- *  - an OAuthError with its code and message;
- *  - a request body the parser refused, by passing the error on to
- *    http-error-middleware.ts, which answers refused bodies on every route;
- *  - anything else with a 500 that says nothing about the cause, which is
- *    logged. */
+/** Answers a refused sign-in request with its code and message. Everything
+ *  else an endpoint throws goes on to http-error-middleware.ts, which answers
+ *  a body the parser refused and logs an unexpected failure, as it does for
+ *  every route. */
 export const createOAuthErrorHandler = ({
   resolveClientIp,
   logger,
@@ -74,29 +70,19 @@ export const createOAuthErrorHandler = ({
   logger: Logger
 }): ErrorRequestHandler => {
   return (error: unknown, req: Request, res: Response, next: NextFunction): void => {
-    if (isHttpClientError(error)) {
+    if (!(error instanceof OAuthError)) {
       next(error)
       return
     }
-    const requestContext = { clientIp: resolveClientIp(req), path: req.baseUrl }
-
-    if (error instanceof OAuthError) {
-      logger.warn("oauth_request_refused", {
-        ...requestContext,
-        error: error.code,
-        errorDescription: error.message,
-      })
-      // invalid_client too: a 401 is required only for a client that signs in
-      // with an Authorization header, and these endpoints read the secret from
-      // the form (https://www.rfc-editor.org/rfc/rfc6749#section-5.2).
-      res.status(400).json({ error: error.code, error_description: error.message })
-      return
-    }
-    logger.error("oauth_request_failed", {
-      ...requestContext,
-      ...describeErrorForLog(error),
-      stack: error instanceof Error ? error.stack : undefined,
+    logger.warn("oauth_request_refused", {
+      clientIp: resolveClientIp(req),
+      path: req.baseUrl,
+      error: error.code,
+      errorDescription: error.message,
     })
-    res.status(500).json({ error: "server_error", error_description: "Internal Server Error" })
+    // invalid_client too: a 401 is required only for a client that signs in
+    // with an Authorization header, and these endpoints read the secret from
+    // the form (https://www.rfc-editor.org/rfc/rfc6749#section-5.2).
+    res.status(400).json({ error: error.code, error_description: error.message })
   }
 }

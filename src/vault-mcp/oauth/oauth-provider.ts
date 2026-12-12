@@ -805,9 +805,10 @@ export const createOAuthProvider = ({
       // approving member's name is stored.
       // - Without the row, its sessions would carry no member name, and removing
       //   that member from MEMBER_SECRETS would not revoke it.
-      // - No request reaches this branch today: /token checks the client and
-      //   reaches this save without awaiting, so the client sweep cannot delete
-      //   the row in between. The branch guards against an await added there.
+      // - This server's own sweep cannot delete the row in between, because
+      //   /token checks the client and reaches this save without awaiting.
+      //   Another process with the database open can, and so could the sweep
+      //   if an await were added there.
       // - Throwing rolls the insert back.
       if (!clientStillRegistered) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
