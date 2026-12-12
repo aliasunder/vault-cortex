@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { parsePublicUrl } from "../../../../src/vault-mcp/config.js"
 import {
   detectMode,
   parseEnvValues,
@@ -538,6 +539,36 @@ describe("validatePublicUrl", () => {
     { label: "127.0.0.1", publicUrl: "http://127.0.0.1:8000" },
   ])("accepts an http URL with a port at $label", ({ publicUrl }) => {
     expect(validatePublicUrl(publicUrl)).toEqual({ kind: "ok", url: publicUrl })
+  })
+
+  it.each([
+    { publicUrl: "https://vault.example.com", accepted: true },
+    { publicUrl: "https://vault.example.com//", accepted: true },
+    { publicUrl: "http://localhost:8000", accepted: true },
+    { publicUrl: "http://127.0.0.1:8000", accepted: true },
+    { publicUrl: "http://[::1]:8000", accepted: true },
+    { publicUrl: "http://192.168.1.20:8000", accepted: false },
+    { publicUrl: "http://localhost.example.com:8000", accepted: false },
+    { publicUrl: "vault.example.com", accepted: false },
+    { publicUrl: "ws://vault.example.com", accepted: false },
+    { publicUrl: "https://user:fake-secret@vault.example.com", accepted: false },
+    { publicUrl: "https://vault.example.com/mcp", accepted: false },
+    { publicUrl: "https://vault.example.com?debug=1", accepted: false },
+    { publicUrl: "https://vault.example.com#section", accepted: false },
+  ])("agrees with the server on $publicUrl", ({ publicUrl, accepted }) => {
+    const serverAccepts = (): boolean => {
+      try {
+        parsePublicUrl(publicUrl)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    expect({
+      cli: validatePublicUrl(publicUrl).kind === "ok",
+      server: serverAccepts(),
+    }).toEqual({ cli: accepted, server: accepted })
   })
 
   it("rejects an http URL at an address that is not this machine", () => {

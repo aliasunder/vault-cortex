@@ -287,9 +287,9 @@ export const resolveInstanceIdentity = async (
       return { kind: "exit" }
     }
     // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
-    // because the server refuses to boot on a malformed one. withPublicUrlOverride
-    // rewrites a localhost URL that names the kept port, even
-    // http://localhost:80a beside PORT=80a.
+    // because the server refuses to boot on a malformed one or on plain http at
+    // another address. withPublicUrlOverride rewrites a localhost URL that names
+    // the kept port, even http://localhost:80a beside PORT=80a.
     const publicUrlFollowsFlagPort = Boolean(
       withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent })
         .PUBLIC_URL,

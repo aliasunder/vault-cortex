@@ -606,7 +606,7 @@ ${expectedBottomRule()}`)
     )
   })
 
-  it("asks for HTTPS before the sign-in page when PUBLIC_URL is http", () => {
+  it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "http://localhost:8000",
@@ -615,10 +615,9 @@ ${expectedBottomRule()}`)
     })
 
     expect(message).toContain(
-      "syncing. Open the page:\n" +
-        "  http://localhost:8000\n" +
-        "It asks for the auth token below and your Obsidian password.\n" +
-        "Set up HTTPS first: the page sends your Obsidian password to the server.\n\n",
+      "syncing. Over http your Obsidian password would reach that page\n" +
+        "unencrypted, so add a token instead:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
     )
   })
 
