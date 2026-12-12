@@ -5528,6 +5528,23 @@ describe("rebuildFromVault filesystem failures", () => {
     expect(warnSpy).toHaveBeenCalledTimes(1)
   })
 
+  it("rejects when the vault folder is missing, instead of finishing with an empty index", async () => {
+    const { vaultPath, search } = await createRebuildVault()
+    const missingVaultPath = join(vaultPath, "missing-vault")
+
+    await expect(
+      search.rebuildFromVault(
+        {
+          vaultPath: missingVaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: createInProcessPdfExtractor(missingVaultPath),
+          maxFileBytes: 10_000_000,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(new Error(`vault folder not found: ${missingVaultPath}`))
+  })
+
   it("warns and skips an unreadable text file while indexing healthy files", async () => {
     const { vaultPath, search } = await createRebuildVault()
     const filePath = join(vaultPath, "broken.txt")
@@ -6719,6 +6736,26 @@ describe("rebuildFromVault", () => {
 
     const results = index.fullTextSearch({ query: "inner" }, logger)
     expect(results.map((result) => result.path)).toEqual(["realdir/inner.md"])
+  })
+
+  it("indexes each note once when a symlink points back at the vault root", async () => {
+    await mkdir(join(vaultDir, "projects"), { recursive: true })
+    await writeFile(join(vaultDir, "projects/looped.md"), "looped note\n", "utf8")
+    await symlink("..", join(vaultDir, "projects/loop"))
+
+    const { count } = await index.rebuildFromVault(
+      {
+        vaultPath: vaultDir,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(vaultDir),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    expect(count).toBe(3) // 2 baseline + looped.md
+
+    const results = index.fullTextSearch({ query: "looped" }, logger)
+    expect(results.map((result) => result.path)).toEqual(["projects/looped.md"])
   })
 })
 

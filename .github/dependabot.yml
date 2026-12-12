@@ -47,6 +47,10 @@ updates:
       # resolves, so markdown link targets decode character references as
       # Obsidian does. Bump it only together with remark-parse.
       - dependency-name: parse-entities
+      # The types' major follows the server's Node.js major (package.json
+      # engines). A newer one lets code use APIs the server's Node lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # obsidian-headless is installed from its own lockfile into the Docker
   # remote target — not in the root package.json. Dependabot needs a
@@ -69,14 +73,14 @@ updates:
           - "*"
 
   # Keeps the digest-pinned FROM lines in the Dockerfile current when
-  # upstream node:24-slim rebuilds (e.g. Debian security releases).
+  # upstream node:26-trixie-slim rebuilds (e.g. Debian security releases).
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     ignore:
-      # A base-image major is a Node.js major — the server pins
-      # engines >=24 <25 (.nvmrc, Lambda runtime nodejs24.x). Node
-      # version upgrades are deliberate, not dependency churn.
+      # A base-image major is a Node.js major, and the server runs on one
+      # major (package.json engines, .nvmrc). Node version upgrades are
+      # deliberate, not dependency churn.
       - dependency-name: node
         update-types: ["version-update:semver-major"]

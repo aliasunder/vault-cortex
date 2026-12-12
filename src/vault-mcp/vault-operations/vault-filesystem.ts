@@ -22,7 +22,12 @@ import { join, dirname, relative, resolve, parse, posix, isAbsolute, sep } from 
 import { describeError } from "../../utils/describe-error.js"
 import { createGlobFilter } from "../../utils/glob-filter.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { lstatOrNull, readFileOrNull, readdirOrNull, statOrNull } from "../../utils/fs.js"
+import {
+  lstatOrNull,
+  readFileOrNull,
+  readDescendantEntriesOrNull,
+  statOrNull,
+} from "../../utils/fs.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 import { mtimeToIso } from "../../utils/mtime-to-iso.js"
@@ -1435,8 +1440,10 @@ const deleteAsset = async (params: DeleteOptions, logger: Logger): Promise<Delet
 /** Recursively walks the vault (or a folder within it) and returns the sorted
  *  vault-relative paths of every file of the requested kind — "note"
  *  (.md files) or "file" (everything else). The .md extension is the
- *  single definition of that boundary. Follows valid symlinks; a path with a
- *  hidden name in any segment is skipped. */
+ *  single definition of that boundary. Lists a symlink to a file. Lists a
+ *  symlinked folder's contents only when `folder` names that link. Skips a path
+ *  with a hidden name in any segment. A folder that does not exist gives an
+ *  empty list. */
 const listVaultFilePaths = async (
   params: {
     vaultPath: string
@@ -1450,13 +1457,13 @@ const listVaultFilePaths = async (
     : resolve(params.vaultPath)
 
   // The listing below returns the names stored under the folder, and the
-  // filter at the end drops hidden ones, so only the folder the caller named
-  // is walked.
+  // filter at the end drops hidden ones, so only the path to the folder
+  // the caller named needs this check.
   if (params.folder) {
     await assertVisibleStoredPath({ vaultPath: params.vaultPath, fullPath: searchRoot })
   }
 
-  const allEntries = await readdirOrNull(searchRoot)
+  const allEntries = await readDescendantEntriesOrNull(searchRoot)
 
   if (!allEntries) return []
 

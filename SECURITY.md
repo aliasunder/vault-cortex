@@ -362,7 +362,7 @@ The server, and the `:remote` image's setup mode, set these headers:
   runtime in both targets)
 - Multi-stage build — build deps (`python3`, `make`, `g++`) never enter
   the runtime image
-- Digest-pinned base image (`node:24-trixie-slim@sha256:...`)
+- Digest-pinned base image (`node:26-trixie-slim@sha256:...`)
 - Debian security fixes applied in every release build (`apt-get upgrade`)
 - Graceful shutdown: SIGTERM handler drains in-flight requests (10s
   timeout) before exiting

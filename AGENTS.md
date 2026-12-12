@@ -9,7 +9,7 @@ Dockerfile builds the `ghcr.io/aliasunder/vault-cortex` image: `local`
 (`:latest`) is tini plus the MCP server, and `remote` (`:remote`) adds
 s6-overlay supervising obsidian-sync beside it (services in `rootfs/`).
 Both processes run as UID 1000 (`PUID`/`PGID` adjust it). The image's Debian
-base (`node:24-trixie-slim`) is fixed by the glibc versions its native
+base (`node:26-trixie-slim`) is fixed by the glibc versions its native
 packages need; the `Dockerfile` comments give them. The reference deployment
 (Lightsail, API Gateway, a Lambda authorizer, SST v4), the search pipeline
 and the memory layer are described in [ARCHITECTURE.md](./ARCHITECTURE.md).
@@ -130,11 +130,12 @@ A module's folder is decided by **what it depends on**, not just its topic:
   read/list/delete); `vault-patcher`, `mover` and `memory-store` are
   use-cases composing it with the parsers. The line between
   `vault-filesystem.ts` and `utils/fs.ts` is **policy vs. adapter**: `utils/fs.ts`
-  holds only policy-free `node:fs` wrappers (`readFileOrNull`, `readdirOrNull`,
-  `statOrNull`), while anything that encodes _how the vault is written or guarded_
-  — the atomic-write strategy, vault-root path-safety, the `vaultFs` data API —
-  stays in `vault-filesystem.ts`, even when it would work on any file, as an
-  atomic write does.
+  holds only policy-free `node:fs` wrappers (`readFileOrNull`,
+  `readDescendantEntriesOrNull`, `statOrNull`), while anything that encodes
+  _how the vault is written or guarded_ — the atomic-write strategy,
+  vault-root path-safety, the `vaultFs` data API — stays in
+  `vault-filesystem.ts`, even when it would work on any file, as an atomic
+  write does.
 - **`mcp-core/`** — the MCP protocol surface.
   - **`tool-registry.ts`** holds every tool's wire name, feature group and MCP
     annotations in one leaf module with zero imports, so config validation and
@@ -474,6 +475,9 @@ The rest are the author's responsibility at write time.
 
 - TypeScript strict mode. `node:` prefix for built-ins. Explicit return
   types on exports. Zod for MCP tool schemas.
+- Call only built-ins that exist in every Node version the code runs on:
+  26 for the server, 24 for the Lambda authorizer and the modules it
+  imports, and 22.12 for the CLI.
 - Factory/closure pattern for stateful modules (see `search-index.ts`);
   export style is under "Module layering" above.
 - Luxon `DateTime` over the native `Date` API (`DateTime.now()`,
@@ -575,9 +579,9 @@ The rest are the author's responsibility at write time.
 - Named constants over bare mode, permission and other magic literals,
   with the one-line why at the definition; scope constants to where they
   are used.
-- Platform built-ins over hand-rolled parsing: check Node 24's stdlib
-  (static `URL.parse`) before `split`/slice/regex over URLs, paths,
-  headers or dates. With no built-in parser, compare exact values; use a
+- Platform built-ins over hand-rolled parsing: check the stdlib (static
+  `URL.parse`) before `split`/slice/regex over URLs, paths, headers or
+  dates. With no built-in parser, compare exact values; use a
   doc-commented regex with named groups only when values genuinely vary.
 - Cut user-visible text on whole graphemes: apply a code-point limit,
   then back up to the start of any grapheme the cut splits

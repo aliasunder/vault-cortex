@@ -2,15 +2,38 @@
 // watching for prompts and sending keystrokes in response.
 
 import { createRequire } from "node:module"
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  cpSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { onTestFinished } from "vitest"
 
 const require = createRequire(import.meta.url)
 
 const pty: typeof import("node-pty") = require("node-pty")
+
+const EXECUTABLE_FILE_MODE = 0o755
+
+/** node-pty 1.1.0's npm package holds its macOS spawn-helper without execute
+ *  permission, so after a clean install every spawn there fails with
+ *  "posix_spawnp failed" (https://github.com/microsoft/node-pty/issues/919). */
+const makeSpawnHelperExecutable = (): void => {
+  if (process.platform !== "darwin") return
+
+  const packageFolder = dirname(require.resolve("node-pty/package.json"))
+  const helperPath = join(packageFolder, "prebuilds", `darwin-${process.arch}`, "spawn-helper")
+  chmodSync(helperPath, EXECUTABLE_FILE_MODE)
+}
+
+makeSpawnHelperExecutable()
 
 const thisDir = fileURLToPath(new URL(".", import.meta.url))
 const FIXTURES_DIR = resolve(thisDir, "fixtures")

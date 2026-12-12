@@ -573,7 +573,8 @@ export const chunkContent = (params: {
   //   chunk count, before any later span is split or any later fragment is
   //   prefixed.
   // - That holds only while every step from the spans to takeWithinChunkLimits
-  //   stays an iterator. An array anywhere in the chain splits every span first.
+  //   stays an iterator. An array of texts anywhere in the chain splits every
+  //   span first.
   const sectionTexts = collectSectionSpans(headings, preambleExists)
     .values()
     .flatMap((sectionSpan) => {
@@ -583,8 +584,8 @@ export const chunkContent = (params: {
       return sectionChunkTexts(sectionSpan.headingPath, sectionSpanText)
     })
 
-  // The identity flatMap puts the preamble's texts before the sections'; Node
-  // 24 has no Iterator.concat.
+  // The identity flatMap puts the preamble's texts before the sections'. Node
+  // 26 has Iterator.concat, but TypeScript's library types do not declare it.
   const bodyChunkTexts = takeWithinChunkLimits(
     [sectionChunkTexts([], preambleText), sectionTexts]
       .values()

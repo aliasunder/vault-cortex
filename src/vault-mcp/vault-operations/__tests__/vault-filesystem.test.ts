@@ -3933,9 +3933,25 @@ describe("listNotes", () => {
     // without it, the test passes trivially even if all symlinks are ignored
     await symlink("notes/a.md", join(vault, "valid-link.md"))
     await mkdir(join(vault, "realdir"), { recursive: true })
+    await writeFile(join(vault, "realdir/inner.md"), "inner", "utf8")
     await symlink(join(vault, "realdir"), join(vault, "dirlink.md"))
     const files = await listNotes({ vaultPath: vault }, logger)
-    expect(files).toEqual(["notes/a.md", "notes/b.md", "root.md", "valid-link.md"])
+    expect(files).toEqual([
+      "notes/a.md",
+      "notes/b.md",
+      "realdir/inner.md",
+      "root.md",
+      "valid-link.md",
+    ])
+  })
+
+  it("lists a symlinked folder's contents when folder names the link", async () => {
+    await mkdir(join(vault, "realdir"))
+    await writeFile(join(vault, "realdir/inner.md"), "inner", "utf8")
+    await symlink(join(vault, "realdir"), join(vault, "linked"))
+
+    const files = await listNotes({ vaultPath: vault, folder: "linked" }, logger)
+    expect(files).toEqual(["linked/inner.md"])
   })
 })
 

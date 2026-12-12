@@ -29,7 +29,12 @@ import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { Logger } from "../../logger.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { isMissingPathError, readdirOrNull, realpathOrNull, statOrNull } from "../../utils/fs.js"
+import {
+  isMissingPathError,
+  readDescendantEntriesOrNull,
+  realpathOrNull,
+  statOrNull,
+} from "../../utils/fs.js"
 import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
 
@@ -780,10 +785,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return
     }
 
-    // readdirOrNull lists every descendant recursively, or returns null when the
-    // directory is gone. It does not enter symlinked directories; the loop
-    // below rescans those.
-    const entries = await readdirOrNull(dirPath)
+    // The listing does not enter symlinked directories; the loop below rescans
+    // those.
+    const entries = await readDescendantEntriesOrNull(dirPath)
 
     if (!entries) {
       logger.debug("rescan skipped, directory vanished", {
@@ -841,7 +845,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
         if (fileStat.isDirectory()) {
           // Symlink to a directory — its contents aren't in this recursive
-          // listing (readdir doesn't traverse symlinks), so reconcile it
+          // listing (readDescendantEntriesOrNull never enters a symlink), so reconcile it
           // before registering: watcher.add() tracks its children without
           // emitting events, which would make a later pass skip them as
           // already tracked.
@@ -903,8 +907,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
   /** Lists a folder's entry names for the startup batch's presence checks. */
   const listFolderNames = async (folderPath: string): Promise<FolderListing> => {
     try {
-      // A plain readdir, not readdirOrNull: the check needs only this folder's
-      // own names, and readdirOrNull lists every descendant.
+      // A plain readdir, because the check needs only this folder's own names
       const names = await readdir(folderPath)
       return { status: "listed", names: new Set(names) }
     } catch (error) {

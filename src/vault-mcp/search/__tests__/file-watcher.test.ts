@@ -20,7 +20,7 @@ import { DateTime } from "luxon"
 import * as sqliteVec from "sqlite-vec"
 import { createSearchIndex } from "../search-index.js"
 import { extractPdfText } from "../../obsidian-markdown/pdf.js"
-import { readdirOrNull, readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
+import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../../utils/fs.js"
 import type { SearchIndex } from "../search-index.js"
 import { watchVaultAndBuildIndex as startVaultWatcher } from "../file-watcher.js"
 import type { PdfExtractor, PdfIndexExtraction } from "../../vault-operations/pdf-extractor.js"
@@ -41,7 +41,7 @@ import type { BodyTagParser } from "../body-tag-parser.js"
 // overrides watch() per-test to inspect the options object passed to chokidar —
 // without starting a real watcher — then restores the real one.
 vi.mock("chokidar", { spy: true })
-// Auto-spy the fs utils (real implementation kept): readdirOrNull is the
+// Auto-spy the fs utils (real implementation kept): readDescendantEntriesOrNull is the
 // rescan's synchronous first call, so the delay-default test can observe the
 // timer firing without waiting on real filesystem I/O.
 vi.mock("../../../utils/fs.js", { spy: true })
@@ -3507,7 +3507,7 @@ describe("watchVaultAndBuildIndex — changes during startup", HELD_BATCH_TIMEOU
       expect(debugSpy).toHaveBeenCalledWith("rescan skipped, watcher closed", { path: "fresh" })
     })
 
-    expect(vi.mocked(readdirOrNull)).not.toHaveBeenCalledWith(freshFolder)
+    expect(vi.mocked(readDescendantEntriesOrNull)).not.toHaveBeenCalledWith(freshFolder)
     expect(addSpy).not.toHaveBeenCalled()
     expect(watcher.closed).toBe(true)
   })
@@ -4623,7 +4623,7 @@ describe("file watcher — new-directory rescan", () => {
   })
 
   it("indexes settled files inside a missed symlinked directory", { timeout: 15000 }, async () => {
-    // The recursive readdir doesn't traverse symlinks, so a symlinked
+    // The recursive listing never enters a symlink, so a symlinked
     // directory's contents need their own reconciliation pass.
     const targetDirectory = join(vault, "target-dir")
     await mkdir(targetDirectory)
@@ -4844,10 +4844,10 @@ describe("file watcher — new-directory rescan", () => {
       vi.useRealTimers()
     })
 
-    // readdirOrNull is the rescan's synchronous first call — it registers
+    // readDescendantEntriesOrNull is the rescan's synchronous first call — it registers
     // the moment the timer fires, unlike upsertNote, which sits behind real
     // filesystem I/O that fake-timer advancement doesn't wait for.
-    const readdirSpy = vi.mocked(readdirOrNull)
+    const readdirSpy = vi.mocked(readDescendantEntriesOrNull)
     readdirSpy.mockClear()
     const { fireAddDir } = await startWatcherWithFakeChokidar(
       {},
@@ -4908,7 +4908,7 @@ describe("file watcher — new-directory rescan", () => {
       // Forces the narrower race: the listing succeeds (mocked) but the
       // directory is gone by the realpath call. That's the same benign
       // vanish as an ENOENT listing — it must not surface as an error.
-      const readdirSpy = vi.mocked(readdirOrNull)
+      const readdirSpy = vi.mocked(readDescendantEntriesOrNull)
       readdirSpy.mockResolvedValueOnce([])
       // logger is module-shared — restore so spies don't leak across tests.
       const debugSpy = vi.spyOn(logger, "debug")

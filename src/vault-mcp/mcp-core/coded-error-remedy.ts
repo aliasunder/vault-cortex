@@ -32,11 +32,6 @@ const describeSystemErrorRemedy = (error: SystemError): string => {
       if (error.syscall === "mkdir") {
         return "A folder in the path is an existing file; choose a path whose folders are folders."
       }
-      // readdirOrNull (utils/fs.ts) returns null when the listed path is not
-      // a folder, so a raw scandir failure means it changed mid-listing
-      if (error.syscall === "scandir") {
-        return "The folder changed while it was being listed; retry."
-      }
       // Any other ENOTDIR or EEXIST means a folder in the path changed between
       // two steps of the call:
       // - reads treat ENOTDIR as no file (utils/fs.ts);

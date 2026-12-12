@@ -166,10 +166,10 @@ const openPdfDocument = async (params: { pdfData: Uint8Array; path: string; byte
  *  would discard anyway. */
 const PDF_RENDER_SCALE = 2.0
 
-/** Renders `pagesToRender` pages of a PDF as fitted images, sequentially.
+/** Renders `pagesToRender` pages of a PDF as fitted images, one at a time, so
+ *  only one full-size page image is in memory.
  *  Individual page failures are logged and skipped — the caller checks whether
- *  any pages succeeded. Sequential because the unpdf worker can't handle
- *  concurrent calls on the same proxy (structuredClone error on Node 24).
+ *  any pages succeeded.
  *  Takes the shared proxy from createPdfDocumentProxy, so every page renders
  *  with the engine's bundled fonts and the document is parsed once. */
 const renderPdfPages = async (

@@ -124,9 +124,7 @@ export default $config({
       parsedPublicUrlOverride?.protocol === "http:"
 
     if (publicUrlOverride && !publicUrlIsHttp) {
-      throw new Error(
-        "PUBLIC_URL must be an absolute http(s) URL, e.g. " + "https://mcp.example.com",
-      )
+      throw new Error("PUBLIC_URL must be an absolute http(s) URL, e.g. https://mcp.example.com")
     }
 
     // Credentials in the URL would be minted into every token's `iss`
@@ -378,6 +376,8 @@ export default $config({
           handler: "src/functions/authorizer.handler",
           link: [mcpAuthToken],
           environment: { PUBLIC_URL: resolvePublicUrl() },
+          // The newest Node.js runtime SST's types accept. ci.yml runs this
+          // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",
           timeout: "5 seconds",
           memory: "128 MB",
