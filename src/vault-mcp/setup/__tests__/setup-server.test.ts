@@ -388,11 +388,22 @@ describe("setup-server entry point", () => {
     expect(browserGet.headers.get("location")).toBe("/setup")
   })
 
-  it("redirects browser GET requests to /setup instead of 503 JSON", async () => {
+  it.each([
+    {
+      label: "the https page when PUBLIC_URL is https",
+      publicUrl: "https://vault.example.com",
+      location: "https://vault.example.com/setup",
+    },
+    {
+      label: "the page at the address it used when PUBLIC_URL is localhost",
+      publicUrl: "http://localhost:8000",
+      location: "/setup",
+    },
+  ])("redirects a browser GET to $label, not 503 JSON", async ({ publicUrl, location }) => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),
       MCP_AUTH_TOKEN: AUTH_TOKEN,
-      PUBLIC_URL: "https://vault.example.com",
+      PUBLIC_URL: publicUrl,
     })
     await waitForStart(server)
 
@@ -404,7 +415,7 @@ describe("setup-server entry point", () => {
     })
 
     expect(browserGet.status).toBe(302)
-    expect(browserGet.headers.get("location")).toBe("/setup")
+    expect(browserGet.headers.get("location")).toBe(location)
   })
 
   it("returns 503 JSON for GET with Accept: */* (fetch/curl default)", async () => {
