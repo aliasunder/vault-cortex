@@ -269,9 +269,13 @@ export const parseMemberSecrets = ({
   return memberSecrets
 }
 
-/** Parses PUBLIC_URL, the address every token and discovery document names.
- *  It must be a bare origin, because the server adds the paths, and https
- *  unless it names this machine. */
+/** Parses PUBLIC_URL, the address clients sign in through and every token and
+ *  discovery document names. Clients that send MCP_AUTH_TOKEN can use any
+ *  address that reaches the server.
+ *  - It must be a bare origin, because the server adds the paths, and https
+ *    unless its host is localhost.
+ *  - The CLI refuses the same values before it starts a container
+ *    (validatePublicUrl in cli/src/rules/env-values.ts). */
 export const parsePublicUrl = (publicUrl: string): URL => {
   const serverUrl = new URL(publicUrl)
 
@@ -285,7 +289,7 @@ export const parsePublicUrl = (publicUrl: string): URL => {
   // accept http only for a server on their own machine.
   if (serverUrl.protocol === "http:" && !isLoopbackHostname(serverUrl.hostname)) {
     throw new Error(
-      "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
+      "PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     )
   }
 

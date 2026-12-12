@@ -233,9 +233,11 @@ const URL_CHARACTER_THE_PARSER_REWRITES = /[\s\p{Cc}\\]/u
 export type PublicUrlValidation = { kind: "ok"; url: string } | { kind: "error"; message: string }
 
 /**
- * Validates a PUBLIC_URL value by the server's own rules: a bare origin, with
- * no path, credentials, query or fragment, and https unless it names this
- * machine.
+ * Validates a PUBLIC_URL value.
+ * - The server refuses to start on what it refuses (parsePublicUrl in
+ *   src/vault-mcp/config.ts): a path, credentials, a query or fragment, and
+ *   http at any host but localhost.
+ * - The host and character checks are the CLI's own, for text it prints.
  */
 export const validatePublicUrl = (input: string): PublicUrlValidation => {
   const trimmed = input.trim()
@@ -269,7 +271,7 @@ export const validatePublicUrl = (input: string): PublicUrlValidation => {
     return {
       kind: "error",
       message:
-        "PUBLIC_URL must be https unless it names this machine (e.g. http://localhost:8000), because MCP clients refuse to sign in over plain http. To connect from other computers without https, keep http://localhost:8000 and send MCP_AUTH_TOKEN as a bearer token.",
+        "PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     }
   }
   // Raw-string check: url.search/url.hash return "" for bare delimiters
