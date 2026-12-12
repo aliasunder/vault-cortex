@@ -413,8 +413,8 @@ other client with 503. The page has these protections:
 
 `/authorize` and its consent form need no sign-in, so the server names the
 destination before approval, bounds the consent requests it holds and the
-submissions it accepts while the owner decides, and never redirects on an
-error:
+submissions it accepts while the owner decides, never redirects on an error,
+and names itself on the one redirect it sends:
 
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
@@ -443,6 +443,10 @@ error:
   and a denied consent with a page, never with a redirect to the client's
   registered address, so a link or form on this server's domain cannot
   send a visitor to a site a client registered
+- **The approval names the server** — its redirect carries the issuer from the
+  discovery document in `iss`
+  ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client signed in
+  to several servers can refuse a code another server sent
 
 ### MCP endpoint
 
