@@ -578,8 +578,8 @@ The rest are the author's responsibility at write time.
   are used.
 - Platform built-ins over hand-rolled parsing: check the stdlib (static
   `URL.parse`) before `split`/slice/regex over URLs, paths, headers or
-  dates. The server runs on Node 26, but the Lambda authorizer and the CLI
-  also run on older versions. With no built-in parser, compare exact
+  dates. The server runs on Node 26, the Lambda authorizer on Node 24, and
+  the CLI on Node 22.12 and later. With no built-in parser, compare exact
   values; use a doc-commented regex with named groups only when values
   genuinely vary.
 - Cut user-visible text on whole graphemes: apply a code-point limit,
