@@ -8,7 +8,7 @@ import express from "express"
 import type { NextFunction, Request, Response } from "express"
 import { join } from "node:path"
 import env from "env-var"
-import { loadConfig } from "../config.js"
+import { loadConfig, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
 import { createClientIpResolver } from "../../client-ip.js"
 import { createErrorMiddleware } from "../../http-error-middleware.js"
@@ -37,9 +37,10 @@ const startSetupServer = (): void => {
   // machine only. The Dockerfile sets HOST=0.0.0.0 for both images.
   const host = env.get("HOST").default("127.0.0.1").asString()
   // Optional here — a template deploy derives it, a plain `docker run` may
-  // not have set it yet — where server.ts requires it.
+  // not have set it yet — where server.ts requires it. A value server.ts would
+  // refuse stops the server here, before the user types a password.
   const publicUrlSetting = env.get("PUBLIC_URL").asString()
-  const publicUrl = publicUrlSetting ? (URL.parse(publicUrlSetting) ?? undefined) : undefined
+  const publicUrl = publicUrlSetting ? parsePublicUrl(publicUrlSetting) : undefined
   // The Sync client's credential file. obsidian-headless resolves its config
   // home the same way: XDG_CONFIG_HOME, else $HOME/.config.
   const configHome =
@@ -110,7 +111,9 @@ const startSetupServer = (): void => {
     const browserGet = req.method === "GET" && /\btext\/html\b/.test(acceptHeader)
 
     if (browserGet) {
-      res.redirect(302, setupUrl)
+      // Relative, so a browser that reached the server at another address than
+      // PUBLIC_URL stays on it.
+      res.redirect(302, "/setup")
       return
     }
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
