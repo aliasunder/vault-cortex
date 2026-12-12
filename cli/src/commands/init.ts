@@ -150,12 +150,12 @@ const askTargetDir = async (prompts: Prompts): Promise<string> => {
   })
 }
 
-/** Re-prompts until the answer is a valid base http(s) URL (no /mcp path). */
+/** Re-prompts until the answer is a PUBLIC_URL the server accepts. */
 const askPublicUrl = async (prompts: Prompts): Promise<string> => {
   const answer = await prompts.text(
     "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
     {
-      placeholder: "https://vault.example.com or http://203.0.113.10:8000",
+      placeholder: "https://vault.example.com",
     },
   )
   const result = validatePublicUrl(answer)
@@ -458,7 +458,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
 
   if (!syncToken) {
     prompts.log(
-      "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
+      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
     )
   }

@@ -62,7 +62,11 @@ const BIND_ADDRESSES_ANSWERING_ON_LOOPBACK: ReadonlySet<string> = new Set([
 ])
 
 /** PUBLIC_URL hosts that name this machine's loopback address. */
-const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
+export const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+])
 
 /**
  * Warns when BIND_ADDRESS publishes the port on one network address while
@@ -70,7 +74,7 @@ const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set(["localhost", "12
  * undefined when there is nothing to warn about. Pass a PUBLIC_URL that
  * validatePublicUrl accepted.
  */
-export const describeStrandedLoopbackPublicUrl = (params: {
+export const describeUnreachableLoopbackPublicUrl = (params: {
   targetDir: string
   port: number
   bindAddress: string
@@ -87,7 +91,8 @@ export const describeStrandedLoopbackPublicUrl = (params: {
     return undefined
   }
   return (
-    `BIND_ADDRESS publishes the port on ${bindAddress} only, so PUBLIC_URL (${publicUrl}) no longer reaches the server — ` +
-    `set PUBLIC_URL to the address clients use, such as http://${bindAddress}:${port}, in ${targetDir}/.env.`
+    `BIND_ADDRESS publishes the port on ${bindAddress} only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}), the only address where OAuth sign-in works. ` +
+    `Connect every client to http://${bindAddress}:${port}/mcp with MCP_AUTH_TOKEN as a bearer token. ` +
+    `Or, to sign in with OAuth on this computer, set BIND_ADDRESS=0.0.0.0 in ${targetDir}/.env, which publishes the port on every address.`
   )
 }

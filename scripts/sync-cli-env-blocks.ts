@@ -2,8 +2,8 @@
 // CLI's env-templates.ts constants. The deploy/ .env.example files are the
 // single source of truth for optional variable documentation.
 //
-// cli/src/rules/__tests__/templates.test.ts fails CI when these drift; this script is
-// the one-command fix.
+// scripts/__tests__/sync-cli-env-blocks.test.ts fails CI when these drift;
+// this script is the one-command fix.
 //
 // Usage: npm run sync:cli-env-blocks
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  describeStrandedLoopbackPublicUrl,
+  describeUnreachableLoopbackPublicUrl,
   hostHealthUrl,
   isValidBindAddress,
 } from "../bind-address.js"
@@ -29,7 +29,7 @@ describe("isValidBindAddress", () => {
   })
 })
 
-describe("describeStrandedLoopbackPublicUrl", () => {
+describe("describeUnreachableLoopbackPublicUrl", () => {
   it.each([
     { label: "localhost", publicUrl: "http://localhost:8000" },
     { label: "127.0.0.1", publicUrl: "http://127.0.0.1:8000" },
@@ -38,15 +38,16 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     "warns when a network BIND_ADDRESS leaves a $label PUBLIC_URL unreachable",
     ({ publicUrl }) => {
       expect(
-        describeStrandedLoopbackPublicUrl({
+        describeUnreachableLoopbackPublicUrl({
           targetDir: "/home/user/vault-cortex",
           port: 8000,
           bindAddress: "192.168.1.20",
           publicUrl,
         }),
       ).toBe(
-        `BIND_ADDRESS publishes the port on 192.168.1.20 only, so PUBLIC_URL (${publicUrl}) no longer reaches the server — ` +
-          "set PUBLIC_URL to the address clients use, such as http://192.168.1.20:8000, in /home/user/vault-cortex/.env.",
+        `BIND_ADDRESS publishes the port on 192.168.1.20 only, so this computer can't reach the server at PUBLIC_URL (${publicUrl}), the only address where OAuth sign-in works. ` +
+          "Connect every client to http://192.168.1.20:8000/mcp with MCP_AUTH_TOKEN as a bearer token. " +
+          "Or, to sign in with OAuth on this computer, set BIND_ADDRESS=0.0.0.0 in /home/user/vault-cortex/.env, which publishes the port on every address.",
       )
     },
   )
@@ -68,7 +69,7 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     {
       label: "a PUBLIC_URL at the network BIND_ADDRESS",
       bindAddress: "192.168.1.20",
-      publicUrl: "http://192.168.1.20:8000",
+      publicUrl: "https://192.168.1.20:8000",
     },
     {
       label: "a PUBLIC_URL on a domain",
@@ -77,7 +78,7 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     },
   ])("does not warn with $label", ({ bindAddress, publicUrl }) => {
     expect(
-      describeStrandedLoopbackPublicUrl({
+      describeUnreachableLoopbackPublicUrl({
         targetDir: "/home/user/vault-cortex",
         port: 8000,
         bindAddress,

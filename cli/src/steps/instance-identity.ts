@@ -51,8 +51,8 @@ type InstanceIdentityResult =
  * Identity lines an existing install keeps through a re-run of init. A local
  * PUBLIC_URL is the OAuth issuer and follows its port; a remote one is asked
  * again in the same run, so it is not carried. BIND_ADDRESS is kept too,
- * because a carried network PUBLIC_URL needs it and a reset could publish the
- * server wider than the user chose.
+ * because a reset could cut off other computers that connect to this one, or
+ * publish the server wider than the user chose.
  */
 const CARRIED_SETTINGS: Readonly<Record<Mode, ReadonlyArray<string>>> = {
   local: ["INSTANCE_NAME", "PORT", "BIND_ADDRESS", "PUBLIC_URL"],
@@ -287,9 +287,9 @@ export const resolveInstanceIdentity = async (
       return { kind: "exit" }
     }
     // The same holds for a kept local PUBLIC_URL that --port does not rewrite,
-    // because the server refuses to boot on a malformed one. withPublicUrlOverride
-    // rewrites a localhost URL that names the kept port, even
-    // http://localhost:80a beside PORT=80a.
+    // because the server refuses to boot on a malformed one or on plain http at
+    // another address. withPublicUrlOverride rewrites a localhost URL that names
+    // the kept port, even http://localhost:80a beside PORT=80a.
     const publicUrlFollowsFlagPort = Boolean(
       withPublicUrlOverride({ overrides: flagOverrides, envContent: existingEnvContent })
         .PUBLIC_URL,

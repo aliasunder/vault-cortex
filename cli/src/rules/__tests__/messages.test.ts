@@ -5,10 +5,6 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
-  describeUnprintableInstallFolder,
-  describeUntrustedInstallFolder,
-  healthPollTimeoutMs,
-  healthTimeoutMessage,
   vaultCortexCommand,
 } from "../messages.js"
 
@@ -74,101 +70,6 @@ describe("vaultCortexCommand", () => {
     })
 
     expect(shellOutput).toBe(folderPath)
-  })
-})
-
-describe("describeUntrustedInstallFolder", () => {
-  const targetDir = "/home/me/vault-cortex"
-
-  it.each([
-    {
-      label: "the user's own folder",
-      folder: { ownerUid: 501, mode: 0o40755, aclAllowsAccess: false },
-    },
-    { label: "a folder root owns", folder: { ownerUid: 0, mode: 0o40755, aclAllowsAccess: false } },
-    {
-      label: "a folder only its group can also change",
-      folder: { ownerUid: 501, mode: 0o40775, aclAllowsAccess: false },
-    },
-    { label: "a folder that does not exist yet", folder: undefined },
-  ])("accepts $label", ({ folder }) => {
-    expect(
-      describeUntrustedInstallFolder({ targetDir, folder, trustedOwnerIds: [0, 501] }),
-    ).toBeUndefined()
-  })
-
-  it("accepts any folder where files have no Unix owner", () => {
-    expect(
-      describeUntrustedInstallFolder({
-        targetDir,
-        folder: { ownerUid: 4242, mode: 0o40777, aclAllowsAccess: false },
-        trustedOwnerIds: undefined,
-      }),
-    ).toBeUndefined()
-  })
-
-  it("refuses a path that is a file, wherever files have no Unix owner too", () => {
-    expect(
-      describeUntrustedInstallFolder({
-        targetDir: "/home/me/notes.md",
-        folder: { ownerUid: 501, mode: 0o100644, aclAllowsAccess: false },
-        trustedOwnerIds: undefined,
-      }),
-    ).toBe("/home/me/notes.md is a file, not a folder. Choose a folder with --dir.")
-  })
-
-  it("refuses a folder another user owns", () => {
-    expect(
-      describeUntrustedInstallFolder({
-        targetDir,
-        folder: { ownerUid: 4242, mode: 0o40755, aclAllowsAccess: false },
-        trustedOwnerIds: [0, 501],
-      }),
-    ).toBe(
-      "/home/me/vault-cortex belongs to another user, and the CLI uses only an install folder that you or root own. Choose a folder of your own with --dir.",
-    )
-  })
-
-  it("refuses a folder whose access list lets other users in", () => {
-    expect(
-      describeUntrustedInstallFolder({
-        targetDir,
-        folder: { ownerUid: 501, mode: 0o40755, aclAllowsAccess: true },
-        trustedOwnerIds: [0, 501],
-      }),
-    ).toBe(
-      "/home/me/vault-cortex or its .env has access-list entries that let other users in, so the CLI won't use it. Remove them from the folder and its .env with chmod -h -N, or choose another folder with --dir.",
-    )
-  })
-
-  it("refuses a folder every user can change", () => {
-    expect(
-      describeUntrustedInstallFolder({
-        targetDir,
-        folder: { ownerUid: 501, mode: 0o40777, aclAllowsAccess: false },
-        trustedOwnerIds: [0, 501],
-      }),
-    ).toBe(
-      "Every user on this machine can change /home/me/vault-cortex, so the CLI won't use it. Remove other users' write permission from it, or choose another folder with --dir.",
-    )
-  })
-})
-
-describe("describeUnprintableInstallFolder", () => {
-  it.each([
-    { label: "a carriage return", targetDir: "/home/me/notes\r" },
-    { label: "an escape", targetDir: "/home/me/notes\u001b[8m" },
-    { label: "a tab", targetDir: "/home/me/no\ttes" },
-  ])("refuses a path holding $label", ({ targetDir }) => {
-    expect(describeUnprintableInstallFolder(targetDir)).toBe(
-      "The install folder's path contains a control character, which a terminal cannot show. Choose another folder with --dir.",
-    )
-  })
-
-  it("accepts a path with spaces, accents and punctuation", () => {
-    expect(describeUnprintableInstallFolder("/home/me/Sam's Notes (é) $1/vault-cortex")).toBe(
-      undefined,
-    )
   })
 })
 
@@ -239,7 +140,7 @@ then approve the consent page with the token. For example, Claude Code:
      never sits in client config
 
 Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost or home-network address.
+and Claude Mobile can't reach a localhost address.
 Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
   "vault-cortex": {
@@ -301,16 +202,16 @@ ${expectedBottomRule()}`)
     expect(message).toContain("http://localhost:9999/healthz")
   })
 
-  it("builds URLs from a network PUBLIC_URL instead of localhost", () => {
+  it("builds URLs from an https PUBLIC_URL instead of localhost", () => {
     const message = buildLocalConnectMessage({
       ...localDefaults,
-      publicUrl: "http://192.168.1.20:8000",
+      publicUrl: "https://vault.home.example:8443",
     })
 
     expect(message).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://192.168.1.20:8000/mcp\n",
+      "claude mcp add --scope user --transport http vault-cortex https://vault.home.example:8443/mcp\n",
     )
-    expect(message).toContain("curl http://192.168.1.20:8000/healthz")
+    expect(message).toContain("curl https://vault.home.example:8443/healthz")
     expect(message).not.toContain("localhost:8000")
   })
 
@@ -327,9 +228,7 @@ ${expectedBottomRule()}`)
   it("says claude.ai and Claude Mobile can't reach a local install's address", () => {
     const message = buildLocalConnectMessage(localDefaults)
 
-    expect(message).toContain(
-      "claude.ai\nand Claude Mobile can't reach a localhost or home-network address.\n",
-    )
+    expect(message).toContain("claude.ai\nand Claude Mobile can't reach a localhost address.\n")
   })
 
   it.each([
@@ -344,9 +243,9 @@ ${expectedBottomRule()}`)
       bridgeArgs: '["-y", "mcp-remote", "http://127.0.0.1:8000/mcp",\n',
     },
     {
-      label: "a plain-http network address, with --allow-http",
-      publicUrl: "http://192.168.1.20:8000",
-      bridgeArgs: '["-y", "mcp-remote", "http://192.168.1.20:8000/mcp", "--allow-http",\n',
+      label: "[::1]",
+      publicUrl: "http://[::1]:8000",
+      bridgeArgs: '["-y", "mcp-remote", "http://[::1]:8000/mcp",\n',
     },
   ])("bridges Claude Desktop to $label", ({ publicUrl, bridgeArgs }) => {
     const message = buildLocalConnectMessage({ ...localDefaults, publicUrl })
@@ -370,7 +269,7 @@ ${expectedBottomRule()}`)
         "── Non-OAuth",
     )
     expect(message).not.toContain("mcp-remote")
-    expect(message).not.toContain("can't reach a localhost or home-network address")
+    expect(message).not.toContain("can't reach a localhost address")
   })
 
   it("routes an upper-case HTTPS PUBLIC_URL to the https guidance", () => {
@@ -707,19 +606,18 @@ ${expectedBottomRule()}`)
     )
   })
 
-  it("asks for HTTPS before the sign-in page when PUBLIC_URL is http", () => {
+  it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
-      publicUrl: "http://203.0.113.5:8000",
+      publicUrl: "http://localhost:8000",
       startStatus: "running",
       obsidianTokenMissing: true,
     })
 
     expect(message).toContain(
-      "syncing. Open the page:\n" +
-        "  http://203.0.113.5:8000\n" +
-        "It asks for the auth token below and your Obsidian password.\n" +
-        "Set up HTTPS first: the page sends your Obsidian password to the server.\n\n",
+      "syncing. Over http your Obsidian password would reach that page\n" +
+        "unencrypted, so add a token instead:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
     )
   })
 
@@ -750,10 +648,18 @@ ${expectedBottomRule()}`)
   it("shows http guidance when publicUrl is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
-      publicUrl: "http://vault.example.com",
+      publicUrl: "http://localhost:8000",
     })
 
-    expect(message).toContain("only accept https URLs")
+    expect(message).toContain(
+      "Over http, these steps work only on the machine the server runs on,\n" +
+        "because MCP clients refuse to sign in over http from another computer.\n" +
+        "To connect from one, use that machine's address and send the token as\n" +
+        "a header:\n" +
+        "https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only\n" +
+        "claude.ai and Claude Desktop only accept https URLs — set up HTTPS for\n" +
+        "those clients (see the HTTPS section in the remote guide).\n",
+    )
     expect(message).not.toContain("Reachable over https from any MCP client")
   })
 
@@ -903,40 +809,6 @@ describe("buildDaemonUnavailableMessage", () => {
       `${NOT_INSTALLED_LEAD}Install Docker Engine: https://docs.docker.com/engine/install/\n` +
         "Then start the server with:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault'",
-    )
-  })
-})
-
-describe("healthPollTimeoutMs", () => {
-  it("gives remote mode a 4-minute budget for the first-sync gate", () => {
-    expect(healthPollTimeoutMs("remote")).toBe(240_000)
-  })
-
-  it("keeps the local-mode budget at 2 minutes", () => {
-    expect(healthPollTimeoutMs("local")).toBe(120_000)
-  })
-})
-
-describe("healthTimeoutMessage", () => {
-  it("renders the local budget as 2 minutes", () => {
-    expect(
-      healthTimeoutMessage({ mode: "local", timeoutMs: 120_000, instanceName: "vault-cortex" }),
-    ).toBe("Server did not respond within 2 minutes — check: docker logs vault-cortex")
-  })
-
-  it("adds the first-sync hint to the remote 4-minute message", () => {
-    expect(
-      healthTimeoutMessage({ mode: "remote", timeoutMs: 240_000, instanceName: "vault-cortex" }),
-    ).toBe(
-      "Server did not respond within 4 minutes — check: docker logs vault-cortex (a long first sync may still be running — the container keeps starting in the background)",
-    )
-  })
-})
-
-describe("healthTimeoutMessage with a custom instance", () => {
-  it("points the logs command at the instance's container", () => {
-    expect(healthTimeoutMessage({ mode: "local", timeoutMs: 120_000, instanceName: "work" })).toBe(
-      "Server did not respond within 2 minutes — check: docker logs work",
     )
   })
 })

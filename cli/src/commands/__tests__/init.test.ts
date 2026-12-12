@@ -333,12 +333,35 @@ describe("remote connect message https routing", () => {
     return connectMessage
   }
 
+  it("suggests an https address when it asks for PUBLIC_URL", async () => {
+    const scripted = createScriptedPrompts([
+      "https://vault.example.com",
+      "MyVault",
+      false, // don't generate the token now (declined auto-capture)
+      false, // no encryption
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      { mode: "remote", dir: makeTargetDir() },
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.textCalls[0]).toEqual({
+      message:
+        "Public base URL clients will use to reach this server (no /mcp — it's added for you):",
+      defaultValue: undefined,
+      placeholder: "https://vault.example.com",
+    })
+  })
+
   it("warns and offers claude mcp add when PUBLIC_URL is http", async () => {
-    const connectMessage = await runRemoteInit("http://203.0.113.10:8000")
+    const connectMessage = await runRemoteInit("http://localhost:8000")
 
     expect(connectMessage).toContain("only accept https URLs")
     expect(connectMessage).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://203.0.113.10:8000/mcp",
+      "claude mcp add --scope user --transport http vault-cortex http://localhost:8000/mcp",
     )
   })
 
@@ -647,7 +670,7 @@ describe("runInit remote flow", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
+      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -842,7 +865,7 @@ describe("runInit remote flow", () => {
     ])
     expect(scripted.warnings).toEqual([
       "The server is up, but its public URL didn't answer from this machine.\n" +
-        "That's expected until HTTPS (or direct port) access is set up — and\n" +
+        "That's expected until HTTPS access is set up — and\n" +
         "some networks keep a server from reaching its own public address even\n" +
         "when other devices can. Once access is set up, check from any device:\n" +
         "  curl https://vault.example.com/healthz",
@@ -1418,7 +1441,7 @@ describe("runInit with a kept existing .env", () => {
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([
       ...keepEnvAnswers(vaultDir, targetDir),
@@ -1441,13 +1464,13 @@ describe("runInit with a kept existing .env", () => {
     expect(fetchedUrls).toEqual(["http://192.168.1.20:8000/healthz"])
   })
 
-  it("prints the connect URLs from a kept file's network PUBLIC_URL, not localhost", async () => {
+  it("prints the connect URLs from a kept file's https PUBLIC_URL, not localhost", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([
       ...keepEnvAnswers(vaultDir, targetDir),
@@ -1464,10 +1487,7 @@ describe("runInit with a kept existing .env", () => {
 
     expect(exitCode).toBe(0)
     expect(scripted.prints[0]).toContain(
-      "claude mcp add --scope user --transport http vault-cortex http://192.168.1.20:8000/mcp\n",
-    )
-    expect(scripted.prints[0]).toContain(
-      '"args": ["-y", "mcp-remote", "http://192.168.1.20:8000/mcp", "--allow-http",\n',
+      "claude mcp add --scope user --transport http vault-cortex https://vault.home.example/mcp\n",
     )
     expect(scripted.prints[0]).not.toContain("localhost:8000")
   })
@@ -1807,7 +1827,7 @@ describe("runInit sync-token auto-capture fallback", () => {
     expect(scripted.logs).toEqual([
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
+      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -3102,7 +3122,7 @@ describe("runInit --yes when the instance name is already in use", () => {
       'Reusing the data of the existing "work" install.',
       "Your server needs an Obsidian Sync token to access your vault.\n" +
         "You can sign in to your Obsidian account now to generate one.",
-      "No Sync token in .env — sign in on the server's sign-in page once it starts, or add a token with:\n" +
+      "No Sync token in .env — the steps printed at the end say how to sign in, or add a token with:\n" +
         `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
       `${targetDir}/.env — created`,
       "Generated MCP auth token (saved to .env).",
@@ -3384,13 +3404,13 @@ describe("runInit re-run keeps the instance identity", () => {
     ])
   })
 
-  it("keeps the BIND_ADDRESS that a carried network PUBLIC_URL needs", async () => {
+  it("keeps a carried BIND_ADDRESS beside a carried PUBLIC_URL", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=http://192.168.1.20:8000\n`,
+      `MCP_AUTH_TOKEN=old\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=0.0.0.0\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const scripted = createScriptedPrompts([true, [], true, false])
 
@@ -3407,7 +3427,7 @@ describe("runInit re-run keeps the instance identity", () => {
     const addressLines = readEnvLines(targetDir).filter((line) => {
       return line.startsWith("PUBLIC_URL=") || line.startsWith("BIND_ADDRESS=")
     })
-    expect(addressLines).toEqual(["PUBLIC_URL=http://192.168.1.20:8000", "BIND_ADDRESS=0.0.0.0"])
+    expect(addressLines).toEqual(["PUBLIC_URL=https://vault.home.example", "BIND_ADDRESS=0.0.0.0"])
   })
 
   it("refuses a re-run whose --instance-name renames the install, and keeps its file", async () => {
