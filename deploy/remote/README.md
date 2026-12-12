@@ -241,10 +241,9 @@ of a Cloudflare Tunnel that keeps every port closed):
 | [Direct access](#direct-access-testing-only)                | Free                          | No                  | 8000 (testing only)       |
 
 Set `PUBLIC_URL` to the `https` address your option gives you, scheme and host
-only, such as `https://vault.example.com`. It must be exactly the address
-clients sign in through, because OAuth discovery metadata carries it and a
-mismatch fails the sign-in. Leave `/mcp` off, because the server adds it and
-refuses to start on a `PUBLIC_URL` with a path.
+only, such as `https://vault.example.com`. Clients sign in through exactly this
+address, so a mismatch fails the sign-in. Leave `/mcp` off: the server adds it,
+and refuses to start on an address with a path.
 
 > **Just trying it out?** Start with [direct access](#direct-access-testing-only)
 > to confirm everything works, then come back and set up HTTPS.
@@ -342,8 +341,9 @@ test, best on a private network, and never for production.
    claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
    ```
 
-The CLI prints its commands with `http://localhost:8000`. On another computer,
-put `<your-server-ip>` in place of `localhost`.
+The CLI's printed commands use `http://localhost:8000`, which works only on the
+server itself. From another computer, use the command in step 3 with your
+server's address.
 
 Claude's "Add custom connector" dialog (claude.ai and Claude Desktop) only
 accepts `https` URLs. Claude Desktop can connect through the
@@ -609,8 +609,8 @@ For each install:
     `http://<your-server-ip>:8001/{proxy+}`.
   - Reverse proxy: add a site block for another domain with
     `reverse_proxy localhost:8001`.
-  - Direct access: set `PUBLIC_URL` to `http://localhost:8001`, and connect
-    clients to `http://<your-server-ip>:8001/mcp` as
+  - Direct access: `PUBLIC_URL=http://localhost:8001`, and clients connect to
+    `http://<your-server-ip>:8001/mcp` with the token in a header, as
     [Direct access](#direct-access-testing-only) describes.
 - **Connect it as its own server** in your MCP client, under its own name.
   For Claude Code:
