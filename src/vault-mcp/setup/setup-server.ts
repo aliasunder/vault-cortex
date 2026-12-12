@@ -8,7 +8,7 @@ import express from "express"
 import type { NextFunction, Request, Response } from "express"
 import { join } from "node:path"
 import env from "env-var"
-import { loadConfig, parsePublicUrl } from "../config.js"
+import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
 import { createClientIpResolver } from "../../client-ip.js"
 import { createErrorMiddleware } from "../../http-error-middleware.js"
@@ -32,6 +32,9 @@ const startSetupServer = (): void => {
   // optional variable surfaces here rather than after the user's sign-in.
   const config = loadConfig()
   const authToken = env.get("MCP_AUTH_TOKEN").required().asString().trim()
+  // Setup mode has no members. The list is parsed only because the full server
+  // refuses to start on a bad one.
+  parseMemberSecrets({ memberSecretsSetting: env.get("MEMBER_SECRETS").asString(), authToken })
   const port = env.get("PORT").default("8000").asPortNumber()
   // The loopback default keeps a run outside Docker reachable from this
   // machine only. The Dockerfile sets HOST=0.0.0.0 for both images.
@@ -58,11 +61,10 @@ const startSetupServer = (): void => {
   const savedLoginFailed = env.get("SETUP_REASON").asString() === "login-failed"
   const hostingPlatform = detectHostingPlatform()
 
-  const setupUrl = publicUrl ? new URL("/setup", publicUrl).href : "/setup"
   // An https address takes a browser that came in over plain http to the
-  // encrypted page. A localhost one would send a browser on another computer
-  // to that computer, so there the redirect stays on the address it used.
-  const browserRedirect = publicUrl?.protocol === "https:" ? setupUrl : "/setup"
+  // encrypted page. A localhost one would send a client on another computer
+  // to itself, so there the path alone keeps it on the address it used.
+  const setupUrl = publicUrl?.protocol === "https:" ? new URL("/setup", publicUrl).href : "/setup"
 
   const app = express()
   // First, so a response that later middleware ends early, such as an error
@@ -115,7 +117,7 @@ const startSetupServer = (): void => {
     const browserGet = req.method === "GET" && /\btext\/html\b/.test(acceptHeader)
 
     if (browserGet) {
-      res.redirect(302, browserRedirect)
+      res.redirect(302, setupUrl)
       return
     }
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
