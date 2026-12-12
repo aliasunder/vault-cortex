@@ -291,6 +291,17 @@ const mockNextFolderRead = (entries: Dirent[]): void => {
   ).mockResolvedValueOnce(entries)
 }
 
+/** Makes the next readdir call fail as it does on a disk that reports no entry
+ *  types, when the entry at `entryPath` is deleted before Node looks it up. */
+const mockEntryDeletedDuringNextFolderRead = (entryPath: string): Error => {
+  const lookupError = Object.assign(
+    new Error(`ENOENT: no such file or directory, lstat '${entryPath}'`),
+    { errno: -2, code: "ENOENT", syscall: "lstat", path: entryPath },
+  )
+  vi.mocked(readdir).mockRejectedValueOnce(lookupError)
+  return lookupError
+}
+
 describe("readDescendantEntries", () => {
   it("returns every file and folder at any depth", async () => {
     const dir = await makeTempDir()
@@ -366,6 +377,16 @@ describe("readDescendantEntries", () => {
     expect(describeEntries(dir, entries).toSorted()).toEqual(["kept/", "kept/note.md", "replaced/"])
   })
 
+  it("rejects when an entry's lookup fails in a subfolder that is still there", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "sub"))
+    await writeFile(join(dir, "sub", "note.md"), "x", "utf8")
+    mockNextFolderRead(await readdir(dir, { withFileTypes: true }))
+    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "sub", "save.tmp"))
+
+    await expect(readDescendantEntries(dir)).rejects.toThrow(lookupError)
+  })
+
   it("rejects when the folder does not exist", async () => {
     const missingPath = join(await makeTempDir(), "nope")
 
@@ -403,6 +424,22 @@ describe("readDescendantEntriesOrNull", () => {
     const filePath = join(dir, "note.md")
     await writeFile(filePath, "x", "utf8")
     expect(await readDescendantEntriesOrNull(join(filePath, "child"))).toBeNull()
+  })
+
+  it("rejects, not null, when an entry's lookup fails in a folder that is still there", async () => {
+    const dir = await makeTempDir()
+    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "save.tmp"))
+
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(lookupError)
+  })
+
+  it("rejects, not null, when an entry's lookup fails in a subfolder", async () => {
+    const dir = await makeTempDir()
+    await mkdir(join(dir, "sub"))
+    mockNextFolderRead(await readdir(dir, { withFileTypes: true }))
+    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "sub", "save.tmp"))
+
+    await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(lookupError)
   })
 
   it.skipIf(runsAsRoot)("rethrows a permission error from a folder below the path", async () => {
