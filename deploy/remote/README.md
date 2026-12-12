@@ -32,7 +32,9 @@ everything on that volume, as **Single persistent volume** under
 ## Setup
 
 Set up an [HTTPS access](#https-access) option before running the CLI,
-because the CLI asks for the public URL that option gives you.
+because the CLI asks for the public URL that option gives you. To try the
+server without HTTPS, answer `http://localhost:8000` and follow
+[Direct access](#direct-access-testing-only).
 
 ```bash
 npx vault-cortex@latest init --mode remote
@@ -238,6 +240,11 @@ of a Cloudflare Tunnel that keeps every port closed):
 | [Reverse proxy](#reverse-proxy-requires-a-domain)           | Free (Caddy/nginx)            | Yes                 | 443                       |
 | [Direct access](#direct-access-testing-only)                | Free                          | No                  | 8000 (testing only)       |
 
+Set `PUBLIC_URL` to the `https` address your option gives you, scheme and host
+only, such as `https://vault.example.com`. Clients sign in through exactly this
+address, so a mismatch fails the sign-in. Leave `/mcp` off: the server adds it,
+and refuses to start on an address with a path.
+
 > **Just trying it out?** Start with [direct access](#direct-access-testing-only)
 > to confirm everything works, then come back and set up HTTPS.
 
@@ -320,24 +327,28 @@ The proxy runs on the same machine and reaches `localhost:8000`. Then:
 
 ### Direct access (testing only)
 
-Access the server directly at `http://<your-ip>:8000`. No TLS — suitable for
-testing on a private network, not for production. Set `PUBLIC_URL` to
-`http://<your-ip>:8000`.
+Connect at `http://<your-server-ip>:8000`, without TLS. Your token travels
+unencrypted, so use this only for a short test, best on a private network.
+
+1. Set `PUBLIC_URL` to `http://localhost:8000`, with your own port if you
+   changed it.
+2. Open the port in your provider's firewall.
+3. Send the token in a header, because clients refuse OAuth over `http` to
+   another computer. For Claude Code:
+
+   ```bash
+   claude mcp add --scope user --transport http vault-cortex http://<your-server-ip>:8000/mcp --header "Authorization: Bearer <your-MCP_AUTH_TOKEN>"
+   ```
+
+The CLI's printed commands use `http://localhost:8000`, which works only on the
+server itself. From another computer, use the command in step 3 with your
+server's address.
 
 Claude's "Add custom connector" dialog (claude.ai and Claude Desktop) only
-accepts `https` URLs, so with an `http` PUBLIC_URL connect via Claude Code
-(`claude mcp add --transport http` — see below) or the
-[mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge with its
-`--allow-http` flag.
-
-> **Note:** Clients connect at `<PUBLIC_URL>/mcp`, but `PUBLIC_URL` itself is
-> the **base URL only** — the server serves the endpoint at `/mcp` and appends
-> it for you, so a `PUBLIC_URL` ending in `/mcp` becomes `…/mcp/mcp` and won't
-> connect.
->
-> The base must be exactly the address clients reach the server through,
-> scheme and host with no path, because OAuth discovery metadata carries it
-> and a mismatch fails authentication.
+accepts `https` URLs. Claude Desktop can connect through the
+[mcp-remote](https://github.com/geelen/mcp-remote) stdio bridge: use the
+[local guide's config](../local/#claude-desktop) with
+`http://<your-server-ip>:8000/mcp`, and add `"--allow-http"` to its `args`.
 
 ## Sign in to Obsidian Sync
 
@@ -347,7 +358,13 @@ in with it at first start.
 If you left it empty, the container is running in setup mode and serves a
 sign-in page until you connect it to Obsidian Sync. Do this over the
 [HTTPS access](#https-access) you just set up — the sign-in form sends
-your Obsidian password to the server:
+your Obsidian password to the server.
+
+With [direct access](#direct-access-testing-only), don't use this page, because
+your password would cross the network unencrypted. Get a token as step 3 of
+**Manual setup** under [Setup](#setup) shows instead, set it as
+`OBSIDIAN_AUTH_TOKEN` in `.env`, and apply the edit as the
+**Changed `.env`?** note under [Restart](#restart) says.
 
 ![The Connect Obsidian Sync setup page with MCP token, email, and password fields](../img/setup-sign-in.jpg)
 
@@ -373,6 +390,9 @@ Once the page shows your MCP URL, the server is live and ready to connect.
 
 ### OAuth (Claude Desktop, Claude Code, Claude Mobile, claude.ai)
 
+These steps need an `https` address. With
+[direct access](#direct-access-testing-only), connect as that section shows.
+
 Add a remote MCP server with URL `<PUBLIC_URL>/mcp`. Leave OAuth Client ID and
 Secret empty — dynamic registration handles it. A consent page opens in your
 browser; enter your `MCP_AUTH_TOKEN` to approve. The client receives a JWT
@@ -380,7 +400,7 @@ access token (6h) with automatic refresh (60-day sliding window). On
 claude.ai, add the server under Settings → Connectors → **Add custom
 connector**; the connector then works in the Claude mobile app too.
 
-Claude Code also accepts `http` URLs directly:
+For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
@@ -389,6 +409,9 @@ claude mcp add --scope user --transport http vault-cortex <PUBLIC_URL>/mcp
 `--scope user` registers the server for every project; omit it to scope it to the current directory only.
 
 ### Static bearer token (CLI tools, curl)
+
+With [direct access](#direct-access-testing-only), use
+`http://<your-server-ip>:8000` in place of `<PUBLIC_URL>`:
 
 ```bash
 curl -i -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <PUBLIC_URL>/mcp
@@ -585,7 +608,9 @@ For each install:
     `http://<your-server-ip>:8001/{proxy+}`.
   - Reverse proxy: add a site block for another domain with
     `reverse_proxy localhost:8001`.
-  - Direct access: `http://<your-ip>:8001`.
+  - Direct access: `PUBLIC_URL=http://localhost:8001`, and clients connect to
+    `http://<your-server-ip>:8001/mcp` with the token in a header, as
+    [Direct access](#direct-access-testing-only) describes.
 - **Connect it as its own server** in your MCP client, under its own name.
   For Claude Code:
   `claude mcp add --scope user --transport http work <PUBLIC_URL>/mcp`.
@@ -903,7 +928,8 @@ signs out only them:
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
-4. Send the person their secret and `<PUBLIC_URL>/mcp`. They connect as
+4. Send the person their secret and `<PUBLIC_URL>/mcp`, which must be an
+   [`https` address](#https-access) for them to sign in. They connect as
    [Connect your MCP client](#connect-your-mcp-client) says and type the
    secret on the consent page in place of `MCP_AUTH_TOKEN`.
 
@@ -1014,10 +1040,11 @@ up a second vault? Give it its own name instead — see
 **`invalid_target` / "The resource parameter is not this server" in the
 browser when connecting.** Your MCP client is connecting through an address
 other than `PUBLIC_URL`, so the server refuses to issue it a token for that
-address. Set `PUBLIC_URL` to the address clients use (the tunnel, gateway or
-proxy URL when the server sits behind one), re-create the container, and
-connect again. The **Changed `.env`?** note under [Restart](#restart) gives the
-command for each setup method.
+address. Set `PUBLIC_URL` to the `https` address clients use (the tunnel,
+gateway or proxy URL), re-create the container, and connect again. The
+**Changed `.env`?** note under [Restart](#restart) gives the command for each
+setup method. With [direct access](#direct-access-testing-only), send your
+`MCP_AUTH_TOKEN` in a header instead of signing in.
 
 **"This sign-in can't continue" in the browser instead of the consent page.**
 Your MCP client saved login details the server no longer has. That happens

@@ -10,6 +10,7 @@ import { DateTime } from "luxon"
 import { safeEqual } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
+import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {
   ObsidianApiError,
   describeApiFailure,
@@ -146,13 +147,9 @@ export const createSetupRoutes = ({
     },
   })
 
-  // Express keeps the brackets on an IPv6 host, so `[::1]` is the loopback
-  // form a browser sends.
-  const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"])
-
   const isInsecureTransport = (req: Request): boolean => {
     if (req.secure) return false
-    return !LOOPBACK_HOSTNAMES.has(req.hostname)
+    return !isLoopbackHostname(req.hostname)
   }
 
   const sendSignInPage = (

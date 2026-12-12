@@ -1,6 +1,7 @@
 /** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS parser server.ts applies.
- *  server.ts and setup-server.ts read their own connection settings. */
+ *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
+ *  points, server.ts and setup-server.ts, read their own connection settings
+ *  and apply those parsers to them. */
 
 import { z } from "zod"
 import envVar from "env-var"
@@ -13,7 +14,9 @@ import {
 } from "./obsidian-markdown/vault-paths.js"
 import { logger } from "../logger.js"
 import { removeTypedTokenWhitespace } from "../auth.js"
+import { isLoopbackHostname } from "../utils/is-loopback-hostname.js"
 import { stripTrailingSlashes } from "../utils/strip-trailing-slashes.js"
+import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { isToolName } from "./mcp-core/tool-registry.js"
 import type { ToolName } from "./mcp-core/tool-registry.js"
 import { DEFAULT_EMBEDDER_SETTINGS } from "./search/embedder.js"
@@ -265,6 +268,52 @@ export const parseMemberSecrets = ({
     }
   }
   return memberSecrets
+}
+
+/** Parses PUBLIC_URL, the address clients sign in through and every token and
+ *  discovery document names. Clients that send MCP_AUTH_TOKEN can use any
+ *  address that reaches the server.
+ *  - It must be a bare origin, because the server adds the paths, and https
+ *    unless its host is localhost.
+ *  - The CLI refuses the same values before it starts a container
+ *    (validatePublicUrl in cli/src/rules/env-values.ts). */
+export const parsePublicUrl = (publicUrl: string): URL => {
+  // trim() also drops a pasted non-breaking space, which would make the URL
+  // parser refuse the address.
+  const serverUrl = URL.parse(publicUrl.trim())
+
+  if (!serverUrl || (serverUrl.protocol !== "http:" && serverUrl.protocol !== "https:")) {
+    throw new Error(
+      "PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)",
+    )
+  }
+
+  // A sign-in over plain http would cross the network unencrypted, so clients
+  // accept http only for a server on their own machine.
+  if (serverUrl.protocol === "http:" && !isLoopbackHostname(serverUrl.hostname)) {
+    throw new Error(
+      "PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
+    )
+  }
+
+  // Credentials in the URL would be minted into every token's `iss`
+  // claim and served by the discovery documents — refuse to start.
+  if (urlHasCredentials(serverUrl)) {
+    throw new Error("PUBLIC_URL must not contain credentials (user:password@)")
+  }
+
+  // A bare trailing ? or # parses to an empty search or hash, so check the raw string.
+  if (publicUrl.includes("?") || publicUrl.includes("#")) {
+    throw new Error("PUBLIC_URL must be a bare origin — no query string or fragment")
+  }
+
+  if (stripTrailingSlashes(serverUrl.pathname) !== "") {
+    throw new Error(
+      "PUBLIC_URL must be a bare origin — path prefixes are not supported (e.g. https://vault.example.com)",
+    )
+  }
+
+  return serverUrl
 }
 
 /** Parses the settings that name vault folders, and the daily notes' filename

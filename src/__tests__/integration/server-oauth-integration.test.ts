@@ -559,6 +559,52 @@ describe("MCP endpoint Origin check", () => {
   })
 })
 
+describe("MCP endpoint at an address other than PUBLIC_URL", () => {
+  it("accepts the static token from a client that uses the server's network address", async () => {
+    const server = await startServer(await freePort(), {
+      MCP_AUTH_TOKEN: TOKEN_A,
+      PUBLIC_URL: "http://localhost:8000",
+    })
+    onTestFinished(server.cleanup)
+
+    // fetch drops a caller-set Host header; node:http sends it as given.
+    const status = await new Promise<number | undefined>((resolveStatus, reject) => {
+      const request = httpRequest(
+        `http://127.0.0.1:${server.port}/mcp`,
+        {
+          method: "POST",
+          headers: {
+            host: "192.168.1.20:8000",
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            authorization: `Bearer ${TOKEN_A}`,
+          },
+        },
+        (reply) => {
+          reply.resume()
+          reply.on("error", reject)
+          reply.on("end", () => resolveStatus(reply.statusCode))
+        },
+      )
+      request.on("error", reject)
+      request.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "initialize",
+          id: 1,
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1.0.0" },
+          },
+        }),
+      )
+    })
+
+    expect(status).toBe(200)
+  })
+})
+
 describe("MCP endpoint failed sign-in limiter", () => {
   // The limiter is on only for a token under 32 characters. (TOKEN_A is 33
   // characters, so the other suites run with the limiter off.)

@@ -5234,27 +5234,36 @@ describe("startup validation", () => {
     const { exitCode, stderr } = await startServerExpectingFailure(port, {
       PUBLIC_URL: `http://127.0.0.1:${port}/vault/`,
     })
-    expect(exitCode).not.toBe(0)
+    expect(exitCode).toBe(1)
     expect(stderr).toContain("PUBLIC_URL must be a bare origin — path prefixes are not supported")
-  })
+  }, 15_000)
 
   it("rejects a non-http(s) PUBLIC_URL at boot", async () => {
     const port = await freePort()
     const { exitCode, stderr } = await startServerExpectingFailure(port, {
       PUBLIC_URL: `htps://127.0.0.1:${port}`,
     })
-    expect(exitCode).not.toBe(0)
+    expect(exitCode).toBe(1)
     expect(stderr).toContain("PUBLIC_URL must be an http:// or https:// URL")
-  })
+  }, 15_000)
+
+  it("rejects a plain http PUBLIC_URL that names another machine at boot", async () => {
+    const port = await freePort()
+    const { exitCode, stderr } = await startServerExpectingFailure(port, {
+      PUBLIC_URL: `http://192.168.1.20:${port}`,
+    })
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain("PUBLIC_URL must be https, or http://localhost with your port")
+  }, 15_000)
 
   it("rejects a PUBLIC_URL with a query string at boot", async () => {
     const port = await freePort()
     const { exitCode, stderr } = await startServerExpectingFailure(port, {
       PUBLIC_URL: `http://127.0.0.1:${port}?debug=1`,
     })
-    expect(exitCode).not.toBe(0)
+    expect(exitCode).toBe(1)
     expect(stderr).toContain("PUBLIC_URL must be a bare origin — no query string or fragment")
-  })
+  }, 15_000)
 })
 
 // ── Trash config read failure ────────────────────────────────
