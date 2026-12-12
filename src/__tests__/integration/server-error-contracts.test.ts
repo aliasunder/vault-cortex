@@ -19,7 +19,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { z } from "zod"
 import Database from "better-sqlite3"
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import type { CallToolResult, Client } from "@modelcontextprotocol/client"
 import {
   startServer,
   startServerExpectingFailure,
@@ -28,7 +28,6 @@ import {
   callTool,
   textContent,
 } from "./test-harness.js"
-import type { ToolResult } from "./test-harness.js"
 import {
   buildEmptyStreamPdf,
   buildPasswordProtectedPdf,
@@ -45,7 +44,7 @@ vi.setConfig({ testTimeout: 15_000 })
 // runner, so waits on it get more than vi.waitFor's default one second
 const SERVER_LOG_WAIT = { timeout: 10_000 }
 
-const expectToolError = (result: ToolResult, expectedSubstring: string): void => {
+const expectToolError = (result: CallToolResult, expectedSubstring: string): void => {
   expect(result.isError).toBe(true)
   expect(textContent(result)).toContain(expectedSubstring)
 }
@@ -1299,7 +1298,7 @@ describe("filesystem errors name the path vault-relative and carry their remedy"
 
   /** The response a path holding a NUL character gets: the path quoted, with
    *  no remedy appended, since the message says what to fix. */
-  const nulPathRefusal = (path: string): ToolResult => {
+  const nulPathRefusal = (path: string): CallToolResult => {
     return {
       content: [
         { type: "text", text: `[Error]: EINVAL: a path cannot contain a NUL character, '${path}'` },
@@ -1531,7 +1530,7 @@ describe("unreadable properties blocks", () => {
   }
 
   /** The whole result of a failed call: one text block holding the message. */
-  const toolErrorResult = (text: string): ToolResult => ({
+  const toolErrorResult = (text: string): CallToolResult => ({
     content: [{ type: "text", text }],
     isError: true,
   })
@@ -2736,7 +2735,7 @@ describe("vault_move_file error contracts", () => {
   }
 
   /** The whole result of a failed call: one text block holding the message. */
-  const toolErrorResult = (text: string): ToolResult => ({
+  const toolErrorResult = (text: string): CallToolResult => ({
     content: [{ type: "text", text }],
     isError: true,
   })
@@ -3033,7 +3032,7 @@ describe("vault_move_file error contracts", () => {
 // ── Names that differ only in letter case ────────────────────
 
 describe("letter-case error contracts", () => {
-  const toolErrorResult = (text: string): ToolResult => ({
+  const toolErrorResult = (text: string): CallToolResult => ({
     content: [{ type: "text", text }],
     isError: true,
   })
@@ -3220,7 +3219,7 @@ describe("letter-case error contracts", () => {
   it("refuses another move while a case-only rename waits, and the retry updates the renamed note", async () => {
     const { folderPath } = await plantCaseFolder(serverVaultPath)
     await writeFile(join(folderPath, "Spec.md"), "Links [[Cased/Data.csv]].\n")
-    const moveData = (): Promise<ToolResult> => {
+    const moveData = (): Promise<CallToolResult> => {
       return callTool({
         client,
         name: "vault_move_file",
@@ -3632,7 +3631,7 @@ describe("binary file", () => {
 
 describe("vault_write_file refusals", () => {
   /** The whole error result the transport returns for `message`. */
-  const toolError = (message: string): ToolResult => ({
+  const toolError = (message: string): CallToolResult => ({
     content: [{ type: "text", text: `[Error]: ${message}` }],
     isError: true,
   })
@@ -4029,7 +4028,7 @@ const expectedPdfRead = {
 const expectedStoppedExtraction = (params: {
   path: string
   remedy: "split" | "retry"
-}): ToolResult => {
+}): CallToolResult => {
   const remedy =
     params.remedy === "split" ? "split or re-export the PDF, or provide a text copy" : "retry later"
   return {
@@ -4235,7 +4234,7 @@ describe("isolated PDF extraction error contracts", () => {
       NODE_OPTIONS: `--import=${preloadUrl.href}`,
     })
     signalPdfChild(childPid, "SIGSTOP")
-    const blockers: Promise<ToolResult>[] = []
+    const blockers: Promise<CallToolResult>[] = []
     // Observe each enqueue before sending the next HTTP call, so blocker order is fixed.
     for (const path of paths.slice(0, -1)) {
       blockers.push(

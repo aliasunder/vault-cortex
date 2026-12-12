@@ -1,5 +1,5 @@
 /** Remote-boot test harness — drives the built `:remote` image through the
- *  Docker CLI and connects an MCP SDK Client to the published port.
+ *  Docker CLI.
  *
  *  - Every Docker call goes through `execFile` with an argv array, never a
  *    shell string, so container names, env values, and mount paths are
@@ -12,8 +12,6 @@ import { resolve } from "node:path"
 import { promisify } from "node:util"
 import { setTimeout as sleep } from "node:timers/promises"
 import { inject } from "vitest"
-import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 
 const execFileAsync = promisify(execFile)
 
@@ -731,14 +729,4 @@ export const listFilesInContainer = async ({
 }): Promise<string[]> => {
   const listing = await dockerOrThrow(["exec", name, "find", directory, "-type", "f"])
   return outputLines(listing).toSorted()
-}
-
-/** Connect an MCP SDK Client to the container's published port. */
-export const createClient = async (port: number, token: string): Promise<Client> => {
-  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
-    requestInit: { headers: { Authorization: `Bearer ${token}` } },
-  })
-  const client = new Client({ name: "remote-boot-test", version: "1.0.0" })
-  await client.connect(transport)
-  return client
 }

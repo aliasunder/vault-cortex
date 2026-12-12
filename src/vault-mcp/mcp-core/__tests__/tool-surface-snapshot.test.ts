@@ -8,7 +8,7 @@
 import { readdirSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import type { Tool } from "@modelcontextprotocol/sdk/types.js"
+import type { Tool } from "@modelcontextprotocol/client"
 import {
   SIZE_CAPPED_COMBO_NAMES,
   SURFACE_COMBOS,
