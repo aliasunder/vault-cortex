@@ -662,8 +662,8 @@ describe("MCP endpoint failed sign-in limiter", () => {
 
 // ── Access token challenge ─────────────────────────────────────
 
-// A client refreshes or signs in again only on a 401 that names the resource
-// metadata, so each way a token is refused gets that exact answer.
+// A client refreshes or signs in again on a 401, and the header tells it where
+// the resource metadata is. Each test pins that whole header.
 describe("access token challenge", () => {
   it("returns the OAuth resource challenge for a request without a token", async () => {
     const port = await freePort()
