@@ -50,7 +50,7 @@ describe("remedyForCodedError", () => {
     {
       label: "a folder that changed during a listing (race)",
       error: systemError({ code: "ENOTDIR", syscall: "scandir", path: "/vault/Projects" }),
-      remedy: "The folder changed while it was being listed; retry.",
+      remedy: "The file or folder changed while the call ran; retry.",
     },
     {
       label: "a folder in the path that became a file between two steps (race, ENOTDIR)",

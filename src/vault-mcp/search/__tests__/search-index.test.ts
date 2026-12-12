@@ -5531,11 +5531,6 @@ describe("rebuildFromVault filesystem failures", () => {
   it("rejects when the vault folder is missing, instead of finishing with an empty index", async () => {
     const { vaultPath, search } = await createRebuildVault()
     const missingVaultPath = join(vaultPath, "missing-vault")
-    // Node reports ENOENT as errno -2 on both Linux and macOS
-    const missingVaultError = Object.assign(
-      new Error(`ENOENT: no such file or directory, scandir '${missingVaultPath}'`),
-      { errno: -2, code: "ENOENT", syscall: "scandir", path: missingVaultPath },
-    )
 
     await expect(
       search.rebuildFromVault(
@@ -5547,7 +5542,7 @@ describe("rebuildFromVault filesystem failures", () => {
         },
         logger,
       ),
-    ).rejects.toThrow(missingVaultError)
+    ).rejects.toThrow(new Error(`vault folder not found: ${missingVaultPath}`))
   })
 
   it("warns and skips an unreadable text file while indexing healthy files", async () => {

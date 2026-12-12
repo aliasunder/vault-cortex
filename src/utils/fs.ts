@@ -100,33 +100,28 @@ export const lstatOrNull = async (path: string): Promise<Stats | null> => {
   }
 }
 
-/** True when reading a folder failed because no folder is at the path. The error
- *  alone does not show that: on a disk that reports no entry types, as some
- *  network disks do, Node looks up each entry, and one deleted meanwhile fails
- *  the whole read with the same code. */
-const isFolderMissingAfterError = async (params: {
-  error: unknown
-  folderPath: string
-}): Promise<boolean> => {
-  if (!isMissingPathError(params.error)) return false
-
-  const pathStats = await statOrNull(params.folderPath)
-  return !pathStats?.isDirectory()
-}
-
-/** A subfolder's entries, or none when no folder is there any more, because it
- *  was deleted or replaced while the walk below ran. */
-const readSubfolderEntriesOrNone = async (subfolderPath: string): Promise<Dirent[]> => {
+/** Reads one folder's entries, returning null instead of throwing when no folder
+ *  is at the path. Any other error propagates. */
+const readFolderEntriesOrNull = async (folderPath: string): Promise<Dirent[] | null> => {
   try {
-    return await readdir(subfolderPath, { withFileTypes: true })
+    return await readdir(folderPath, { withFileTypes: true })
   } catch (error) {
-    if (await isFolderMissingAfterError({ error, folderPath: subfolderPath })) return []
-    throw error
+    if (!isMissingPathError(error)) throw error
+
+    // The error alone does not show that the folder is gone. On a disk that
+    // reports no entry types, as some network disks do, Node looks up each
+    // entry, and one deleted meanwhile fails the whole read with the same code.
+    const pathStats = await statOrNull(folderPath)
+    const folderStillExists = pathStats?.isDirectory() ?? false
+
+    if (folderStillExists) throw error
+    return null
   }
 }
 
-/** Reads every entry under a folder, at any depth and in no set order, and
- *  throws when no folder exists at the path.
+/** Reads every entry under a folder, at any depth and in no set order. Returns
+ *  null instead of throwing when no folder exists at the path: nothing is there,
+ *  or the path or one of its parents is a file. Any other error propagates.
  *  - A symlinked folder is returned as the link and never entered. `readdir`'s
  *    own `recursive` option can't be used here: on Node 26 it enters symlinked
  *    folders, so two links to a parent folder keep it running until memory runs
@@ -134,31 +129,22 @@ const readSubfolderEntriesOrNone = async (subfolderPath: string): Promise<Dirent
  *  - A subfolder that is deleted, or replaced by a file, during the walk is
  *    returned without contents, so that change never costs the caller the rest
  *    of the listing. */
-export const readDescendantEntries = async (path: string): Promise<Dirent[]> => {
-  const descendants = await readdir(path, { withFileTypes: true })
+export const readDescendantEntriesOrNull = async (path: string): Promise<Dirent[] | null> => {
+  const descendants = await readFolderEntriesOrNull(path)
+
+  if (!descendants) return null
 
   // for...of also visits the entries added while it runs, so every folder is read
   for (const entry of descendants) {
     // False for a symlink, whatever it points to
     if (!entry.isDirectory()) continue
 
-    const subfolderEntries = await readSubfolderEntriesOrNone(join(entry.parentPath, entry.name))
+    const subfolderPath = join(entry.parentPath, entry.name)
+    const subfolderEntries = (await readFolderEntriesOrNull(subfolderPath)) ?? []
 
     for (const subfolderEntry of subfolderEntries) descendants.push(subfolderEntry)
   }
   return descendants
-}
-
-/** Like readDescendantEntries, but returns null instead of throwing when no
- *  folder exists at the path: nothing is there (ENOENT), or the path or one of
- *  its parents is a file (ENOTDIR). Any other error propagates. */
-export const readDescendantEntriesOrNull = async (path: string): Promise<Dirent[] | null> => {
-  try {
-    return await readDescendantEntries(path)
-  } catch (error) {
-    if (await isFolderMissingAfterError({ error, folderPath: path })) return null
-    throw error
-  }
 }
 
 /** Resolves a path's canonical form (symlinks followed), returning null

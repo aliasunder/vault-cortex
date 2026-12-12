@@ -21,7 +21,6 @@ import {
   readFileOrNull,
   readFileBytePrefixOrNull,
   readFileTextPrefix,
-  readDescendantEntries,
   readDescendantEntriesOrNull,
   realpathOrNull,
   lstatOrNull,
@@ -274,8 +273,8 @@ describe("readFileBytePrefixOrNull", () => {
 })
 
 /** Each entry as its path under `root`, marked "/" for a folder and "@" for a symlink. */
-const describeEntries = (root: string, entries: ReadonlyArray<Dirent>): string[] => {
-  return entries.map((entry) => {
+const describeEntries = (root: string, entries: ReadonlyArray<Dirent> | null): string[] => {
+  return (entries ?? []).map((entry) => {
     const entryPath = relative(root, join(entry.parentPath, entry.name))
 
     if (entry.isDirectory()) return `${entryPath}/`
@@ -302,7 +301,7 @@ const mockEntryDeletedDuringNextFolderRead = (entryPath: string): Error => {
   return lookupError
 }
 
-describe("readDescendantEntries", () => {
+describe("readDescendantEntriesOrNull", () => {
   it("returns every file and folder at any depth", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "projects", "archive"), { recursive: true })
@@ -311,7 +310,7 @@ describe("readDescendantEntries", () => {
     await writeFile(join(dir, "projects", "plan.md"), "x", "utf8")
     await writeFile(join(dir, "projects", "archive", "old.md"), "x", "utf8")
 
-    const entries = await readDescendantEntries(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
 
     expect(describeEntries(dir, entries).toSorted()).toEqual([
       "empty/",
@@ -329,7 +328,7 @@ describe("readDescendantEntries", () => {
     await writeFile(join(dir, "real", "note.md"), "x", "utf8")
     await symlink("real", join(dir, "linked"))
 
-    const entries = await readDescendantEntries(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
 
     expect(describeEntries(dir, entries).toSorted()).toEqual(["linked@", "real/", "real/note.md"])
   })
@@ -342,7 +341,7 @@ describe("readDescendantEntries", () => {
     // uses up the machine's memory instead of failing the test.
     await symlink("..", join(dir, "sub", "loop"))
 
-    const entries = await readDescendantEntries(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
 
     expect(describeEntries(dir, entries).toSorted()).toEqual(["sub/", "sub/loop@", "sub/note.md"])
   })
@@ -357,7 +356,7 @@ describe("readDescendantEntries", () => {
     await rm(join(dir, "deleted"), { recursive: true })
     mockNextFolderRead(entriesBeforeDeletion)
 
-    const entries = await readDescendantEntries(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
 
     expect(describeEntries(dir, entries).toSorted()).toEqual(["deleted/", "kept/", "kept/note.md"])
   })
@@ -372,39 +371,9 @@ describe("readDescendantEntries", () => {
     await writeFile(join(dir, "replaced"), "now a file", "utf8")
     mockNextFolderRead(entriesBeforeReplacement)
 
-    const entries = await readDescendantEntries(dir)
+    const entries = await readDescendantEntriesOrNull(dir)
 
     expect(describeEntries(dir, entries).toSorted()).toEqual(["kept/", "kept/note.md", "replaced/"])
-  })
-
-  it("rejects when an entry's lookup fails in a subfolder that is still there", async () => {
-    const dir = await makeTempDir()
-    await mkdir(join(dir, "sub"))
-    await writeFile(join(dir, "sub", "note.md"), "x", "utf8")
-    mockNextFolderRead(await readdir(dir, { withFileTypes: true }))
-    const lookupError = mockEntryDeletedDuringNextFolderRead(join(dir, "sub", "save.tmp"))
-
-    await expect(readDescendantEntries(dir)).rejects.toThrow(lookupError)
-  })
-
-  it("rejects when the folder does not exist", async () => {
-    const missingPath = join(await makeTempDir(), "nope")
-
-    await expect(readDescendantEntries(missingPath)).rejects.toMatchObject({
-      code: "ENOENT",
-      syscall: "scandir",
-      path: missingPath,
-    })
-  })
-})
-
-describe("readDescendantEntriesOrNull", () => {
-  it("returns every entry at any depth when the directory exists", async () => {
-    const dir = await makeTempDir()
-    await mkdir(join(dir, "sub"))
-    await writeFile(join(dir, "sub", "a.md"), "x", "utf8")
-    const entries = await readDescendantEntriesOrNull(dir)
-    expect(describeEntries(dir, entries ?? []).toSorted()).toEqual(["sub/", "sub/a.md"])
   })
 
   it("returns null when the directory does not exist", async () => {
@@ -433,7 +402,7 @@ describe("readDescendantEntriesOrNull", () => {
     await expect(readDescendantEntriesOrNull(dir)).rejects.toThrow(lookupError)
   })
 
-  it("rejects, not null, when an entry's lookup fails in a subfolder", async () => {
+  it("rejects, not null, when an entry's lookup fails in a subfolder that is still there", async () => {
     const dir = await makeTempDir()
     await mkdir(join(dir, "sub"))
     mockNextFolderRead(await readdir(dir, { withFileTypes: true }))

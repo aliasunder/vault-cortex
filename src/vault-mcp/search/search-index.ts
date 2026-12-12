@@ -30,7 +30,7 @@ import type { PdfExtractor, PdfIndexExtraction } from "../vault-operations/pdf-e
 import { caseFoldPath } from "../../utils/case-fold-path.js"
 import { describeError, describeErrorForLog } from "../../utils/describe-error.js"
 import { filterValidSymlinks } from "../../utils/filter-valid-symlinks.js"
-import { readDescendantEntries, readFileTextPrefix, statOrNull } from "../../utils/fs.js"
+import { readDescendantEntriesOrNull, readFileTextPrefix, statOrNull } from "../../utils/fs.js"
 import { hasHiddenPathSegment } from "../obsidian-markdown/vault-paths.js"
 import { getUtf8BytePrefix } from "../../utils/get-utf8-byte-prefix.js"
 import { mapWithConcurrency } from "../../utils/map-with-concurrency.js"
@@ -3108,9 +3108,11 @@ export const createSearchIndex = (
     //   removes deleted notes' chunks and vectors before it embeds notes, and
     //   deleted files' before it embeds files.
 
-    // Throws when the vault folder is missing, so startup stops instead of
-    // serving an empty index
-    const allEntries = await readDescendantEntries(vaultPath)
+    const allEntries = await readDescendantEntriesOrNull(vaultPath)
+
+    // Startup stops here instead of serving an empty index
+    if (!allEntries) throw new Error(`vault folder not found: ${vaultPath}`)
+
     const normalizedVault = resolve(vaultPath)
 
     // Symlinks may point outside the vault (e.g. ARCHITECTURE.md →
