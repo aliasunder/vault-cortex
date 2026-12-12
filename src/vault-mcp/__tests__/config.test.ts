@@ -1168,8 +1168,11 @@ describe("parsePublicUrl", () => {
     expect(parsePublicUrl(publicUrl)).toEqual(new URL(publicUrl))
   })
 
-  it("refuses a scheme other than http and https", () => {
-    expect(() => parsePublicUrl("ws://vault.example.com")).toThrow(
+  it.each([
+    { label: "a scheme other than http and https", publicUrl: "ws://vault.example.com" },
+    { label: "an address without its scheme", publicUrl: "vault.example.com" },
+  ])("refuses $label", ({ publicUrl }) => {
+    expect(() => parsePublicUrl(publicUrl)).toThrow(
       new Error("PUBLIC_URL must be an http:// or https:// URL (e.g. https://vault.example.com)"),
     )
   })

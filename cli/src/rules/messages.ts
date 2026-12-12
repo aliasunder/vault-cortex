@@ -341,16 +341,17 @@ export const buildLocalConnectMessage = (params: {
   const parsedPublicUrl = URL.parse(publicUrl)
   const baseUrl = parsedPublicUrl?.origin ?? publicUrl
 
-  // Over plain http the address is on this machine, which claude.ai and
-  // Claude Mobile can't reach. Claude Desktop's connector dialog rejects http,
-  // so it needs the mcp-remote bridge.
+  // validatePublicUrl accepts plain http only at localhost, so over http the
+  // address is on this machine, which claude.ai and Claude Mobile can't reach.
+  // Claude Desktop's connector dialog rejects http, so it needs the mcp-remote
+  // bridge.
   // Flush-left on purpose: this is printed as plain text (see paint), so
   // leading whitespace would render as literal indentation.
   const clientCaveat =
     parsedPublicUrl?.protocol === "https:"
       ? HTTPS_CLIENTS_CAVEAT
       : `Other clients (opencode, Cursor, …) take the URL above too. claude.ai
-and Claude Mobile can't reach a localhost or home-network address.
+and Claude Mobile can't reach a localhost address.
 Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
   "${instanceName}": {
@@ -434,15 +435,16 @@ export const buildRemoteConnectMessage = (params: {
 
   // Over https every client converges — nothing to set up. Over http the Claude
   // apps' connector dialog needs TLS, and other clients can sign in only on
-  // this server. We already know which case it is, so the http branch states
-  // it rather than asking.
+  // the machine the server runs on. We already know which case it is, so the
+  // http branch states it rather than asking.
   // Case-insensitive: askPublicUrl stores the scheme as typed, so an HTTPS://
   // input is valid and must still route to the https branch.
   const clientCaveat = isHttpsUrl(publicUrl)
     ? HTTPS_CLIENTS_CAVEAT
-    : `Over http, these steps work only on this server, because MCP clients
-refuse to sign in over http from another computer. To connect from one,
-use this server's address and send the token as a header:
+    : `Over http, these steps work only on the machine the server runs on,
+because MCP clients refuse to sign in over http from another computer.
+To connect from one, use that machine's address and send the token as
+a header:
 https://github.com/aliasunder/vault-cortex/blob/main/deploy/remote/README.md#direct-access-testing-only
 claude.ai and Claude Desktop only accept https URLs — set up HTTPS for
 those clients (see the HTTPS section in the remote guide).`

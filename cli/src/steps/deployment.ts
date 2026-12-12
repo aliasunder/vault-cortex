@@ -182,8 +182,8 @@ export const resolveDeployment = (
     prompts.error(`${envFix}\n${missingPublicUrlFix(mode, port)}`)
     return undefined
   }
-  // The server refuses to boot on a PUBLIC_URL that validatePublicUrl refuses,
-  // so a container started with one restarts until the health poll gives up.
+  // The server refuses to boot on most of what validatePublicUrl refuses, so a
+  // container started with such a value restarts until the health poll gives up.
   const publicUrlValidation = validatePublicUrl(publicUrl)
 
   if (publicUrlValidation.kind === "error") {
