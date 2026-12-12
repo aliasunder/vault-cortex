@@ -534,12 +534,9 @@ signs out only them:
 
 3. Apply the edit as the **Changed `.env`?** note under [Restart](#restart)
    says.
-4. For a person on another computer, first give the server an `https` address
-   and set `PUBLIC_URL` to it, because MCP clients refuse to sign in over plain
-   `http` to another computer. The tunnel and reverse proxy steps under
-   [HTTPS access](../remote/#https-access) in the remote guide work for a
-   local install too. Then reconnect your own OAuth clients at
-   `<PUBLIC_URL>/mcp`, because sign-in works only at that address.
+4. For a person on another computer, first set up a
+   [tunnel or reverse proxy](../remote/#https-access) as the remote guide
+   shows, and set `PUBLIC_URL` to its `https` address.
 5. Send the person their secret and `<PUBLIC_URL>/mcp`. They type the secret
    on the consent page in place of `MCP_AUTH_TOKEN`.
 
