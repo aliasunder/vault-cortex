@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  describeStrandedLoopbackPublicUrl,
+  describeUnreachableLoopbackPublicUrl,
   hostHealthUrl,
   isValidBindAddress,
 } from "../bind-address.js"
@@ -29,7 +29,7 @@ describe("isValidBindAddress", () => {
   })
 })
 
-describe("describeStrandedLoopbackPublicUrl", () => {
+describe("describeUnreachableLoopbackPublicUrl", () => {
   it.each([
     { label: "localhost", publicUrl: "http://localhost:8000" },
     { label: "127.0.0.1", publicUrl: "http://127.0.0.1:8000" },
@@ -38,7 +38,7 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     "warns when a network BIND_ADDRESS leaves a $label PUBLIC_URL unreachable",
     ({ publicUrl }) => {
       expect(
-        describeStrandedLoopbackPublicUrl({
+        describeUnreachableLoopbackPublicUrl({
           targetDir: "/home/user/vault-cortex",
           port: 8000,
           bindAddress: "192.168.1.20",
@@ -78,7 +78,7 @@ describe("describeStrandedLoopbackPublicUrl", () => {
     },
   ])("does not warn with $label", ({ bindAddress, publicUrl }) => {
     expect(
-      describeStrandedLoopbackPublicUrl({
+      describeUnreachableLoopbackPublicUrl({
         targetDir: "/home/user/vault-cortex",
         port: 8000,
         bindAddress,

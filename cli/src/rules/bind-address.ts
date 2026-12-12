@@ -74,7 +74,7 @@ export const LOOPBACK_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set([
  * undefined when there is nothing to warn about. Pass a PUBLIC_URL that
  * validatePublicUrl accepted.
  */
-export const describeStrandedLoopbackPublicUrl = (params: {
+export const describeUnreachableLoopbackPublicUrl = (params: {
   targetDir: string
   port: number
   bindAddress: string
