@@ -34,27 +34,17 @@ export const createConsentDecisionHandler = ({
       return
     }
 
-    const clientIp = resolveClientIp(req)
-    const pendingRequest = oauthProvider.getPendingRequest(
-      requestId,
-      logger.child({ clientIp, requestId }),
-    )
+    const requestLogger = logger.child({ clientIp: resolveClientIp(req), requestId })
+    const pendingRequest = oauthProvider.getPendingRequest(requestId, requestLogger)
 
     if (!pendingRequest) {
-      logger.warn("oauth_consent_expired", {
-        clientIp,
-        requestId,
-      })
+      requestLogger.warn("oauth_consent_expired")
       res.status(400).send("Authorization request expired or invalid.")
       return
     }
 
     const clientId = pendingRequest.client.client_id
-    const consentLogger = logger.child({
-      clientIp,
-      requestId,
-      clientId,
-    })
+    const consentLogger = requestLogger.child({ clientId })
 
     // Any action but an explicit Approve denies, so an unexpected form
     // value can never grant access.
@@ -94,6 +84,7 @@ export const createConsentDecisionHandler = ({
     if (pendingRequest.params.state) {
       redirectUrl.searchParams.set("state", pendingRequest.params.state)
     }
+
     // Lets a client that signs in to several servers check which one sent the
     // code before it redeems it. Clients compare this with the discovery
     // document's issuer as a plain string and refuse the sign-in when the two
