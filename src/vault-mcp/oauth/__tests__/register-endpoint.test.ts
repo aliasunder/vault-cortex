@@ -55,7 +55,13 @@ describe("/register methods, origins and limits", () => {
       status: response.status,
       allowOrigin: response.headers.get("access-control-allow-origin"),
       allowHeaders: response.headers.get("access-control-allow-headers"),
-    }).toEqual({ status: 204, allowOrigin: "*", allowHeaders: "content-type" })
+      cache: response.headers.get("cache-control"),
+    }).toEqual({
+      status: 204,
+      allowOrigin: "*",
+      allowHeaders: "content-type",
+      cache: "no-store",
+    })
   })
 
   it("answers the sixth registration in a minute from one address with a 429", async () => {

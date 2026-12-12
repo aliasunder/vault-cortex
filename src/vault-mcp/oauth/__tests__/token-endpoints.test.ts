@@ -83,11 +83,13 @@ describe("/token and /revoke methods, origins and limits", () => {
       allowOrigin: response.headers.get("access-control-allow-origin"),
       allowMethods: response.headers.get("access-control-allow-methods"),
       allowHeaders: response.headers.get("access-control-allow-headers"),
+      cache: response.headers.get("cache-control"),
     }).toEqual({
       status: 204,
       allowOrigin: "*",
       allowMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
       allowHeaders: "mcp-protocol-version",
+      cache: "no-store",
     })
   })
 

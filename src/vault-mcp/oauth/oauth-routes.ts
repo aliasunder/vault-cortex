@@ -40,8 +40,8 @@ const forbidCaching: RequestHandler = (_req, res, next) => {
 }
 
 /** Refuses a public address that is not https, because sign-ins and tokens
- *  would cross the network unencrypted. This machine's own address is
- *  exempt. */
+ *  would cross the network unencrypted. localhost and 127.0.0.1 are exempt:
+ *  their requests stay on this machine. */
 const assertHttpsAddress = (serverUrl: URL): void => {
   if (serverUrl.protocol === "https:") return
   if (serverUrl.hostname === "localhost" || serverUrl.hostname === "127.0.0.1") return
@@ -108,26 +108,23 @@ export const createOAuthRoutes = ({
   )
   router.use("/.well-known/oauth-protected-resource", createDocumentRoute(documents.rootResource))
 
-  // - These three answer a page on any origin, so a client that runs in a
-  //   browser can sign in. /mcp itself refuses such a page (originCheck in
-  //   mcp-router.ts).
-  // - cors() also answers their preflight OPTIONS, so it is mounted above the
-  //   endpoints, whose allowMethods would refuse one with a 405.
-  // - /authorize is a page the browser itself opens, so it allows no origin.
-  router.use(["/token", "/register", "/revoke"], cors())
-
   /** Mounts one sign-in endpoint. The order is part of its protection: the
    *  limiter runs before the body parser, so an address past its limit costs
    *  no parsing, and the error handler is the endpoint's own, so it answers
    *  for no other route. */
   const mountEndpoint = ({
     path,
+    answersAnyOrigin,
     methods,
     limitedRequests,
     parseBody,
     handle,
   }: {
     path: string
+    /** Whether a page on another origin may read the answers, so a client that
+     *  runs in a browser can sign in. /mcp itself refuses such a page
+     *  (originCheck in mcp-router.ts). */
+    answersAnyOrigin: boolean
     methods: ReadonlyArray<"GET" | "POST">
     /** What the 429 says there were too many of. */
     limitedRequests: string
@@ -136,6 +133,9 @@ export const createOAuthRoutes = ({
   }): void => {
     const endpoint = Router()
     endpoint.use(forbidCaching)
+    // cors() also answers a preflight OPTIONS, which allowMethods would refuse
+    // with a 405.
+    if (answersAnyOrigin) endpoint.use(cors())
     endpoint.use(allowMethods(methods))
     endpoint.use(
       rateLimit({
@@ -154,6 +154,8 @@ export const createOAuthRoutes = ({
 
   mountEndpoint({
     path: "/authorize",
+    // A page the browser itself opens, never a request another page makes.
+    answersAnyOrigin: false,
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
     parseBody: express.urlencoded({ extended: false }),
@@ -161,6 +163,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/token",
+    answersAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "token requests",
     parseBody: express.urlencoded({ extended: false }),
@@ -168,6 +171,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/register",
+    answersAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "client registration requests",
     parseBody: express.json({ limit: REGISTRATION_BODY_LIMIT_BYTES }),
@@ -175,6 +179,7 @@ export const createOAuthRoutes = ({
   })
   mountEndpoint({
     path: "/revoke",
+    answersAnyOrigin: true,
     methods: ["POST"],
     limitedRequests: "token revocation requests",
     parseBody: express.urlencoded({ extended: false }),
