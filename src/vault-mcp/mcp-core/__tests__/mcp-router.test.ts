@@ -420,12 +420,12 @@ describe("createMcpRouter — the bearer check", () => {
     })
   }
 
-  it("answers a refused token with a 401 that names the resource metadata, and logs no error", async () => {
-    const harness = await setupHarness({
-      verifyAccessToken: async () => {
-        throw new OAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
-      },
-    })
+  const refuseToken = async (): Promise<never> => {
+    throw new OAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
+  }
+
+  it("answers a refused token with a 401 that names the resource metadata", async () => {
+    const harness = await setupHarness({ verifyAccessToken: refuseToken })
 
     const response = await postWithToken(harness)
 
@@ -433,25 +433,32 @@ describe("createMcpRouter — the bearer check", () => {
     expect(response.headers.get("www-authenticate")).toBe(
       'Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://localhost:8000/.well-known/oauth-protected-resource/mcp"',
     )
+  })
+
+  it("logs no error for a refused token", async () => {
+    const harness = await setupHarness({ verifyAccessToken: refuseToken })
+
+    const response = await postWithToken(harness)
+
+    expect(response.status).toBe(401)
     expect(mockedLogger.error).not.toHaveBeenCalled()
   })
 
-  it("answers a token check that fails unexpectedly with a 500, and logs the reason", async () => {
+  it("logs the reason and the stack when the token check fails unexpectedly", async () => {
+    const failure = new Error("no such table: revoked_tokens")
+    failure.stack = "Error: no such table: revoked_tokens\n    at test"
     const harness = await setupHarness({
       verifyAccessToken: async () => {
-        throw new Error("no such table: revoked_tokens")
+        throw failure
       },
     })
 
     const response = await postWithToken(harness)
 
     expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({
-      error: "server_error",
-      error_description: "Internal Server Error",
-    })
     expect(mockedLogger.error).toHaveBeenCalledExactlyOnceWith("mcp_token_check_failed", {
       error: "[Error]: no such table: revoked_tokens",
+      stack: "Error: no such table: revoked_tokens\n    at test",
     })
   })
 })

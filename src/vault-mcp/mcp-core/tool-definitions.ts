@@ -60,6 +60,7 @@ const createGatedRegisterTool = (params: {
     const inputSchema = createStrictInputObject(toolConfig.inputSchema)
     const trackedHandler: ToolCallback<typeof inputSchema> = (args, requestContext) => {
       const reqLogger = sessionLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
+
       // The index counts the call as in flight and returns the handler's own result. Background
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
       // seconds at most, until no call is in flight.

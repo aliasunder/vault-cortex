@@ -12,7 +12,7 @@ import {
   getOAuthProtectedResourceMetadataUrl,
   isInitializeRequest,
   McpServer,
-  OAuthError,
+  OAuthError as SdkOAuthError,
 } from "@modelcontextprotocol/server"
 import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { SearchIndex } from "../search/search-index.js"
@@ -139,15 +139,18 @@ export const createMcpRouter = ({
 }: McpRouterOptions): Router => {
   const router = Router()
 
-  /** The token check, with a log line when it fails for any reason but a
-   *  refused token, such as an unreadable sign-in database. requireBearerAuth
-   *  answers that failure with a 500 and logs nothing. */
+  /** Checks a token, and logs a failure that is not a refusal, such as an
+   *  unreadable sign-in database. requireBearerAuth answers that failure with
+   *  a 500 and logs nothing. */
   const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
     try {
       return await tokenVerifier.verifyAccessToken(token)
     } catch (error) {
-      if (!(error instanceof OAuthError)) {
-        logger.error("mcp_token_check_failed", describeErrorForLog(error))
+      if (!(error instanceof SdkOAuthError)) {
+        logger.error("mcp_token_check_failed", {
+          ...describeErrorForLog(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        })
       }
       throw error
     }
