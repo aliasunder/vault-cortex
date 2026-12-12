@@ -1270,10 +1270,8 @@ keywords whatever the vectors do.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
   haven't used in this repo (linking, secrets, outputs) — don't infer from
   other IaC tools or older SST versions.
-- Every setting a Lambda needs goes in the function's `environment:`, read
-  with `env-var`: plain configuration (`PUBLIC_URL`) and a secret's value
-  (`MCP_AUTH_TOKEN: mcpAuthToken.value`) alike. Don't use `link:` or import
-  `sst` in a handler, because that ties the function's code to SST.
+- A Lambda reads its settings, secrets included, from the function's
+  `environment:`, never through `link:`.
 - `$interpolate` for `Output<string>` composition.
 - Raw Pulumi `aws.*` for Lightsail (no SST component exists).
 - `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.
