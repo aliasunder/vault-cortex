@@ -544,7 +544,7 @@ describe("validatePublicUrl", () => {
     expect(validatePublicUrl("http://203.0.113.10:8000")).toEqual({
       kind: "error",
       message:
-        "PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
+        "PUBLIC_URL must be https, or http://localhost with your port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to that localhost address, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     })
   })
 
