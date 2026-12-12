@@ -1,6 +1,7 @@
 /** The settings the tool surface and data layer read, validated and typed
- *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers server.ts
- *  applies. server.ts and setup-server.ts read their own connection settings. */
+ *  once by loadConfig, and the MEMBER_SECRETS and PUBLIC_URL parsers. The entry
+ *  points, server.ts and setup-server.ts, read their own connection settings
+ *  and apply those parsers to them. */
 
 import { z } from "zod"
 import envVar from "env-var"

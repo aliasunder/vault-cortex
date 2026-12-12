@@ -361,14 +361,10 @@ describe("setup-server entry point", () => {
     })
   })
 
-  it.each([
-    { label: "unset", publicUrlEnv: {} },
-    { label: "unparseable", publicUrlEnv: { PUBLIC_URL: "not a url" } },
-  ])("falls back to a relative setup URL when PUBLIC_URL is $label", async ({ publicUrlEnv }) => {
+  it("falls back to a relative setup URL when PUBLIC_URL is unset", async () => {
     const server = await spawnSetupServer({
       HOME: tmpdir(),
       MCP_AUTH_TOKEN: AUTH_TOKEN,
-      ...publicUrlEnv,
     })
     await waitForStart(server)
 
@@ -408,7 +404,7 @@ describe("setup-server entry point", () => {
     })
 
     expect(browserGet.status).toBe(302)
-    expect(browserGet.headers.get("location")).toBe("https://vault.example.com/setup")
+    expect(browserGet.headers.get("location")).toBe("/setup")
   })
 
   it("returns 503 JSON for GET with Accept: */* (fetch/curl default)", async () => {
@@ -571,6 +567,24 @@ describe("setup-server entry point", () => {
       level: "error",
       message: "failed to start setup server",
       error: '[EnvVarError]: env-var: "MCP_AUTH_TOKEN" is a required variable, but it was not set',
+    })
+  })
+
+  it("exits 1 on a PUBLIC_URL the full server would refuse after the sign-in", async () => {
+    const server = await spawnSetupServer({
+      HOME: tmpdir(),
+      MCP_AUTH_TOKEN: AUTH_TOKEN,
+      PUBLIC_URL: "http://192.168.1.20:8000",
+    })
+
+    const exitCode = await server.exited
+
+    expect(exitCode).toBe(1)
+    expect(lastLogRecord(server.stderr())).toMatchObject({
+      level: "error",
+      message: "failed to start setup server",
+      error:
+        "[Error]: PUBLIC_URL must be https, or http://localhost with the port (e.g. http://localhost:8000), because MCP clients refuse to sign in over http at any other address. To connect from other computers without https, set PUBLIC_URL to http://localhost:8000, point clients at the server's own address and send MCP_AUTH_TOKEN as a bearer token.",
     })
   })
 })
