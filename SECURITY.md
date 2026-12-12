@@ -227,9 +227,9 @@ The server, and the `:remote` image's setup mode, set these headers:
 - **Content type and referrer** — every response carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and
   none carries `X-Powered-By`
-- **Caching** — every `/authorize`, `/token`, `/register` and `/revoke`
-  answer, the consent decisions, the server's `/setup` page and every
-  setup-mode response send `Cache-Control: no-store`
+- **Caching** — every answer from `/authorize`, `/token`, `/register`,
+  `/revoke` and the consent form's `/oauth/decide`, the server's `/setup`
+  page and every setup-mode response send `Cache-Control: no-store`
 
 ### Data corruption prevention
 
