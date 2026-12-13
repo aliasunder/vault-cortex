@@ -809,10 +809,10 @@ the description and each parameter's Zod `.describe()` text.
   validation (format, date validity, mutual exclusivity) lives in the
   data layer or handler, where failures flow through `safeHandler` as
   structured tool errors, with any remedy added by the tool layer, and are
-  logged as `tool_error`. The SDK answers a Zod failure itself, before
-  `safeHandler` runs, so that tool error carries no remedy and logs no
-  `tool_error`. `.refine` also does not serialize into the JSON schema
-  clients see; `.min(1)` does (`minLength`).
+  logged as `tool_error`. The SDK answers a Zod failure itself, with a tool
+  error it returns before `safeHandler` runs, so the error carries no remedy
+  and nothing logs `tool_error`. `.refine` also does not serialize into the
+  JSON schema clients see; `.min(1)` does (`minLength`).
 - **Edit only the tools a change is meant for.** A grader re-scores
   every definition whose text changes, so apply a shared wording change
   tool by tool and leave every other tool's text as it is.
