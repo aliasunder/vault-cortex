@@ -453,12 +453,27 @@ describe("createMcpRouter — the bearer check", () => {
       },
     })
 
-    const response = await postWithToken(harness)
+    await postWithToken(harness)
 
-    expect(response.status).toBe(500)
     expect(mockedLogger.error).toHaveBeenCalledExactlyOnceWith("mcp_token_check_failed", {
       error: "[Error]: no such table: revoked_tokens",
       stack: "Error: no such table: revoked_tokens\n    at test",
+    })
+  })
+
+  it("answers a token check that fails unexpectedly with a 500 that gives no reason", async () => {
+    const harness = await setupHarness({
+      verifyAccessToken: async () => {
+        throw new Error("no such table: revoked_tokens")
+      },
+    })
+
+    const response = await postWithToken(harness)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({
+      error: "server_error",
+      error_description: "Internal Server Error",
     })
   })
 })
