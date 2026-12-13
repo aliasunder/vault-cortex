@@ -160,11 +160,11 @@ docker logs vault-cortex 2>&1 | grep -v '^{'
 MCP server logs are structured JSON with `timestamp`, `level`, `message`, `source` (file:line), plus contextual properties like `requestId`, `sessionId`, `tool`, `clientIp`.
 
 ```bash
-# Errors only (watcher failures, unhandled errors — things that need fixing)
+# Errors only (watcher failures, unhandled exceptions — things that need fixing)
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.level == "error")'
 
-# Trace a single request across all layers (request IDs repeat from session to
-# session, so take both IDs from the line you are tracing)
+# Trace one request across all layers (request IDs repeat across sessions, so
+# filter on the session too)
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.sessionId == "<session ID>" and .requestId == 1)'
 
 # All activity from a specific client IP
@@ -173,8 +173,8 @@ docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.11
 # All tool calls
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "tool_call")'
 
-# Refused tokens, on /mcp and on the approval page (a token the Lambda
-# authorizer refuses never gets here; its auth_failed lines are in CloudWatch)
+# Refused tokens, on /mcp and on the consent page (a token the Lambda authorizer
+# refuses never reaches the container; its auth_failed lines are in CloudWatch, below)
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "oauth_token_rejected" or .message == "oauth_consent_bad_token")'
 ```
 
