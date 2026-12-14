@@ -1,5 +1,5 @@
 /** The page a browser gets at /authorize when a sign-in can't go on.
- *  unknown-client-page.ts and client-document-page.ts write its text. */
+ *  unknown-client-page.ts and unusable-document-page.ts write its text. */
 
 const TITLE = "This sign-in can't continue"
 

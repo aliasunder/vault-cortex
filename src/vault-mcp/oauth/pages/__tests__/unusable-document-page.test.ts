@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { renderDocumentNotLoadedPage, renderDocumentNotValidPage } from "../client-document-page.js"
+import {
+  renderDocumentNotLoadedPage,
+  renderDocumentNotValidPage,
+} from "../unusable-document-page.js"
 
 /** The browser title's text. */
 const TITLE_PATTERN = /<title>([^<]*)<\/title>/

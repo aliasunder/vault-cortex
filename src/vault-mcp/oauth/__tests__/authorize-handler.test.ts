@@ -3,7 +3,7 @@ import type { MemberSecret } from "../../config.js"
 import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
-} from "../pages/client-document-page.js"
+} from "../pages/unusable-document-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 import {

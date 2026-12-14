@@ -43,7 +43,7 @@ import { findDocumentHost, type OAuthProvider } from "./oauth-provider.js"
 import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
-} from "./pages/client-document-page.js"
+} from "./pages/unusable-document-page.js"
 import { renderConsentPage } from "./pages/consent-page.js"
 import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
