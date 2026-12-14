@@ -7,12 +7,12 @@ replace it on purpose. Companion to `infra/index.ts`.
 
 Four layers cover different failure classes:
 
-| Layer                                 | What it does                                                                                                                                                   | Where                          |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `npm run pulumi`                      | The only way the repository runs Pulumi. It leaves out every command that deletes AWS resources, except `npm run remove -- <stage>` with the name of the stage | `scripts/run-pulumi.ts`        |
-| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                                                                  | `infra/index.ts` instance opts |
-| Resource-level `retainOnDelete: true` | If Pulumi ever does delete the Instance (`npm run remove` once `protect` is cleared), leaves the AWS resource running                                          | `infra/index.ts` instance opts |
-| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                                                         | `addOn` on the Instance        |
+| Layer                                 | What it does                                                                                                                                                         | Where                          |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `npm run pulumi`                      | The only way the repository runs Pulumi. It leaves out Pulumi's commands for deleting a deployment, except as `npm run remove -- <stage>` with the name of the stage | `scripts/run-pulumi.ts`        |
+| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                                                                        | `infra/index.ts` instance opts |
+| Resource-level `retainOnDelete: true` | If Pulumi ever does delete the Instance (`npm run remove` once `protect` is cleared), leaves the AWS resource running                                                | `infra/index.ts` instance opts |
+| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                                                               | `addOn` on the Instance        |
 
 `protect: true` also covers the SSH key pair, the static IP, the gateway, its
 custom domain and both CloudWatch log groups.
@@ -298,9 +298,10 @@ CI deploys, set the `PULUMI_CONFIG_PASSPHRASE` repo secret to the new value.
     remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting)
     lists the steps for each client.
 - **`MCP_AUTH_TOKEN`** signs access JWTs and keys the lookup of stored
-  refresh tokens. It's in `~/.config/vault-cortex/.env` and the GitHub repo secrets, and gets redeployed to
-  `/opt/vault-cortex/.env` on any fresh boot. If you also rotated it during
-  the outage, the rotation rules apply on top of the restore:
+  refresh tokens. It's in `~/.config/vault-cortex/.env` and the GitHub repo
+  secrets, and `npm run lightsail:up` or a CI deploy writes it to
+  `/opt/vault-cortex/.env` on a new VM. If you also rotated it during the
+  outage, the rotation rules apply on top of the restore:
   - Existing access JWTs are rejected on their next request — their
     signatures were made with the old secret. Without a rotation they stay
     valid until they expire.

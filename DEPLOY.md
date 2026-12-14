@@ -55,7 +55,7 @@ Then set these three in `~/.config/vault-cortex/.env`:
 
 | Variable                   | Value                                                                                                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It ends the name of every AWS resource, so changing it later creates a second deployment |
+| `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It is part of the AWS resources' names, so changing it later creates a second deployment |
 | `PULUMI_BACKEND_URL`       | `s3://<bucket>`                                                                                                                                                    |
 | `PULUMI_CONFIG_PASSPHRASE` | Generate with `openssl rand -base64 32`. It encrypts the secrets in the state, so keep a copy outside this machine, such as in a password manager                  |
 
@@ -81,14 +81,14 @@ The deploy copies the token to an encrypted parameter in SSM Parameter Store, wh
 
 Then open `~/.config/vault-cortex/.env` and fill in the remaining values:
 
-| Variable              | Value                                                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL`          | Leave empty — `lightsail:up` fills it in: your [custom domain](#custom-domain-optional) if configured, else the API Gateway URL. Set a value only to pin a hostname |
-| `GHCR_USER`           | Your GitHub username                                                                                                                                                |
-| `GHCR_TOKEN`          | Optional — only if your GHCR package is private (used to log the instance in for pulls)                                                                             |
-| `VAULT_NAME`          | Your Obsidian vault name (exact, case-sensitive)                                                                                                                    |
-| `VAULT_PASSWORD`      | Only if vault has E2E encryption                                                                                                                                    |
-| `OBSIDIAN_AUTH_TOKEN` | Generate with the command below                                                                                                                                     |
+| Variable              | Value                                                                                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`          | Leave empty — `lightsail:up` fills it in: your [custom domain](#custom-domain-optional) if configured, else the API Gateway URL. Set a value only to pin a hostname         |
+| `GHCR_USER`           | Your GitHub username                                                                                                                                                        |
+| `GHCR_TOKEN`          | Only if your GHCR package is private, as a first push makes it until you change its visibility on GitHub. A PAT with `read:packages`, used to log the instance in for pulls |
+| `VAULT_NAME`          | Your Obsidian vault name (exact, case-sensitive)                                                                                                                            |
+| `VAULT_PASSWORD`      | Only if vault has E2E encryption                                                                                                                                            |
+| `OBSIDIAN_AUTH_TOKEN` | Generate with the command below                                                                                                                                             |
 
 ```bash
 npx vault-cortex@latest get-sync-token
@@ -148,6 +148,8 @@ curl <ORIGIN_URL>/healthz
 aws lightsail get-static-ip --static-ip-name vault-cortex-ip-<stage> \
   --query staticIp.ipAddress --output text
 ```
+
+Then add `<publicUrl>/mcp` to your MCP client, as in [Connect your MCP client](./README.md#connect-your-mcp-client). The sign-in page asks for your `MCP_AUTH_TOKEN`.
 
 ## Monitoring
 
@@ -250,6 +252,7 @@ The `deploy`, `docker:publish`, `lightsail:up` and `deploy:dev` commands are ide
 App-only update (no infra changes):
 
 ```bash
+git pull && npm install
 npm run docker:publish && npm run lightsail:up
 ```
 

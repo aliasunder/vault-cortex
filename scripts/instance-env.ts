@@ -46,9 +46,9 @@ export const resolvePublicUrl = ({
   if (publicUrl) return { url: publicUrl, source: "PUBLIC_URL" }
   if (customDomain) return { url: `https://${customDomain}`, source: "CUSTOM_DOMAIN" }
 
-  // `aws --output text` prints the literal "None" for an empty query result.
   const gatewayUrl = queryGatewayUrl()
 
+  // `aws --output text` prints the literal "None" for an empty query result.
   if (!gatewayUrl || gatewayUrl === "None") {
     throw new Error(
       "could not resolve the public URL from PUBLIC_URL, CUSTOM_DOMAIN, or the API Gateway",
@@ -80,7 +80,9 @@ export const gatewayWouldCallClosedPort = ({
 /**
  * Returns the .env content with its PUBLIC_URL line set to the resolved
  * value — replaced in place when a line exists (including an empty
- * `PUBLIC_URL=`), appended otherwise. Commented lines are left alone.
+ * `PUBLIC_URL=`), appended otherwise. Commented lines are left alone. So is a
+ * line in another form, such as `export PUBLIC_URL=`, and the appended line
+ * then wins as the last one.
  */
 export const envContentWithPublicUrl = ({
   envFileContent,
@@ -110,8 +112,10 @@ export const envContentWithPublicUrl = ({
   return `${envFileContent}${separator}${publicUrlLine}${lineEnding}`
 }
 
-/** What the deploy needs and the instance does not: the Pulumi settings and
- *  the Cloudflare Access service token that only API Gateway presents. */
+/** The deploy's settings that must not reach the instance: the Pulumi ones,
+ *  whose passphrase decrypts the state, and the Cloudflare Access service token
+ *  that only API Gateway presents. Others that the instance ignores, such as
+ *  SSH_CIDRS, stay in its copy. */
 const DEPLOY_ONLY_SETTINGS = [
   "PULUMI_STACK",
   "PULUMI_BACKEND_URL",

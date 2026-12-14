@@ -97,6 +97,8 @@ const downloadProgram = ({
     }
 
     const unpackedFolder = join(downloadDirectory, program.archiveFolder)
+    // Pulumi's archive holds its language plugins as files beside the CLI, which
+    // looks for them there.
     const supportingFiles = readdirSync(unpackedFolder).filter((fileName) => {
       return fileName !== program.fileName
     })

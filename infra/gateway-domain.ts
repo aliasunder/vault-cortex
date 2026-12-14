@@ -36,10 +36,7 @@ export type GatewayDomain = {
   requestParameters: Readonly<Record<string, string>>
 }
 
-/**
- * Throws when a setting is on without the one it requires. CI passes an unset
- * repo secret or Variable as "", which counts as unset here.
- */
+/** Throws when a setting is on without the one it requires. */
 export const resolveGatewayDomain = ({
   customDomain,
   customDomainCertArn,
@@ -91,8 +88,8 @@ export const resolveGatewayDomain = ({
     mutualTlsAuthentication: customDomainTruststoreUri
       ? { truststoreUri: customDomainTruststoreUri }
       : undefined,
-    // The check at the top closed the default hostname whenever a truststore
-    // is set, so every client then presents the CDN's certificate.
+    // The check at the top refuses a truststore while the default hostname is
+    // open, so with one set, every client presents the CDN's certificate.
     requestParameters: customDomainTruststoreUri ? {} : REMOVE_CDN_CLIENT_IP_HEADER,
   }
 }

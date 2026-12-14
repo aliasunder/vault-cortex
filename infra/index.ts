@@ -19,10 +19,12 @@ const stage = pulumi.getStack()
 //   gateway's and the authorizer's resources had an SST component as their
 //   parent, so each lists that parent as an alias. Their names are SST's too,
 //   so renaming one here would replace it.
-// - SST ended the physical names with random letters, so the resources it named
-//   ignore changes to `name`.
+// - SST ended the physical names with random letters. The names below leave
+//   them out, so the resources SST named ignore changes to `name`.
 // - SST's tags stay as they are.
 // ─────────────────────────────────────────────────────────────────
+/** `qualifiedType` is the component's type after its parents' types, joined
+ *  with `$`, as a Pulumi URN writes it. */
 const sstParentAlias = ({
   qualifiedType,
   componentName,
@@ -48,6 +50,7 @@ const SST_AUTHORIZER_FUNCTION = sstParentAlias({
   componentName: "VaultCortexApiAuthorizerBearerauthHandler",
 })
 
+// mergeOptions adds these to the ignoreChanges a resource sets itself.
 pulumi.runtime.registerResourceTransform(({ props, opts }) => {
   return { props, opts: pulumi.mergeOptions(opts, { ignoreChanges: ["tags", "tagsAll"] }) }
 })
@@ -62,9 +65,10 @@ pulumi.runtime.registerResourceTransform(({ props, opts }) => {
 //            `protect` refuses both.
 // GOTCHA #2: Lightsail resource names are unique ACROSS RESOURCE
 //            TYPES within a region. The `-key` suffix avoids
-//            colliding with the instance name. They are also why
-//            the key pair and the instance set deleteBeforeReplace:
-//            a new one can't be created while the old one has the name.
+//            colliding with the instance name. Unique names are also
+//            why the key pair and the instance set deleteBeforeReplace:
+//            once `protect` is cleared for a replacement, the new one
+//            can't be created while the old one has the name.
 // ─────────────────────────────────────────────────────────────────
 const keyPair = new aws.lightsail.KeyPair(
   "VaultCortexKey",
@@ -88,6 +92,8 @@ const keyPair = new aws.lightsail.KeyPair(
 // any Pulumi operation that would destroy or replace this resource;
 // `retainOnDelete` leaves the AWS resource running if Pulumi ever does
 // delete it from its state (`npm run remove` once `protect` is cleared).
+// A replacement needs both removed, because a retained instance keeps the
+// name the new one takes.
 //
 // GOTCHA #1: Changing bundleId or keyPairName WOULD normally replace
 //            the instance (userData would too, but ignoreChanges below
@@ -122,6 +128,7 @@ const instance = new aws.lightsail.Instance(
       "mkdir -p /opt/vault-cortex",
       "chown ubuntu:ubuntu /opt/vault-cortex",
     ].join("\n"),
+    // Only a new instance gets these: the transform above ignores changes to tags.
     tags: { Project: "vault-cortex", Stage: stage, ManagedBy: "pulumi" },
   },
   {
@@ -155,7 +162,8 @@ new aws.lightsail.StaticIpAttachment("VaultCortexIpAttach", {
 // default create-before-delete order wipes newly created ports
 // (PutInstancePublicPorts is a replace-all API). pulumi/pulumi-aws#1511.
 // Two defenses:
-//   1. Always keep both entries — "none" changes cidrs only (not ForceNew).
+//   1. Always keep both entries. SSH_CIDRS or MCP_PORT_CIDRS set to
+//      "none" changes cidrs only (not ForceNew).
 //   2. deleteBeforeReplace — if replacement is ever triggered,
 //      delete runs first so create sets the final state.
 new aws.lightsail.InstancePublicPorts(
@@ -203,8 +211,9 @@ const accessLog = new aws.cloudwatch.LogGroup(
   { protect: true, aliases: [SST_API], ignoreChanges: ["name"] },
 )
 
-/** One JSON line per request. Text values carry their own quotes inside the
- *  JSON string, which is how the log's existing lines read. */
+/** One JSON line per request, in the format SST wrote, so old and new lines
+ *  read alike: every value except `status` and `responseLatency` carries its
+ *  own quotes inside the JSON string. */
 const ACCESS_LOG_FORMAT = JSON.stringify({
   requestTime: `"$context.requestTime"`,
   requestId: `"$context.requestId"`,
@@ -249,7 +258,8 @@ if (settings.gatewayDomain.domain) {
         endpointType: "REGIONAL",
         securityPolicy: "TLS_1_2",
       },
-      // Undefined removes the certificate requirement from a live domain.
+      // Undefined removes the certificate requirement from a live domain, so
+      // clearing CUSTOM_DOMAIN_TRUSTSTORE_URI takes effect at the next deploy.
       mutualTlsAuthentication: settings.gatewayDomain.mutualTlsAuthentication,
     },
     { protect: true, aliases: [SST_API] },
@@ -265,6 +275,9 @@ if (settings.gatewayDomain.domain) {
 // ── Lambda authorizer ────────────────────────────────────────────
 // Bearer-token validation on the routes that require one. Verification
 // details: src/lambda-functions/authorizer.ts.
+//
+// The parameter has no `name`, so Pulumi generates one and stages never share
+// it. It has no alias, because SST declared it outside any component.
 const serverTokenParameter = new aws.ssm.Parameter("VaultCortexServerToken", {
   type: "SecureString",
   value: pulumi.secret(settings.serverToken),
@@ -303,7 +316,8 @@ const authorizerLog = new aws.cloudwatch.LogGroup(
 )
 
 /** The address clients reach the server at, and the only one whose tokens the
- *  authorizer accepts. */
+ *  authorizer accepts. It is the program's only output: a deploy prints its
+ *  outputs, so the instance's address is not one. */
 export const publicUrl = settings.publicUrl ?? api.apiEndpoint
 
 const authorizerBundle = await bundleAuthorizer()
@@ -321,7 +335,7 @@ const authorizerFunction = new aws.lambda.Function(
     code: new pulumi.asset.AssetArchive({
       "bundle.mjs": new pulumi.asset.StringAsset(authorizerBundle),
     }),
-    // Seconds. More than the 3 the token read may take.
+    // Seconds. More than the 3 that ssm-parameter-store.ts gives the token read.
     timeout: 5,
     // With the AWS client loaded, the function uses about 110 MB, too close
     // to a 128 MB limit.
@@ -330,8 +344,9 @@ const authorizerFunction = new aws.lambda.Function(
     // environment whenever it lists functions.
     environment: {
       variables: {
-        // The version makes a new token restart the function, which reads
-        // the token only once.
+        // Parameter Store reads `name:version` as one version of a parameter.
+        // The version makes a new token restart the function, which reads the
+        // token only once.
         MCP_AUTH_TOKEN_PARAMETER: pulumi.interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,
         PUBLIC_URL: publicUrl,
       },
@@ -380,7 +395,8 @@ type GatewayRoute = {
   /** The path the server gets. `{proxy}` is what `{proxy+}` matched. */
   forwardsTo: string
   requiresToken: boolean
-  /** The start of both resources' names, which end in the letters SST gave the route. */
+  /** SST's name for the route, which an adopted stage's state still uses. A
+   *  new route can take any unused name. */
   resourceNamePrefix: string
 }
 
@@ -444,6 +460,8 @@ const GATEWAY_ROUTES: ReadonlyArray<GatewayRoute> = [
   },
   {
     path: "/",
+    // HTTP sends "/" for an empty path
+    // (https://www.rfc-editor.org/rfc/rfc9112#section-3.2.1).
     forwardsTo: "",
     requiresToken: true,
     resourceNamePrefix: "VaultCortexApiRouteEtshvz",

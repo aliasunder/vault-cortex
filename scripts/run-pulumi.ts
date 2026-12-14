@@ -64,8 +64,10 @@ const PULUMI: PinnedProgram = {
   ]),
 }
 
-/** The commands the docs use. Pulumi's ways to delete a deployment, `destroy`
- *  with its aliases and `do`, are left out: `npm run remove` is the only one. */
+/** The commands the docs use. `destroy` with its aliases and `do`, which can
+ *  delete a resource directly, are left out, so `npm run remove` is the only way
+ *  to delete a deployment. `stack rm` and `state delete` remove Pulumi's records
+ *  and leave AWS as it is. */
 const PULUMI_COMMANDS = ["up", "preview", "refresh", "cancel", "stack", "state", "import"]
 
 // In CI the workflow passes every setting, and there is no file.
@@ -74,8 +76,8 @@ const env = loadDeploymentEnv({ requireFile: !process.env.CI })
 const settings = envVar.from(env)
 const PULUMI_STACK = settings.get("PULUMI_STACK").required().asString()
 
-// Pulumi reads these two itself. Checked here because it doesn't stop when one
-// is missing: without the first it signs in to Pulumi Cloud, and with an empty
+// Pulumi reads these two itself, as it reads PULUMI_STACK. They are checked here
+// because it doesn't stop when one is missing: without the first it signs in to Pulumi Cloud, and with an empty
 // second it encrypts a new stack's secrets with an empty passphrase.
 settings.get("PULUMI_BACKEND_URL").required().asString()
 settings.get("PULUMI_CONFIG_PASSPHRASE").required().asString()
@@ -83,6 +85,8 @@ settings.get("PULUMI_CONFIG_PASSPHRASE").required().asString()
 /** Throws unless the command is allowed, and returns what Pulumi is run with. */
 const toPulumiArgs = ([command, ...commandArgs]: readonly string[]): string[] => {
   if (command === "remove") {
+    // The name is asked for again because a PULUMI_STACK left over in the shell
+    // overrides the file's.
     if (commandArgs.length !== 1 || commandArgs[0] !== PULUMI_STACK) {
       throw new Error("remove takes one argument, the stage name in PULUMI_STACK, and no flags")
     }
@@ -106,9 +110,10 @@ const pulumi = getPinnedProgram(PULUMI)
 
 if (pulumi.status === "unavailable") throw new Error(`could not get Pulumi: ${pulumi.reason}`)
 
-// Ctrl-C already reaches Pulumi through the terminal's process group. Handling
-// it here keeps the wrapper, and npm above it, running until Pulumi has
-// stopped the deploy and released its lock on the state.
+// Ctrl-C already reaches Pulumi through the terminal's process group. A
+// listener, even an empty one, stops Node from exiting on it, so the wrapper,
+// and npm above it, keep running until Pulumi has stopped the deploy and
+// released its lock on the state.
 process.on("SIGINT", () => undefined)
 
 const result = spawnSync(pulumi.programPath, pulumiArgs, {

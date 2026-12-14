@@ -1368,8 +1368,9 @@ document adds what belongs to the build and the host:
 
 Four layers protect the Lightsail VM, each against a different failure class:
 
-- the wrapper around the Pulumi CLI (`scripts/run-pulumi.ts`), which runs no
-  command that deletes AWS resources except `npm run remove -- <stage>`
+- the wrapper around the Pulumi CLI (`scripts/run-pulumi.ts`), which leaves out
+  Pulumi's commands for deleting a deployment, except as
+  `npm run remove -- <stage>`
 - Pulumi's `protect: true`, which refuses to replace or delete the VM
 - `retainOnDelete: true`, which leaves the VM running if Pulumi ever does
   delete it from its state

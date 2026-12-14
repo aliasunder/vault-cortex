@@ -97,6 +97,9 @@ const run = ({ cmd, description }: { cmd: string; description: string }): void =
 }
 
 /**
+ * Waits for Docker, which a new instance installs on its first start
+ * (`userData` in infra/index.ts).
+ *
  * The target host is deliberately absent from both messages — matching the
  * success line at the end of lightsail:up. Tool output (ssh errors, compose
  * logs) can still print the address, so mask() keeps it out of public CI logs.
@@ -144,6 +147,8 @@ const readStage = (): string => {
   return stage
 }
 
+/** Returns LIGHTSAIL_SSH_HOST, a Tailscale or DNS name for the instance, or its
+ *  static IP when that is unset. */
 const resolveSshHost = (): string => {
   if (env.LIGHTSAIL_SSH_HOST) return env.LIGHTSAIL_SSH_HOST
 
@@ -172,7 +177,8 @@ const resolveSshHost = (): string => {
  * Returns `-i <path>` for the SSH identity to use.
  * Defaults to ~/.ssh/vault-cortex (the dedicated deploy key that
  * matches the Lightsail KeyPair in infra/index.ts). Override with
- * LIGHTSAIL_SSH_KEY for a different keypair.
+ * LIGHTSAIL_SSH_KEY for a different keypair, and name its public half in
+ * SSH_PUBKEY_PATH, which the deploy uploads.
  */
 const getSshIdentityOption = (): string => {
   const keyPath = expandHome(env.LIGHTSAIL_SSH_KEY ?? "~/.ssh/vault-cortex")
@@ -242,7 +248,8 @@ switch (subcommand) {
     // 8000, which the gateway calls while ORIGIN_URL is empty, so refuse
     // before anything reaches the instance. BIND_ADDRESS
     // comes from the env file, not the shell, because the instance's compose
-    // file reads only the copy of the env file shipped below.
+    // file reads only the copy of the env file shipped below. ORIGIN_URL is the
+    // gateway's setting, so a shell value wins, as it does in the deploy.
     const envFileContent = readFileSync(DEPLOYMENT_ENV_PATH, "utf8")
     const bindAddress = parseEnv(envFileContent).BIND_ADDRESS
 
@@ -269,6 +276,8 @@ switch (subcommand) {
     const targetHost = resolveSshHost()
     mask(targetHost)
     const sshIdentityOption = getSshIdentityOption()
+    // A new instance's first-start script creates this folder too, but only
+    // after it has installed Docker.
     run({
       cmd: `ssh ${sshIdentityOption} ${SSH_OPTS} ubuntu@${targetHost} 'sudo mkdir -p /opt/vault-cortex && sudo chown ubuntu:ubuntu /opt/vault-cortex'`,
       description: "ssh: create /opt/vault-cortex on the instance",
@@ -329,6 +338,7 @@ switch (subcommand) {
       cmd: `scp ${sshIdentityOption} ${SSH_OPTS} ${shippedEnvPath} ubuntu@${targetHost}:/opt/vault-cortex/.env`,
       description: "scp .env (with the resolved PUBLIC_URL) to the instance",
     })
+    // Removed now and not at exit, because the next step can take minutes.
     removeShippedEnvDir()
     run({
       cmd: `ssh ${sshIdentityOption} ${SSH_OPTS} ubuntu@${targetHost} 'cd /opt/vault-cortex && docker compose pull && docker compose up -d --remove-orphans --wait --wait-timeout 300 && docker image prune -f'`,

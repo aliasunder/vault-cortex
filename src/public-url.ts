@@ -2,9 +2,9 @@ import { isLoopbackHostname } from "./utils/is-loopback-hostname.js"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 import { urlHasCredentials } from "./utils/url-has-credentials.js"
 
-/** Parses PUBLIC_URL, the address clients sign in through and every token and
- *  discovery document names. Clients that send MCP_AUTH_TOKEN can use any
- *  address that reaches the server.
+/** Parses PUBLIC_URL, the address where clients sign in. The server writes it
+ *  into every token and discovery document. Clients that send MCP_AUTH_TOKEN can
+ *  use any address that reaches the server.
  *  - The server applies it when it starts and the AWS deploy before it creates
  *    anything (infra/settings.ts), so a deploy never ships an address the
  *    server refuses.

@@ -60,18 +60,21 @@ const findConfiguredPublicUrl = ({
   customDomain: string | undefined
 }): string | undefined => {
   if (publicUrlSetting) {
+    // Called only to refuse what the server would refuse. The server trims its
+    // copy as well.
     parsePublicUrl(publicUrlSetting)
     return publicUrlSetting.trim()
   }
   return customDomain ? `https://${customDomain}` : undefined
 }
 
-/** Throws on the first setting that is missing, malformed or contradicts another. */
+/** Throws when a required setting is missing, when settings contradict each
+ *  other, or when the server would refuse PUBLIC_URL. */
 export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): DeploymentSettings => {
   const readRequired = (name: string): string => envVar.from(env).get(name).required().asString()
 
   // An unset repo secret or Variable reaches the workflow as "", so an empty
-  // value counts as unset.
+  // value counts as unset. env-var's required() already refuses one.
   const readOptional = (name: string): string | undefined => {
     return envVar.from(env).get(name).asString() || undefined
   }
@@ -79,8 +82,9 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
   const originUrl = readOptional("ORIGIN_URL")
   const bindAddress = readOptional("BIND_ADDRESS")
 
-  // A rollback that clears ORIGIN_URL while the instance still has
-  // BIND_ADDRESS would send the gateway to a closed port.
+  // BIND_ADDRESS is the instance's setting, read here only for this check. A
+  // rollback that clears ORIGIN_URL while the instance still has it would send
+  // the gateway to a closed port.
   if (gatewayWouldCallClosedPort({ bindAddress, originUrl })) {
     throw new Error(
       `BIND_ADDRESS=${bindAddress} takes port 8000 off the instance's public address, but ORIGIN_URL is empty, so API Gateway would call that address. Set ORIGIN_URL, or first remove BIND_ADDRESS and redeploy the instance (DEPLOY.md, Port 8000 Hardening, Rollback).`,
