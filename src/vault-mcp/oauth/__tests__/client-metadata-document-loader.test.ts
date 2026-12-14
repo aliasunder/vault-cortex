@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it, vi } from "vitest"
-import { isDocumentUrl, loadClientMetadataDocument } from "../client-metadata-document.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "../client-metadata-document-loader.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 
 vi.mock("../utils/fetch-public-json.js", { spy: true })

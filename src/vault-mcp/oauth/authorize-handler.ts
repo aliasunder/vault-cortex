@@ -37,7 +37,7 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document-loader.js"
 import type { DocumentClient, RegisteredClient } from "./clients/sqlite-clients-store.js"
 import { findDocumentHost, type OAuthProvider } from "./oauth-provider.js"
 import {

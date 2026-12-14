@@ -1,7 +1,11 @@
-/** The rules for an app whose `client_id` is the `https` address of a JSON
- *  document describing it, a Client ID Metadata Document (CIMD). They decide
- *  which addresses the server downloads from and which documents it accepts,
- *  and follow this IETF draft:
+/** Loads the document of an app that signs in without registering. Such an app's
+ *  `client_id` is the `https` address of a JSON document that describes it, a
+ *  Client ID Metadata Document (CIMD). Loading one takes three steps:
+ *  1. check the address;
+ *  2. download the document (utils/fetch-public-json.ts);
+ *  3. check what the document says.
+ *
+ *  The rules follow this IETF draft:
  *  https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03 */
 
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"

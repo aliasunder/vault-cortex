@@ -3,7 +3,7 @@
  *
  * - Dynamic client registration (Claude Desktop, Perplexity self-register)
  * - Sign-ins by apps that publish a metadata document instead of registering
- *   (client-metadata-document.ts), each stored as a client row of its own
+ *   (client-metadata-document-loader.ts), each stored as a client row of its own
  * - Authorization code flow with PKCE
  * - JWT access tokens (HS256, verifiable by Lambda + Express)
  * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
