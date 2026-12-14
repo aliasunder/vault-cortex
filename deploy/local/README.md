@@ -563,11 +563,11 @@ What the names do and don't do:
 
 **"This sign-in can't continue", and the page says the server no longer has the
 client's registration.** Your MCP client saved login details the server no
-longer has. Deleting the server's volumes (the **Stop and delete all volumes** commands under
-[Stop](#stop)) or starting a fresh install under a new name leaves the
-server without its record of connected clients, so the client's saved login
-no longer matches. The same happens when a sign-in was started more than an
-hour ago and never approved. That page lists these steps too. Clear the
+longer has. Deleting the server's volumes (the **Stop and delete all volumes**
+commands under [Stop](#stop)) or starting a fresh install under a new name
+leaves the server without its record of connected clients, so the client's
+saved login no longer matches. The same happens when a sign-in was started more
+than an hour ago and never approved. That page lists these steps too. Clear the
 client's stored authorization for this server and reconnect so it registers
 fresh:
 

@@ -205,20 +205,6 @@ Three rules keep this honest:
   `vault-mcp/` are the entry point (`server.ts`) and its `config.ts` — the
   setup-mode entry point stays inside `setup/`.
 
-**A file's name and folder show what kind of file it is.** This covers every new
-file and every file a change already touches; never reorganise a folder on its
-own.
-
-- **Files of one kind share one ending,** the word the code uses for that kind:
-  `-handler` or `-handlers` for what exports a `create…Handler`, `-routes` for
-  what returns a `Router`, `-page` for what renders a page.
-- **Supporting files go in a subfolder named for their kind** (`utils/`,
-  `pages/`) when a folder mixes them with its main logic, which stays at the top
-  of the folder. A file is main logic when it is a step you would name while
-  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
-  app's document against the rules is such a step, and telling whether an IP
-  address is public is a detail inside one, so it goes in `oauth/utils/`.
-
 The dependency-direction rule is lint-enforced: `eslint.config.ts` bans runtime
 cross-layer imports per folder via `@typescript-eslint/no-restricted-imports`
 (type-only imports allowed — erased at compile time; tests exempt).
@@ -241,6 +227,21 @@ Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
 match the specifier, and confirm any new rule fires on a deliberately added
 violation.
+
+**A file's name and folder show what kind of file it is.** This covers every new
+file and every file a change already touches; never reorganise a folder on its
+own.
+
+- **Files of one kind share one ending,** the word the code uses for that kind:
+  `-handler` or `-handlers` for a file whose main export is a `create…Handler`,
+  `-routes` for one whose main export returns a `Router`, `-page` for one that
+  renders a page.
+- **Supporting files go in a subfolder named for their kind** (`utils/`,
+  `pages/`) when a folder mixes them with its main logic, which stays at the top
+  of the folder. A file is main logic when it is a step you would name while
+  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
+  app's document against the rules is such a step, and telling whether an IP
+  address is public is a detail inside one, so it goes in `oauth/utils/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two
@@ -716,7 +717,7 @@ The rest are the author's responsibility at write time.
 - Layering, file names and folders, and `src/utils/` admission are under
   "Module layering" above; genericize to decouple
   (`assertPathHasExtension(path, ".md")`) rather than moving domain
-  policy into `utils/`.
+  policy into `src/utils/`.
 - Prepared statements at factory scope, compiled once; filter inside the
   query before any `LIMIT`/`k` window.
 - SQL with branching logic (CASE, EXISTS subqueries) gets a comment

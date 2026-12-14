@@ -13,8 +13,8 @@ notes below describe what the maintainer uses.
 - **Authentication and authorization** — OAuth 2.1 (Authorization Code + PKCE),
   per-client secrets for clients that register (`client_secret_post`), JWT
   tokens (HS256), static bearer token fallback, all checked by Express
-  middleware on every protected request. Only the maintainer's reference deployment adds a second check in
-  front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
+  middleware on every protected request. Only the maintainer's reference
+  deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
   page in setup mode (see [Setup mode](#setup-mode-remote-image))
@@ -429,8 +429,7 @@ error:
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with
   `invalid_request`, and a held request keeps its client's ID, not a copy
-  of the registration. The name and address a metadata document supplies count
-  toward the cap
+  of the registration
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
   by its /56). The rate limit is what bounds how many requests are held,
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
@@ -486,10 +485,10 @@ A client can sign in with a
 its `client_id` is the `https` address of a JSON document with its name and
 redirect addresses. Anyone can name an address, so the download is limited:
 
-- **Public addresses only** — the server connects only to addresses it has
-  checked (DNS rebinding), and never to the host in `PUBLIC_URL`
-- **Small** — no redirects, at most 5 KB and 5 seconds, within `/authorize`'s
-  rate limit
+- **Public addresses only** — against SSRF and DNS rebinding, the server
+  connects only to public IP addresses it has checked, follows no redirect, and
+  never connects to the host in `PUBLIC_URL`
+- **Small** — at most 5 KB and 5 seconds, within `/authorize`'s rate limit
 - **Quiet failures** — the page names the host, never the reason
 
 By design:
@@ -498,8 +497,9 @@ By design:
   clients: the owner decides on the consent page, which names the document's
   host and where access goes.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
-  works once. Each sign-in is stored on its own, and only after the owner
-  approves it, so a replayed refresh token ends that sign-in and no other.
+  works once. Each sign-in is stored on its own, so a replayed refresh token
+  ends that sign-in and no other. A sign-in is stored only after the owner
+  approves it.
 
 `CIMD_ENABLED=false` stops the download and new sign-ins of this kind. Those
 already made stay signed in.

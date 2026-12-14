@@ -995,8 +995,7 @@ token and every refresh carry the same authority as the static token.
     `invalid_request`;
   - a held request keeps its client's ID rather than a copy of the
     registration, which can run to 9 KB. For a client with a metadata document
-    it keeps the document's address and the client's name, which count toward
-    the 8 KB.
+    it keeps the document's address and the client's name.
 
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists the same bounds for a reporter.
@@ -1013,12 +1012,12 @@ token and every refresh carry the same authority as the static token.
   revocation exists for their client.
 - **Revoked tokens** — revoked access tokens are tracked in SQLite. A registered
   client's revoked refresh token is simply deleted, and one from a sign-in with
-  a metadata document ends that sign-in. Grant-level revocations (from that
-  sign-out, reuse detection, a member's removal, or a code approved with a
+  a metadata document ends that sign-in. Grant-level revocations (from ending
+  such a sign-in, reuse detection, a member's removal, or a code approved with a
   different secret) insert a per-client cutoff that rejects tokens minted
-  strictly before the revocation time. A revoked JWT outlives its revocation by at most the
-  access-token lifetime, so rows older than that are purged at boot and before
-  each new revocation.
+  strictly before the revocation time. A revoked JWT outlives its revocation by
+  at most the access-token lifetime, so rows older than that are purged at boot
+  and before each new revocation.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never
@@ -1071,7 +1070,8 @@ can register one. A denied consent is answered with a page for the same reason:
 the denial needs no token, so a page anyone serves could submit it. A metadata
 document that can't be downloaded or breaks a rule is answered with a page too,
 which names the document's host and never says why a download failed, so it
-reveals nothing about the server's network. The log line says why.
+reveals nothing about the server's network. The `oauth_authorize_rejected` log
+line says why.
 
 **Registrations that never signed in:** an MCP client without a metadata
 document registers itself through `/register` on first connect, and some
