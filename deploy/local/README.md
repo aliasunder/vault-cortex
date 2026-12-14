@@ -457,6 +457,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `TZ`                        | `UTC`                                         | Your IANA timezone (e.g. `America/New_York`) — affects daily note dates and timestamps                                                                                                                                                                                                                                                                                                                                                  |
 | `MEMBER_SECRETS`            | none                                          | Consent-page secrets for other people who share the vault, as `name:secret` entries separated by commas; each person types their own secret on the consent page (see [Sharing a vault with several people](#sharing-a-vault-with-several-people)). The server refuses to start on a repeated name or secret, a secret equal to `MCP_AUTH_TOKEN`, a secret shorter than 32 characters, or an `MCP_AUTH_TOKEN` shorter than 32 characters |
 | `AUTHOR_PROPERTY`           | none                                          | Property set to a person's name when they create a note while signed in with their member secret and leave the property out                                                                                                                                                                                                                                                                                                             |
+| `CIMD_ENABLED`              | `true`                                        | Lets an MCP client sign in with the details its maker publishes at an `https` address (a [Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)) instead of registering. Set `false` when the server can't reach the internet: clients then register, and those already signed in stay connected                                                               |
 | `EMBEDDING_ENABLED`         | `true`                                        | Set `false` for keyword-only search: no model download (~59MB), no vector index, and less memory                                                                                                                                                                                                                                                                                                                                        |
 | `EMBEDDING_MODEL`           | `Xenova/bge-small-en-v1.5`                    | The embedding model semantic search runs, as a Hugging Face id (`owner/name`). The default is trained on English (see [Search in another language](#search-in-another-language)). Changing it embeds the whole vault again                                                                                                                                                                                                              |
 | `EMBEDDING_DIMENSIONS`      | `384`                                         | How many dimensions the model's vectors have, from the model's page. With a wrong number, search falls back to keywords. Changing it embeds the whole vault again                                                                                                                                                                                                                                                                       |
@@ -560,9 +561,9 @@ What the names do and don't do:
 
 ## Troubleshooting
 
-**"This sign-in can't continue" in the browser instead of the consent page.**
-Your MCP client saved login details the server no longer has. Deleting the
-server's volumes (the **Stop and delete all volumes** commands under
+**"This sign-in can't continue", and the page says the server no longer has the
+client's registration.** Your MCP client saved login details the server no
+longer has. Deleting the server's volumes (the **Stop and delete all volumes** commands under
 [Stop](#stop)) or starting a fresh install under a new name leaves the
 server without its record of connected clients, so the client's saved login
 no longer matches. The same happens when a sign-in was started more than an
@@ -576,6 +577,19 @@ fresh:
 - **mcp-remote without a `--header`:** delete the `.mcp-auth` folder in your
   home folder (`%USERPROFILE%\.mcp-auth` on Windows) and restart the client.
 - **Other clients:** remove and re-add the server.
+
+**"This sign-in can't continue", and the page says the server couldn't load the
+app's details.** Your MCP client gave the server an `https` address where its
+maker publishes the client's details, and the server couldn't download them.
+Try again in a minute. If it keeps failing, usually because the server has no
+internet access, have your clients register with the server instead:
+
+1. Set `CIMD_ENABLED=false` in `.env` and re-create the container. The
+   **Changed `.env`?** note under [Restart](#restart) gives the command for each
+   setup method.
+2. Remove the server from your client and add it again.
+
+Clients that are already signed in stay connected.
 
 **"Invalid token" on the consent page even with the correct token.** The
 consent form trims surrounding whitespace and line breaks from the token before

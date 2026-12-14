@@ -32,6 +32,9 @@ services:
       # their name fills on the notes they create (see .env.example). Empty is off.
       MEMBER_SECRETS: ${MEMBER_SECRETS:-}
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
+      # Sign-in with the details a client's maker publishes (see .env.example).
+      # "false" makes every client register with the server instead.
+      CIMD_ENABLED: ${CIMD_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server; set TRUST_PROXY_HOPS=1
       # when a proxy or tunnel that writes X-Forwarded-For sits in front.

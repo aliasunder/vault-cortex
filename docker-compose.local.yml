@@ -33,6 +33,9 @@ services:
       # name fills on the notes they create (see .env.example). Empty is off.
       MEMBER_SECRETS: ${MEMBER_SECRETS:-}
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
+      # Sign-in with the details a client's maker publishes (see .env.example).
+      # "false" makes every client register with the server instead.
+      CIMD_ENABLED: ${CIMD_ENABLED:-true}
       LOG_LEVEL: debug
       EMBEDDING_ENABLED: ${EMBEDDING_ENABLED:-true}
       # Left empty, these four take the server's defaults (see .env.example), so

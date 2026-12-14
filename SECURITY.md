@@ -11,13 +11,16 @@ notes below describe what the maintainer uses.
 ### Server attack surface
 
 - **Authentication and authorization** — OAuth 2.1 (Authorization Code + PKCE),
-  per-client secrets (`client_secret_post`), JWT tokens (HS256), static bearer
-  token fallback, all checked by Express middleware on every protected
-  request. Only the maintainer's reference deployment adds a second check in
+  per-client secrets for clients that register (`client_secret_post`), JWT
+  tokens (HS256), static bearer token fallback, all checked by Express
+  middleware on every protected request. Only the maintainer's reference deployment adds a second check in
   front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
   page in setup mode (see [Setup mode](#setup-mode-remote-image))
+- **Outbound download at sign-in** — a client can name an `https` address that
+  the server downloads its details from, before anyone has signed in (see
+  [Client metadata documents](#client-metadata-documents))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked
@@ -419,12 +422,15 @@ error:
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
   where Approve sends access, and a fixed description of the grant, so the
-  owner approves a named destination, never a bare client ID
+  owner approves a named destination, never a bare client ID. For a client with
+  a metadata document it also names the document's host, and says when access
+  goes to an app on the owner's own computer
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — parameters over 8 KB of JSON are refused with
   `invalid_request`, and a held request keeps its client's ID, not a copy
-  of the registration
+  of the registration. The name and address a metadata document supplies count
+  toward the cap
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
   by its /56). The rate limit is what bounds how many requests are held,
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
@@ -472,6 +478,39 @@ error:
   signed-in client that learns its ID, and the same client after a different
   member approves it, get the same 404, so neither can act under the
   session's member name
+
+### Client metadata documents
+
+A client can sign in with a
+[Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03):
+its `client_id` is an `https` address, and the server reads its name and
+redirect addresses from the JSON document there. `/authorize` needs no sign-in,
+so anyone can name an address, and the download is limited:
+
+- **Public addresses only** — the host name is looked up once, the download is
+  refused when any address found is private, loopback, link-local or otherwise
+  special-use, and the server connects only to the addresses it checked (DNS
+  rebinding). A host written as an IP address, and this server's own host, are
+  refused. No setting turns this off
+- **One small `https` GET** — no redirects, at most 5 KB and 5 seconds, with no
+  cookie and no header that names the server or the owner
+- **Rate-limited** — by `/authorize`'s limit of 5 requests per minute per client
+  IP
+- **Nothing stored before approval** — the document is not cached, and a client
+  row is written only when an approved sign-in redeems its code
+- **Failures say little** — the page names the host and never why a download
+  failed; the reason is only in the server's log
+
+By design:
+
+- **Any public `https` address is accepted.** There is no list of trusted
+  clients: the owner decides on the consent page, which names the document's
+  host and where access goes.
+- **These clients have no secret.** PKCE protects the code, and a refresh token
+  works once. Each sign-in is stored on its own, so a replayed refresh token
+  ends that sign-in and no other.
+
+`CIMD_ENABLED=false` turns these sign-ins and the download off.
 
 ### OAuth client registrations
 

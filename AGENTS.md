@@ -83,7 +83,7 @@ src/
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, oauth-routes and the sign-in endpoint modules
+    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document (apps that sign in without registering), the route modules and the endpoint handlers; pages/ holds the pages a person sees, utils/ the guarded download and the error helper
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
 ```
 
@@ -205,6 +205,20 @@ Three rules keep this honest:
   `vault-mcp/` are the entry point (`server.ts`) and its `config.ts` — the
   setup-mode entry point stays inside `setup/`.
 
+**A file's name and folder show what kind of file it is.** This covers every new
+file and every file a change already touches; never reorganise a folder on its
+own.
+
+- **Files of one kind share one ending,** the word the code uses for that kind:
+  `-handler` or `-handlers` for what exports a `create…Handler`, `-routes` for
+  what returns a `Router`, `-page` for what renders a page.
+- **Supporting files go in a subfolder named for their kind** (`utils/`,
+  `pages/`) when a folder mixes them with its main logic, which stays at the top
+  of the folder. A file is main logic when it is a step you would name while
+  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
+  app's document against the rules is such a step, and telling whether an IP
+  address is public is a detail inside one, so it goes in `oauth/utils/`.
+
 The dependency-direction rule is lint-enforced: `eslint.config.ts` bans runtime
 cross-layer imports per folder via `@typescript-eslint/no-restricted-imports`
 (type-only imports allowed — erased at compile time; tests exempt).
@@ -228,7 +242,7 @@ how an overlapping block replaces a rule's options and how import patterns
 match the specifier, and confirm any new rule fires on a deliberately added
 violation.
 
-**`utils/` admission:** a helper belongs here only if it is **generic with zero
+**`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two
 bars:
 
@@ -698,7 +712,7 @@ The rest are the author's responsibility at write time.
 
 ### Modules, SQL and lint
 
-- Layering, dependency direction and `utils/` admission are under
+- Layering, file names and folders, and `src/utils/` admission are under
   "Module layering" above; genericize to decouple
   (`assertPathHasExtension(path, ".md")`) rather than moving domain
   policy into `utils/`.

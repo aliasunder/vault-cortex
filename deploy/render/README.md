@@ -394,3 +394,14 @@ leave out, and a sync that completes skips those.
 **`ob sync-config --mode '…' failed.`** `SYNC_MODE` isn't one of
 `bidirectional`, `pull-only`, or `mirror-remote`. Fix it under
 **Environment** and save — saving redeploys the service.
+
+**"This sign-in can't continue", and the page says the server couldn't load the
+app's details.** Your MCP client gave the server an `https` address where its
+maker publishes the client's details, and the server couldn't download them.
+Try again in a minute. If it keeps failing, that site may refuse your hosting
+provider's addresses. Have your clients register with the server instead:
+
+1. Set `CIMD_ENABLED=false` under **Environment** and save.
+2. Remove the server from your client and add it again.
+
+Clients that are already signed in stay connected.

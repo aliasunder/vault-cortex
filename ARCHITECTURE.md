@@ -860,12 +860,19 @@ healthchecks.
 
 **OAuth flow:**
 
-Dynamic registration issues a per-client secret and declares
-`client_secret_post` as the client's token-endpoint authentication method.
-Clients persist that secret and include it in the request body for token
-exchange, refresh, and revocation. S256 PKCE also protects the
-authorization-code exchange. The redirect that carries the code names the
-server in its `iss` parameter
+A client introduces itself in one of two ways:
+
+- **With a metadata document.** Its `client_id` is the `https` address of a
+  JSON document its maker publishes, a
+  [Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03).
+  Nothing is registered, and the client has no secret.
+- **By dynamic registration.** The server issues a per-client secret and
+  declares `client_secret_post` as the client's token-endpoint authentication
+  method. Clients persist that secret and include it in the request body for
+  token exchange, refresh, and revocation.
+
+S256 PKCE protects the authorization-code exchange for both. The redirect that
+carries the code names the server in its `iss` parameter
 ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client that signs in
 to several servers can check which one sent the code before redeeming it.
 
@@ -890,17 +897,21 @@ sequenceDiagram
     C->>E: GET /.well-known/oauth-authorization-server
     E-->>C: {authorization_endpoint, token_endpoint, registration_endpoint, ...}
 
-    C->>E: POST /register (dynamic client registration)
-    E->>DB: Store client credentials
-    E-->>C: {client_id, client_secret}
-
-    C->>E: GET /authorize (opens browser, code_challenge)
+    alt Client has a metadata document
+        C->>E: GET /authorize (opens browser, client_id = the document's address)
+        E->>E: Download and check the document
+    else Client registers
+        C->>E: POST /register (dynamic client registration)
+        E->>DB: Store client credentials
+        E-->>C: {client_id, client_secret}
+        C->>E: GET /authorize (opens browser, code_challenge)
+    end
     E-->>C: Consent page HTML
     Note over C: User enters MCP_AUTH_TOKEN<br/>or their member secret
     C->>E: POST /oauth/decide (token + approve)
     E-->>C: 302 redirect with auth code and iss
 
-    C->>E: POST /token (code + code_verifier + client_id + client_secret)
+    C->>E: POST /token (code + code_verifier + client_id,<br/>+ client_secret when registered)
     E->>DB: Store refresh token
     E-->>C: {access_token: JWT, refresh_token}
 
@@ -914,10 +925,33 @@ sequenceDiagram
     E-->>C: MCP response
 
     Note over C,E: Silent Token Refresh (6h cycle)
-    C->>E: POST /token (refresh_token + client_id + client_secret)
+    C->>E: POST /token (refresh_token + client_id,<br/>+ client_secret when registered)
     E->>DB: Consume old, store new refresh token
     E-->>C: {access_token: new JWT, refresh_token: new}
 ```
+
+**Clients with a metadata document:**
+
+- **The document is downloaded only at `/authorize`.** Anyone can name an
+  address there without signing in, so the download
+  (`oauth/utils/fetch-public-json.ts`) is guarded:
+  - it connects only to public addresses. The name is looked up once, every
+    address found is checked, and the connection goes to those addresses, so a
+    second lookup can't swap in a private one;
+  - it follows no redirect and reads at most 5 KB;
+  - it ends after 5 seconds, name lookup included. The lookup uses Node's own
+    resolver, because names that never resolve would hold the few threads
+    `dns.lookup` shares and stall every other lookup.
+- **The rules for the address and the document** are in
+  `oauth/client-metadata-document.ts`. An address on this server is refused, or
+  a stranger could make the server spend its own IP's rate limit.
+- **Each sign-in is stored on its own.** Every copy of such a client sends the
+  same `client_id`, so the server gives each sign-in a client row under a random
+  ID, created when the code is redeemed, and that ID is the access token's
+  `sub`. A replayed refresh token or a sign-out therefore ends that one sign-in,
+  and removing a member ends only theirs.
+- **`CIMD_ENABLED=false`** stops advertising and accepting documents, so clients
+  register. Sign-ins already made with a document keep refreshing.
 
 **JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
@@ -948,17 +982,18 @@ token and every refresh carry the same authority as the static token.
 
 **Token storage:** what each credential is and where it lives.
 
-- **Registered clients** — persisted in SQLite (`/data/oauth.db`), so they
-  survive container restarts and active clients don't re-authenticate after a
-  deploy.
+- **Clients** — registrations and sign-ins made with a metadata document are
+  persisted in SQLite (`/data/oauth.db`), so they survive container restarts
+  and active clients don't re-authenticate after a deploy.
 - **Refresh tokens** — persisted in the same database, stored under an HMAC of
   the token keyed by `MCP_AUTH_TOKEN`, never in plaintext. A row is only
   reachable under the auth token that wrote it, and a copied `oauth.db` holds
   no token a client could present.
-- **Refresh grants** — bound to the issuing client; may narrow scope but
-  never widen it. Reuse detection: each rotation records the consumed token,
-  and replaying one revokes the entire grant: every refresh token the client
-  holds and every access token issued strictly before the revocation.
+- **Refresh grants** — bound to the issuing client, or to the one sign-in when
+  the client has a metadata document; may narrow scope but never widen it.
+  Reuse detection: each rotation records the consumed token, and replaying one
+  revokes the entire grant: every refresh token issued under it and every
+  access token issued strictly before the revocation.
   Consumed records expire with their parent token's window.
 - **Consent requests** — held in memory for 10 minutes while the consent page
   waits for the owner; a restart drops them all. `/authorize` needs no
@@ -970,7 +1005,9 @@ token and every refresh carry the same authority as the static token.
   - a request whose parameters exceed 8 KB of JSON is refused with
     `invalid_request`;
   - a held request keeps its client's ID rather than a copy of the
-    registration, which can run to 9 KB.
+    registration, which can run to 9 KB. For a client with a metadata document
+    it keeps the document's address and the client's name, which count toward
+    the 8 KB.
 
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists the same bounds for a reporter.
@@ -985,8 +1022,9 @@ token and every refresh carry the same authority as the static token.
   checks per-token revocation and the client's grant-revocation cutoff
   (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
   revocation exists for their client.
-- **Revoked tokens** — revoked access tokens are tracked in SQLite; a revoked
-  refresh token is simply deleted. Grant-level revocations (from reuse
+- **Revoked tokens** — revoked access tokens are tracked in SQLite. A registered
+  client's revoked refresh token is simply deleted, and one from a sign-in with
+  a metadata document ends that sign-in. Grant-level revocations (from reuse
   detection, a member's removal, or a code approved with a different secret)
   insert a per-client cutoff that rejects tokens minted strictly before the
   revocation time. A revoked JWT outlives its revocation by at most the
@@ -1041,13 +1079,16 @@ returning the 429.
 **Authorization errors:** `/authorize` answers a malformed request itself with
 a 400, never with a redirect to the client's registered address, because anyone
 can register one. A denied consent is answered with a page for the same reason:
-the denial needs no token, so a page anyone serves could submit it.
+the denial needs no token, so a page anyone serves could submit it. A metadata
+document that can't be downloaded or breaks a rule is answered with a page too,
+which names the document's host and never says why a download failed, so it
+reveals nothing about the server's network. The log line says why.
 
-**Registrations that never signed in:** every MCP client registers itself
-through `/register` on first connect, and some register more than once per
-connect, so the client store would grow with rows no client ever uses. A
-registration that never signed in (never had a refresh token saved for it)
-is deleted once it is older than an hour
+**Registrations that never signed in:** an MCP client without a metadata
+document registers itself through `/register` on first connect, and some
+register more than once per connect, so the client store would grow with rows
+no client ever uses. A registration that never signed in (never had a refresh
+token saved for it) is deleted once it is older than an hour
 (`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot and before each new registration
 is stored:
 
@@ -1694,6 +1735,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Single image over a separate sync container | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work).                                                                                                                                                                                                                                                                                                                                                                                                           |
 | OAuth 2.1 + static token                    | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Own OAuth endpoints over the MCP SDK's      | The SDK freezes its authorization server in v2 and removes it in v3. It points servers to a dedicated identity provider instead, which every self-hoster would run beside this one container, against the [personal-scale, zero-services](#design-constraints) constraint. The SDK still supplies the bearer check on `/mcp` and the registration schema.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Metadata documents beside registration      | MCP deprecated dynamic registration in July 2026, and clients that publish a document prefer it; the ones that don't still register. Any public `https` address is accepted, because the person approving holds the vault's token and the consent page names the document's host. Documents aren't cached: a sign-in happens a few times a month, so a cache would help only during a short outage of the client's site.                                                                                                                                                                                                                                                                                                                                                                     |
 | Custom JWT over JWT libraries               | Small HS256 implementation vs 200KB+ library bundle. Lambda authorizer stays tiny. Constant-time comparison prevents timing attacks. Acceptable for a single-algorithm use case.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | JWT over opaque tokens                      | Verifiable at Lambda edge without shared state. HS256 with MCP_AUTH_TOKEN.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 60-day sliding refresh                      | Active clients never re-auth; leaked tokens bounded. Standard OAuth practice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
