@@ -37,14 +37,9 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import {
-  findDocumentHost,
-  isDocumentUrl,
-  type DocumentClient,
-  type RegisteredClient,
-} from "./client-kinds.js"
+import { isDocumentUrl } from "./client-kinds.js"
 import { loadClientMetadataDocument } from "./client-metadata-document-loader.js"
-import type { OAuthProvider } from "./oauth-provider.js"
+import type { OAuthProvider, SignInApp } from "./oauth-provider.js"
 import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
@@ -57,7 +52,7 @@ import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 type AppLookup =
   | {
       status: "found"
-      client: RegisteredClient | DocumentClient
+      app: SignInApp
       redirectUris: ReadonlyArray<string>
     }
   | {
@@ -161,7 +156,7 @@ const findRegisteredApp = (oauthProvider: OAuthProvider, clientId: string): AppL
   }
   return {
     status: "found",
-    client,
+    app: { id: client.client_id, name: client.client_name, publishedBy: undefined },
     redirectUris: client.redirect_uris,
   }
 }
@@ -206,10 +201,10 @@ const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<App
     case "loaded":
       return {
         status: "found",
-        client: {
-          kind: "document",
-          client_id: documentUrl,
-          client_name: result.document.clientName,
+        app: {
+          id: documentUrl,
+          name: result.document.clientName,
+          publishedBy: new URL(documentUrl).host,
         },
         redirectUris: result.document.redirectUris,
       }
@@ -239,7 +234,7 @@ export const createAuthorizeHandler = ({
       ClientParametersSchema,
       parameters,
     )
-    const app =
+    const lookup =
       cimdEnabled && isDocumentUrl(clientId)
         ? await findDocumentApp(clientId, serverUrl)
         : findRegisteredApp(oauthProvider, clientId)
@@ -247,15 +242,15 @@ export const createAuthorizeHandler = ({
     // Only these refusals get a page, because the person can act on them or
     // needs to know the app is at fault. Every other one answers a request the
     // client built wrongly.
-    if (app.status === "refused") {
+    if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),
-        ...app.logFields,
+        ...lookup.logFields,
       })
-      res.status(app.httpStatus).type("html").send(app.page)
+      res.status(lookup.httpStatus).type("html").send(lookup.page)
       return
     }
-    const { client, redirectUris } = app
+    const { app, redirectUris } = lookup
     const redirectUri = resolveRedirectUri({
       requestedUri,
       registeredUris: redirectUris,
@@ -263,7 +258,7 @@ export const createAuthorizeHandler = ({
     const signIn = parseParameters(SignInParametersSchema, parameters)
 
     const requestId = oauthProvider.startAuthorization({
-      client,
+      app,
       request: {
         redirectUri,
         codeChallenge: signIn.code_challenge,
@@ -273,9 +268,9 @@ export const createAuthorizeHandler = ({
     })
     res.type("html").send(
       renderConsentPage({
-        clientName: client.client_name,
-        clientId: client.client_id,
-        publishedBy: findDocumentHost(client),
+        clientName: app.name,
+        clientId: app.id,
+        publishedBy: app.publishedBy,
         redirectUri,
         requestId,
       }),

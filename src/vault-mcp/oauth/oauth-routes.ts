@@ -32,7 +32,7 @@ type OAuthRoutesOptions = {
 // - The largest registration a real client has stored is under 500 bytes.
 // - The cap matches the consent-request cap (MAX_PENDING_REQUEST_BYTES in
 //   oauth-provider.ts), and what is stored has its own (MAX_STORED_CLIENT_BYTES
-//   in db/clients-store.ts).
+//   in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an

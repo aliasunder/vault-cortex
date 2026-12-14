@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import type { Server } from "node:http"
 import express from "express"
+import { Settings } from "luxon"
 import {
   OAuthProtectedResourceMetadataSchema,
   OAuthMetadataSchema,
@@ -2347,7 +2348,14 @@ describe("sign-in endpoint order", () => {
   it("answers a failure in the consent decision with the server's own 500", async () => {
     const server = await startOAuthServer()
     const requestId = await openConsentPage(server)
-    server.breakClientLookups()
+    // The request expires between the handler's lookup and the approval's own,
+    // the one failure this route can meet.
+    const lookupTimes = [Date.now()]
+    const realNow = Settings.now
+    onTestFinished(() => {
+      Settings.now = realNow
+    })
+    Settings.now = () => lookupTimes.shift() ?? Date.now() + 11 * 60 * 1000
 
     const response = await server.send({
       path: "/oauth/decide",

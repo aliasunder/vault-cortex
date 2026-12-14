@@ -33,7 +33,7 @@ import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
-import { isDocumentUrl, type RegisteredClient, type TokenRequestClient } from "./client-kinds.js"
+import { isDocumentUrl } from "./client-kinds.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
@@ -76,11 +76,11 @@ const RevocationSchema = z.object({
   token_type_hint: z.string().optional(),
 })
 
-/** The registered client, once the secret it sent matches its own. */
-const authenticateRegisteredClient = (
+/** Refuses a registered client unless the secret it sent matches its own. */
+const assertClientSecret = (
   oauthProvider: OAuthProvider,
   { clientId, submittedSecret }: { clientId: string; submittedSecret: string | undefined },
-): RegisteredClient => {
+): void => {
   const client = oauthProvider.getClient(clientId)
 
   if (!client) throw new OAuthError("invalid_client", "Invalid client_id")
@@ -96,14 +96,13 @@ const authenticateRegisteredClient = (
   if (secretExpiresAt !== 0 && secretExpiresAt < DateTime.now().toUnixInteger()) {
     throw new OAuthError("invalid_client", "Client secret has expired")
   }
-  return client
 }
 
-/** The app that sends the request. Runs before any other check, so a caller
- *  without a registered app's secret learns nothing about its grant. An app
- *  with a metadata document has no secret. Its code is protected by PKCE, and
- *  its refresh token by being used once. */
-const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRequestClient => {
+/** Returns the ID of the app that sends the request. Runs before any other
+ *  check, so a caller without a registered app's secret learns nothing about its
+ *  grant. An app with a metadata document has no secret. Its code is protected
+ *  by PKCE, and its refresh token by being used once. */
+const authenticateClient = (oauthProvider: OAuthProvider, req: Request): string => {
   const {
     client_id: clientId,
     client_secret: submittedSecret,
@@ -115,7 +114,8 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
   // - Only /authorize checks the address rules. Here the address is compared
   //   with the stored one, and nothing is downloaded.
   if (!isDocumentUrl(clientId)) {
-    return authenticateRegisteredClient(oauthProvider, { clientId, submittedSecret })
+    assertClientSecret(oauthProvider, { clientId, submittedSecret })
+    return clientId
   }
 
   // An app that authenticates expects the server to check it, and the server
@@ -131,16 +131,16 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
       "A client with a metadata document must not authenticate here",
     )
   }
-  return { kind: "document", client_id: clientId }
+  return clientId
 }
 
 const redeemCode = (
   oauthProvider: OAuthProvider,
-  { client, form }: { client: TokenRequestClient; form: unknown },
+  { appId, form }: { appId: string; form: unknown },
 ): OAuthTokens => {
   const tokenRequest = parseParameters(CodeGrantSchema, form)
   return oauthProvider.exchangeAuthorizationCode({
-    client,
+    appId,
     code: tokenRequest.code,
     codeVerifier: tokenRequest.code_verifier,
     resource: tokenRequest.resource ? new URL(tokenRequest.resource) : undefined,
@@ -149,32 +149,30 @@ const redeemCode = (
 
 const refreshTokens = (
   oauthProvider: OAuthProvider,
-  { client, form }: { client: TokenRequestClient; form: unknown },
+  { appId, form }: { appId: string; form: unknown },
 ): OAuthTokens => {
   const tokenRequest = parseParameters(RefreshGrantSchema, form)
   return oauthProvider.exchangeRefreshToken({
-    client,
+    appId,
     refreshToken: tokenRequest.refresh_token,
     scopes: tokenRequest.scope?.split(" "),
     resource: tokenRequest.resource ? new URL(tokenRequest.resource) : undefined,
   })
 }
 
-/** Nothing here awaits between checking the client and saving its tokens, so
- *  the cleanup that deletes registrations that never signed in cannot delete
- *  this one in between (see saveRefreshTokenAndMarkSignedIn in
- *  oauth-provider.ts). */
+/** Nothing here awaits between checking the app and saving its tokens, so no
+ *  other request can end its sign-in, or delete its registration, in between. */
 export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
-    const client = authenticateClient(oauthProvider, req)
+    const appId = authenticateClient(oauthProvider, req)
     const { grant_type: grantType } = parseParameters(GrantTypeSchema, req.body)
 
     switch (grantType) {
       case "authorization_code":
-        res.json(redeemCode(oauthProvider, { client, form: req.body }))
+        res.json(redeemCode(oauthProvider, { appId, form: req.body }))
         return
       case "refresh_token":
-        res.json(refreshTokens(oauthProvider, { client, form: req.body }))
+        res.json(refreshTokens(oauthProvider, { appId, form: req.body }))
         return
       default:
         throw new OAuthError(
@@ -187,9 +185,9 @@ export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler
 
 export const createRevokeHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
-    const client = authenticateClient(oauthProvider, req)
+    const appId = authenticateClient(oauthProvider, req)
     const { token } = parseParameters(RevocationSchema, req.body)
-    oauthProvider.revokeToken({ client, token })
+    oauthProvider.revokeToken({ appId, token })
 
     // A token the server does not know gets the same answer as a revoked one
     // (https://www.rfc-editor.org/rfc/rfc7009#section-2.2).
