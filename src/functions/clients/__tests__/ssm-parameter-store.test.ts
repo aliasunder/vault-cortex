@@ -77,7 +77,7 @@ describe("createSsmParameterStore", () => {
     expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])
   })
 
-  it("keeps the value of each parameter it has read", async () => {
+  it("caches the value of each parameter it has read", async () => {
     const { requests } = await startParameterStore([
       valueAnswer("first-value"),
       valueAnswer("second-value"),
