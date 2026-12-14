@@ -170,7 +170,7 @@
         },
         {
           "name": "AUTHOR_PROPERTY",
-          "description": "Property vault_write_note sets to the name of the member whose session creates a note, when the call leaves it out. Empty turns it off.",
+          "description": "Property vault_write_note sets to the name of the member whose app creates a note, when the call leaves it out. Empty turns it off.",
           "default": ""
         },
         {
