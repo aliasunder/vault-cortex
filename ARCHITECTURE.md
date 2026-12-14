@@ -933,15 +933,12 @@ sequenceDiagram
 **Clients with a metadata document:**
 
 - **The download** (`oauth/utils/fetch-public-json.ts`) happens only at
-  `/authorize`, where a stranger can name any address. It looks the name up
-  once and connects only to the public addresses it checked, follows no
-  redirect, and stops at 5 KB or 5 seconds.
-- **The rules for the address and the document** are in
-  `oauth/client-metadata-document.ts`.
+  `/authorize`, where a stranger can name any address. It connects only to
+  public addresses it has checked, follows no redirect, and stops at 5 KB or
+  5 seconds.
 - **Each sign-in gets its own client row,** under a random ID that is the access
   token's `sub`, because every copy of such a client sends the same
-  `client_id`. A sign-out or a replayed refresh token therefore ends that
-  sign-in alone, and removing a member ends only theirs.
+  `client_id`. Ending one sign-in therefore leaves the others alone.
 - **`CIMD_ENABLED=false`** makes clients register. Sign-ins already made with a
   document keep refreshing.
 

@@ -483,13 +483,11 @@ error:
 
 A client can sign in with a
 [Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03):
-its `client_id` is the `https` address of a JSON document that holds its name
-and redirect addresses. Anyone can name an address, so the server limits the
-download:
+its `client_id` is the `https` address of a JSON document with its name and
+redirect addresses. Anyone can name an address, so the download is limited:
 
-- **Public addresses only** — the name is looked up once, and the server
-  connects only to the addresses it checked (DNS rebinding). Its own host is
-  refused
+- **Public addresses only** — the server connects only to addresses it has
+  checked (DNS rebinding), and never to its own host
 - **Small** — no redirects, at most 5 KB and 5 seconds, within `/authorize`'s
   rate limit
 - **Quiet failures** — the page names the host, never the reason
