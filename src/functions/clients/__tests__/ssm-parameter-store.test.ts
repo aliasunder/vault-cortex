@@ -134,7 +134,8 @@ describe("createSsmParameterStore", () => {
 
       await expect(reading).rejects.toMatchObject({ name: "AbortError" })
       const elapsedMs = performance.now() - startedAt
-      // Below the 5 seconds the Lambda has, so its log shows why the read failed.
+      // Inside the 10 seconds Lambda gives a first start, so its log shows why the
+      // read failed.
       expect(elapsedMs).toBeGreaterThan(2_900)
       expect(elapsedMs).toBeLessThan(4_500)
       expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])

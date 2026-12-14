@@ -431,7 +431,8 @@ describe("authorizer handler", () => {
 })
 
 // sst.config.ts cannot be imported into a test (its globals come from SST), so
-// this compares source lines: a variable missing there denies every request.
+// this compares source lines. Without MCP_AUTH_TOKEN_PARAMETER the function does
+// not start, and without PUBLIC_URL it denies every JWT.
 describe("authorizer settings in sst.config.ts", () => {
   it.each([
     {
