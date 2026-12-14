@@ -30,9 +30,9 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   tokenVerifier: OAuthTokenVerifier
-  /** The name of the MEMBER_SECRETS entry that approved a client's consent, or
-   *  undefined when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
-  resolveApprovedBy: (clientId: string) => string | undefined
+  /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
+   *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
+  resolveApprovedBy: (signInId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
   serverUrl: URL
@@ -96,14 +96,10 @@ const SERVER_CAPABILITIES = {
 type McpSession = {
   transport: NodeStreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
-  /** The OAuth client whose token initialized the session ("static" when
-   *  MCP_AUTH_TOKEN itself is the bearer token). Only that client's requests
+  /** The sign-in whose token initialized the session ("static" when
+   *  MCP_AUTH_TOKEN itself is the bearer token). Only that sign-in's requests
    *  reach the session. */
-  clientId: string | undefined
-  /** The member name the session's tools act under, resolved at initialize.
-   *  A request reaches the session only while the client's row still names
-   *  the same member. */
-  approvedBy: string | undefined
+  signInId: string | undefined
 }
 
 type SessionEntry = { sessionId: string; session: McpSession }
@@ -114,10 +110,7 @@ type SessionLookup =
   | ({ status: "found" } & SessionEntry)
   | {
       status: "missing"
-      outcome:
-        | "session not found"
-        | "session started by another client"
-        | "approval changed since the session started"
+      outcome: "session not found" | "session started by another sign-in"
     }
 
 type SessionRemoval = SessionEntry & { reason: SessionRemovalReason }
@@ -202,10 +195,9 @@ export const createMcpRouter = ({
   const admitSession = (params: {
     sessionId: string
     transport: NodeStreamableHTTPServerTransport
-    clientId: string | undefined
-    approvedBy: string | undefined
+    signInId: string | undefined
   }): void => {
-    const { sessionId, transport, clientId, approvedBy } = params
+    const { sessionId, transport, signInId } = params
     const now = DateTime.now()
 
     // Every entry is checked, never stopping at the first active one: a wall
@@ -232,35 +224,20 @@ export const createMcpRouter = ({
     // Stamped here rather than when its initialize started: initializes can
     // overlap, so an earlier time could be older than an entry already in the
     // map, and the map's order would no longer match the start times.
-    sessions.set(sessionId, { transport, lastRequestStartedAt: now, clientId, approvedBy })
+    sessions.set(sessionId, { transport, lastRequestStartedAt: now, signInId })
     logRemovedSessions([...idleRemovals, ...capacityRemovals])
   }
 
-  /** The member name the request's client row records now. bearerAuth has
-   *  already set req.auth. Its clientId is "static" when MCP_AUTH_TOKEN itself
-   *  is the bearer token, and no client row matches that. */
-  const approvedByForRequest = (req: Request): string | undefined => {
-    const clientId = req.auth?.clientId
-    return clientId ? resolveApprovedBy(clientId) : undefined
-  }
-
-  /** The session a request names, idle or not, when the client that
-   *  initialized it sent the request and the client's row still names the
-   *  member the session started under. Otherwise the request gets the 404 an
-   *  unknown session gets, because the session's tools act under that
-   *  member's name:
-   *  - another client must not borrow it;
-   *  - after a different member approves the client, the tokens of the new
-   *    approval must not drive a session that still writes the old name. */
-  const lookUpSessionForClient = (sessionId: string | undefined, req: Request): SessionLookup => {
+  /** The session a request names, idle or not, when its token is from the
+   *  sign-in that started the session. Any other request gets the 404 an unknown
+   *  session gets, because the session's tools act under the name of the member
+   *  who approved that sign-in. */
+  const lookUpSession = (sessionId: string | undefined, req: Request): SessionLookup => {
     const session = sessionId ? sessions.get(sessionId) : undefined
 
     if (!sessionId || !session) return { status: "missing", outcome: "session not found" }
-    if (session.clientId !== req.auth?.clientId) {
-      return { status: "missing", outcome: "session started by another client" }
-    }
-    if (session.approvedBy !== approvedByForRequest(req)) {
-      return { status: "missing", outcome: "approval changed since the session started" }
+    if (session.signInId !== req.auth?.clientId) {
+      return { status: "missing", outcome: "session started by another sign-in" }
     }
     return { status: "found", sessionId, session }
   }
@@ -369,10 +346,10 @@ export const createMcpRouter = ({
     res: Response
     clientIp: string
   }): Promise<void> => {
-    // The session keeps the identity of the client that initialized it, and
-    // the name that client's row records now.
-    const clientId = req.auth?.clientId
-    const approvedBy = approvedByForRequest(req)
+    // bearerAuth has already set req.auth. Its clientId is "static" when
+    // MCP_AUTH_TOKEN itself is the bearer token, which no member approved.
+    const signInId = req.auth?.clientId
+    const approvedBy = signInId ? resolveApprovedBy(signInId) : undefined
 
     // The SDK calls onsessioninitialized only inside handleRequest below, once
     // it has assigned the session ID, so `transport` is set by then. It never
@@ -380,7 +357,7 @@ export const createMcpRouter = ({
     const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => {
-        admitSession({ sessionId: newSessionId, transport, clientId, approvedBy })
+        admitSession({ sessionId: newSessionId, transport, signInId })
       },
     })
     const { instructions, description } = buildServerMetadata(
@@ -451,7 +428,7 @@ export const createMcpRouter = ({
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
 
-    const sessionLookup = lookUpSessionForClient(sessionId, req)
+    const sessionLookup = lookUpSession(sessionId, req)
 
     if (sessionLookup.status === "found") {
       const { session: existingSession } = sessionLookup
@@ -497,9 +474,8 @@ export const createMcpRouter = ({
       return
     }
 
-    // A session ID the server does not hold for this client: the session
-    // closed, the server restarted, another client initialized it, or a
-    // different approval now covers the client.
+    // A session ID the server does not hold for this sign-in: the session
+    // closed, the server restarted, or another sign-in started it.
     if (sessionId) {
       logger.warn("mcp_response", {
         sessionId,
@@ -548,7 +524,7 @@ export const createMcpRouter = ({
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
     logger.info("mcp_request", { sessionId, clientIp, method: "DELETE" })
-    const sessionLookup = lookUpSessionForClient(sessionId, req)
+    const sessionLookup = lookUpSession(sessionId, req)
 
     if (sessionLookup.status === "missing") {
       logger.warn("mcp_response", {
