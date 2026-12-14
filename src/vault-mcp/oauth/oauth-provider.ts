@@ -376,7 +376,7 @@ class SqliteClientsStore {
    *  that never signed in.
    *
    *  A swept client cannot recover on its own. /authorize answers its unknown
-   *  ID with a page in the browser (authorize-endpoint.ts), where the client
+   *  ID with a page in the browser (authorize-handler.ts), where the client
    *  never sees the error, so the client keeps presenting that ID until its
    *  user follows the page and clears the saved sign-in. A client that
    *  signed in is therefore never swept. */
@@ -565,7 +565,7 @@ export const createOAuthProvider = ({
   const authCodes = new Map<string, StoredAuthCode>()
   const { issuer, audience } = tokenBindingForServer(serverUrl)
 
-  // The root discovery document (rootResource in discovery-endpoints.ts) advertises
+  // The root discovery document (rootResource in discovery-routes.ts) advertises
   // the server URL itself, so a client that discovers there sends that as its
   // `resource`. It is kept here in canonical form, without the trailing slash.
   const rootResourceUri = canonicalResourceUri(serverUrl)

@@ -63,7 +63,7 @@ export const createDiscoveryDocuments = ({
       registration_endpoint: endpointUrl("/register"),
       // Clients refuse a redirect without `iss` once they read this, so every
       // redirect to a client must carry it. The server sends only one, after
-      // an approval (consent-decision-endpoint.ts).
+      // an approval (consent-decision-handler.ts).
       // https://www.rfc-editor.org/rfc/rfc9207#section-3
       authorization_response_iss_parameter_supported: true,
     },
