@@ -672,7 +672,10 @@ The rest are the author's responsibility at write time.
   tool's own earlier output) → auto-correct and report. User-authored
   values are never auto-corrected.
 - Required inputs are enforced at every entry point: fail fast at
-  boot/load, not only the friendliest launcher. Making an
+  boot/load, not only the friendliest launcher. A file that can't work
+  without an env var reads it with `.required()` into a const at its top
+  level, so importing the file fails; when part of the file works without
+  it, read it in the function that needs it. Making an
   already-expected value mandatory is a bug fix, not a breaking change.
   Breaking means a documented, supported call or read stops working, outside
   the exceptions [VERSIONING.md](./VERSIONING.md) lists; accidental behaviour
