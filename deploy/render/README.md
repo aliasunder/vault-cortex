@@ -397,10 +397,9 @@ leave out, and a sync that completes skips those.
 
 **"This sign-in can't continue", and the page says the server couldn't load the
 app's details.** The server downloads those details from the website of your
-MCP client's maker, and the download failed. Try again in a minute. If it keeps
-failing, that site may refuse your hosting provider's addresses. Have new
-sign-ins register the client with the server instead. Clients already signed in
-stay connected:
+MCP client's maker. Try again in a minute. If it keeps failing, that site may
+refuse your hosting provider's addresses. New sign-ins can register the client
+instead, and clients already signed in stay connected:
 
 1. Set `CIMD_ENABLED=false` under **Environment** and save.
 2. Remove the server from the client that can't sign in and add it again.

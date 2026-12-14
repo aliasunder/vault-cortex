@@ -580,13 +580,12 @@ fresh:
 
 **"This sign-in can't continue", and the page says the server couldn't load the
 app's details.** The server downloads those details from the website of your
-MCP client's maker, and the download failed. Try again in a minute. If it keeps
-failing, the server probably has no internet access. Have new sign-ins register
-the client with the server instead. Clients already signed in stay connected:
+MCP client's maker. Try again in a minute. If it keeps failing, the server
+probably has no internet access. New sign-ins can register the client instead,
+and clients already signed in stay connected:
 
-1. Set `CIMD_ENABLED=false` in `.env` and re-create the container. The
-   **Changed `.env`?** note under [Restart](#restart) gives the command for each
-   setup method.
+1. Set `CIMD_ENABLED=false` in `.env` and re-create the container (see
+   **Changed `.env`?** under [Restart](#restart)).
 2. Remove the server from the client that can't sign in and add it again, with
    the steps in the entry above.
 
