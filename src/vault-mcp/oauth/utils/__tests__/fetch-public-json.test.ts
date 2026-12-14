@@ -1,5 +1,6 @@
 import type { RequestListener } from "node:http"
 import { networkInterfaces } from "node:os"
+import { setTimeout } from "node:timers/promises"
 import { describe, expect, it } from "vitest"
 import { fetchPublicJson } from "../fetch-public-json.js"
 import { startDnsServer } from "./helpers/dns-test-server.js"
@@ -165,6 +166,19 @@ describe("fetchPublicJson", () => {
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
+    it("loads from the second address of a name when nothing listens at the first", async () => {
+      const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
+      const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.2", "127.0.0.1"] } })
+
+      const result = await fetchPublicJson({
+        url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
+        dnsServers: [dnsServer.address],
+        isAllowedAddress: allowEveryAddress,
+      })
+
+      expect(result).toEqual({ status: "loaded", json: DOCUMENT })
+    })
+
     it("loads from a name whose IPv6 lookup never answers", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
       const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.1"], AAAA: "silent" } })
@@ -272,6 +286,32 @@ describe("fetchPublicJson", () => {
         detail: "content-type (none)",
       })
     })
+
+    it.each([
+      { label: "another status", status: 404, contentType: "application/json" },
+      { label: "another type", status: 200, contentType: "text/html" },
+    ])(
+      "closes the connection of an answer with $label, whose body never ends",
+      async ({ status, contentType }) => {
+        // Well under the 5 seconds after which the deadline closes it anyway.
+        const CLOSES_WITHIN_MS = 3000
+        const connectionClosed = Promise.withResolvers<string>()
+        const result = await downloadFromApp((_req, res) => {
+          res.on("close", () => connectionClosed.resolve("closed"))
+          res.writeHead(status, { "content-type": contentType })
+          res.write("{")
+        })
+        const connection = await Promise.race([
+          connectionClosed.promise,
+          setTimeout(CLOSES_WITHIN_MS, "still open"),
+        ])
+
+        expect({ result: result.status, connection }).toEqual({
+          result: "failed",
+          connection: "closed",
+        })
+      },
+    )
 
     it("refuses a body that is not JSON", async () => {
       const result = await downloadFromApp((_req, res) => {
@@ -396,10 +436,15 @@ describe("fetchPublicJson", () => {
     it(
       "gives up after 5 seconds on a body that stalls",
       async () => {
-        const startedAt = performance.now()
-        const result = await downloadFromApp((_req, res) => {
+        const { url, dnsServers } = await startApp((_req, res) => {
           res.setHeader("content-type", "application/json")
           res.write('{"client_id":')
+        })
+        const startedAt = performance.now()
+        const result = await fetchPublicJson({
+          url,
+          dnsServers,
+          isAllowedAddress: allowEveryAddress,
         })
         const elapsedMs = performance.now() - startedAt
 

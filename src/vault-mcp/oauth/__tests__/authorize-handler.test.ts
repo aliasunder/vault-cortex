@@ -418,6 +418,19 @@ describe("/authorize for an app with a metadata document", () => {
     expect(fetchPublicJson).toHaveBeenLastCalledWith({ url: new URL(DOCUMENT_URL) })
   })
 
+  it("shows the port of a document's address beside its host", async () => {
+    const documentUrl = "https://app.example:8443/client.json"
+    serveAppDocument({ client_id: documentUrl })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: authorizeParams({ client_id: documentUrl }),
+    })
+
+    expect(readFieldRows(await response.text())[1]).toEqual(["Published by", "app.example:8443"])
+  })
+
   it("reads a POST's client_id from its body", async () => {
     serveAppDocument()
     const server = await startOAuthServer()

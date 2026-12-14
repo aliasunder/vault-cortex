@@ -3509,6 +3509,14 @@ describe("OAuth sign-ins with a metadata document", () => {
     })
   }
 
+  /** The sign-in's tokens after one refresh, which uses up its old one. */
+  const refreshSignIn = (oauth: OAuthProvider, { client, refreshToken }: SignIn): SignIn => {
+    const tokens = refresh(oauth, refreshToken, client)
+
+    if (!tokens.refresh_token) throw new Error("no refresh token issued")
+    return { client, accessToken: tokens.access_token, refreshToken: tokens.refresh_token }
+  }
+
   const accessTokenWorks = async (oauth: OAuthProvider, accessToken: string): Promise<boolean> => {
     try {
       await oauth.verifyAccessToken(accessToken)
@@ -3674,6 +3682,53 @@ describe("OAuth sign-ins with a metadata document", () => {
     ])
   })
 
+  it("names the sign-in's row, not the app, in every later line about its tokens", async () => {
+    const logs: LogCall[] = []
+    const oauth = bootProvider(await createOAuthDbPath(), {
+      providerLogger: recordingLogger(logs),
+    })
+    const signedIn = signIn(oauth, APP)
+    const { clientId: rowId } = await oauth.verifyAccessToken(signedIn.accessToken)
+
+    const { refreshToken } = refreshSignIn(oauth, signedIn)
+    const askForMore = () => {
+      return oauth.exchangeRefreshToken({
+        client: APP,
+        refreshToken,
+        scopes: ["vault", "admin"],
+        resource: undefined,
+      })
+    }
+
+    expect(askForMore).toThrow(
+      new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"),
+    )
+    const tokenLogs = logs.filter((log) => {
+      return [
+        "oauth_code_exchanged",
+        "oauth_token_refreshed",
+        "oauth_token_refresh_failed",
+      ].includes(log.message)
+    })
+    expect(tokenLogs).toEqual([
+      {
+        level: "info",
+        message: "oauth_code_exchanged",
+        data: { component: "oauth", clientId: rowId, scopes: "vault" },
+      },
+      {
+        level: "info",
+        message: "oauth_token_refreshed",
+        data: { component: "oauth", clientId: rowId, scopes: "vault" },
+      },
+      {
+        level: "warn",
+        message: "oauth_token_refresh_failed",
+        data: { component: "oauth", reason: "scope_exceeds_grant", clientId: rowId },
+      },
+    ])
+  })
+
   it("holds the app's name and address with the pending request", async () => {
     const oauth = bootProvider(await createOAuthDbPath())
 
@@ -3702,16 +3757,10 @@ describe("OAuth sign-ins with a metadata document", () => {
     it("ends only the sign-in whose used refresh token is shown again", async () => {
       const oauth = bootProvider(await createOAuthDbPath())
       const signIns = signInTwoPeopleTwice(oauth)
-      const refreshed = refresh(oauth, signIns.aliceLaptop.refreshToken)
+      const aliceLaptopNow = refreshSignIn(oauth, signIns.aliceLaptop)
 
       expect(() => refresh(oauth, signIns.aliceLaptop.refreshToken)).toThrow(INVALID_REFRESH_TOKEN)
 
-      if (!refreshed.refresh_token) throw new Error("no refresh token issued")
-      const aliceLaptopNow = {
-        client: APP,
-        accessToken: refreshed.access_token,
-        refreshToken: refreshed.refresh_token,
-      }
       expect(await probeAll(oauth, { ...signIns, aliceLaptopNow })).toEqual({
         aliceLaptop: ENDED,
         aliceLaptopNow: ENDED,
@@ -3804,20 +3853,15 @@ describe("OAuth sign-ins with a metadata document", () => {
         const signedInAt = freezeClock()
         const oauth = bootProvider(await createOAuthDbPath())
         const { owner, presenter } = chooseApps(oauth)
-        const { refreshToken } = signIn(oauth, owner)
-        const refreshed = refresh(oauth, refreshToken, owner)
+        const signedIn = signIn(oauth, owner)
+        const refreshedSignIn = refreshSignIn(oauth, signedIn)
         // A registered app's cutoff rejects only tokens minted in an earlier
         // second.
         vi.setSystemTime(signedInAt + 1000)
 
-        expect(() => refresh(oauth, refreshToken, presenter)).toThrow(INVALID_REFRESH_TOKEN)
-
-        if (!refreshed.refresh_token) throw new Error("no refresh token issued")
-        const refreshedSignIn = {
-          client: owner,
-          accessToken: refreshed.access_token,
-          refreshToken: refreshed.refresh_token,
-        }
+        expect(() => refresh(oauth, signedIn.refreshToken, presenter)).toThrow(
+          INVALID_REFRESH_TOKEN,
+        )
         expect(await probeSignIn(oauth, refreshedSignIn)).toEqual(ENDED)
       },
     )
@@ -3909,16 +3953,10 @@ describe("OAuth sign-ins with a metadata document", () => {
       const oauth = bootProvider(await createOAuthDbPath())
       const signedIn = signIn(oauth, APP)
       const bystander = signIn(oauth, APP)
-      const takenOver = refresh(oauth, signedIn.refreshToken)
+      const takenOverSignIn = refreshSignIn(oauth, signedIn)
 
       oauth.revokeToken({ client: APP, token: signedIn.refreshToken })
 
-      if (!takenOver.refresh_token) throw new Error("no refresh token issued")
-      const takenOverSignIn = {
-        client: APP,
-        accessToken: takenOver.access_token,
-        refreshToken: takenOver.refresh_token,
-      }
       expect(await probeAll(oauth, { takenOverSignIn, bystander })).toEqual({
         takenOverSignIn: ENDED,
         bystander: WORKS,
@@ -3928,27 +3966,49 @@ describe("OAuth sign-ins with a metadata document", () => {
     it("leaves a registered app's sign-in alone when it shows a used refresh token", async () => {
       const oauth = bootProvider(await createOAuthDbPath())
       const client = registerApp(oauth)
-      const { refreshToken } = signIn(oauth, client)
-      const refreshed = refresh(oauth, refreshToken, client)
+      const signedIn = signIn(oauth, client)
+      const refreshedSignIn = refreshSignIn(oauth, signedIn)
 
-      oauth.revokeToken({ client, token: refreshToken })
+      oauth.revokeToken({ client, token: signedIn.refreshToken })
 
-      if (!refreshed.refresh_token) throw new Error("no refresh token issued")
-      const refreshedSignIn = {
-        client,
-        accessToken: refreshed.access_token,
-        refreshToken: refreshed.refresh_token,
-      }
       expect(await probeSignIn(oauth, refreshedSignIn)).toEqual(WORKS)
     })
 
-    it("logs which sign-in ended", async () => {
+    it("purges the records of sign-ins that ended over six hours ago", async () => {
+      const firstSignedOutAt = freezeClock()
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const HOUR_MS = 60 * 60 * 1000
+      /** Signs in and out again, and returns the ended sign-in's row ID. */
+      const signInAndOut = async (): Promise<string> => {
+        const { accessToken, refreshToken } = signIn(oauth, APP)
+        const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+        oauth.revokeToken({ client: APP, token: refreshToken })
+        return rowId
+      }
+
+      await signInAndOut()
+      vi.setSystemTime(firstSignedOutAt + 5 * HOUR_MS)
+      const endedTwoHoursAgo = await signInAndOut()
+      vi.setSystemTime(firstSignedOutAt + 7 * HOUR_MS)
+      const endedNow = await signInAndOut()
+
+      const revokedIds = storedRevokedClients(openDb(dbPath)).map((row) => row.client_id)
+      expect(revokedIds).toEqual([endedTwoHoursAgo, endedNow].toSorted())
+    })
+
+    it.each([
+      { tokenType: "refresh_token", refreshesFirst: false },
+      { tokenType: "used_refresh_token", refreshesFirst: true },
+    ])("logs which sign-in a $tokenType ended", async ({ tokenType, refreshesFirst }) => {
       const logs: LogCall[] = []
       const oauth = bootProvider(await createOAuthDbPath(), {
         providerLogger: recordingLogger(logs),
       })
       const { accessToken, refreshToken } = signIn(oauth, APP)
       const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+
+      if (refreshesFirst) refresh(oauth, refreshToken)
 
       oauth.revokeToken({ client: APP, token: refreshToken })
 
@@ -3971,7 +4031,7 @@ describe("OAuth sign-ins with a metadata document", () => {
           data: {
             component: "oauth",
             clientId: "https://app.example/client.json",
-            tokenType: "refresh_token",
+            tokenType,
           },
         },
       ])
@@ -3994,6 +4054,27 @@ describe("OAuth sign-ins with a metadata document", () => {
         const revokeLogs = logs.filter((log) => log.message === "oauth_token_revoked")
         expect(revokeLogs.map((log) => log.data)).toEqual([
           { component: "oauth", clientId: presenter.client_id, tokenType: "unknown" },
+          { component: "oauth", clientId: presenter.client_id, tokenType: "unknown" },
+        ])
+      },
+    )
+
+    it.each(FOREIGN_TOKEN_CASES)(
+      "changes nothing when $presenter shows the used refresh token of $owner",
+      async ({ chooseApps }) => {
+        const logs: LogCall[] = []
+        const oauth = bootProvider(await createOAuthDbPath(), {
+          providerLogger: recordingLogger(logs),
+        })
+        const { owner, presenter } = chooseApps(oauth)
+        const signedIn = signIn(oauth, owner)
+        const refreshedSignIn = refreshSignIn(oauth, signedIn)
+
+        oauth.revokeToken({ client: presenter, token: signedIn.refreshToken })
+
+        expect(await probeSignIn(oauth, refreshedSignIn)).toEqual(WORKS)
+        const revokeLogs = logs.filter((log) => log.message === "oauth_token_revoked")
+        expect(revokeLogs.map((log) => log.data)).toEqual([
           { component: "oauth", clientId: presenter.client_id, tokenType: "unknown" },
         ])
       },

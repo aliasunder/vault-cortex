@@ -2,38 +2,127 @@ import { describe, expect, it } from "vitest"
 import { isIpHostname, isPublicAddress } from "../public-address.js"
 
 describe("isPublicAddress", () => {
-  // One address inside each refused range, with the nearest address outside it
-  // that no other refused range holds.
+  // Both ends of each refused range, so one that shrinks, or grows over a public
+  // address, fails. `neighbours` are the addresses just outside it that no other
+  // refused range holds. 240.0.0.0/4 has none, because it runs from the end of
+  // 224.0.0.0/4 to the last IPv4 address.
   it.each([
-    { range: "0.0.0.0/8", inside: "0.255.255.255", outside: "1.0.0.0" },
-    { range: "10.0.0.0/8", inside: "10.0.0.0", outside: "9.255.255.255" },
-    { range: "100.64.0.0/10", inside: "100.127.255.255", outside: "100.128.0.0" },
-    { range: "127.0.0.0/8", inside: "127.0.0.1", outside: "128.0.0.0" },
-    { range: "169.254.0.0/16", inside: "169.254.169.254", outside: "169.255.0.0" },
-    { range: "172.16.0.0/12", inside: "172.31.255.255", outside: "172.32.0.0" },
-    { range: "192.0.0.0/24", inside: "192.0.0.255", outside: "192.0.1.0" },
-    { range: "192.0.2.0/24", inside: "192.0.2.0", outside: "192.0.3.0" },
-    { range: "192.88.99.0/24", inside: "192.88.99.255", outside: "192.88.100.0" },
-    { range: "192.168.0.0/16", inside: "192.168.1.1", outside: "192.169.0.0" },
-    { range: "198.18.0.0/15", inside: "198.19.255.255", outside: "198.20.0.0" },
-    { range: "198.51.100.0/24", inside: "198.51.100.0", outside: "198.51.99.255" },
-    { range: "203.0.113.0/24", inside: "203.0.113.255", outside: "203.0.114.0" },
-    { range: "224.0.0.0/4", inside: "224.0.0.0", outside: "223.255.255.255" },
-    // Every address above 223.255.255.255 is refused, so this range has no
-    // neighbour of its own outside it.
-    { range: "240.0.0.0/4", inside: "255.255.255.255", outside: "223.255.255.255" },
-    { range: "2001::/23", inside: "2001:1ff:ffff::", outside: "2001:200::" },
-    { range: "2001:db8::/32", inside: "2001:db8:ffff::", outside: "2001:db9::" },
-    { range: "2002::/16", inside: "2002:a00:1::", outside: "2003::" },
-    { range: "3fff::/20", inside: "3fff:fff:ffff::", outside: "3fff:1000::" },
-  ])("refuses $range and accepts the address next to it", ({ inside, outside }) => {
-    expect({ inside: isPublicAddress(inside), outside: isPublicAddress(outside) }).toEqual({
-      inside: false,
-      outside: true,
-    })
+    { range: "0.0.0.0/8", first: "0.0.0.0", last: "0.255.255.255", neighbours: ["1.0.0.0"] },
+    {
+      range: "10.0.0.0/8",
+      first: "10.0.0.0",
+      last: "10.255.255.255",
+      neighbours: ["9.255.255.255", "11.0.0.0"],
+    },
+    {
+      range: "100.64.0.0/10",
+      first: "100.64.0.0",
+      last: "100.127.255.255",
+      neighbours: ["100.63.255.255", "100.128.0.0"],
+    },
+    {
+      range: "127.0.0.0/8",
+      first: "127.0.0.0",
+      last: "127.255.255.255",
+      neighbours: ["126.255.255.255", "128.0.0.0"],
+    },
+    {
+      range: "169.254.0.0/16",
+      first: "169.254.0.0",
+      last: "169.254.255.255",
+      neighbours: ["169.253.255.255", "169.255.0.0"],
+    },
+    {
+      range: "172.16.0.0/12",
+      first: "172.16.0.0",
+      last: "172.31.255.255",
+      neighbours: ["172.15.255.255", "172.32.0.0"],
+    },
+    {
+      range: "192.0.0.0/24",
+      first: "192.0.0.0",
+      last: "192.0.0.255",
+      neighbours: ["191.255.255.255", "192.0.1.0"],
+    },
+    {
+      range: "192.0.2.0/24",
+      first: "192.0.2.0",
+      last: "192.0.2.255",
+      neighbours: ["192.0.1.255", "192.0.3.0"],
+    },
+    {
+      range: "192.88.99.0/24",
+      first: "192.88.99.0",
+      last: "192.88.99.255",
+      neighbours: ["192.88.98.255", "192.88.100.0"],
+    },
+    {
+      range: "192.168.0.0/16",
+      first: "192.168.0.0",
+      last: "192.168.255.255",
+      neighbours: ["192.167.255.255", "192.169.0.0"],
+    },
+    {
+      range: "198.18.0.0/15",
+      first: "198.18.0.0",
+      last: "198.19.255.255",
+      neighbours: ["198.17.255.255", "198.20.0.0"],
+    },
+    {
+      range: "198.51.100.0/24",
+      first: "198.51.100.0",
+      last: "198.51.100.255",
+      neighbours: ["198.51.99.255", "198.51.101.0"],
+    },
+    {
+      range: "203.0.113.0/24",
+      first: "203.0.113.0",
+      last: "203.0.113.255",
+      neighbours: ["203.0.112.255", "203.0.114.0"],
+    },
+    {
+      range: "224.0.0.0/4",
+      first: "224.0.0.0",
+      last: "239.255.255.255",
+      neighbours: ["223.255.255.255"],
+    },
+    { range: "240.0.0.0/4", first: "240.0.0.0", last: "255.255.255.255", neighbours: [] },
+    {
+      range: "2001::/23",
+      first: "2001::",
+      last: "2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff",
+      neighbours: ["2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "2001:200::"],
+    },
+    {
+      range: "2001:db8::/32",
+      first: "2001:db8::",
+      last: "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+      neighbours: ["2001:db7:ffff:ffff:ffff:ffff:ffff:ffff", "2001:db9::"],
+    },
+    {
+      range: "2002::/16",
+      first: "2002::",
+      last: "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+      neighbours: ["2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "2003::"],
+    },
+    {
+      range: "3fff::/20",
+      first: "3fff::",
+      last: "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff",
+      neighbours: ["3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "3fff:1000::"],
+    },
+  ])("refuses both ends of $range and accepts its neighbours", ({ first, last, neighbours }) => {
+    expect({
+      ends: [first, last].map(isPublicAddress),
+      neighbours: neighbours.map(isPublicAddress),
+    }).toEqual({ ends: [false, false], neighbours: neighbours.map(() => true) })
   })
 
   it.each([
+    { label: "this computer", address: "127.0.0.1" },
+    { label: "a cloud provider's metadata service", address: "169.254.169.254" },
+    { label: "a home network", address: "192.168.1.1" },
+    { label: "a private address carried by 6to4", address: "2002:a00:1::" },
     {
       label: "the last address below 2000::/3",
       address: "1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",

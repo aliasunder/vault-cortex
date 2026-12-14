@@ -144,6 +144,22 @@ describe("consent page for an app with a metadata document", () => {
     ])
   })
 
+  it("escapes the app's name and ID", () => {
+    const html = renderConsentPage({
+      ...documentAppParams,
+      clientName: "<b>App</b>",
+      clientId: "https://app.example/client.json?a=1&b=2",
+    })
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "&lt;b&gt;App&lt;/b&gt;" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/client.json?a=1&amp;b=2" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
   it("escapes the document's host", () => {
     const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
 
