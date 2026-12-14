@@ -134,5 +134,5 @@ export const registerTools = (params: {
     }
   }
 
-  params.logger.info("registered tools", { count: enabledToolNames.size })
+  params.logger.debug("registered tools", { count: enabledToolNames.size })
 }

@@ -54,5 +54,5 @@ export const registerPrompts = (params: {
     Object.keys(VAULT_ORIENTATION_PROMPT_NAMES).length +
     (memoryReviewEnabled ? Object.keys(MEMORY_REVIEW_PROMPT_NAMES).length : 0) +
     Object.keys(DAILY_REVIEW_PROMPT_NAMES).length
-  params.logger.info("registered prompts", { count: promptCount })
+  params.logger.debug("registered prompts", { count: promptCount })
 }

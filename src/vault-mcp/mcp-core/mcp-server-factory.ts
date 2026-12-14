@@ -1,0 +1,80 @@
+/** Builds the MCP server that answers a client: its description, tools and
+ *  prompts. A 2025 session keeps one for its lifetime; a request without a
+ *  session gets its own. */
+
+import { McpServer } from "@modelcontextprotocol/server"
+import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { SearchIndex } from "../search/search-index.js"
+import type { VaultConfig } from "../config.js"
+import type { Logger } from "../../logger.js"
+import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
+import { registerPrompts } from "./prompt-definitions.js"
+import { buildServerMetadata } from "./server-metadata.js"
+
+/**
+ * Server icon for MCP clients (SEP-973). Clients that support serverInfo.icons
+ * render this beside the connection instead of a generic or domain-derived
+ * icon. Served from the repo so it stays valid regardless of the deployment
+ * domain.
+ */
+const SERVER_ICONS = [
+  {
+    src: "https://raw.githubusercontent.com/aliasunder/vault-cortex/main/assets/icon-400.png",
+    mimeType: "image/png",
+    sizes: ["400x400"],
+  },
+]
+
+const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
+
+// The set of tools and prompts is fixed while the process runs, so there is
+// never a change to announce. The SDK advertises listChanged: true unless it
+// is told otherwise, and would then hold a stream open for every client that
+// sends subscriptions/listen. It adds the completions capability itself when a
+// prompt argument has a completer.
+const SERVER_CAPABILITIES = {
+  tools: { listChanged: false },
+  prompts: { listChanged: false },
+}
+
+type McpServerFactoryOptions = {
+  vaultPath: string
+  search: SearchIndex
+  pdfExtractor: PdfExtractor
+  config: VaultConfig
+}
+
+export type CreateMcpServer = (params: {
+  /** The parent of every tool and prompt logger. */
+  logger: Logger
+  /** The member name the server's tools act under, or undefined when
+   *  MCP_AUTH_TOKEN approved the sign-in or is itself the bearer token. */
+  approvedBy: string | undefined
+}) => McpServer
+
+export const createMcpServerFactory = ({
+  vaultPath,
+  search,
+  pdfExtractor,
+  config,
+}: McpServerFactoryOptions): CreateMcpServer => {
+  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
+
+  return ({ logger, approvedBy }) => {
+    const server = new McpServer(
+      {
+        name: "vault-cortex",
+        title: "Vault Cortex",
+        version: "1.0.0",
+        description,
+        icons: SERVER_ICONS,
+        websiteUrl: SERVER_WEBSITE_URL,
+      },
+      { instructions, capabilities: SERVER_CAPABILITIES },
+    )
+
+    registerTools({ server, vaultPath, search, pdfExtractor, logger, config, approvedBy })
+    registerPrompts({ server, vaultPath, search, logger, config })
+    return server
+  }
+}

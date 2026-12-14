@@ -1,4 +1,5 @@
-/** MCP session routes — transport lifecycle, session creation, request routing. */
+/** The /mcp routes: the guards in front of every request, and the sessions of
+ *  the 2025 protocol. sessionless-handler.ts answers newer requests. */
 
 import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
@@ -11,15 +12,14 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node"
 import {
   getOAuthProtectedResourceMetadataUrl,
   isInitializeRequest,
-  McpServer,
   OAuthError as SdkOAuthError,
 } from "@modelcontextprotocol/server"
 import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
-import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
-import { registerPrompts } from "./prompt-definitions.js"
-import { buildServerMetadata } from "./server-metadata.js"
+import { createMcpServerFactory } from "./mcp-server-factory.js"
+import { createSessionlessHandler } from "./sessionless-handler.js"
+import { describeMcpRequest } from "./utils/describe-mcp-request.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import { headerAsString } from "../../auth.js"
@@ -49,24 +49,8 @@ type McpRouterOptions = {
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
-/**
- * Server icon for MCP clients (spec 2025-11-25, SEP-973). Clients that
- * support serverInfo.icons render this beside the connection instead of a
- * generic or domain-derived icon. Served from the repo so it stays valid
- * regardless of the deployment domain.
- */
-const SERVER_ICONS = [
-  {
-    src: "https://raw.githubusercontent.com/aliasunder/vault-cortex/main/assets/icon-400.png",
-    mimeType: "image/png",
-    sizes: ["400x400"],
-  },
-]
-
 // Large note writes need room; this parser is reachable only with a valid token.
 const MCP_JSON_BODY_LIMIT = "5mb"
-
-const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
 
 // A conversation left open overnight keeps its session, unless the session
 // limit below closes it first.
@@ -81,15 +65,6 @@ const MAX_MCP_SESSIONS = 300
 const MAX_LOGGED_REMOVED_SESSION_IDS = 20
 
 type SessionRemovalReason = "idle" | "capacity"
-
-// The set of tools and prompts is fixed when a session starts, and GET /mcp
-// offers no stream a change could be announced on. The SDK advertises
-// listChanged: true unless it is told otherwise. It adds the completions
-// capability itself when a prompt argument has a completer.
-const SERVER_CAPABILITIES = {
-  tools: { listChanged: false },
-  prompts: { listChanged: false },
-}
 
 /** One live MCP session. The record is mutated in place, because each routed
  *  request updates its start time. */
@@ -131,6 +106,7 @@ export const createMcpRouter = ({
   failedAuthLimiterEnabled,
 }: McpRouterOptions): Router => {
   const router = Router()
+  const createMcpServer = createMcpServerFactory({ vaultPath, search, pdfExtractor, config })
 
   /** Checks a token, and logs a failure that is not a refusal, such as an
    *  unreadable sign-in database. requireBearerAuth answers that failure with
@@ -341,10 +317,14 @@ export const createMcpRouter = ({
     req,
     res,
     clientIp,
+    clientName,
+    clientVersion,
   }: {
     req: Request
     res: Response
     clientIp: string
+    clientName: string | undefined
+    clientVersion: string | undefined
   }): Promise<void> => {
     // bearerAuth has already set req.auth. Its clientId is "static" when
     // MCP_AUTH_TOKEN itself is the bearer token, which no member approved.
@@ -360,22 +340,6 @@ export const createMcpRouter = ({
         admitSession({ sessionId: newSessionId, transport, signInId })
       },
     })
-    const { instructions, description } = buildServerMetadata(
-      config,
-      computeEnabledToolNames(config),
-    )
-    const server = new McpServer(
-      {
-        name: "vault-cortex",
-        title: "Vault Cortex",
-        version: "1.0.0",
-        description,
-        icons: SERVER_ICONS,
-        websiteUrl: SERVER_WEBSITE_URL,
-      },
-      { instructions, capabilities: SERVER_CAPABILITIES },
-    )
-
     const sessionLogger = logger.child({
       // Read on each emit, because the transport generates its session id
       // while handling the initialize request, after this child is created.
@@ -384,22 +348,7 @@ export const createMcpRouter = ({
       // Undefined for MCP_AUTH_TOKEN, and a log line drops an undefined field.
       approvedBy,
     })
-    registerTools({
-      server,
-      vaultPath,
-      search,
-      pdfExtractor,
-      logger: sessionLogger,
-      config,
-      approvedBy,
-    })
-    registerPrompts({
-      server,
-      vaultPath,
-      search,
-      logger: sessionLogger,
-      config,
-    })
+    const server = createMcpServer({ logger: sessionLogger, approvedBy })
 
     await server.connect(transport)
     await transport.handleRequest(req, res, req.body)
@@ -420,13 +369,35 @@ export const createMcpRouter = ({
       clientIp,
       status: res.statusCode,
       outcome: "session created",
+      // A 2025 client names itself only in initialize, and this is the first
+      // line that has the session ID its later requests are logged with.
+      clientName,
+      clientVersion,
     })
   }
 
-  router.post("/mcp", ...guards, ...checkedJsonRequest, async (req: Request, res: Response) => {
+  const sessionlessHandler = createSessionlessHandler({
+    createMcpServer,
+    resolveApprovedBy,
+    resolveClientIp,
+  })
+
+  /** Answers a POST of the 2025 protocol: routes it to its session, or starts
+   *  one for an initialize. */
+  const sessionHandler = async (req: Request, res: Response): Promise<void> => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
-    logger.info("mcp_request", { sessionId, clientIp, method: "POST" })
+    const { rpcMethod, protocolVersion, clientName, clientVersion } = describeMcpRequest({
+      body: req.body,
+      protocolVersionHeader: headerAsString(req.headers["mcp-protocol-version"]),
+    })
+    logger.info("mcp_request", {
+      sessionId,
+      clientIp,
+      method: "POST",
+      rpcMethod,
+      protocolVersion,
+    })
 
     const sessionLookup = lookUpSession(sessionId, req)
 
@@ -497,8 +468,10 @@ export const createMcpRouter = ({
       res.status(400).json({ error: "no session" })
       return
     }
-    await startSession({ req, res, clientIp })
-  })
+    await startSession({ req, res, clientIp, clientName, clientVersion })
+  }
+
+  router.post("/mcp", ...guards, ...checkedJsonRequest, sessionlessHandler, sessionHandler)
 
   // The Streamable HTTP spec lets a client open a standalone SSE stream via
   // GET for server-initiated messages — and explicitly allows servers that

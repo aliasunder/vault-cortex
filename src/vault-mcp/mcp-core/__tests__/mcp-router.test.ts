@@ -345,12 +345,16 @@ beforeEach(() => {
 })
 
 it.each([
-  { method: "POST", status: 404 },
-  { method: "GET", status: 405 },
-  { method: "DELETE", status: 404 },
+  {
+    method: "POST",
+    status: 404,
+    bodyFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
+  },
+  { method: "GET", status: 405, bodyFields: {} },
+  { method: "DELETE", status: 404, bodyFields: {} },
 ])(
   "caps session IDs and client IPs in $method request and response logs",
-  async ({ method, status }) => {
+  async ({ method, status, bodyFields }) => {
     mockedLogger.info.mockRestore()
     mockedLogger.warn.mockRestore()
     const records: Record<string, unknown>[] = []
@@ -384,6 +388,7 @@ it.each([
         sessionId: "s".repeat(255) + "…",
         clientIp: "x".repeat(255) + "…",
         method,
+        ...bodyFields,
       },
       {
         timestamp: expect.any(String),
@@ -1050,7 +1055,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
     })
 
-    it("logs the 'session created' response with the status the transport sent", async () => {
+    it("logs the 'session created' response with the status the transport sent and the client's name", async () => {
       const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
       const { sessionId } = await createSession(harness)
 
@@ -1061,6 +1066,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         clientIp: FORWARDED_IP,
         status: 202,
         outcome: "session created",
+        clientName: "test-client",
+        clientVersion: "0.0.0",
       })
     })
 
@@ -1070,6 +1077,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: FORWARDED_IP,
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
 
@@ -1087,6 +1096,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: "198.51.100.9",
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
 
@@ -1105,6 +1116,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: "127.0.0.1",
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
   })
@@ -1290,28 +1303,48 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     },
   )
 
-  it("checks the token again once the body has arrived, so a token revoked meanwhile runs nothing", async () => {
-    // Accepts the token while the body is unread, then refuses it, as when
-    // the token is revoked while a slow body arrives.
-    const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
-      if (!req.body) {
-        next()
-        return
+  it.each([
+    { protocol: "2025", body: initializeBody },
+    {
+      protocol: "2026-07-28",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+    },
+  ])(
+    "checks the token again once a $protocol request's body has arrived, so a token revoked meanwhile runs nothing",
+    async ({ body }) => {
+      // Accepts the token while the body is unread, then refuses it, as when
+      // the token is revoked while a slow body arrives.
+      const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
+        if (!req.body) {
+          next()
+          return
+        }
+        res.status(401).json({ error: "unauthorized" })
       }
-      res.status(401).json({ error: "unauthorized" })
-    }
-    const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
+      const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
 
-    const response = await fetch(harness.url(), {
-      method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify(initializeBody),
-    })
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: baseHeaders,
+        body: JSON.stringify(body),
+      })
 
-    expect(response.status).toBe(401)
-    expect(harness.transportInstances).toHaveLength(0)
-    expect(mockedLogger.info).not.toHaveBeenCalled()
-  })
+      expect(response.status).toBe(401)
+      expect(harness.serverInstances).toEqual([])
+      expect(harness.transportInstances).toEqual([])
+      expect(mockedLogger.info).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe("createMcpRouter — Origin check", () => {
