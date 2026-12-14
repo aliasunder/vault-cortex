@@ -828,11 +828,11 @@ For protected requests, the authorizer:
 - forwards a correctly bound expired JWT to Express for the **401** refresh challenge
 - denies every other token with a **403**
 
-The authorizer reads `MCP_AUTH_TOKEN` from an encrypted SSM parameter on its
-first request, and keeps it in memory. Its own settings hold only the
-parameter's name and version, because AWS prints a function's settings whenever
-it lists functions. A new token is a new version, which makes AWS start the
-function afresh.
+The authorizer reads `MCP_AUTH_TOKEN` from an encrypted SSM parameter when it
+starts, and keeps it in memory. Its own settings hold only the parameter's name
+and version, because AWS prints a function's settings whenever it lists
+functions. A new token is a new version, which makes AWS start the function
+afresh.
 
 The Authorization header is the route's identity source, so a
 tokenless request gets an automatic **401** from API Gateway without invoking

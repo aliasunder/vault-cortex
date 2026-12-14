@@ -329,22 +329,19 @@ describe("authorizer handler", () => {
     })
   })
 
-  it("reads the token from the parameter its settings name", async () => {
+  it("reads the token once, from the parameter its settings name", async () => {
     getSsmValue.mockClear()
+    vi.resetModules()
+    const restarted = await import("../authorizer.js")
 
-    await handler(protectedRequest(`Bearer ${SECRET}`))
+    const results = [
+      await restarted.handler(protectedRequest(`Bearer ${SECRET}`)),
+      await restarted.handler(protectedRequest(`Bearer ${SECRET}`)),
+    ]
 
+    expect(results).toEqual([{ isAuthorized: true }, { isAuthorized: true }])
     expect(getSsmValue).toHaveBeenCalledTimes(1)
     expect(getSsmValue).toHaveBeenCalledWith(PARAMETER_NAME)
-  })
-
-  it("does not read the token for a request with no bearer token", async () => {
-    getSsmValue.mockClear()
-
-    const result = await handler(protectedRequest("Basic abc"))
-
-    expect(result).toEqual({ isAuthorized: false })
-    expect(getSsmValue).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -362,19 +359,13 @@ describe("authorizer handler", () => {
     )
   })
 
-  // An empty HMAC key is valid, so a JWT signed with one would verify if a
-  // missing server token reached the JWT check.
-  it("accepts no request when the token cannot be read", async () => {
+  // An empty HMAC key is valid, so a function running without the server token
+  // could accept a JWT signed with one.
+  it("does not start when the token cannot be read", async () => {
     getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
-    const token = accessToken({
-      iss: "https://mcp.example.com/",
-      aud: "https://mcp.example.com/mcp",
-      secret: "",
-    })
+    vi.resetModules()
 
-    const answering = handler(protectedRequest(`Bearer ${token}`))
-
-    await expect(answering).rejects.toThrow(new Error("not allowed"))
+    await expect(import("../authorizer.js")).rejects.toThrow(new Error("not allowed"))
   })
 
   it("denies when PUBLIC_URL is not a URL", async () => {

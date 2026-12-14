@@ -35,6 +35,10 @@ const MCP_AUTH_TOKEN_PARAMETER = env.get("MCP_AUTH_TOKEN_PARAMETER").required().
 
 const ssmParameterStore = createSsmParameterStore()
 
+// Read while the function starts, when AWS gives it extra CPU. If the read
+// fails, the function does not start.
+const serverToken = await ssmParameterStore.getValue(MCP_AUTH_TOKEN_PARAMETER)
+
 export const handler = async (
   event: APIGatewayRequestAuthorizerEventV2,
 ): Promise<{ isAuthorized: boolean }> => {
@@ -53,8 +57,6 @@ export const handler = async (
     logger.warn("auth_failed: missing or malformed Authorization header")
     return { isAuthorized: false }
   }
-
-  const serverToken = await ssmParameterStore.getValue(MCP_AUTH_TOKEN_PARAMETER)
 
   // Checked before PUBLIC_URL: the static token carries no binding, so it
   // keeps working while PUBLIC_URL is misconfigured.
