@@ -14,26 +14,30 @@ const readPage = (html: string) => ({
   paragraphs: [...html.matchAll(PARAGRAPH_PATTERN)].map((match) => match[1]),
 })
 
+const WAY_OUT =
+  "To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because a restart alone doesn't apply the change. Then remove the server from your app and add it again."
+
 describe("the page for a document that did not load", () => {
   it("names the host, the two likely causes and the way back to registering", () => {
     expect(readPage(renderDocumentNotLoadedPage("app.example"))).toEqual({
       title: "This sign-in can't continue — Vault Cortex",
       heading: "This sign-in can't continue",
       paragraphs: [
-        "The server couldn't load this app's details from <code>app.example</code>. Try again in a minute.",
-        "If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider. Set <code>CIMD_ENABLED=false</code>, restart the server, then remove the server from your app and add it again.",
+        "The server couldn't load this app's details from <code>app.example</code>. Try again in a minute. If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider.",
+        WAY_OUT,
       ],
     })
   })
 })
 
 describe("the page for a document that breaks a rule", () => {
-  it("names the host and says the app is at fault", () => {
+  it("names the host, says who has to act and gives the same way back to registering", () => {
     expect(readPage(renderDocumentNotValidPage("app.example"))).toEqual({
       title: "This sign-in can't continue — Vault Cortex",
       heading: "This sign-in can't continue",
       paragraphs: [
-        "The details this app publishes at <code>app.example</code> aren't valid, so the server can't tell where to send access. This is a problem with the app, not with your server.",
+        "This server can't use the details this app publishes at <code>app.example</code>. The app's maker has to change them, and nothing is wrong with your server.",
+        WAY_OUT,
       ],
     })
   })

@@ -32,15 +32,18 @@ const renderDocumentProblemPage = (paragraphsHtml: string): string => {
 </html>`
 }
 
+/** The way out on both pages. Without documents, the app registers instead. */
+const REGISTER_INSTEAD_PARAGRAPH = `<p>To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because a restart alone doesn't apply the change. Then remove the server from your app and add it again.</p>`
+
 /** Shown when the document could not be downloaded. */
 export const renderDocumentNotLoadedPage = (host: string): string => {
-  return renderDocumentProblemPage(`<p>The server couldn't load this app's details from <code>${escapeHtml(host)}</code>. Try again in a minute.</p>
-  <p>If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider. Set <code>CIMD_ENABLED=false</code>, restart the server, then remove the server from your app and add it again.</p>`)
+  return renderDocumentProblemPage(`<p>The server couldn't load this app's details from <code>${escapeHtml(host)}</code>. Try again in a minute. If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider.</p>
+  ${REGISTER_INSTEAD_PARAGRAPH}`)
 }
 
-/** Shown when the document was downloaded and breaks a rule. */
+/** Shown when the document was downloaded and breaks a rule, or asks for a kind
+ *  of sign-in this server does not support. */
 export const renderDocumentNotValidPage = (host: string): string => {
-  return renderDocumentProblemPage(
-    `<p>The details this app publishes at <code>${escapeHtml(host)}</code> aren't valid, so the server can't tell where to send access. This is a problem with the app, not with your server.</p>`,
-  )
+  return renderDocumentProblemPage(`<p>This server can't use the details this app publishes at <code>${escapeHtml(host)}</code>. The app's maker has to change them, and nothing is wrong with your server.</p>
+  ${REGISTER_INSTEAD_PARAGRAPH}`)
 }
