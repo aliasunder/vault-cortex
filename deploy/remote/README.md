@@ -1073,7 +1073,8 @@ instead:
 1. Set `CIMD_ENABLED=false` in `.env` and re-create the container. The
    **Changed `.env`?** note under [Restart](#restart) gives the command for each
    setup method.
-2. Remove the server from your client and add it again.
+2. Remove the server from your client and add it again, with the steps in the
+   entry above.
 
 **Vault re-syncs from scratch (or the search index is empty) after switching
 between the CLI, Compose, and `docker run`.** Nothing is lost — your data is

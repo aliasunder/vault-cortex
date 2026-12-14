@@ -83,7 +83,7 @@ src/
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document (apps that sign in without registering), the route modules and the endpoint handlers; pages/ holds the pages a person sees, utils/ the guarded download and the error helper
+    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document (apps that sign in without registering), the route modules and the endpoint handlers; pages/ holds the pages a person sees, utils/ the guarded download, the public-address check and the error helper
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
 ```
 
@@ -257,7 +257,7 @@ bars:
 Premature-abstraction guard: if the only way to explain the helper is "the part of
 `someFunction` that does X," it fails bar (2) — it's a _fragment_, not a primitive,
 so keep it private until a second caller appears. Markdown logic is domain — it
-goes in `obsidian-markdown/`, never `utils/`.
+goes in `obsidian-markdown/`, never `src/utils/`.
 
 **Export style** depends on what kind of module it is:
 

@@ -447,9 +447,9 @@ error:
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
-  and a denied consent with a page, never with a redirect to the client's
-  registered address, so a link or form on this server's domain cannot
-  send a visitor to a site a client registered
+  and a denied consent or an unusable metadata document with a page, never
+  with a redirect to the address the client gave, so a link or form on this
+  server's domain cannot send a visitor to a site a client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
@@ -490,15 +490,16 @@ redirect addresses. Anyone can name an address, so the download is limited:
 - **Public addresses only** (SSRF, DNS rebinding) — the server connects only to
   public IP addresses it checked, follows no redirect, and refuses the host in
   `PUBLIC_URL`
-- **Small** — at most 5 KB and 5 seconds, within `/authorize`'s rate limit
+- **Small** — at most 5 KB and 5 seconds each, and `/authorize`'s rate limit
+  bounds how many run
 - **Quiet failures** — the page names the host, never the reason
 
 By design:
 
 - **Any public `https` address is accepted.** The owner decides on the consent
   page, which names the document's host and where access goes.
-- **A public address inside the owner's own network counts as public.** The
-  certificate check still has to pass for the name the client gave.
+- **A server on the owner's own network is reachable when its address is
+  public.** The certificate still has to match the name the client gave.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
   works once. Each sign-in is stored on its own, so a replayed refresh token
   ends that sign-in and no other.

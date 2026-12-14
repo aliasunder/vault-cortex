@@ -581,13 +581,14 @@ fresh:
 **"This sign-in can't continue", and the page says the server couldn't load the
 app's details.** The server downloads those details from the website of your
 MCP client's maker, and the download failed. Try again in a minute. If it keeps
-failing, usually because the server has no internet access, have your clients
-register with the server instead:
+failing, the server probably has no internet access. Have your clients register
+with the server instead:
 
 1. Set `CIMD_ENABLED=false` in `.env` and re-create the container. The
    **Changed `.env`?** note under [Restart](#restart) gives the command for each
    setup method.
-2. Remove the server from your client and add it again.
+2. Remove the server from your client and add it again, with the steps in the
+   entry above.
 
 **"Invalid token" on the consent page even with the correct token.** The
 consent form trims surrounding whitespace and line breaks from the token before

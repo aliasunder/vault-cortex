@@ -898,7 +898,7 @@ sequenceDiagram
     E-->>C: {authorization_endpoint, token_endpoint, registration_endpoint, ...}
 
     alt Client has a metadata document
-        C->>E: GET /authorize (opens browser, client_id = the document's address)
+        C->>E: GET /authorize (opens browser, code_challenge, client_id = the document's address)
         E->>E: Download and check the document
     else Client registers
         C->>E: POST /register (dynamic client registration)
@@ -1064,8 +1064,8 @@ its other validators still run. A tripped OAuth limiter emits an
 `oauth_rate_limited` warn log with the client IP and endpoint path before
 returning the 429.
 
-**Authorization errors:** an error never redirects to the client's registered
-address, because anyone can register one:
+**Authorization errors:** an error never redirects to the address the client
+gave, because anyone can register or publish one:
 
 - **A malformed request** gets a 400 from `/authorize` itself.
 - **A denied consent** gets a page. The denial needs no token, so a page anyone
