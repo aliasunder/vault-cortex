@@ -4,17 +4,17 @@
 # - Pulumi leaves most unchanged resources out of .steps, so .changeSummary
 #   shows that the preview covered the stack.
 
-def name: .urn | split("::")[-1];
-def type: .urn | split("::")[2] | split("$")[-1];
-def authorizerFunction: "VaultCortexApiAuthorizerBearerauthHandler";
+def resourceName: .urn | split("::")[-1];
+def resourceType: .urn | split("::")[2] | split("$")[-1];
+def authorizerNamePrefix: "VaultCortexApiAuthorizerBearerauthHandler";
 
 # The resources the adoption updates, with the properties it may change.
 def updates: {
-  (authorizerFunction + "Role"): {
+  (authorizerNamePrefix + "Role"): {
     type: "aws:iam/role:Role",
     properties: ["assumeRolePolicy"]
   },
-  (authorizerFunction + "Function"): {
+  (authorizerNamePrefix + "Function"): {
     type: "aws:lambda/function:Function",
     properties: [
       "code", "lastModified", "loggingConfig", "s3Bucket", "s3Key",
@@ -27,7 +27,7 @@ def updates: {
 
 # SST's own objects, which the program does not declare.
 def leftovers: [
-  authorizerFunction + "Code", authorizerFunction + "Sourcemap0", "LambdaEncryptionKey"
+  authorizerNamePrefix + "Code", authorizerNamePrefix + "Sourcemap0", "LambdaEncryptionKey"
 ];
 
 def trustsOnlyLambda:
@@ -42,13 +42,13 @@ def trustsOnlyLambda:
 def isExpected:
   if .op == "same" then true
   elif .op == "delete" then
-    (type | startswith("sst:")) or (name as $name | leftovers | index($name) != null)
+    (resourceType | startswith("sst:")) or (resourceName | IN(leftovers[]))
   elif .op == "update" then
-    updates[name] as $update
+    updates[resourceName] as $update
     | ((.detailedDiff // {}) | keys) as $changed
-    | $update != null and $update.type == type
+    | $update != null and $update.type == resourceType
       and ($changed | length) > 0 and ($changed - $update.properties) == []
-      and (if type == "aws:iam/role:Role" then trustsOnlyLambda else true end)
+      and (if resourceType == "aws:iam/role:Role" then trustsOnlyLambda else true end)
   else false end;
 
 # Names each refused change by resource and property, never by value: a preview
@@ -59,5 +59,5 @@ def isExpected:
   (if ((.changeSummary // {} | keys) - ["delete", "same", "update"]) == [] then empty
    else "it plans: " + (.changeSummary | keys | join(", ")) end),
   (.steps[]? | select(isExpected | not)
-   | "\(.op) \(type) \(name) \((.detailedDiff // {}) | keys | join(", "))")
+   | "\(.op) \(resourceType) \(resourceName) \((.detailedDiff // {}) | keys | join(", "))")
 ]
