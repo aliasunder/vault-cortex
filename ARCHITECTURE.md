@@ -984,7 +984,7 @@ token and every refresh carry the same authority as the static token.
   the client has a metadata document; may narrow scope but never widen it.
   Reuse detection: each rotation records the consumed token, and replaying one
   revokes the entire grant: every refresh token issued under it and every
-  access token issued before it.
+  access token issued before the revocation.
   Consumed records expire with their parent token's window.
 - **Consent requests** — held in memory for 10 minutes while the consent page
   waits for the owner; a restart drops them all. `/authorize` needs no
@@ -993,7 +993,7 @@ token and every refresh carry the same authority as the static token.
     10 minutes, so the bound is only as strong as the client IP (**Rate
     limiting** below);
   - each new request first removes the held requests that have expired;
-  - a request whose parameters exceed 8 KB of JSON is refused with
+  - a request that takes over 8 KB of JSON to hold is refused with
     `invalid_request`;
   - a held request keeps its client's ID rather than a copy of the
     registration, which can run to 9 KB. For a client with a metadata document

@@ -427,7 +427,7 @@ error:
   goes to an app on the owner's own computer
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
-- **Size-capped** — parameters over 8 KB of JSON are refused with
+- **Size-capped** — a request that takes over 8 KB of JSON to hold is refused with
   `invalid_request`, and a held request keeps its client's ID, not a copy
   of the registration
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client

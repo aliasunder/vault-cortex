@@ -237,11 +237,12 @@ own.
   `-routes` for one whose main export returns a `Router`, `-page` for one that
   renders a page.
 - **Supporting files go in a subfolder named for their kind** (`utils/`,
-  `pages/`, `db/` for the SQL of a folder's tables) when a folder mixes them with its main logic, which stays at the top
-  of the folder. A file is main logic when it is a step you would name while
-  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
-  app's document against the rules is such a step, and telling whether an IP
-  address is public is a detail inside one, so it goes in `oauth/utils/`.
+  `pages/`, `db/` for the SQL of a folder's tables) when a folder mixes them
+  with its main logic, which stays at the top of the folder. A file is main
+  logic when it is a step you would name while explaining to a newcomer how the
+  folder does its job. In `oauth/`, checking an app's document against the
+  rules is such a step, and telling whether an IP address is public is a detail
+  inside one, so it goes in `oauth/utils/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two

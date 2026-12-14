@@ -1067,8 +1067,8 @@ reconnect so it registers fresh:
 app's details.** The server downloads those details from the website of your
 MCP client's maker. Try again in a minute. If it keeps failing, the server may
 have no internet access, or that site may refuse your hosting provider's
-addresses. New sign-ins can register the client instead, and clients already
-signed in stay connected:
+addresses. Clients already signed in stay connected. To make new sign-ins
+register the client instead:
 
 1. Set `CIMD_ENABLED=false` in `.env` and re-create the container (see
    **Changed `.env`?** under [Restart](#restart)).
