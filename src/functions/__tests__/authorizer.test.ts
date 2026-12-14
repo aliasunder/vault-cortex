@@ -4,18 +4,23 @@ import { DateTime } from "luxon"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
 import { logger } from "../../logger.js"
+import { readSstConfigLines } from "../../../scripts/__tests__/helpers/sst-config-lines.js"
 
 const SECRET = "test-lambda-secret"
 const PUBLIC_URL = "https://mcp.example.com"
 
-// `Resource` is a Proxy that throws on any read outside a deployed
-// function, so the mock must replace the module rather than spy on it.
-vi.mock("sst", () => ({
-  Resource: {
-    McpAuthToken: { value: SECRET },
-  },
-}))
+const PARAMETER_NAME = "VaultCortexServerToken-abc1234:3"
+
+vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
 vi.stubEnv("PUBLIC_URL", PUBLIC_URL)
+
+const { getSsmValue } = vi.hoisted(() => ({
+  getSsmValue: vi.fn<(parameterName: string) => Promise<string>>(),
+}))
+vi.mock("../clients/ssm-parameter-store.js", () => ({
+  createSsmParameterStore: () => ({ getValue: getSsmValue }),
+}))
+getSsmValue.mockResolvedValue(SECRET)
 
 // Records log data so tests can distinguish the branch that produced an
 // otherwise-identical authorization result.
@@ -324,6 +329,45 @@ describe("authorizer handler", () => {
     })
   })
 
+  it("reads the token once, from the parameter its settings name", async () => {
+    getSsmValue.mockClear()
+    vi.resetModules()
+    const restarted = await import("../authorizer.js")
+
+    const results = [
+      await restarted.handler(protectedRequest(`Bearer ${SECRET}`)),
+      await restarted.handler(protectedRequest(`Bearer ${SECRET}`)),
+    ]
+
+    expect(results).toEqual([{ isAuthorized: true }, { isAuthorized: true }])
+    expect(getSsmValue).toHaveBeenCalledTimes(1)
+    expect(getSsmValue).toHaveBeenCalledWith(PARAMETER_NAME)
+  })
+
+  it.each([
+    { label: "unset", value: undefined, reason: "but it was not set" },
+    { label: "empty", value: "", reason: "but its value was empty" },
+  ])("does not start when MCP_AUTH_TOKEN_PARAMETER is $label", async ({ value, reason }) => {
+    vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", value)
+    onTestFinished(() => {
+      vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
+    })
+    vi.resetModules()
+
+    await expect(import("../authorizer.js")).rejects.toThrow(
+      `env-var: "MCP_AUTH_TOKEN_PARAMETER" is a required variable, ${reason}`,
+    )
+  })
+
+  // An empty HMAC key is valid, so a function running without the server token
+  // could accept a JWT signed with one.
+  it("does not start when the token cannot be read", async () => {
+    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
+    vi.resetModules()
+
+    await expect(import("../authorizer.js")).rejects.toThrow(new Error("not allowed"))
+  })
+
   it("denies when PUBLIC_URL is not a URL", async () => {
     vi.stubEnv("PUBLIC_URL", "mcp.example.com")
     recordedLogs.length = 0
@@ -383,5 +427,38 @@ describe("authorizer handler", () => {
       level: "error",
       message: "auth_failed: PUBLIC_URL is empty",
     })
+  })
+})
+
+// sst.config.ts cannot be imported into a test (its globals come from SST), so
+// this compares source lines. Without MCP_AUTH_TOKEN_PARAMETER the function does
+// not start, and without PUBLIC_URL it denies every JWT.
+describe("authorizer settings in sst.config.ts", () => {
+  it.each([
+    {
+      label: "the parameter's name and version",
+      line: "MCP_AUTH_TOKEN_PARAMETER: $interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,",
+    },
+    { label: "the token as an encrypted parameter", line: 'type: "SecureString",' },
+    { label: "the public URL", line: "PUBLIC_URL: resolvePublicUrl()," },
+    { label: "more time than the token read's 3-second deadline", line: 'timeout: "5 seconds",' },
+    {
+      label: "permission to read that one parameter",
+      line: 'permissions: [{ actions: ["ssm:GetParameter"], resources: [serverTokenParameter.arn] }],',
+    },
+  ])("pass $label", ({ line }) => {
+    expect(readSstConfigLines()).toContain(line)
+  })
+
+  it("keep the token itself out of the function's environment", () => {
+    const linesWithTheToken = readSstConfigLines().filter((line) => {
+      return line.includes("mcpAuthToken") || line.includes("serverTokenParameter.value")
+    })
+
+    // Its declaration, and its one use as the encrypted parameter's value.
+    expect(linesWithTheToken).toEqual([
+      'const mcpAuthToken = new sst.Secret("McpAuthToken")',
+      "value: mcpAuthToken.value,",
+    ])
   })
 })

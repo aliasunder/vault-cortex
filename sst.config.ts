@@ -366,6 +366,12 @@ export default $config({
       return api.url
     }
 
+    // Pulumi generates the parameter's name, so stages never share one.
+    const serverTokenParameter = new aws.ssm.Parameter("VaultCortexServerToken", {
+      type: "SecureString",
+      value: mcpAuthToken.value,
+    })
+
     // Bearer-token validation on protected routes only; the OAuth discovery
     // paths are separate unauthenticated routes below. Verification details:
     // src/functions/authorizer.ts.
@@ -374,13 +380,24 @@ export default $config({
       lambda: {
         function: {
           handler: "src/functions/authorizer.handler",
-          link: [mcpAuthToken],
-          environment: { PUBLIC_URL: resolvePublicUrl() },
+          // Holds the parameter's name, never the token, because AWS prints this
+          // environment whenever it lists functions.
+          environment: {
+            // The version makes a new token restart the function, which reads
+            // the token only once.
+            MCP_AUTH_TOKEN_PARAMETER: $interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,
+            PUBLIC_URL: resolvePublicUrl(),
+          },
+          // Decrypting needs no permission of its own: the parameter uses the
+          // account's default SSM key, which serves whoever may read it.
+          permissions: [{ actions: ["ssm:GetParameter"], resources: [serverTokenParameter.arn] }],
           // The newest Node.js runtime SST's types accept. ci.yml runs this
           // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",
           timeout: "5 seconds",
-          memory: "128 MB",
+          // With the AWS client loaded, the function uses about 110 MB, too close
+          // to a 128 MB limit.
+          memory: "256 MB",
           logging: { retention: "1 year" },
         },
         // Registering the Authorization header as the identity source makes

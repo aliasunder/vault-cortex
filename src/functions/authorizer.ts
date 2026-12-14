@@ -4,7 +4,7 @@
  * Attached only to protected routes (see sst.config.ts) — the OAuth
  * endpoints and /healthz are separate unauthenticated routes that never
  * invoke this Lambda. Validates the bearer token as defense in depth
- * with Express: accepts the static McpAuthToken and JWT access tokens
+ * with Express: accepts the static MCP_AUTH_TOKEN and JWT access tokens
  * signed with it and bound to this deployment, expired ones included,
  * so Express can answer those with the 401 that makes clients refresh.
  *
@@ -23,13 +23,21 @@
  *   - `event.rawPath` gives the request path without query string.
  */
 
-import { Resource } from "sst"
 import env from "env-var"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { safeEqual, parseBearer, tokenBindingForServer } from "../auth.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { getDeploymentJwtVerification } from "../jwt.js"
 import { logger as rootLogger } from "../logger.js"
+import { createSsmParameterStore } from "./clients/ssm-parameter-store.js"
+
+const MCP_AUTH_TOKEN_PARAMETER = env.get("MCP_AUTH_TOKEN_PARAMETER").required().asString()
+
+const ssmParameterStore = createSsmParameterStore()
+
+// Read while the function starts, when AWS gives it extra CPU. If the read
+// fails, the function does not start.
+const serverToken = await ssmParameterStore.getValue(MCP_AUTH_TOKEN_PARAMETER)
 
 export const handler = async (
   event: APIGatewayRequestAuthorizerEventV2,
@@ -50,17 +58,9 @@ export const handler = async (
     return { isAuthorized: false }
   }
 
-  // The SST secret holding the value Express reads as MCP_AUTH_TOKEN.
-  const secret = Resource.McpAuthToken.value
-
-  if (!secret) {
-    logger.error("auth_failed: McpAuthToken secret is empty")
-    return { isAuthorized: false }
-  }
-
   // Checked before PUBLIC_URL: the static token carries no binding, so it
   // keeps working while PUBLIC_URL is misconfigured.
-  if (safeEqual(token, secret)) {
+  if (safeEqual(token, serverToken)) {
     logger.info("auth_success", { method: "static" })
     return { isAuthorized: true }
   }
@@ -96,7 +96,7 @@ export const handler = async (
   const { issuer: expectedIssuer, audience: expectedAudience } = tokenBindingForServer(serverUrl)
   const deploymentJwtVerification = getDeploymentJwtVerification({
     token,
-    secret,
+    secret: serverToken,
     expectedIssuer,
     expectedAudience,
   })
