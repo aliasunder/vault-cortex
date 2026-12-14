@@ -2,6 +2,8 @@
  * OAuth 2.1 provider for vault-cortex.
  *
  * - Dynamic client registration (Claude Desktop, Perplexity self-register)
+ * - Sign-ins by apps that publish a metadata document instead of registering
+ *   (client-metadata-document.ts), each stored as a client row of its own
  * - Authorization code flow with PKCE
  * - JWT access tokens (HS256, verifiable by Lambda + Express)
  * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
@@ -62,9 +64,36 @@ const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
 // metadata advertises it as scopes_supported.
 export const VAULT_SCOPE = "vault" as const
 
-/** A stored client. A row without a secret reads as missing, so every client
- *  the server hands out has one to check. */
-export type RegisteredClient = OAuthClientInformationFull & { client_secret: string }
+/** An app that registered. A row without a secret reads as missing, so every
+ *  client the server hands out has one to check. */
+export type RegisteredClient = OAuthClientInformationFull & {
+  client_secret: string
+  kind?: undefined
+}
+
+/** An app that publishes a metadata document. Its `client_id` is the document's
+ *  address, which every copy of the app sends, and it has no secret. */
+export type DocumentClient = { kind: "document"; client_id: string; client_name: string }
+
+/** The app that sends a token request. One with a document sends only its
+ *  address, so its name is not known there. */
+type TokenRequestClient = RegisteredClient | Omit<DocumentClient, "client_name">
+
+/** What a pending request and a code keep about their app:
+ *  - a registered app's ID alone, because its registration is in the database
+ *    and can run to MAX_STORED_CLIENT_BYTES;
+ *  - the whole of an app with a document, because nothing is stored for it
+ *    until it redeems a code. */
+type ClientReference = Pick<RegisteredClient, "client_id" | "kind"> | DocumentClient
+
+const toClientReference = (client: RegisteredClient | DocumentClient): ClientReference => {
+  return client.kind === "document" ? client : { client_id: client.client_id }
+}
+
+/** The JSON of a client row that stands for one sign-in by an app with a
+ *  document. It has no secret, so getClient never returns it, and earlier
+ *  versions of the server read it as no client too. */
+type DocumentSignInData = { metadata_document_url: string; client_name: string }
 
 /** What a sign-in request that passed /authorize's checks asks for. */
 type SignInRequest = {
@@ -77,15 +106,12 @@ type SignInRequest = {
 type GrantedSignInRequest = SignInRequest & { scopes: string[] }
 
 type PendingAuthRequest = {
-  client: RegisteredClient
+  client: RegisteredClient | DocumentClient
   params: GrantedSignInRequest
   expiresAt: DateTime
 }
 
-/** A pending consent request keeps the client's ID, not a parsed copy of its
- *  registration, which can run to MAX_STORED_CLIENT_BYTES. Lookups load the
- *  client from the database. */
-type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { clientId: string }
+type StoredPendingRequest = Omit<PendingAuthRequest, "client"> & { client: ClientReference }
 
 /** What a client row records about a consent approved with a member secret:
  *  the member's name, and a keyed fingerprint of the secret, so a secret
@@ -111,7 +137,7 @@ const isSameApproval = (
 }
 
 type StoredAuthCode = {
-  clientId: string
+  client: ClientReference
   params: GrantedSignInRequest
   expiresAt: DateTime
   /** Who approved the consent, recorded on the client row only when the
@@ -448,11 +474,35 @@ class SqliteClientsStore {
     const parsed: OAuthClientInformationFull = JSON.parse(row.data)
     const { client_secret: clientSecret } = parsed
 
-    // registerClient always issues a secret; a row without one is database
-    // corruption. Treating it as missing means no token request is ever
-    // accepted without a secret.
+    // registerClient always issues a secret, so a row without one is a sign-in
+    // by an app with a metadata document, or database corruption. Treating it
+    // as missing means no registered app is ever accepted without its secret.
     if (!clientSecret) return undefined
     return { ...parsed, client_secret: clientSecret }
+  }
+
+  /** Adds the row that stands for one sign-in by an app with a metadata
+   *  document, and returns the row's new ID. Every copy of the app sends the
+   *  same `client_id`, so a row per sign-in is what lets one person's sign-in
+   *  end without ending anyone else's. */
+  addDocumentSignIn(client: DocumentClient): string {
+    const rowId = randomUUID()
+    const signInData: DocumentSignInData = {
+      metadata_document_url: client.client_id,
+      client_name: client.client_name,
+    }
+    this.insertClientStmt.run(rowId, JSON.stringify(signInData))
+    return rowId
+  }
+
+  /** The address of the document a row's sign-in was made with, or undefined
+   *  for a registered app's row and for a row that does not exist. */
+  findDocumentUrl(clientId: string): string | undefined {
+    const row = this.selectClientStmt.get(clientId)
+
+    if (!row) return undefined
+    const parsed: Partial<DocumentSignInData> = JSON.parse(row.data)
+    return parsed.metadata_document_url
   }
 
   /** Generates the client's credentials. Every client gets a secret that never
@@ -519,7 +569,10 @@ export type OAuthProvider = {
   registerClient: (metadata: OAuthClientMetadata) => RegisteredClient
   /** Holds a sign-in request until its consent page is answered, and returns
    *  the ID the page submits. */
-  startAuthorization: (params: { client: RegisteredClient; request: SignInRequest }) => string
+  startAuthorization: (params: {
+    client: RegisteredClient | DocumentClient
+    request: SignInRequest
+  }) => string
   getPendingRequest: (requestId: string, logger: Logger) => PendingAuthRequest | undefined
   approveRequest: (
     params: { requestId: string; submittedToken: string },
@@ -527,18 +580,18 @@ export type OAuthProvider = {
   ) => ConsentOutcome
   denyRequest: (requestId: string) => void
   exchangeAuthorizationCode: (params: {
-    client: RegisteredClient
+    client: TokenRequestClient
     code: string
     codeVerifier: string
     resource: URL | undefined
   }) => OAuthTokens
   exchangeRefreshToken: (params: {
-    client: RegisteredClient
+    client: TokenRequestClient
     refreshToken: string
     scopes: ReadonlyArray<string> | undefined
     resource: URL | undefined
   }) => OAuthTokens
-  revokeToken: (params: { client: RegisteredClient; token: string }) => void
+  revokeToken: (params: { client: TokenRequestClient; token: string }) => void
   /** Reads the bearer token of an MCP request. */
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   /** The name of the member who approved the client's consent, or
@@ -630,9 +683,9 @@ export const createOAuthProvider = ({
     "DELETE FROM refresh_tokens WHERE expires_at < ?",
   )
   const selectRefreshTokenStmt = db.prepare<
-    [string, string],
-    { scopes: string; expires_at: number }
-  >("SELECT scopes, expires_at FROM refresh_tokens WHERE token = ? AND client_id = ?")
+    [string],
+    { client_id: string; scopes: string; expires_at: number }
+  >("SELECT client_id, scopes, expires_at FROM refresh_tokens WHERE token = ?")
   const deleteRefreshTokenStmt = db.prepare<[string]>("DELETE FROM refresh_tokens WHERE token = ?")
   const insertRevokedTokenStmt = db.prepare<[string, number]>(
     "INSERT OR IGNORE INTO revoked_tokens (token, revoked_at) VALUES (?, ?)",
@@ -709,24 +762,29 @@ export const createOAuthProvider = ({
   /** Revokes everything the grant issued: the client's live refresh rows,
    *  its consumed-token history (so one consumed token cannot re-trigger
    *  revocation after the user re-consents), and — via the revoked_clients
-   *  cutoff — every access token minted before revokedAt. One transaction:
+   *  cutoff — every access token minted before it. One transaction:
    *  a partial write would leave refresh rows deleted with access tokens
    *  still valid, the exact state this control exists to prevent. Returns
    *  how many refresh rows it deleted. */
-  const revokeClientGrant = db.transaction(
-    ({ ownerClientId, revokedAt }: { ownerClientId: string; revokedAt: number }): number => {
-      const { changes: revokedRefreshTokenCount } = deleteClientRefreshTokensStmt.run(ownerClientId)
-      deleteClientConsumedTokensStmt.run(ownerClientId)
-      insertRevokedClientStmt.run(ownerClientId, revokedAt)
-      return revokedRefreshTokenCount
-    },
-  )
+  const revokeClientGrant = db.transaction((ownerClientId: string): number => {
+    const { changes: revokedRefreshTokenCount } = deleteClientRefreshTokensStmt.run(ownerClientId)
+    deleteClientConsumedTokensStmt.run(ownerClientId)
+
+    // A token minted in the cutoff's own second passes (see verifyAccessToken),
+    // because a registered app can sign in again in that second under the same
+    // ID. A document sign-in's row is never signed in to again, so its cutoff
+    // is one second ahead and rejects that token too.
+    const isDocumentSignIn = Boolean(store.findDocumentUrl(ownerClientId))
+    const now = DateTime.now().toUnixInteger()
+    insertRevokedClientStmt.run(ownerClientId, isDocumentSignIn ? now + 1 : now)
+    return revokedRefreshTokenCount
+  })
 
   /** Revokes the grant and clears the approval in one transaction, so a boot
    *  that revoked it finds nothing left to revoke on the next start.
    *  better-sqlite3 runs a transaction called inside another as a savepoint. */
-  const revokeMemberGrant = db.transaction((clientId: string, revokedAt: number): void => {
-    revokeClientGrant({ ownerClientId: clientId, revokedAt })
+  const revokeMemberGrant = db.transaction((clientId: string): void => {
+    revokeClientGrant(clientId)
     store.recordApproval(clientId, null)
   })
 
@@ -744,10 +802,8 @@ export const createOAuthProvider = ({
 
     if (unlistedApprovals.length === 0) return
 
-    const revokedAt = DateTime.now().toUnixInteger()
-
     for (const { clientId } of unlistedApprovals) {
-      revokeMemberGrant(clientId, revokedAt)
+      revokeMemberGrant(clientId)
     }
 
     const unlistedNames = new Set(unlistedApprovals.map(({ name }) => name))
@@ -834,10 +890,7 @@ export const createOAuthProvider = ({
 
       if (approvalChanged) {
         purgeExpiredRevocations()
-        const revokedRefreshTokenCount = revokeClientGrant({
-          ownerClientId: params.clientId,
-          revokedAt: DateTime.now().toUnixInteger(),
-        })
+        const revokedRefreshTokenCount = revokeClientGrant(params.clientId)
 
         // When a boot already revoked this grant, the row's approval is
         // cleared and its refresh tokens are gone, so the member's next
@@ -854,6 +907,34 @@ export const createOAuthProvider = ({
       store.recordApproval(params.clientId, approval)
     },
   )
+
+  /** Saves the sign-in a redeemed code completes, and returns the ID of the
+   *  client row it belongs to: a registered app's own, or a new one for an app
+   *  with a metadata document. That ID is the access token's `sub`. One
+   *  transaction, so a new row is never left without its refresh token. */
+  const saveSignIn = db.transaction(
+    ({
+      client,
+      ...grant
+    }: {
+      client: ClientReference
+      token: string
+      scopes: string[]
+      approval: MemberApproval | null
+    }): string => {
+      const clientId =
+        client.kind === "document" ? store.addDocumentSignIn(client) : client.client_id
+      saveRefreshTokenAndRecordApproval({ clientId, ...grant })
+      return clientId
+    },
+  )
+
+  /** Whether a client row belongs to the app that sends a token request: it is
+   *  the registered app's own, or a sign-in made with the app's document. */
+  const isRowOfClient = (rowClientId: string, client: TokenRequestClient): boolean => {
+    if (client.kind === "document") return store.findDocumentUrl(rowClientId) === client.client_id
+    return rowClientId === client.client_id
+  }
 
   /** Deletes a live refresh row and records its key as consumed in one
    *  transaction — a crash between the two would silently drop reuse
@@ -874,7 +955,7 @@ export const createOAuthProvider = ({
   )
 
   type ConsumeRefreshTokenResult =
-    | { status: "consumed"; scopes: string[]; storageKey: string }
+    | { status: "consumed"; ownerClientId: string; scopes: string[]; storageKey: string }
     | { status: "reuse"; ownerClientId: string }
     | { status: "not_found" }
 
@@ -886,17 +967,17 @@ export const createOAuthProvider = ({
    *    the caller revokes the grant. */
   const consumeRefreshToken = ({
     token,
-    clientId,
+    client,
   }: {
     token: string
-    clientId: string
+    client: TokenRequestClient
   }): ConsumeRefreshTokenResult => {
     const storageKey = refreshTokenStorageKey(token)
     const nowSeconds = DateTime.now().toUnixInteger()
 
-    const row = selectRefreshTokenStmt.get(storageKey, clientId)
+    const row = selectRefreshTokenStmt.get(storageKey)
 
-    if (row) {
+    if (row && isRowOfClient(row.client_id, client)) {
       if (row.expires_at < nowSeconds) {
         // An expired token was never presentable again, so its deletion
         // needs no consumed record — a later replay is a plain miss.
@@ -905,11 +986,12 @@ export const createOAuthProvider = ({
       }
       consumeLiveRefreshRow({
         storageKey,
-        clientId,
+        clientId: row.client_id,
         expiresAt: row.expires_at,
       })
       return {
         status: "consumed",
+        ownerClientId: row.client_id,
         scopes: row.scopes.split(" "),
         storageKey,
       }
@@ -917,7 +999,7 @@ export const createOAuthProvider = ({
 
     // Keyed on the token alone, unlike the live lookup: a consumed token
     // presented again means the RECORDED owner's grant is compromised no
-    // matter which registration presents it. A live token under the wrong
+    // matter which app presents it. A live token under the wrong
     // client stays a plain miss — clients re-register routinely, and
     // revoking on a confused client would be trigger-happy.
     const consumedRow = selectConsumedRefreshTokenStmt.get(storageKey, nowSeconds)
@@ -962,7 +1044,10 @@ export const createOAuthProvider = ({
     const requestId = randomUUID()
     const scopes = [VAULT_SCOPE]
     const params = { ...request, scopes }
-    const paramsBytes = Buffer.byteLength(JSON.stringify(params))
+    // What the request keeps in memory. The name and address of an app with a
+    // document count too, because a stranger chooses them.
+    const keptFields = client.kind === "document" ? { ...params, client } : params
+    const paramsBytes = Buffer.byteLength(JSON.stringify(keptFields))
 
     if (paramsBytes > MAX_PENDING_REQUEST_PARAMS_BYTES) {
       oauthLogger.warn("oauth_authorize_rejected", {
@@ -973,7 +1058,7 @@ export const createOAuthProvider = ({
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
     pendingRequests.set(requestId, {
-      clientId: client.client_id,
+      client: toClientReference(client),
       params,
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
@@ -1011,10 +1096,10 @@ export const createOAuthProvider = ({
       throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
     }
 
-    if (stored.clientId !== client.client_id) {
+    if (stored.client.client_id !== client.client_id) {
       oauthLogger.warn("oauth_code_exchange_failed", {
         reason: "issued_to_another_client",
-        clientId: stored.clientId,
+        clientId: stored.client.client_id,
         presenterClientId: client.client_id,
       })
       throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
@@ -1023,7 +1108,7 @@ export const createOAuthProvider = ({
     if (!verifierMatchesChallenge({ codeVerifier, codeChallenge: stored.params.codeChallenge })) {
       oauthLogger.warn("oauth_code_exchange_failed", {
         reason: "wrong_verifier",
-        clientId: stored.clientId,
+        clientId: stored.client.client_id,
       })
       throw new OAuthError("invalid_grant", "code_verifier does not match the challenge")
     }
@@ -1032,19 +1117,28 @@ export const createOAuthProvider = ({
 
     const { scopes } = stored.params
     const refreshToken = randomBytes(32).toString("hex")
-    saveRefreshTokenAndRecordApproval({
+    const clientId = saveSignIn({
+      client: stored.client,
       token: refreshToken,
-      clientId: stored.clientId,
       scopes,
       approval: stored.approval,
     })
     // Minted after the save, because the save may revoke the client's
     // earlier grant, and that cutoff rejects every token issued in an
     // earlier second; a token minted first could carry that earlier second.
-    const accessToken = issueAccessToken(stored.clientId, scopes)
+    const accessToken = issueAccessToken(clientId, scopes)
 
+    // Later lines about this sign-in carry only the row's ID, so this one ties
+    // the ID to the app.
+    if (stored.client.kind === "document") {
+      oauthLogger.info("oauth_document_sign_in", {
+        clientId,
+        documentUrl: stored.client.client_id,
+        clientName: stored.client.client_name,
+      })
+    }
     oauthLogger.info("oauth_code_exchanged", {
-      clientId: stored.clientId,
+      clientId,
       scopes: scopes.join(" "),
     })
     return {
@@ -1071,7 +1165,7 @@ export const createOAuthProvider = ({
     // Checked before the refresh token is consumed, for the same reason
     // as the code exchange: a wrong resource must not consume the token.
     assertResourceIsThisServer(resource, clientId)
-    const consumed = consumeRefreshToken({ token: refreshToken, clientId })
+    const consumed = consumeRefreshToken({ token: refreshToken, client })
 
     if (consumed.status === "reuse") {
       // OAuth 2.1 rotation replay: the server cannot tell which presenter
@@ -1079,10 +1173,7 @@ export const createOAuthProvider = ({
       // once. The error matches the plain-miss message on purpose: a
       // distinct one would tell an attacker the replay was noticed.
       purgeExpiredRevocations()
-      revokeClientGrant({
-        ownerClientId: consumed.ownerClientId,
-        revokedAt: DateTime.now().toUnixInteger(),
-      })
+      revokeClientGrant(consumed.ownerClientId)
       oauthLogger.warn("oauth_refresh_token_reuse", {
         clientId: consumed.ownerClientId,
         ...(clientId !== consumed.ownerClientId ? { presenterClientId: clientId } : {}),
@@ -1117,13 +1208,13 @@ export const createOAuthProvider = ({
     const newRefreshToken = randomBytes(32).toString("hex")
     saveRefreshTokenAndMarkSignedIn({
       token: newRefreshToken,
-      clientId,
+      clientId: consumed.ownerClientId,
       scopes: grantedScopes,
     })
-    const accessToken = issueAccessToken(clientId, grantedScopes)
+    const accessToken = issueAccessToken(consumed.ownerClientId, grantedScopes)
 
     oauthLogger.info("oauth_token_refreshed", {
-      clientId,
+      clientId: consumed.ownerClientId,
       scopes: grantedScopes.join(" "),
     })
     return {
@@ -1196,31 +1287,68 @@ export const createOAuthProvider = ({
     throw new InvalidTokenError("Token expired or invalid")
   }
 
-  /** RFC 7009: revoke whatever the client presents. A refresh token is
-   *  removed by its storage key; only a currently-valid access JWT is
-   *  added to the revocation list, so revoked_tokens never holds a
-   *  refresh token or an arbitrary string in plaintext.
+  type PresentedToken =
+    | { type: "refresh_token"; ownerClientId: string; storageKey: string }
+    | { type: "access_token"; ownerClientId: string }
+    | { type: "unknown" }
+
+  /** Finds what a token presented to /revoke is, and whose. Only a
+   *  currently-valid access JWT counts as an access token, so revoked_tokens
+   *  never holds a refresh token or an arbitrary string in plaintext. */
+  const identifyToken = (token: string): PresentedToken => {
+    const storageKey = refreshTokenStorageKey(token)
+    const refreshRow = selectRefreshTokenStmt.get(storageKey)
+
+    if (refreshRow) {
+      return { type: "refresh_token", ownerClientId: refreshRow.client_id, storageKey }
+    }
+    const accessClaims = verifyAccessJwt(token)
+
+    if (accessClaims) return { type: "access_token", ownerClientId: accessClaims.sub }
+    return { type: "unknown" }
+  }
+
+  /** RFC 7009, how an app signs out.
+   *  - A registered app revokes any registered app's token, and only the token
+   *    it presents.
+   *  - An app with a metadata document revokes only tokens from sign-ins made
+   *    with that document. Its refresh token ends the whole sign-in.
+   *  - Any other token changes nothing. The answer is the same either way, so
+   *    an app learns nothing about a token that is not its own.
    *  https://www.rfc-editor.org/rfc/rfc7009 */
   const revokeToken: OAuthProvider["revokeToken"] = ({ client, token }) => {
-    const { changes: refreshTokensDeleted } = deleteRefreshTokenStmt.run(
-      refreshTokenStorageKey(token),
-    )
-    const isValidAccessToken = verifyAccessJwt(token) !== null
+    const presented = identifyToken(token)
+    const clientDocumentUrl = client.kind === "document" ? client.client_id : undefined
+    const isClientsToken =
+      presented.type !== "unknown" &&
+      store.findDocumentUrl(presented.ownerClientId) === clientDocumentUrl
 
-    if (isValidAccessToken) {
-      purgeExpiredRevocations()
-      insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
+    if (!isClientsToken) {
+      oauthLogger.info("oauth_token_revoked", {
+        clientId: client.client_id,
+        tokenType: "unknown",
+      })
+      return
     }
 
-    // Logged from what the revoke matched, not the client's hint.
-    const revokedTokenType = (): string => {
-      if (isValidAccessToken) return "access_token"
-      if (refreshTokensDeleted > 0) return "refresh_token"
-      return "unknown"
+    switch (presented.type) {
+      case "access_token":
+        purgeExpiredRevocations()
+        insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
+        break
+      case "refresh_token":
+        if (client.kind === "document") {
+          purgeExpiredRevocations()
+          revokeClientGrant(presented.ownerClientId)
+          break
+        }
+        deleteRefreshTokenStmt.run(presented.storageKey)
+        break
     }
     oauthLogger.info("oauth_token_revoked", {
       clientId: client.client_id,
-      tokenType: revokedTokenType(),
+      ...(clientDocumentUrl ? { signInClientId: presented.ownerClientId } : {}),
+      tokenType: presented.type,
     })
   }
 
@@ -1238,14 +1366,17 @@ export const createOAuthProvider = ({
       reqLogger.info("oauth_request_expired")
       return undefined
     }
-    const { clientId, ...requestFields } = pending
-    const client = store.getClient(clientId)
+    const { client: clientReference, ...requestFields } = pending
+    const client =
+      clientReference.kind === "document"
+        ? clientReference
+        : store.getClient(clientReference.client_id)
 
     // The client sweep deleted the registration after the request started,
     // or getClient refused the row because it has no secret.
     if (!client) {
       pendingRequests.delete(requestId)
-      reqLogger.info("oauth_request_client_missing", { clientId })
+      reqLogger.info("oauth_request_client_missing", { clientId: clientReference.client_id })
       return undefined
     }
     return { ...requestFields, client }
@@ -1291,7 +1422,7 @@ export const createOAuthProvider = ({
 
     const code = randomBytes(32).toString("hex")
     authCodes.set(code, {
-      clientId: pending.client.client_id,
+      client: toClientReference(pending.client),
       params: pending.params,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
       approval: tokenMatch.approval,

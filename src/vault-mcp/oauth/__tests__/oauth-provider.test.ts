@@ -9,7 +9,7 @@ import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.
 import { signJwt } from "../../../jwt.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { OAuthProvider, RegisteredClient } from "../oauth-provider.js"
+import type { DocumentClient, OAuthProvider, RegisteredClient } from "../oauth-provider.js"
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { logger, type Logger } from "../../../logger.js"
 
@@ -3446,5 +3446,501 @@ describe("OAuth member secrets", () => {
         data: { component: "oauth", names: ["alice", "bob"], revokedClientCount: 2 },
       },
     ])
+  })
+})
+
+describe("OAuth sign-ins with a metadata document", () => {
+  // Fake fixtures, long enough to pass the length check.
+  const ALICE = { name: "alice", secret: "alice".repeat(8) }
+  const BOB = { name: "bob", secret: "bob".repeat(12) }
+
+  const APP = {
+    kind: "document",
+    client_id: "https://app.example/client.json",
+    client_name: "Example App",
+  } satisfies DocumentClient
+  const OTHER_APP = {
+    kind: "document",
+    client_id: "https://other.example/client.json",
+    client_name: "Other App",
+  } satisfies DocumentClient
+
+  type SignInClient = RegisteredClient | DocumentClient
+
+  type SignIn = { client: SignInClient; accessToken: string; refreshToken: string }
+
+  const INVALID_REFRESH_TOKEN = new OAuthError("invalid_grant", "Refresh token expired or invalid")
+
+  const bootProvider = (
+    dbPath: string,
+    {
+      memberSecrets = [ALICE, BOB],
+      providerLogger = logger,
+    }: { memberSecrets?: ReadonlyArray<typeof ALICE>; providerLogger?: Logger } = {},
+  ): OAuthProvider => {
+    return createOAuthProvider({
+      ...TEST_URLS,
+      memberSecrets,
+      authToken: AUTH_TOKEN,
+      dbPath,
+      logger: providerLogger,
+    })
+  }
+
+  const registerApp = (oauth: OAuthProvider): RegisteredClient => {
+    return oauth.registerClient({ redirect_uris: ["https://example.com/cb"] })
+  }
+
+  /** Runs consent with MCP_AUTH_TOKEN, or with a member's secret. */
+  const approveSignIn = (
+    oauth: OAuthProvider,
+    client: SignInClient,
+    submittedToken = AUTH_TOKEN,
+  ): string => {
+    const requestId = oauth.startAuthorization({ client, request: SIGN_IN_REQUEST })
+    return approveConsent(oauth, requestId, { submittedToken })
+  }
+
+  const redeem = (oauth: OAuthProvider, client: SignInClient, code: string): SignIn => {
+    const tokens = oauth.exchangeAuthorizationCode({
+      client,
+      code,
+      codeVerifier: TEST_VERIFIER,
+      resource: undefined,
+    })
+
+    if (!tokens.refresh_token) throw new Error("no refresh token issued")
+    return { client, accessToken: tokens.access_token, refreshToken: tokens.refresh_token }
+  }
+
+  const signIn = (
+    oauth: OAuthProvider,
+    client: SignInClient,
+    submittedToken = AUTH_TOKEN,
+  ): SignIn => {
+    return redeem(oauth, client, approveSignIn(oauth, client, submittedToken))
+  }
+
+  const refresh = (
+    oauth: OAuthProvider,
+    refreshToken: string,
+    client: SignInClient = APP,
+  ): OAuthTokens => {
+    return oauth.exchangeRefreshToken({
+      client,
+      refreshToken,
+      scopes: undefined,
+      resource: undefined,
+    })
+  }
+
+  const accessTokenWorks = async (oauth: OAuthProvider, accessToken: string): Promise<boolean> => {
+    try {
+      await oauth.verifyAccessToken(accessToken)
+      return true
+    } catch (error) {
+      if (error instanceof InvalidTokenError) return false
+      throw error
+    }
+  }
+
+  /** Uses up the refresh token. */
+  const refreshTokenWorks = (
+    oauth: OAuthProvider,
+    { client, refreshToken }: Pick<SignIn, "client" | "refreshToken">,
+  ): boolean => {
+    try {
+      refresh(oauth, refreshToken, client)
+      return true
+    } catch (error) {
+      if (error instanceof OAuthError && error.code === "invalid_grant") return false
+      throw error
+    }
+  }
+
+  /** What still works of a sign-in. Uses up its refresh token. */
+  const probeSignIn = async (
+    oauth: OAuthProvider,
+    signedIn: SignIn,
+  ): Promise<{ access: boolean; refresh: boolean }> => {
+    return {
+      access: await accessTokenWorks(oauth, signedIn.accessToken),
+      refresh: refreshTokenWorks(oauth, signedIn),
+    }
+  }
+
+  const probeAll = async (
+    oauth: OAuthProvider,
+    signIns: Readonly<Record<string, SignIn>>,
+  ): Promise<Record<string, { access: boolean; refresh: boolean }>> => {
+    const probes = Object.entries(signIns).map(async ([label, probed]) => {
+      return [label, await probeSignIn(oauth, probed)] as const
+    })
+    return Object.fromEntries(await Promise.all(probes))
+  }
+
+  const WORKS = { access: true, refresh: true }
+  const ENDED = { access: false, refresh: false }
+
+  /** Two people, each signed in to the same app on two computers. */
+  const signInTwoPeopleTwice = (oauth: OAuthProvider) => ({
+    aliceLaptop: signIn(oauth, APP, ALICE.secret),
+    alicePhone: signIn(oauth, APP, ALICE.secret),
+    bobLaptop: signIn(oauth, APP, BOB.secret),
+    bobPhone: signIn(oauth, APP, BOB.secret),
+  })
+
+  type StoredRow = {
+    client_id: string
+    data: string
+    signed_in: number
+    approved_by: string | null
+  }
+
+  const storedRows = (db: Database.Database): StoredRow[] => {
+    return db
+      .prepare<[], StoredRow>(
+        "SELECT client_id, data, signed_in_at IS NOT NULL AS signed_in, approved_by FROM clients ORDER BY rowid",
+      )
+      .all()
+  }
+
+  it("stores each sign-in as a row of its own, with the app's address and who approved it", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+
+    const { accessToken: aliceToken } = signIn(oauth, APP, ALICE.secret)
+    const { accessToken: ownerToken } = signIn(oauth, APP)
+
+    const { clientId: aliceRowId } = await oauth.verifyAccessToken(aliceToken)
+    const { clientId: ownerRowId } = await oauth.verifyAccessToken(ownerToken)
+    const data = JSON.stringify({
+      metadata_document_url: "https://app.example/client.json",
+      client_name: "Example App",
+    })
+    expect(storedRows(openDb(dbPath))).toEqual([
+      { client_id: aliceRowId, data, signed_in: 1, approved_by: "alice" },
+      { client_id: ownerRowId, data, signed_in: 1, approved_by: null },
+    ])
+    expect(aliceRowId).not.toBe(ownerRowId)
+    expect([oauth.resolveApprovedBy(aliceRowId), oauth.resolveApprovedBy(ownerRowId)]).toEqual([
+      "alice",
+      undefined,
+    ])
+  })
+
+  it("stores nothing until the app redeems its code", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+
+    approveSignIn(oauth, APP)
+
+    expect(storedRows(openDb(dbPath))).toEqual([])
+  })
+
+  it("keeps no row when its refresh token cannot be saved", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+    const db = openDb(dbPath)
+    db.exec(`
+      CREATE TRIGGER block_refresh_token BEFORE INSERT ON refresh_tokens
+      BEGIN SELECT RAISE(ABORT, 'refresh token blocked'); END;
+    `)
+
+    expect(() => signIn(oauth, APP)).toThrow(
+      new Database.SqliteError("refresh token blocked", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(storedRows(db)).toEqual([])
+  })
+
+  it("never lets a sign-in's row be used as a registered app", async () => {
+    const oauth = bootProvider(await createOAuthDbPath())
+    const { accessToken } = signIn(oauth, APP)
+
+    const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+
+    expect(oauth.getClient(rowId)).toBeUndefined()
+  })
+
+  it("refreshes under the same row, so the sign-in keeps its ID", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+    const { accessToken, refreshToken } = signIn(oauth, APP, ALICE.secret)
+
+    const refreshed = refresh(oauth, refreshToken)
+
+    const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+    const { clientId: refreshedRowId } = await oauth.verifyAccessToken(refreshed.access_token)
+    expect(refreshedRowId).toBe(rowId)
+    expect(storedRows(openDb(dbPath)).map((row) => row.client_id)).toEqual([rowId])
+  })
+
+  it("logs one line that ties a sign-in's row to its app", async () => {
+    const logs: LogCall[] = []
+    const oauth = bootProvider(await createOAuthDbPath(), {
+      providerLogger: recordingLogger(logs),
+    })
+
+    const { accessToken } = signIn(oauth, APP)
+
+    const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+    const signInLogs = logs.filter((log) => log.message === "oauth_document_sign_in")
+    expect(signInLogs).toEqual([
+      {
+        level: "info",
+        message: "oauth_document_sign_in",
+        data: {
+          component: "oauth",
+          clientId: rowId,
+          documentUrl: "https://app.example/client.json",
+          clientName: "Example App",
+        },
+      },
+    ])
+  })
+
+  it("holds the app's name and address with the pending request", async () => {
+    const oauth = bootProvider(await createOAuthDbPath())
+
+    const requestId = oauth.startAuthorization({ client: APP, request: SIGN_IN_REQUEST })
+
+    expect(oauth.getPendingRequest(requestId, logger)).toEqual({
+      client: APP,
+      params: { ...SIGN_IN_REQUEST, scopes: ["vault"] },
+      expiresAt: expect.any(DateTime),
+    })
+  })
+
+  it("counts the app's name and address toward the pending request's size cap", async () => {
+    const oauth = bootProvider(await createOAuthDbPath())
+    // Over the cap only together: each part alone is well under 8 KB.
+    const client = { ...APP, client_name: "n".repeat(4500) }
+    const request = { ...SIGN_IN_REQUEST, state: "s".repeat(3600) }
+
+    expect(() => oauth.startAuthorization({ client, request })).toThrow(
+      new OAuthError("invalid_request", "Authorization request parameters are too large"),
+    )
+    expect(oauth.startAuthorization({ client: APP, request })).toEqual(expect.any(String))
+  })
+
+  describe("independence", () => {
+    it("ends only the sign-in whose used refresh token is shown again", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const signIns = signInTwoPeopleTwice(oauth)
+      const refreshed = refresh(oauth, signIns.aliceLaptop.refreshToken)
+
+      expect(() => refresh(oauth, signIns.aliceLaptop.refreshToken)).toThrow(INVALID_REFRESH_TOKEN)
+
+      if (!refreshed.refresh_token) throw new Error("no refresh token issued")
+      const aliceLaptopNow = {
+        client: APP,
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token,
+      }
+      expect(await probeAll(oauth, { ...signIns, aliceLaptopNow })).toEqual({
+        aliceLaptop: ENDED,
+        aliceLaptopNow: ENDED,
+        alicePhone: WORKS,
+        bobLaptop: WORKS,
+        bobPhone: WORKS,
+      })
+    })
+
+    it("ends only the sign-in that signs out", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const signIns = signInTwoPeopleTwice(oauth)
+
+      oauth.revokeToken({ client: APP, token: signIns.bobPhone.refreshToken })
+
+      expect(await probeAll(oauth, signIns)).toEqual({
+        aliceLaptop: WORKS,
+        alicePhone: WORKS,
+        bobLaptop: WORKS,
+        bobPhone: ENDED,
+      })
+    })
+
+    it("ends both of a removed member's sign-ins and nobody else's", async () => {
+      const dbPath = await createOAuthDbPath()
+      const signIns = signInTwoPeopleTwice(bootProvider(dbPath))
+
+      const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
+
+      expect(await probeAll(oauthWithoutAlice, signIns)).toEqual({
+        aliceLaptop: ENDED,
+        alicePhone: ENDED,
+        bobLaptop: WORKS,
+        bobPhone: WORKS,
+      })
+    })
+  })
+
+  /** Whose token it is, and which other app shows it. */
+  const FOREIGN_TOKEN_CASES: ReadonlyArray<{
+    owner: string
+    presenter: string
+    chooseApps: (oauth: OAuthProvider) => { owner: SignInClient; presenter: SignInClient }
+  }> = [
+    {
+      owner: "an app with a document",
+      presenter: "an app with another document",
+      chooseApps: () => ({ owner: APP, presenter: OTHER_APP }),
+    },
+    {
+      owner: "an app with a document",
+      presenter: "a registered app",
+      chooseApps: (oauth) => ({ owner: APP, presenter: registerApp(oauth) }),
+    },
+    {
+      owner: "a registered app",
+      presenter: "an app with a document",
+      chooseApps: (oauth) => ({ owner: registerApp(oauth), presenter: APP }),
+    },
+  ]
+
+  describe("a credential shown by another app", () => {
+    it("refuses a code issued to another document, which its own app can still redeem", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const code = approveSignIn(oauth, APP)
+
+      expect(() => redeem(oauth, OTHER_APP, code)).toThrow(
+        new OAuthError("invalid_grant", "Authorization code expired or invalid"),
+      )
+      expect(await probeSignIn(oauth, redeem(oauth, APP, code))).toEqual(WORKS)
+    })
+
+    it.each(FOREIGN_TOKEN_CASES)(
+      "refuses the live refresh token of $owner shown by $presenter, and it stays valid",
+      async ({ chooseApps }) => {
+        const oauth = bootProvider(await createOAuthDbPath())
+        const { owner, presenter } = chooseApps(oauth)
+        const signedIn = signIn(oauth, owner)
+
+        expect(() => refresh(oauth, signedIn.refreshToken, presenter)).toThrow(
+          INVALID_REFRESH_TOKEN,
+        )
+        expect(await probeSignIn(oauth, signedIn)).toEqual(WORKS)
+      },
+    )
+
+    it.each(FOREIGN_TOKEN_CASES)(
+      "ends the sign-in of $owner when $presenter shows its used refresh token",
+      async ({ chooseApps }) => {
+        const signedInAt = freezeClock()
+        const oauth = bootProvider(await createOAuthDbPath())
+        const { owner, presenter } = chooseApps(oauth)
+        const { refreshToken } = signIn(oauth, owner)
+        const refreshed = refresh(oauth, refreshToken, owner)
+        // A registered app's cutoff rejects only tokens minted in an earlier
+        // second.
+        vi.setSystemTime(signedInAt + 1000)
+
+        expect(() => refresh(oauth, refreshToken, presenter)).toThrow(INVALID_REFRESH_TOKEN)
+
+        if (!refreshed.refresh_token) throw new Error("no refresh token issued")
+        const refreshedSignIn = {
+          client: owner,
+          accessToken: refreshed.access_token,
+          refreshToken: refreshed.refresh_token,
+        }
+        expect(await probeSignIn(oauth, refreshedSignIn)).toEqual(ENDED)
+      },
+    )
+  })
+
+  describe("a token minted in the second its sign-in ended", () => {
+    it("is refused after a used refresh token is shown again", async () => {
+      freezeClock()
+      const oauth = bootProvider(await createOAuthDbPath())
+      const { refreshToken } = signIn(oauth, APP)
+      const refreshed = refresh(oauth, refreshToken)
+
+      expect(() => refresh(oauth, refreshToken)).toThrow(INVALID_REFRESH_TOKEN)
+
+      await expect(oauth.verifyAccessToken(refreshed.access_token)).rejects.toStrictEqual(
+        new InvalidTokenError("Token has been revoked"),
+      )
+    })
+
+    it("is refused after a sign-out", async () => {
+      freezeClock()
+      const oauth = bootProvider(await createOAuthDbPath())
+      const { accessToken, refreshToken } = signIn(oauth, APP)
+
+      oauth.revokeToken({ client: APP, token: refreshToken })
+
+      await expect(oauth.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+        new InvalidTokenError("Token has been revoked"),
+      )
+    })
+
+    it("is refused after its member is removed", async () => {
+      freezeClock()
+      const dbPath = await createOAuthDbPath()
+      const { accessToken } = signIn(bootProvider(dbPath), APP, ALICE.secret)
+
+      const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
+
+      await expect(oauthWithoutAlice.verifyAccessToken(accessToken)).rejects.toStrictEqual(
+        new InvalidTokenError("Token has been revoked"),
+      )
+    })
+  })
+
+  describe("/revoke", () => {
+    it("revokes an access token by itself", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const signedIn = signIn(oauth, APP)
+
+      oauth.revokeToken({ client: APP, token: signedIn.accessToken })
+
+      expect(await probeSignIn(oauth, signedIn)).toEqual({ access: false, refresh: true })
+    })
+
+    it("logs which sign-in ended", async () => {
+      const logs: LogCall[] = []
+      const oauth = bootProvider(await createOAuthDbPath(), {
+        providerLogger: recordingLogger(logs),
+      })
+      const { accessToken, refreshToken } = signIn(oauth, APP)
+      const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+
+      oauth.revokeToken({ client: APP, token: refreshToken })
+
+      expect(logs.filter((log) => log.message === "oauth_token_revoked")).toEqual([
+        {
+          level: "info",
+          message: "oauth_token_revoked",
+          data: {
+            component: "oauth",
+            clientId: "https://app.example/client.json",
+            signInClientId: rowId,
+            tokenType: "refresh_token",
+          },
+        },
+      ])
+    })
+
+    it.each(FOREIGN_TOKEN_CASES)(
+      "changes nothing when $presenter shows the tokens of $owner",
+      async ({ chooseApps }) => {
+        const logs: LogCall[] = []
+        const oauth = bootProvider(await createOAuthDbPath(), {
+          providerLogger: recordingLogger(logs),
+        })
+        const { owner, presenter } = chooseApps(oauth)
+        const signedIn = signIn(oauth, owner)
+
+        oauth.revokeToken({ client: presenter, token: signedIn.accessToken })
+        oauth.revokeToken({ client: presenter, token: signedIn.refreshToken })
+
+        expect(await probeSignIn(oauth, signedIn)).toEqual(WORKS)
+        const revokeLogs = logs.filter((log) => log.message === "oauth_token_revoked")
+        expect(revokeLogs.map((log) => log.data)).toEqual([
+          { component: "oauth", clientId: presenter.client_id, tokenType: "unknown" },
+          { component: "oauth", clientId: presenter.client_id, tokenType: "unknown" },
+        ])
+      },
+    )
   })
 })
