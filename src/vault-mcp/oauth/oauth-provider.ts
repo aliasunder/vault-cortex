@@ -356,8 +356,8 @@ export const createOAuthProvider = ({
   )
 
   // The expires_at bound makes an expired replay a plain invalid_grant no
-  // matter when the purge last ran — past the token's own expiry no
-  // legitimate holder exists, so there is no sign-in left to protect.
+  // matter when the purge last ran. Whoever comes back that late signs in again,
+  // and a device that has renewed since stays connected.
   const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { client_id: string }>(
     "SELECT client_id FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
   )
