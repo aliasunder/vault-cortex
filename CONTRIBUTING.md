@@ -413,22 +413,7 @@ package's contract below before merging.
 | `remark-parse`                  | root `package.json`, with `overrides` for its dependency tree | the release Obsidian's metadata cache forked                                       | excluded              |
 | `parse-entities`                | root `package.json`                                           | the version remark-parse 8 calls, which link destinations decode with              | excluded              |
 | `obsidian-headless`             | `obsidian-headless/package.json` and its lockfile             | the Sync CLI whose observed behaviour the `:remote` image's init scripts depend on | a PR per release      |
-| `@pulumi/pulumi`, `@pulumi/aws` | root `package.json`, with the CLI in `scripts/run-pulumi.ts`  | what a deploy changes in AWS                                                       | security updates only |
-
-### Upgrading Pulumi
-
-A new CLI or provider can change how it reads the state, or plan a change to a
-resource the program did not touch. Raise the packages and the CLI in one PR:
-
-1. Raise `@pulumi/pulumi` and `@pulumi/aws` in `package.json`.
-2. In `scripts/run-pulumi.ts`, set `PULUMI_VERSION` to the version of
-   `@pulumi/pulumi`, and replace the four hashes with the ones in the release's
-   `pulumi-<version>-checksums.txt` on
-   [GitHub](https://github.com/pulumi/pulumi/releases).
-3. Run `npm run pulumi -- preview`. It should plan no change; read the
-   provider's changelog for each one it does plan.
-4. Run the [Test Deploy](./DEPLOY.md#workflows) workflow on the branch before
-   merging.
+| `@pulumi/pulumi`, `@pulumi/aws` | root `package.json`, with the CLI in `scripts/run-pulumi.ts`  | each other: the packages and the CLI move together                                 | security updates only |
 
 ### Upgrading rrule (recurrence parity)
 
@@ -632,6 +617,21 @@ the pinned version:
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
    table the guard counts, lists the synced files.
+
+### Upgrading Pulumi
+
+A new CLI or provider can change how it reads the state, or plan a change to a
+resource the program did not touch. Raise the packages and the CLI in one PR:
+
+1. Raise `@pulumi/pulumi` and `@pulumi/aws` in `package.json`.
+2. In `scripts/run-pulumi.ts`, set `PULUMI_VERSION` to the version of
+   `@pulumi/pulumi`, and replace the four hashes with the ones in the release's
+   `pulumi-<version>-checksums.txt` on
+   [GitHub](https://github.com/pulumi/pulumi/releases).
+3. Run `npm run pulumi -- preview`. It should plan no change; read the
+   provider's changelog for each one it does plan.
+4. Run the [Test Deploy](./DEPLOY.md#workflows) workflow on the branch before
+   merging.
 
 ## Railway template
 

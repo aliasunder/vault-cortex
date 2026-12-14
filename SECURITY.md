@@ -595,8 +595,9 @@ server's own auth tokens) are handled:
   is also an encrypted parameter in AWS Systems Manager Parameter Store, the
   only parameter the Lambda authorizer may read. Anyone in that AWS account
   who may read the parameter can read the token. The Pulumi state, a file in
-  the deployer's S3 bucket, holds the token and the tunnel's service token
-  encrypted with a passphrase.
+  the deployer's S3 bucket, holds the token encrypted with a passphrase. It
+  holds the Cloudflare Access service token the same way when API Gateway
+  presents one to a tunnel.
 - **Access** — the maintainer is the only person with access to project
   credentials; workflows receive only the scoped secrets they need (see
   [GOVERNANCE.md](./GOVERNANCE.md) for the full access list).

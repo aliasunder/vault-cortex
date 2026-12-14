@@ -57,7 +57,7 @@ Everything needed to continue the project is public:
   from it — there are no maintainer-local build steps
 
 A successor or fork would need to re-create the private pieces: the
-deploy workflows' secrets (deployment credentials, with the passphrase
+deploy workflows' secrets (deployment credentials, the passphrase
 of the deployment's Pulumi state, the Docker Hub mirror's token, the
 GitHub App keys for the release and review bots, and the review bot's
 LLM API key) and an npm Trusted Publishing configuration of their own —

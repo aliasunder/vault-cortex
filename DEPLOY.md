@@ -53,12 +53,12 @@ aws s3api put-bucket-versioning --bucket <bucket> --versioning-configuration Sta
 
 Then set these in `~/.config/vault-cortex/.env`:
 
-| Variable                   | Value                                                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AWS_REGION`               | The region to deploy to, and to create the bucket in. Leave it out for `us-east-1`                                                                                 |
-| `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It is part of the AWS resources' names, so changing it later creates a second deployment |
-| `PULUMI_BACKEND_URL`       | `s3://<bucket>`                                                                                                                                                    |
-| `PULUMI_CONFIG_PASSPHRASE` | Generate with `openssl rand -base64 32`. It encrypts the secrets in the state, so keep a copy outside this machine, such as in a password manager                  |
+| Variable                   | Value                                                                                                                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION`               | The region to deploy to, and to create the bucket in. Leave it out for `us-east-1`. The plain `aws` commands in this guide don't read this file, so when your AWS profile names another region, run `export AWS_REGION=<region>` first |
+| `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It is part of the AWS resources' names, so changing it later creates a second deployment                                                                     |
+| `PULUMI_BACKEND_URL`       | `s3://<bucket>`                                                                                                                                                                                                                        |
+| `PULUMI_CONFIG_PASSPHRASE` | Generate with `openssl rand -base64 32`. It encrypts the secrets in the state, so keep a copy outside this machine, such as in a password manager                                                                                      |
 
 And create the stage in the bucket:
 
@@ -250,10 +250,11 @@ The `deploy`, `docker:publish`, `lightsail:up` and `deploy:dev` commands are ide
 
 ## Updating the deployed app
 
+First run `git pull`, then install as in [One-time setup](#one-time-setup) step 1.
+
 App-only update (no infra changes):
 
 ```bash
-git pull && npm install
 npm run docker:publish && npm run lightsail:up
 ```
 
@@ -304,7 +305,7 @@ An SST deploy of this stage now fails and suggests `sst unlock`. Run that only t
   | jq '{version: 3, deployment: .latest}' > ~/sst-state.json)
 ```
 
-**4. Set up Pulumi** in a checkout of the new version, after `npm install`. Create the bucket and set the three variables as in [One-time setup](#one-time-setup) step 3, but with the values SST used:
+**4. Set up Pulumi** in a checkout of the new version, after [One-time setup](#one-time-setup) step 1. Create the bucket and set `PULUMI_BACKEND_URL` as in step 3 there. Keep `AWS_REGION` as it was, and give the other two the values SST used:
 
 | Variable                   | Value                                                                                                                                   |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -350,7 +351,7 @@ npm run sst -- refresh
 npm run deploy
 ```
 
-Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`. For CI deploys, go back to a release that deploys with SST.
+Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`. For CI deploys, run [Force Deploy](#workflows) with the tag of the release from step 1 selected, not `main`, whose workflows deploy with Pulumi.
 
 ---
 
@@ -465,7 +466,7 @@ See [AWS docs: Creating an OIDC provider](https://docs.aws.amazon.com/IAM/latest
 
 ### CI and laptop deploys share the stage
 
-CI deploys land on the same Lightsail instance as your laptop deploys because both read one state. Give the repo secrets `PULUMI_STACK`, `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE` the values in your `~/.config/vault-cortex/.env`. The workflows never create a stage: with a name that has no stack in the bucket, the deploy stops with `no stack selected` before it changes anything.
+CI and your laptop read one state. Give the repo secrets `PULUMI_STACK`, `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE` the values in your `~/.config/vault-cortex/.env`. The workflows never create a stage: with a name that has no stack in the bucket, the deploy stops with `no stack selected` before it changes anything.
 
 ### CI/CD configuration
 
@@ -562,13 +563,15 @@ Direct commits to `main` are blocked by a branch ruleset — every change lands 
 
 Changing the deploy keypair **triggers a VM replacement**. The public key (the `SSH_PUBKEY` GitHub secret in CI, `~/.ssh/vault-cortex.pub` on your laptop) becomes the Lightsail KeyPair's `publicKey`. A changed public key replaces the KeyPair, which cascades to an Instance replacement. There's no way to rotate the key Pulumi manages without replacing the VM, so both are protected.
 
+**With a hardened stage,** the new VM has neither Tailscale nor `cloudflared`. With `SSH_CIDRS=none`, follow [Fresh VM bootstrap](#fresh-vm-bootstrap-chicken-and-egg) in place of step 4. With `ORIGIN_URL` set, follow [the one under Port 8000 Hardening](#fresh-vm-bootstrap) in place of steps 4 and 5.
+
 **Steps:**
 
 1. Follow [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1–3. In step 3, also remove `protect: true` from the `VaultCortexKey` options
 2. Regenerate the key: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`
 3. Update the `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
-4. Run `npm run deploy` from that checkout, which replaces the VM. A CI deploy would stop, because the committed program still protects both
-5. Run `npm run lightsail:up`, which installs the server on the new VM
+4. Run `npm run deploy` from the checkout you edited, which replaces the VM. A CI deploy would stop, because the committed program still protects both
+5. Run `ssh-keygen -R <lightsailIp>`, because the new VM has another host key, then `npm run lightsail:up`, which installs the server on it
 6. Follow Option B step 7, and restore the `VaultCortexKey` line too
 
 **Data implications:** vault re-syncs from Obsidian and the search index rebuilds automatically, so the MCP server recovers quickly. What you lose:
@@ -576,8 +579,6 @@ Changing the deploy keypair **triggers a VM replacement**. The public key (the `
 - OAuth state (`oauth.db`), which signs every client out. A client may still present the `client_id` the old `oauth.db` issued, and its sign-in then stops at a "This sign-in can't continue" page until you clear its stored sign-in for this server; the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) lists the steps for each client.
 - Accumulated Docker logs.
 - Anything manually installed on the VM outside of IaC (ad-hoc `apt install`, Tailscale, cron jobs, etc.).
-
-**Tailscale note:** If using `SSH_CIDRS=none` (Tailscale-only SSH), the new VM won't have Tailscale. Temporarily set `SSH_CIDRS=0.0.0.0/0` for the replacement deploy, SSH in to reinstall Tailscale, then set `SSH_CIDRS=none` and redeploy. See [SSH Hardening with Tailscale](#ssh-hardening-with-tailscale-optional).
 
 **Adding a personal SSH key (no rotation):** To SSH with an additional key without touching Pulumi, add it to `authorized_keys` directly:
 
@@ -850,8 +851,8 @@ Keep the three settings in the file: a deploy without them routes the gateway ba
 # Direct access — should timeout (port blocked on firewall)
 curl --connect-timeout 5 http://<lightsailIp>:8000/healthz
 
-# API Gateway, or your custom domain — 200 (routed through the locked tunnel with the service token)
-curl https://<api-gateway-url>/healthz
+# API Gateway — 200 (routed through the locked tunnel with the service token)
+curl <publicUrl>/healthz
 ```
 
 **10. Set the instance's client-IP trust and loopback bind** in `~/.config/vault-cortex/.env` (repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy):
@@ -862,7 +863,7 @@ curl https://<api-gateway-url>/healthz
 
 If one of these is already in the file, such as `TRUST_FORWARDED_HOPS=0` set while the tunnel was open, change that line instead of adding a second one.
 
-To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl https://<api-gateway-url>/healthz` (or your custom domain) returns `{"ok":true}`.
+To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl <publicUrl>/healthz` returns `{"ok":true}`.
 
 **Already running `ORIGIN_URL` with an open tunnel?** Until the lock exists, keep `TRUST_FORWARDED_HOPS=0` — the open tunnel hostname passes any client-written `Forwarded` header through unverified. To lock it:
 
@@ -893,7 +894,7 @@ If the VM is replaced (key rotation, bundle upgrade) and `MCP_PORT_CIDRS=none`, 
    SSH_CIDRS=0.0.0.0/0 ORIGIN_URL= MCP_PORT_CIDRS=0.0.0.0/0 npm run deploy
    ```
 
-3. Deploy the instance with `LIGHTSAIL_SSH_HOST= npm run lightsail:up`. The empty value makes it use the public IP, because the new VM has no Tailscale until step 4.
+3. Run `ssh-keygen -R <lightsailIp>`, because the new VM has another host key, then deploy the instance with `LIGHTSAIL_SSH_HOST= npm run lightsail:up`. The empty value makes it use the public IP, because the new VM has no Tailscale until step 4.
 4. SSH in via public IP, install Tailscale (see [SSH Hardening](#ssh-hardening-with-tailscale-optional))
 5. Install `cloudflared` using step 2 of [Port 8000 Hardening](#port-8000-hardening-optional), including its apt repository and key, and register with the existing tunnel token.
 6. Verify the locked tunnel using the service-token request in step 7 of [Port 8000 Hardening](#port-8000-hardening-optional).
@@ -1052,4 +1053,4 @@ While the gateway requires the certificate:
 - **`curl http://<lightsailIp>:8000/healthz` gets `Connection refused`** — `BIND_ADDRESS=127.0.0.1` publishes port 8000 on loopback only. Check the server over SSH with `curl http://localhost:8000/healthz`, or follow [Rollback](#rollback-1) under Port 8000 Hardening to publish the port on every address again.
 - **`scp` / `ssh` fails with `Permission denied (publickey)`** — your local SSH key doesn't match the one in the Lightsail KeyPair. Restore the matching `~/.ssh/vault-cortex` private key from your secure copy. Replacing the deployed key can replace the VM; follow [Rotating SSH keys](#rotating-ssh-keys) for a planned rotation. To also use your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.
 - **`docker: command not found` on `lightsail:up`** — cloud-init hasn't finished installing Docker. The script waits up to 120s automatically; if it still times out, SSH in and check `tail /var/log/cloud-init-output.log`.
-- **Host key changed warning** — the Lightsail instance was replaced (e.g. `bundleId` changed in `infra/index.ts`). The deploy key convention prevents key-change replacements, but other properties can still trigger it. Run `ssh-keygen -R <lightsailIp>` and retry.
+- **Host key changed warning** — expected once after you replace the VM ([Rotating SSH keys](#rotating-ssh-keys) or [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision)): run `ssh-keygen -R <lightsailIp>` and retry. If you didn't replace it, find out why before you connect, because a deploy never replaces a protected VM.
