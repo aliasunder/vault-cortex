@@ -92,7 +92,11 @@ jobs:
         #   new one would get its own gateway, key and static IP.
         # - --suppress-outputs keeps the server's address out of the job log,
         #   which is public on a public repo.
-        run: npm run pulumi -- up --yes --non-interactive --suppress-outputs
+        # - The check lets the deploy run only when its preview is the adoption
+        #   of SST's state and nothing else.
+        run: |
+          bash .github/scripts/check-adoption.sh
+          npm run pulumi -- up --yes --non-interactive --suppress-outputs
 
       # Same rule as deploy.yml: the PUBLIC_URL secret when set, else the
       # custom domain, else the gateway's own URL queried from AWS. Mirrors

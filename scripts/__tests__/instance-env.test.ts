@@ -347,12 +347,21 @@ describe("deploy workflows", () => {
   // the ports to every address, reopens the default hostname, lets clients in
   // without a certificate, or accepts a closed public port.
   it.each([
-    { label: "deploy.yml", workflowFile: "deploy.yml" },
-    { label: "test_deploy.yml", workflowFile: "test_deploy.yml" },
-  ])("$label passes every deploy setting to Pulumi", ({ workflowFile }) => {
+    {
+      label: "deploy.yml",
+      workflowFile: "deploy.yml",
+      expectedRun: "npm run pulumi -- up --yes --non-interactive --suppress-outputs",
+    },
+    {
+      label: "test_deploy.yml",
+      workflowFile: "test_deploy.yml",
+      expectedRun:
+        "bash .github/scripts/check-adoption.sh\nnpm run pulumi -- up --yes --non-interactive --suppress-outputs\n",
+    },
+  ])("$label passes every deploy setting to Pulumi", ({ workflowFile, expectedRun }) => {
     const { env, run } = findDeployStep({ workflowFile, stepName: "Pulumi deploy" })
 
-    expect(run).toBe("npm run pulumi -- up --yes --non-interactive --suppress-outputs")
+    expect(run).toBe(expectedRun)
     expect(env).toEqual({
       PULUMI_BACKEND_URL: "${{ secrets.PULUMI_BACKEND_URL }}",
       PULUMI_CONFIG_PASSPHRASE: "${{ secrets.PULUMI_CONFIG_PASSPHRASE }}",
