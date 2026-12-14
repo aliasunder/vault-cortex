@@ -15,6 +15,7 @@ import { DateTime } from "luxon"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { request as httpRequest } from "node:http"
+import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
 import {
@@ -3346,26 +3347,24 @@ describe("both protocols on one server", () => {
       nameHeader: "vault_write_note",
     })
 
-    // The answer's headers arrive once the call has begun, and the client is
-    // gone before its result.
-    await new Promise<void>((resolveHungUp, reject) => {
-      const clientRequest = httpRequest(
-        {
-          host: "127.0.0.1",
-          port: server.port,
-          path: "/mcp",
-          method: "POST",
-          headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
-        },
-        (response) => {
-          response.destroy()
-          resolveHungUp()
-        },
-      )
-      clientRequest.once("error", reject)
-      clientRequest.end(body)
+    const headerLines = Object.entries({
+      Host: `127.0.0.1:${server.port}`,
+      ...headers,
+      "Content-Length": String(Buffer.byteLength(body)),
+    }).map(([name, value]) => `${name}: ${value}`)
+
+    // end() closes the client's side right after the request's last byte, so
+    // the whole request arrives and the client is gone before the write is done.
+    const receivedByClient = await new Promise<string>((resolveClosed, reject) => {
+      const chunks: string[] = []
+      const socket = connectTcp(server.port, "127.0.0.1")
+      socket.on("data", (chunk) => chunks.push(chunk.toString()))
+      socket.once("error", reject)
+      socket.once("close", () => resolveClosed(chunks.join("")))
+      socket.end(`POST /mcp HTTP/1.1\r\n${headerLines.join("\r\n")}\r\n\r\n${body}`)
     })
 
+    expect(receivedByClient).toBe("")
     await vi.waitFor(async () => {
       expect(await statOrNull(join(server.vaultPath, path))).not.toBeNull()
     }, SPAWNED_SERVER_WAIT)
