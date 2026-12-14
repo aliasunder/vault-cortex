@@ -77,7 +77,8 @@ aws lightsail get-auto-snapshots \
 ```
 
 Restore into a temporary name (Lightsail can't reuse the original name
-while the old instance still exists):
+while the old instance still exists), at the size that `bundleId` names in
+`infra/index.ts`. The next deploy refuses an instance of another size:
 
 ```bash
 SNAPSHOT_DATE=<from above>
