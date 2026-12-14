@@ -27,7 +27,7 @@ import type {
 import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
-import { OAuthError } from "./oauth-error.js"
+import { OAuthError } from "./utils/oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
 
@@ -565,7 +565,7 @@ export const createOAuthProvider = ({
   const authCodes = new Map<string, StoredAuthCode>()
   const { issuer, audience } = tokenBindingForServer(serverUrl)
 
-  // The root discovery document (rootResource in oauth-metadata.ts) advertises
+  // The root discovery document (rootResource in discovery-endpoints.ts) advertises
   // the server URL itself, so a client that discovers there sends that as its
   // `resource`. It is kept here in canonical form, without the trailing slash.
   const rootResourceUri = canonicalResourceUri(serverUrl)

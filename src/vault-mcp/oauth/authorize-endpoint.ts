@@ -37,10 +37,10 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import { renderConsentPage } from "./consent-page.js"
-import { OAuthError, parseParameters } from "./oauth-error.js"
+import { renderConsentPage } from "./pages/consent-page.js"
+import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import { renderUnknownClientPage } from "./unknown-client-page.js"
+import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
 
 /** Whether a requested redirect address is the registered one. A native
  *  client listens on whatever loopback port is free, so for two loopback

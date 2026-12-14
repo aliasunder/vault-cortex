@@ -1,7 +1,7 @@
 /** Minimal HTML consent page for OAuth authorization flow, and the page a
  *  denied sign-in ends on. */
 
-import { escapeHtml } from "../../utils/escape-html.js"
+import { escapeHtml } from "../../../utils/escape-html.js"
 
 type ConsentPageParams = {
   /** The client's registered name; the page shows its ID when the name is missing or empty. */

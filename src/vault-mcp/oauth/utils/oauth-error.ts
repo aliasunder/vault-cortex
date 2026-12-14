@@ -3,8 +3,8 @@
 
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import type { z } from "zod"
-import type { ClientIpResolver } from "../../client-ip.js"
-import type { Logger } from "../../logger.js"
+import type { ClientIpResolver } from "../../../client-ip.js"
+import type { Logger } from "../../../logger.js"
 
 /** The `error` value a client reads to decide what to do next.
  *  - Token requests: https://www.rfc-editor.org/rfc/rfc6749#section-5.2

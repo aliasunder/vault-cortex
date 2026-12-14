@@ -6,7 +6,7 @@ import type { RequestHandler } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
-import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
+import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
 export const createConsentDecisionHandler = ({

@@ -33,7 +33,7 @@ import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { safeEqual } from "../../auth.js"
-import { OAuthError, parseParameters } from "./oauth-error.js"
+import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"
 
 // A repeated parameter reaches these schemas as an array, and an array is
