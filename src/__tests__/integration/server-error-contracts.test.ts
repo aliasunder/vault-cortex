@@ -19,6 +19,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { z } from "zod"
 import Database from "better-sqlite3"
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client"
 import type { CallToolResult, Client } from "@modelcontextprotocol/client"
 import {
   startServer,
@@ -3449,6 +3450,16 @@ describe("glob matching deadline", () => {
   })
 })
 
+// ── Unknown tools ────────────────────────────────────────────
+
+describe("unknown tools", () => {
+  it("answers a call to a tool it does not have with a protocol error", async () => {
+    await expect(callTool({ client, name: "vault_nope" })).rejects.toThrow(
+      new ProtocolError(ProtocolErrorCode.InvalidParams, "Tool vault_nope not found"),
+    )
+  })
+})
+
 // ── Unknown parameters ───────────────────────────────────────
 
 describe("unknown parameters", () => {
@@ -3462,7 +3473,7 @@ describe("unknown parameters", () => {
       content: [
         {
           type: "text",
-          text: 'MCP error -32602: Input validation error: Invalid arguments for tool vault_list_notes: unrecognized key "globb" (accepted: folder, glob)',
+          text: 'Input validation error: Invalid arguments for tool vault_list_notes: unrecognized key "globb" (accepted: folder, glob)',
         },
       ],
       isError: true,
@@ -3479,7 +3490,7 @@ describe("unknown parameters", () => {
       content: [
         {
           type: "text",
-          text: "MCP error -32602: Input validation error: Invalid arguments for tool vault_list_notes: Too big: expected string to have <=1024 characters at glob",
+          text: "Input validation error: Invalid arguments for tool vault_list_notes: glob: Too big: expected string to have <=1024 characters",
         },
       ],
       isError: true,
@@ -3496,7 +3507,7 @@ describe("unknown parameters", () => {
       content: [
         {
           type: "text",
-          text: 'MCP error -32602: Input validation error: Invalid arguments for tool vault_list_tasks: unrecognized key "befor" (accepted: before, on, after) at created',
+          text: 'Input validation error: Invalid arguments for tool vault_list_tasks: created: unrecognized key "befor" (accepted: before, on, after)',
         },
       ],
       isError: true,
@@ -3534,12 +3545,27 @@ describe("unknown parameters", () => {
       content: [
         {
           type: "text",
-          text: 'MCP error -32602: Input validation error: Invalid arguments for tool vault_replace_in_note: unrecognized key "replace_all" (accepted: path, old_text, new_text, replace_all_occurrences)',
+          text: 'Input validation error: Invalid arguments for tool vault_replace_in_note: unrecognized key "replace_all" (accepted: path, old_text, new_text, replace_all_occurrences)',
         },
       ],
       isError: true,
     })
     expect(await readFile(notePath, "utf8")).toBe(noteContent)
+  })
+})
+
+// ── Prompt arguments ─────────────────────────────────────────
+
+describe("prompt arguments", () => {
+  it("refuses a daily-review date in another format with a protocol error that names the field", async () => {
+    await expect(
+      client.getPrompt({ name: "daily-review", arguments: { date: "15/01/2026" } }),
+    ).rejects.toThrow(
+      new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Invalid arguments for prompt daily-review: date: use YYYY-MM-DD",
+      ),
+    )
   })
 })
 

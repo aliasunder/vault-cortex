@@ -8,7 +8,7 @@
 # - dev-dependency bumps and Claude Code hook changes (scopes `deps-dev`, `hooks`)
 # - test changes (type `test`)
 # - commits that change only AGENTS.md, CHANGELOG.md, dotfiles at the repository
-#   root (.gitignore, .trivyignore; not .dockerignore or .env.example), or files
+#   root (.gitignore, .prettierignore; not .dockerignore or .env.example), or files
 #   under .claude/, .devin/ or .husky/
 # - commits that change only `devDependencies` or `overrides` in the root
 #   package.json, and in package-lock.json only packages marked `"dev": true`

@@ -6,11 +6,15 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime, Duration } from "luxon"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
-import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js"
-import type { OAuthTokenVerifier } from "@modelcontextprotocol/sdk/server/auth/provider.js"
+import { requireBearerAuth } from "@modelcontextprotocol/express"
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node"
+import {
+  getOAuthProtectedResourceMetadataUrl,
+  isInitializeRequest,
+  McpServer,
+  OAuthError as SdkOAuthError,
+} from "@modelcontextprotocol/server"
+import type { AuthInfo, OAuthTokenVerifier } from "@modelcontextprotocol/server"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import { computeEnabledToolNames, registerTools } from "./tool-definitions.js"
@@ -26,8 +30,8 @@ type McpRouterOptions = {
   search: SearchIndex
   pdfExtractor: PdfExtractor
   tokenVerifier: OAuthTokenVerifier
-  /** The name of the member who approved a client's consent, or undefined when
-   *  MCP_AUTH_TOKEN approved it or is itself the bearer token. */
+  /** The name of the MEMBER_SECRETS entry that approved a client's consent, or
+   *  undefined when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (clientId: string) => string | undefined
   config: VaultConfig
   resolveClientIp: ClientIpResolver
@@ -41,8 +45,7 @@ type McpRouterOptions = {
 // may collect before /mcp answers 429, when the limiter is on. A valid
 // client produces a 401 on its first request, which carries no token, when
 // its six-hour access token expires, and once more after a revocation or a
-// token rotation, so thirty a minute is far above any honest rate. The OAuth endpoints allow five because a sign-in
-// touches each of them at most twice a minute.
+// token rotation, so thirty a minute is far above any honest rate.
 const MCP_FAILED_AUTH_LIMIT = 30
 const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 
@@ -69,8 +72,8 @@ const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
 // limit below closes it first.
 const MCP_SESSION_IDLE_TIMEOUT = Duration.fromObject({ hours: 24 })
 
-// Each session holds its own server instance, about 0.9 MB, so 300 sessions
-// stay near 270 MB, within the 2 GB tiers the hosted deploy guides recommend.
+// Each session holds its own server instance, about 1.1 MB, so 300 sessions
+// stay near 330 MB, within the 2 GB tiers the hosted deploy guides recommend.
 const MAX_MCP_SESSIONS = 300
 
 // One admission can close many sessions; the log line lists the first IDs
@@ -79,13 +82,23 @@ const MAX_LOGGED_REMOVED_SESSION_IDS = 20
 
 type SessionRemovalReason = "idle" | "capacity"
 
+// The set of tools and prompts is fixed when a session starts, and GET /mcp
+// offers no stream a change could be announced on. The SDK advertises
+// listChanged: true unless it is told otherwise. It adds the completions
+// capability itself when a prompt argument has a completer.
+const SERVER_CAPABILITIES = {
+  tools: { listChanged: false },
+  prompts: { listChanged: false },
+}
+
 /** One live MCP session. The record is mutated in place, because each routed
  *  request updates its start time. */
 type McpSession = {
-  transport: StreamableHTTPServerTransport
+  transport: NodeStreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
-  /** The OAuth client whose token initialized the session ("static" for the
-   *  raw bearer). Only that client's requests reach the session. */
+  /** The OAuth client whose token initialized the session ("static" when
+   *  MCP_AUTH_TOKEN itself is the bearer token). Only that client's requests
+   *  reach the session. */
   clientId: string | undefined
   /** The member name the session's tools act under, resolved at initialize.
    *  A request reaches the session only while the client's row still names
@@ -125,12 +138,30 @@ export const createMcpRouter = ({
   failedAuthLimiterEnabled,
 }: McpRouterOptions): Router => {
   const router = Router()
+
+  /** Checks a token, and logs a failure that is not a refusal, such as an
+   *  unreadable sign-in database. requireBearerAuth answers that failure with
+   *  a 500 and logs nothing. */
+  const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
+    try {
+      return await tokenVerifier.verifyAccessToken(token)
+    } catch (error) {
+      if (!(error instanceof SdkOAuthError)) {
+        logger.error("mcp_token_check_failed", {
+          ...describeErrorForLog(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        })
+      }
+      throw error
+    }
+  }
+
   // MCP spec: a 401 MUST carry WWW-Authenticate with a resource_metadata
   // parameter so clients can start discovery straight from the rejection —
   // pointed at the RFC 9728 path-suffixed URL for the /mcp resource.
   const bearerAuth = requireBearerAuth({
-    verifier: tokenVerifier,
-    resourceMetadataUrl: new URL("/.well-known/oauth-protected-resource/mcp", serverUrl).href,
+    verifier: { verifyAccessToken },
+    resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL("/mcp", serverUrl)),
   })
   // Insertion order is recency order: admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the
@@ -170,7 +201,7 @@ export const createMcpRouter = ({
    *  never holds more than MAX_MCP_SESSIONS. */
   const admitSession = (params: {
     sessionId: string
-    transport: StreamableHTTPServerTransport
+    transport: NodeStreamableHTTPServerTransport
     clientId: string | undefined
     approvedBy: string | undefined
   }): void => {
@@ -206,8 +237,8 @@ export const createMcpRouter = ({
   }
 
   /** The member name the request's client row records now. bearerAuth has
-   *  already set req.auth, whose clientId is "static" for the raw bearer,
-   *  which no client row matches. */
+   *  already set req.auth. Its clientId is "static" when MCP_AUTH_TOKEN itself
+   *  is the bearer token, and no client row matches that. */
   const approvedByForRequest = (req: Request): string | undefined => {
     const clientId = req.auth?.clientId
     return clientId ? resolveApprovedBy(clientId) : undefined
@@ -270,7 +301,8 @@ export const createMcpRouter = ({
   //   unfinished requests is therefore refused its next one too.
   // - Refusing before the token is checked is what bounds guessing, so a
   //   full bucket refuses a valid token from the same client IP for the
-  //   rest of the window; see server.ts for why the limiter is on at all.
+  //   rest of the window. That cost is why server.ts turns the limiter on
+  //   only for a token short enough to guess.
   const failedAuthLimiter = rateLimit({
     windowMs: MCP_FAILED_AUTH_WINDOW_MS,
     limit: MCP_FAILED_AUTH_LIMIT,
@@ -342,9 +374,10 @@ export const createMcpRouter = ({
     const clientId = req.auth?.clientId
     const approvedBy = approvedByForRequest(req)
 
-    // The SDK calls onsessioninitialized only inside handleRequest, once it has
-    // assigned the session ID, and never for a rejected initialize.
-    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+    // The SDK calls onsessioninitialized only inside handleRequest below, once
+    // it has assigned the session ID, so `transport` is set by then. It never
+    // calls it for a rejected initialize.
+    const transport: NodeStreamableHTTPServerTransport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (newSessionId) => {
         admitSession({ sessionId: newSessionId, transport, clientId, approvedBy })
@@ -363,7 +396,7 @@ export const createMcpRouter = ({
         icons: SERVER_ICONS,
         websiteUrl: SERVER_WEBSITE_URL,
       },
-      { instructions },
+      { instructions, capabilities: SERVER_CAPABILITIES },
     )
 
     const sessionLogger = logger.child({

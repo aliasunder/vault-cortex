@@ -17,7 +17,12 @@ import { join } from "node:path"
 import { request as httpRequest } from "node:http"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
-import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client"
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  SdkErrorCode,
+  SdkHttpError,
+} from "@modelcontextprotocol/client"
 import type { CallToolResult, Client } from "@modelcontextprotocol/client"
 import {
   startServer,
@@ -201,6 +206,18 @@ describe("default config", () => {
     it("lists 36 tools", async () => {
       const names = await toolNames(client)
       expect(names).toEqual(DEFAULT_TOOL_NAMES)
+    })
+
+    it("advertises tools, prompts and completions, and promises no list-change notices", () => {
+      expect(client.getServerCapabilities()).toEqual({
+        tools: { listChanged: false },
+        prompts: { listChanged: false },
+        completions: {},
+      })
+    })
+
+    it("negotiates protocol 2025-11-25", () => {
+      expect(client.getNegotiatedProtocolVersion()).toBe("2025-11-25")
     })
 
     it("lists 3 prompts", async () => {
@@ -1703,6 +1720,18 @@ describe("default config", () => {
       })
       expect(promptText(result)).toContain("integration test results")
     })
+
+    it.each([
+      { label: "every memory file for empty text", typedText: "", expected: ["Preferences"] },
+      { label: "a name that starts with the text", typedText: "pref", expected: ["Preferences"] },
+      { label: "nothing when no name starts with it", typedText: "refer", expected: [] },
+    ])("memory-review — completes the file argument with $label", async (completionCase) => {
+      const { completion } = await client.complete({
+        ref: { type: "ref/prompt", name: "memory-review" },
+        argument: { name: "file", value: completionCase.typedText },
+      })
+      expect(completion.values).toEqual(completionCase.expected)
+    })
   })
 
   describe("auth", () => {
@@ -2328,6 +2357,14 @@ describe("DISABLED_TOOLS=vault_delete_note,vault_move_note,vault_delete_memory",
     expect(names).toContain("vault_write_note")
     expect(names).toContain("vault_read_note")
     expect(names).toContain("vault_update_task")
+  })
+
+  it("answers a call to a disabled tool as if the tool did not exist", async () => {
+    await expect(
+      callTool({ client, name: "vault_delete_note", args: { path: "Projects/alpha.md" } }),
+    ).rejects.toThrow(
+      new ProtocolError(ProtocolErrorCode.InvalidParams, "Tool vault_delete_note not found"),
+    )
   })
 
   it("all 3 prompts present", async () => {

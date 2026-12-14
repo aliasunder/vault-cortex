@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { OAuthMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthMetadataSchema } from "@modelcontextprotocol/core"
 import { authorizeParams, REDIRECT_URI, startOAuthServer } from "./helpers/oauth-test-server.js"
 
 const AUTHORIZATION_CODE = expect.stringMatching(/^[a-f0-9]{64}$/)

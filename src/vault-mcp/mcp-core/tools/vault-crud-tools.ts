@@ -1,7 +1,7 @@
 /** Vault CRUD tool registrations — read, write, patch, replace, delete, move. */
 
 import { z } from "zod"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { CallToolResult } from "@modelcontextprotocol/server"
 import {
   vaultFs,
   resolveVaultRelativePath,
@@ -110,7 +110,6 @@ export const registerVaultCrudTools = ({
   formatEnabledToolList,
   vaultPath,
   search,
-  logger: sessionLogger,
   config,
   approvedBy,
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
@@ -254,12 +253,8 @@ Returns: Raw markdown string (default); JSON object of properties, {} when the n
     },
     async (
       { path, properties_only, outline, heading, heading_level, start_line, limit },
-      extra,
+      reqLogger,
     ) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_READ_NOTE,
-      })
       reqLogger.info("tool_call", {
         path,
         propertiesOnly: properties_only,
@@ -426,11 +421,7 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
           .describe('Glob pattern for note paths (e.g. "**/*session-log*.md").'),
       },
     },
-    async ({ folder, glob }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_LIST_NOTES,
-      })
+    async ({ folder, glob }, reqLogger) => {
       reqLogger.info("tool_call", { folder, glob })
       return safeHandler(
         reqLogger,
@@ -524,11 +515,7 @@ Returns: "Wrote <path>".`,
           .describe("Allow overwriting an existing note (default: false)."),
       },
     },
-    async ({ path, body, properties, overwrite }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_WRITE_NOTE,
-      })
+    async ({ path, body, properties, overwrite }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasProperties: Boolean(properties),
@@ -672,11 +659,7 @@ Returns: Confirmation message — "Applied <operation> to <path> → <target>", 
           ),
       },
     },
-    async ({ path, operation, content, heading, heading_level, include_children }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_PATCH_NOTE,
-      })
+    async ({ path, operation, content, heading, heading_level, include_children }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         operation,
@@ -787,11 +770,7 @@ Returns: "Replaced <N> occurrence(s) in <path>".`,
           .describe("Replace all occurrences (default: false — replaces first occurrence only)"),
       },
     },
-    async ({ path, old_text, new_text, replace_all_occurrences }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_REPLACE_IN_NOTE,
-      })
+    async ({ path, old_text, new_text, replace_all_occurrences }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         isDeletion: new_text.length === 0,
@@ -913,11 +892,7 @@ Returns: 'Deleted <N> line(s) from <path>: "<removed lines>"' — the removed li
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, first_match }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_DELETE_SPAN,
-      })
+    async ({ path, start_anchor, end_anchor, first_match }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasEndAnchor: Boolean(end_anchor),
@@ -1021,11 +996,7 @@ Returns: Confirmation message "Replaced <N> line(s) with <M> line(s) in <path>" 
           ),
       },
     },
-    async ({ path, start_anchor, end_anchor, content, first_match }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_REPLACE_SPAN,
-      })
+    async ({ path, start_anchor, end_anchor, content, first_match }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         hasEndAnchor: Boolean(end_anchor),
@@ -1120,11 +1091,7 @@ Returns: Confirmation message "Inserted <N> line(s) <before|after> anchor in <pa
           ),
       },
     },
-    async ({ path, anchor, position, content, first_match }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_INSERT_AT_ANCHOR,
-      })
+    async ({ path, anchor, position, content, first_match }, reqLogger) => {
       reqLogger.info("tool_call", {
         path,
         position,
@@ -1230,11 +1197,7 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
           ),
       },
     },
-    async ({ path, prune_empty_folders: pruneEmptyFolders }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_DELETE_NOTE,
-      })
+    async ({ path, prune_empty_folders: pruneEmptyFolders }, reqLogger) => {
       reqLogger.info("tool_call", { path, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
@@ -1342,12 +1305,8 @@ Returns: JSON with moved_to (the new path), links_updated (count of link occurre
     },
     async (
       { old_path: oldPath, new_path: newPath, prune_empty_folders: pruneEmptyFolders },
-      extra,
+      reqLogger,
     ) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_MOVE_NOTE,
-      })
       reqLogger.info("tool_call", { oldPath, newPath, pruneEmptyFolders })
       return safeHandler(
         reqLogger,
@@ -1443,11 +1402,7 @@ Returns: "Updated properties on <path>", or "Replaced properties on <path>" with
           .describe("Replace instead of merging (default: false)."),
       },
     },
-    async ({ path, properties, replace }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_UPDATE_PROPERTIES,
-      })
+    async ({ path, properties, replace }, reqLogger) => {
       reqLogger.info("tool_call", { path, replace })
       const propertiesWrite = replace
         ? { write: vaultFs.replaceProperties, outcome: "properties_replaced", verb: "Replaced" }
