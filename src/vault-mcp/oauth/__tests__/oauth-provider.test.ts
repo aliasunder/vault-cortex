@@ -3870,6 +3870,43 @@ describe("OAuth sign-ins with a metadata document", () => {
       expect(await probeSignIn(oauth, signedIn)).toEqual({ access: false, refresh: true })
     })
 
+    it("ends the sign-in when someone else already used the app's refresh token", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const signedIn = signIn(oauth, APP)
+      const bystander = signIn(oauth, APP)
+      const takenOver = refresh(oauth, signedIn.refreshToken)
+
+      oauth.revokeToken({ client: APP, token: signedIn.refreshToken })
+
+      if (!takenOver.refresh_token) throw new Error("no refresh token issued")
+      const takenOverSignIn = {
+        client: APP,
+        accessToken: takenOver.access_token,
+        refreshToken: takenOver.refresh_token,
+      }
+      expect(await probeAll(oauth, { takenOverSignIn, bystander })).toEqual({
+        takenOverSignIn: ENDED,
+        bystander: WORKS,
+      })
+    })
+
+    it("leaves a registered app's sign-in alone when it shows a used refresh token", async () => {
+      const oauth = bootProvider(await createOAuthDbPath())
+      const client = registerApp(oauth)
+      const { refreshToken } = signIn(oauth, client)
+      const refreshed = refresh(oauth, refreshToken, client)
+
+      oauth.revokeToken({ client, token: refreshToken })
+
+      if (!refreshed.refresh_token) throw new Error("no refresh token issued")
+      const refreshedSignIn = {
+        client,
+        accessToken: refreshed.access_token,
+        refreshToken: refreshed.refresh_token,
+      }
+      expect(await probeSignIn(oauth, refreshedSignIn)).toEqual(WORKS)
+    })
+
     it("logs which sign-in ended", async () => {
       const logs: LogCall[] = []
       const oauth = bootProvider(await createOAuthDbPath(), {
@@ -3880,14 +3917,25 @@ describe("OAuth sign-ins with a metadata document", () => {
 
       oauth.revokeToken({ client: APP, token: refreshToken })
 
-      expect(logs.filter((log) => log.message === "oauth_token_revoked")).toEqual([
+      const signOutLogs = logs.filter((log) => {
+        return ["oauth_document_sign_out", "oauth_token_revoked"].includes(log.message)
+      })
+      expect(signOutLogs).toEqual([
+        {
+          level: "info",
+          message: "oauth_document_sign_out",
+          data: {
+            component: "oauth",
+            clientId: rowId,
+            documentUrl: "https://app.example/client.json",
+          },
+        },
         {
           level: "info",
           message: "oauth_token_revoked",
           data: {
             component: "oauth",
             clientId: "https://app.example/client.json",
-            signInClientId: rowId,
             tokenType: "refresh_token",
           },
         },

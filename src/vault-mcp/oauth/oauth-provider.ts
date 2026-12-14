@@ -1300,69 +1300,88 @@ export const createOAuthProvider = ({
     }
   }
 
+  /** A token shown to /revoke, and the client row it was issued for. */
   type PresentedToken =
     | { type: "refresh_token"; ownerClientId: string; storageKey: string }
+    /** A refresh token that was already exchanged for a new one. */
+    | { type: "used_refresh_token"; ownerClientId: string }
     | { type: "access_token"; ownerClientId: string }
     | { type: "unknown" }
 
-  /** Finds what a token presented to /revoke is, and whose. Only a
-   *  currently-valid access JWT counts as an access token, so revoked_tokens
-   *  never holds a refresh token or an arbitrary string in plaintext. */
+  /** Only a currently-valid access JWT counts as an access token, so
+   *  revoked_tokens never holds a refresh token or an arbitrary string in
+   *  plaintext. */
   const identifyToken = (token: string): PresentedToken => {
     const storageKey = refreshTokenStorageKey(token)
-    const refreshRow = selectRefreshTokenStmt.get(storageKey)
+    const liveRow = selectRefreshTokenStmt.get(storageKey)
 
-    if (refreshRow) {
-      return { type: "refresh_token", ownerClientId: refreshRow.client_id, storageKey }
-    }
+    if (liveRow) return { type: "refresh_token", ownerClientId: liveRow.client_id, storageKey }
+    const usedRow = selectConsumedRefreshTokenStmt.get(storageKey, DateTime.now().toUnixInteger())
+
+    if (usedRow) return { type: "used_refresh_token", ownerClientId: usedRow.client_id }
     const accessClaims = verifyAccessJwt(token)
 
     if (accessClaims) return { type: "access_token", ownerClientId: accessClaims.sub }
     return { type: "unknown" }
   }
 
-  /** RFC 7009, how an app signs out.
-   *  - A registered app revokes any registered app's token, and only the token
-   *    it presents.
-   *  - An app with a metadata document revokes only tokens from sign-ins made
-   *    with that document. Its refresh token ends the whole sign-in.
-   *  - Any other token changes nothing. The answer is the same either way, so
-   *    an app learns nothing about a token that is not its own.
-   *  https://www.rfc-editor.org/rfc/rfc7009 */
-  const revokeToken: OAuthProvider["revokeToken"] = ({ client, token }) => {
-    const presented = identifyToken(token)
-    const clientDocumentUrl = client.kind === "document" ? client.client_id : undefined
-    const isClientsToken =
-      presented.type !== "unknown" &&
-      store.findDocumentUrl(presented.ownerClientId) === clientDocumentUrl
+  const revokeAccessToken = (token: string): void => {
+    purgeExpiredRevocations()
+    insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
+  }
 
-    if (!isClientsToken) {
-      oauthLogger.info("oauth_token_revoked", {
-        clientId: client.client_id,
-        tokenType: "unknown",
-      })
-      return
-    }
+  /** Revokes one token of any registered app, and returns what it revoked. */
+  const revokeForRegisteredApp = (token: string): PresentedToken["type"] => {
+    const presented = identifyToken(token)
 
     switch (presented.type) {
-      case "access_token":
-        purgeExpiredRevocations()
-        insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
-        break
       case "refresh_token":
-        if (client.kind === "document") {
-          purgeExpiredRevocations()
-          revokeClientGrant(presented.ownerClientId)
-          break
-        }
+        // An app with a metadata document signs out only by itself.
+        if (store.findDocumentUrl(presented.ownerClientId)) return "unknown"
         deleteRefreshTokenStmt.run(presented.storageKey)
-        break
+        return "refresh_token"
+      case "access_token":
+        if (store.findDocumentUrl(presented.ownerClientId)) return "unknown"
+        revokeAccessToken(token)
+        return "access_token"
+      case "used_refresh_token":
+      case "unknown":
+        return "unknown"
     }
-    oauthLogger.info("oauth_token_revoked", {
-      clientId: client.client_id,
-      ...(clientDocumentUrl ? { signInClientId: presented.ownerClientId } : {}),
-      tokenType: presented.type,
-    })
+  }
+
+  /** Signs out an app with a metadata document, and returns what it revoked.
+   *  - Only a token from a sign-in made with that document counts.
+   *  - A refresh token ends the whole sign-in, one already used included.
+   *    Someone else may have used it first, and the app's person would
+   *    otherwise sign out while that someone keeps access.
+   *  - An access token is revoked by itself. */
+  const revokeForDocumentApp = (documentUrl: string, token: string): PresentedToken["type"] => {
+    const presented = identifyToken(token)
+
+    if (presented.type === "unknown") return "unknown"
+    if (store.findDocumentUrl(presented.ownerClientId) !== documentUrl) return "unknown"
+
+    if (presented.type === "access_token") {
+      revokeAccessToken(token)
+      return "access_token"
+    }
+    purgeExpiredRevocations()
+    revokeClientGrant(presented.ownerClientId)
+    oauthLogger.info("oauth_document_sign_out", { clientId: presented.ownerClientId, documentUrl })
+    return presented.type
+  }
+
+  /** RFC 7009, how an app signs out. A token the app may not revoke changes
+   *  nothing, and the app gets the same answer either way, so it learns nothing
+   *  about a token that is not its own.
+   *  https://www.rfc-editor.org/rfc/rfc7009 */
+  const revokeToken: OAuthProvider["revokeToken"] = ({ client, token }) => {
+    const tokenType =
+      client.kind === "document"
+        ? revokeForDocumentApp(client.client_id, token)
+        : revokeForRegisteredApp(token)
+    oauthLogger.info("oauth_token_revoked", { clientId: client.client_id, tokenType })
   }
 
   /** Deletes a request that has expired or whose client can no longer be
