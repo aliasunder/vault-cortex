@@ -77,20 +77,28 @@ describe("createSsmParameterStore", () => {
     expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])
   })
 
-  it("reads another parameter when it is asked for one", async () => {
+  it("keeps the value of each parameter it has read", async () => {
     const { requests } = await startParameterStore([
-      valueAnswer("the-value"),
-      valueAnswer("the-next-value"),
+      valueAnswer("first-value"),
+      valueAnswer("second-value"),
+      valueAnswer("an-extra-answer"),
     ])
     const ssmParameterStore = createSsmParameterStore()
-    await ssmParameterStore.getValue("VaultCortexServerToken-abc1234:3")
+    const readValues = [
+      await ssmParameterStore.getValue("first-parameter:1"),
+      await ssmParameterStore.getValue("second-parameter:1"),
+    ]
 
-    const value = await ssmParameterStore.getValue("VaultCortexServerToken-abc1234:4")
+    const valuesReadAgain = [
+      await ssmParameterStore.getValue("first-parameter:1"),
+      await ssmParameterStore.getValue("second-parameter:1"),
+    ]
 
-    expect(value).toBe("the-next-value")
+    expect(readValues).toEqual(["first-value", "second-value"])
+    expect(valuesReadAgain).toEqual(["first-value", "second-value"])
     expect(requests.map((request) => request.body)).toEqual([
-      { Name: "VaultCortexServerToken-abc1234:3", WithDecryption: true },
-      { Name: "VaultCortexServerToken-abc1234:4", WithDecryption: true },
+      { Name: "first-parameter:1", WithDecryption: true },
+      { Name: "second-parameter:1", WithDecryption: true },
     ])
   })
 
@@ -126,7 +134,7 @@ describe("createSsmParameterStore", () => {
 
       await expect(reading).rejects.toMatchObject({ name: "AbortError" })
       const elapsedMs = performance.now() - startedAt
-      // Below the 5 seconds the Lambda has, so the authorizer can still answer.
+      // Below the 5 seconds the Lambda has, so its log shows why the read failed.
       expect(elapsedMs).toBeGreaterThan(2_900)
       expect(elapsedMs).toBeLessThan(4_500)
       expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])

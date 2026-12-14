@@ -360,25 +360,6 @@ describe("authorizer handler", () => {
     expect(finishedReads).toEqual([PARAMETER_NAME])
   })
 
-  it("still answers requests after a read that failed at the start", async () => {
-    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
-    recordedLogs.length = 0
-    vi.resetModules()
-    const restarted = await import("../authorizer.js")
-
-    const result = await restarted.handler(protectedRequest(`Bearer ${SECRET}`))
-
-    expect(result).toEqual({ isAuthorized: true })
-    expect(recordedLogs).toEqual([
-      {
-        level: "error",
-        message: "auth_failed: cannot read the server token",
-        data: { error: "[Error]: not allowed" },
-      },
-      { level: "info", message: "auth_success", data: { method: "static" } },
-    ])
-  })
-
   it("does not read the token for a request with no bearer token", async () => {
     getSsmValue.mockClear()
 
@@ -388,53 +369,28 @@ describe("authorizer handler", () => {
     expect(getSsmValue).not.toHaveBeenCalled()
   })
 
-  // An empty HMAC key is valid, so a token signed with one would verify if a
-  // missing server token reached the JWT check.
+  // An empty HMAC key is valid, so a function running without the server token
+  // could accept a JWT signed with one.
   it.each([
-    { label: "unset", value: undefined },
-    { label: "empty", value: "" },
-  ])(
-    "denies a JWT signed with an empty key when MCP_AUTH_TOKEN_PARAMETER is $label",
-    async ({ value }) => {
-      vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", value)
-      recordedLogs.length = 0
-      onTestFinished(() => {
-        vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
-      })
-      const token = accessToken({
-        iss: "https://mcp.example.com/",
-        aud: "https://mcp.example.com/mcp",
-        secret: "",
-      })
-
-      const result = await handler(protectedRequest(`Bearer ${token}`))
-
-      expect(result).toEqual({ isAuthorized: false })
-      expect(recordedLogs).toEqual([
-        { level: "error", message: "auth_failed: MCP_AUTH_TOKEN_PARAMETER is empty" },
-      ])
-    },
-  )
-
-  it("denies a JWT signed with an empty key when the token cannot be read", async () => {
-    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
-    recordedLogs.length = 0
-    const token = accessToken({
-      iss: "https://mcp.example.com/",
-      aud: "https://mcp.example.com/mcp",
-      secret: "",
+    { label: "unset", value: undefined, reason: "but it was not set" },
+    { label: "empty", value: "", reason: "but its value was empty" },
+  ])("does not start when MCP_AUTH_TOKEN_PARAMETER is $label", async ({ value, reason }) => {
+    vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", value)
+    onTestFinished(() => {
+      vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
     })
+    vi.resetModules()
 
-    const result = await handler(protectedRequest(`Bearer ${token}`))
+    await expect(import("../authorizer.js")).rejects.toThrow(
+      `env-var: "MCP_AUTH_TOKEN_PARAMETER" is a required variable, ${reason}`,
+    )
+  })
 
-    expect(result).toEqual({ isAuthorized: false })
-    expect(recordedLogs).toEqual([
-      {
-        level: "error",
-        message: "auth_failed: cannot read the server token",
-        data: { error: "[Error]: not allowed" },
-      },
-    ])
+  it("does not start when the token cannot be read", async () => {
+    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
+    vi.resetModules()
+
+    await expect(import("../authorizer.js")).rejects.toThrow(new Error("not allowed"))
   })
 
   it("denies when PUBLIC_URL is not a URL", async () => {
