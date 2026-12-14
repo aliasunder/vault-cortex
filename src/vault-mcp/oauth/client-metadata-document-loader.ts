@@ -28,10 +28,6 @@ export type DocumentLoadResult =
 type DocumentUrlCheck =
   { status: "accepted"; url: URL } | Extract<DocumentLoadResult, { status: "url_refused" }>
 
-/** Whether a `client_id` names a metadata document. The IDs /register hands out
- *  are UUIDs, so no ID is both. */
-export const isDocumentUrl = (clientId: string): boolean => clientId.startsWith("https://")
-
 /** A host name ending in a dot reaches the same server as one without. */
 const hostnameWithoutFinalDot = (url: URL): string => url.hostname.replace(/\.$/, "")
 

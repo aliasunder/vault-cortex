@@ -83,7 +83,7 @@ src/
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document-loader (apps that sign in without registering), the route modules and the endpoint handlers; clients/ holds the store of the apps that registered or signed in, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
+    oauth/ # OAuth 2.1: oauth-provider, client-kinds (an app that registered and one with a metadata document), client-metadata-document-loader, the route modules and the endpoint handlers; db/ holds the store of the apps that registered or signed in, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
 ```
 
@@ -237,7 +237,7 @@ own.
   `-routes` for one whose main export returns a `Router`, `-page` for one that
   renders a page.
 - **Supporting files go in a subfolder named for their kind** (`utils/`,
-  `pages/`) when a folder mixes them with its main logic, which stays at the top
+  `pages/`, `db/` for the SQL of a folder's tables) when a folder mixes them with its main logic, which stays at the top
   of the folder. A file is main logic when it is a step you would name while
   explaining to a newcomer how the folder does its job. In `oauth/`, checking an
   app's document against the rules is such a step, and telling whether an IP

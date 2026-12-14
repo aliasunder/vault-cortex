@@ -20,7 +20,8 @@ type OAuthRoutesOptions = {
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
   /** Whether a new sign-in can use a metadata document. Sign-ins already made
-   *  keep working with either value, because /token and /revoke never read it. */
+   *  keep working whether this is true or false, because /token and /revoke
+   *  never read it. */
   cimdEnabled: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger
@@ -29,9 +30,9 @@ type OAuthRoutesOptions = {
 // /register needs no sign-in, so without a cap anyone could make the server
 // parse 100 KB, the parser's default, per registration.
 // - The largest registration a real client has stored is under 500 bytes.
-// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES
-//   in oauth-provider.ts), and what is stored has its own
-//   (MAX_STORED_CLIENT_BYTES in clients/sqlite-clients-store.ts).
+// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_BYTES in
+//   oauth-provider.ts), and what is stored has its own (MAX_STORED_CLIENT_BYTES
+//   in db/clients-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an

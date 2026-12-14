@@ -7,7 +7,8 @@ import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"
-import { findDocumentHost, type OAuthProvider } from "./oauth-provider.js"
+import { findDocumentHost } from "./client-kinds.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 
 export const createConsentDecisionHandler = ({
   issuer,

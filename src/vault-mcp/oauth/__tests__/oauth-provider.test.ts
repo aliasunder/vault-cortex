@@ -9,7 +9,7 @@ import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotoc
 import { signJwt } from "../../../jwt.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { DocumentClient, RegisteredClient } from "../clients/sqlite-clients-store.js"
+import type { DocumentClient, RegisteredClient } from "../client-kinds.js"
 import type { OAuthProvider } from "../oauth-provider.js"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../logger.js"
@@ -1136,29 +1136,37 @@ const freezeClock = (): number => {
 }
 
 describe("OAuth pending consent request storage", () => {
-  const PARAMS_CAP_BYTES = 8192
-  // What the server stores for SIGN_IN_REQUEST: the request and the scope it
-  // was granted.
-  const STORED_PARAMS = { ...SIGN_IN_REQUEST, scopes: ["vault"] }
+  const HELD_REQUEST_CAP_BYTES = 8192
+  // What the server keeps for SIGN_IN_REQUEST: the app's ID, the request and the
+  // scope it was granted.
+  const HELD_REQUEST = {
+    client: { client_id: "test-client" },
+    params: { ...SIGN_IN_REQUEST, scopes: ["vault"] },
+  }
 
-  /** A `state` that makes the stored parameters exactly `totalBytes` long. */
-  const stateForParamsBytes = (totalBytes: number): string => {
-    const emptyStateBytes = Buffer.byteLength(JSON.stringify({ ...STORED_PARAMS, state: "" }))
+  /** A `state` that makes what the server keeps exactly `totalBytes` long. */
+  const stateForHeldRequestBytes = (totalBytes: number): string => {
+    const emptyStateBytes = Buffer.byteLength(
+      JSON.stringify({ ...HELD_REQUEST, params: { ...HELD_REQUEST.params, state: "" } }),
+    )
     return "s".repeat(totalBytes - emptyStateBytes)
   }
 
-  it("accepts a consent request whose parameters are exactly 8 KB", async () => {
+  it("accepts a consent request that takes exactly 8 KB to hold", async () => {
     const { testLogger, oauth, client } = await setupAuditTest()
-    const state = stateForParamsBytes(PARAMS_CAP_BYTES)
+    const state = stateForHeldRequestBytes(HELD_REQUEST_CAP_BYTES)
 
     const requestId = oauth.startAuthorization({ client, request: { ...SIGN_IN_REQUEST, state } })
 
     expect(oauth.getPendingRequest(requestId, testLogger)?.params.state).toBe(state)
   })
 
-  it("rejects a consent request whose parameters exceed 8 KB", async () => {
+  it("rejects a consent request that takes over 8 KB to hold", async () => {
     const { logs, oauth, client } = await setupAuditTest()
-    const request = { ...SIGN_IN_REQUEST, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) }
+    const request = {
+      ...SIGN_IN_REQUEST,
+      state: stateForHeldRequestBytes(HELD_REQUEST_CAP_BYTES + 1),
+    }
 
     expect(() => oauth.startAuthorization({ client, request })).toThrow(
       new OAuthError("invalid_request", "Authorization request parameters are too large"),
@@ -1173,7 +1181,7 @@ describe("OAuth pending consent request storage", () => {
           component: "oauth",
           clientId: "test-client",
           reason: "params_too_large",
-          paramsBytes: PARAMS_CAP_BYTES + 1,
+          requestBytes: HELD_REQUEST_CAP_BYTES + 1,
         },
       },
     ])
@@ -1183,7 +1191,10 @@ describe("OAuth pending consent request storage", () => {
     const { logs, oauth, client } = await setupAuditTest()
     const startedAt = freezeClock()
     startAuthFlow(oauth, client)
-    const request = { ...SIGN_IN_REQUEST, state: stateForParamsBytes(PARAMS_CAP_BYTES + 1) }
+    const request = {
+      ...SIGN_IN_REQUEST,
+      state: stateForHeldRequestBytes(HELD_REQUEST_CAP_BYTES + 1),
+    }
     expect(() => oauth.startAuthorization({ client, request })).toThrow(
       new OAuthError("invalid_request", "Authorization request parameters are too large"),
     )

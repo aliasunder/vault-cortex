@@ -33,9 +33,8 @@ import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
-import { isDocumentUrl } from "./client-metadata-document-loader.js"
-import type { RegisteredClient } from "./clients/sqlite-clients-store.js"
-import type { OAuthProvider, TokenRequestClient } from "./oauth-provider.js"
+import { isDocumentUrl, type RegisteredClient, type TokenRequestClient } from "./client-kinds.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
 // A repeated parameter reaches these schemas as an array, and an array is
@@ -111,8 +110,8 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
     client_assertion: clientAssertion,
   } = parseParameters(ClientCredentialsSchema, req.body)
 
-  // - CIMD_ENABLED is not checked, so changing it never ends a sign-in already
-  //   made.
+  // - CIMD_ENABLED is not checked, so a sign-in already made is accepted whether
+  //   it is true or false.
   // - Only /authorize checks the address rules. Here the address is compared
   //   with the stored one, and nothing is downloaded.
   if (!isDocumentUrl(clientId)) {

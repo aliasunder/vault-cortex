@@ -372,8 +372,8 @@ export type VaultConfig = Readonly<{
   disabledTools: ReadonlySet<ToolName>
   /** When true, an app can sign in with a Client ID Metadata Document in place
    *  of registering, and the server downloads that document from the address
-   *  the app sends. When false, an app registers. Sign-ins already made keep
-   *  working with either value. Set via CIMD_ENABLED. */
+   *  the app sends. When false, a new sign-in registers the app. Sign-ins
+   *  already made keep working either way. Set via CIMD_ENABLED. */
   cimdEnabled: boolean
   /** Number of proxy hops trusted when deriving the client IP from
    *  X-Forwarded-For (Express `trust proxy`). With 0 — the default — req.ip

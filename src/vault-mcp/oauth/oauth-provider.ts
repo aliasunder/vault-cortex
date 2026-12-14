@@ -8,7 +8,7 @@
  * - JWT access tokens (HS256, verifiable by Lambda + Express)
  * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
  * - SQLite persistence for refresh tokens + clients (survives restarts):
- *   - clients/sqlite-clients-store.ts owns the clients table
+ *   - db/clients-store.ts owns the clients table
  *   - refresh tokens are stored keyed by an HMAC under MCP_AUTH_TOKEN, so
  *     rotating the token ends every session and the DB holds no usable token
  * - Pending consent requests and the codes an approval issues; redeeming a
@@ -27,12 +27,8 @@ import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotoc
 import type { AuthInfo, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
-import {
-  SqliteClientsStore,
-  type DocumentClient,
-  type MemberApproval,
-  type RegisteredClient,
-} from "./clients/sqlite-clients-store.js"
+import type { DocumentClient, RegisteredClient, TokenRequestClient } from "./client-kinds.js"
+import { ClientsStore, type MemberApproval } from "./db/clients-store.js"
 import { OAuthError } from "./utils/oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
@@ -48,12 +44,12 @@ const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
 const AUTH_CODE_TTL_S = 10 * 60
 // 10 minutes for the user to approve a consent request before it expires.
 const PENDING_REQUEST_TTL_S = 10 * 60
-// Caps the JSON size of a consent request's stored parameters, counting in the
-// name and address of an app with a metadata document. Real clients send under
-// 2 KB, and a JWT used as `state` can reach about 4 KB. Without the cap, anyone
-// could make a held request keep up to 100 KB, the default body limit of the
-// express.urlencoded parsers on /authorize.
-const MAX_PENDING_REQUEST_PARAMS_BYTES = 8 * 1024
+// Caps the JSON size of what a consent request keeps: its parameters and the
+// reference to its app. Real clients send under 2 KB, and a JWT used as `state`
+// can reach about 4 KB. Without the cap, anyone could make a held request keep
+// up to 100 KB, the default body limit of the express.urlencoded parsers on
+// /authorize.
+const MAX_PENDING_REQUEST_BYTES = 8 * 1024
 // An unknown code, an expired one and one issued to another client all get this
 // message, so a client learns nothing about a code that is not its own.
 const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
@@ -61,16 +57,6 @@ const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
 // startAuthorization), the static token carries it (see verifyAccessToken), and the
 // metadata advertises it as scopes_supported.
 export const VAULT_SCOPE = "vault" as const
-
-/** The app that sends a token request. One with a document sends only its
- *  address, so its name is not known there. */
-export type TokenRequestClient = RegisteredClient | Omit<DocumentClient, "client_name">
-
-/** The host an app's metadata document is on, or undefined for an app that
- *  registered. */
-export const findDocumentHost = (client: RegisteredClient | DocumentClient): string | undefined => {
-  return client.kind === "document" ? new URL(client.client_id).host : undefined
-}
 
 /** What a pending request and a code keep about their app:
  *  - a registered app's ID alone, because its registration is in the database
@@ -271,7 +257,7 @@ export const createOAuthProvider = ({
 }: OAuthProviderOptions): OAuthProvider => {
   const oauthLogger = logger.child({ component: "oauth" })
   const db = initDb(dbPath, oauthLogger)
-  const store = new SqliteClientsStore(db, oauthLogger)
+  const store = new ClientsStore(db, oauthLogger)
   const pendingRequests = new Map<string, StoredPendingRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
@@ -383,10 +369,6 @@ export const createOAuthProvider = ({
   const deleteClientConsumedTokensStmt = db.prepare<[string]>(
     "DELETE FROM consumed_refresh_tokens WHERE client_id = ?",
   )
-
-  // revoked_clients is a mint-time cutoff, not a ban: only access tokens
-  // with iat strictly before revoked_at are rejected, so a re-consented
-  // client keeps working under the same client_id.
   const insertRevokedClientStmt = db.prepare<[string, number]>(
     "INSERT OR REPLACE INTO revoked_clients (client_id, revoked_at) VALUES (?, ?)",
   )
@@ -515,7 +497,7 @@ export const createOAuthProvider = ({
         scopes: scopes.join(" "),
         expiresAt: now.plus({ seconds: REFRESH_TOKEN_TTL_S }).toUnixInteger(),
       })
-      const clientStillRegistered = store.markSignedInIfRegistered(clientId)
+      const clientRowExists = store.markSignedInIfStored(clientId)
 
       // A token is never saved without its client's row, the only place the
       // approving member's name is stored.
@@ -526,7 +508,7 @@ export const createOAuthProvider = ({
       //   Another process with the database open can, and so could the sweep
       //   if an await were added there.
       // - Throwing rolls the insert back.
-      if (!clientStillRegistered) {
+      if (!clientRowExists) {
         oauthLogger.warn("oauth_token_not_saved", { reason: "client_removed", clientId })
         throw new OAuthError("invalid_grant", "Client is no longer registered")
       }
@@ -543,9 +525,7 @@ export const createOAuthProvider = ({
    *    grants of the rows that name them. So when a registered client that
    *    signed in under one approval is approved by another, its earlier grant
    *    is revoked first: otherwise those tokens would outlive their approver's
-   *    removal and act under the new approver's name.
-   *  - The caller mints the new access token after this returns, so the
-   *    revocation's cutoff never falls after it. */
+   *    removal and act under the new approver's name. */
   const saveSignIn = db.transaction(
     ({
       client,
@@ -701,24 +681,19 @@ export const createOAuthProvider = ({
     assertResourceIsThisServer(request.resource, client.client_id)
     const requestId = randomUUID()
     const scopes = [VAULT_SCOPE]
-    const params = { ...request, scopes }
-    // The name and address of an app with a document count toward the cap,
-    // because a stranger chooses them. A registered app's ID does not, because
-    // the server chose it.
-    const cappedFields = client.kind === "document" ? { ...params, client } : params
-    const paramsBytes = Buffer.byteLength(JSON.stringify(cappedFields))
+    const heldRequest = { client: toClientReference(client), params: { ...request, scopes } }
+    const requestBytes = Buffer.byteLength(JSON.stringify(heldRequest))
 
-    if (paramsBytes > MAX_PENDING_REQUEST_PARAMS_BYTES) {
+    if (requestBytes > MAX_PENDING_REQUEST_BYTES) {
       oauthLogger.warn("oauth_authorize_rejected", {
         clientId: client.client_id,
         reason: "params_too_large",
-        paramsBytes,
+        requestBytes,
       })
       throw new OAuthError("invalid_request", "Authorization request parameters are too large")
     }
     pendingRequests.set(requestId, {
-      client: toClientReference(client),
-      params,
+      ...heldRequest,
       expiresAt: DateTime.now().plus({ seconds: PENDING_REQUEST_TTL_S }),
     })
 
@@ -981,20 +956,18 @@ export const createOAuthProvider = ({
   const revokeForRegisteredApp = (token: string): PresentedToken["type"] => {
     const presented = identifyToken(token)
 
-    switch (presented.type) {
-      case "refresh_token":
-        // An app with a metadata document signs out only by itself.
-        if (store.findDocumentUrl(presented.ownerClientId)) return "unknown"
-        deleteRefreshTokenStmt.run(presented.storageKey)
-        return "refresh_token"
-      case "access_token":
-        if (store.findDocumentUrl(presented.ownerClientId)) return "unknown"
-        revokeAccessToken(token)
-        return "access_token"
-      case "used_refresh_token":
-      case "unknown":
-        return "unknown"
+    if (presented.type === "unknown" || presented.type === "used_refresh_token") return "unknown"
+    const isDocumentSignIn = Boolean(store.findDocumentUrl(presented.ownerClientId))
+
+    // An app with a metadata document signs out only by itself.
+    if (isDocumentSignIn) return "unknown"
+
+    if (presented.type === "access_token") {
+      revokeAccessToken(token)
+      return "access_token"
     }
+    deleteRefreshTokenStmt.run(presented.storageKey)
+    return "refresh_token"
   }
 
   /** Signs out an app with a metadata document, and returns what it revoked.

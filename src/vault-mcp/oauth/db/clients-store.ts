@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { OAuthClientInformationFull, OAuthClientMetadata } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../logger.js"
+import type { DocumentClient, RegisteredClient } from "../client-kinds.js"
 import { OAuthError } from "../utils/oauth-error.js"
 
 // Caps the UTF-8 size of a stored client registration:
@@ -33,17 +34,6 @@ const NEVER_SIGNED_IN_CLIENT_MAX_AGE_S = 60 * 60
 // index's, so the index and the sweep both build on these two constants.
 const CLIENT_ISSUED_AT_EXPRESSION = "json_extract(data, '$.client_id_issued_at')"
 const NEVER_SIGNED_IN_CONDITION = "signed_in_at IS NULL"
-
-/** An app that registered. A row without a secret reads as missing, so every
- *  client the server hands out has one to check. */
-export type RegisteredClient = OAuthClientInformationFull & {
-  client_secret: string
-  kind?: undefined
-}
-
-/** An app that publishes a metadata document. Its `client_id` is the document's
- *  address, which every copy of the app sends, and it has no secret. */
-export type DocumentClient = { kind: "document"; client_id: string; client_name: string }
 
 /** The JSON of a client row that stands for one sign-in by an app with a
  *  document. It has no secret, so getClient never returns it, and earlier
@@ -153,7 +143,7 @@ const prepareClientsTable = (db: Database.Database, logger: Logger): void => {
   `)
 }
 
-export class SqliteClientsStore {
+export class ClientsStore {
   private readonly selectClientStmt: Database.Statement<[string], { data: string }>
   private readonly insertClientStmt: Database.Statement<[string, string]>
   private readonly markSignedInStmt: Database.Statement<[number, string]>
@@ -222,7 +212,7 @@ export class SqliteClientsStore {
   /** Stamps the time of the client's latest saved refresh token, and says
    *  whether the client's row still exists. The sweep reads only whether
    *  signed_in_at is set. */
-  markSignedInIfRegistered(clientId: string): boolean {
+  markSignedInIfStored(clientId: string): boolean {
     return this.markSignedInStmt.run(DateTime.now().toUnixInteger(), clientId).changes > 0
   }
 
@@ -337,16 +327,11 @@ export class SqliteClientsStore {
       throw new OAuthError("invalid_client_metadata", "Client metadata is too large to store")
     }
 
-    // The sweep's index reads each new registration with SQLite's JSON
-    // parser, which refuses nesting past 1,000 levels:
-    // - /register accepts any JSON as jwks, a client's inline public keys
-    //   (https://www.rfc-editor.org/rfc/rfc7591#section-2);
-    // - the INSERT below would fail on such JSON with a raw SQLite error,
-    //   which /register would answer with a 500, not the 400 an OAuthError
-    //   gets;
-    // - the size cap above does not stop such JSON, since 1,001 levels fit in
-    //   about 2 KB;
-    // - asking SQLite itself keeps this check exact.
+    // SQLite's JSON parser refuses nesting past 1,000 levels, which fit in about
+    // 2 KB, and /register accepts any JSON as jwks, a client's inline public keys
+    // (https://www.rfc-editor.org/rfc/rfc7591#section-2). Without this check the
+    // INSERT below would fail with a raw SQLite error, and /register would answer
+    // with a 500, not the 400 an OAuthError gets.
     const jsonValidRow = this.jsonValidStmt.get(serializedClient)
 
     if (!jsonValidRow) throw new Error("SELECT json_valid returned no row")
