@@ -2077,7 +2077,7 @@ describe("OAuth refresh over HTTP", () => {
         client_id: client.client_id,
         client_secret: client.client_secret,
         code,
-        code_verifier: "incorrect-verifier",
+        code_verifier: "incorrect-verifier".padEnd(43, "-"),
         redirect_uri: REDIRECT_URI,
       }),
     })

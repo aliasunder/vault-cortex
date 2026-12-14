@@ -31,6 +31,9 @@ const ISSUED_TOKENS = {
   },
 }
 
+/** Has the right form and belongs to no challenge a test sends. */
+const WRONG_VERIFIER = "wrong-verifier".padEnd(43, "-")
+
 const ENDPOINTS = [
   { path: "/token", limitedRequests: "token requests" },
   { path: "/revoke", limitedRequests: "token revocation requests" },
@@ -349,7 +352,7 @@ describe("/token grants", () => {
 
     const wrongVerifier = await server.send({
       path: "/token",
-      form: { ...grant, code_verifier: "wrong-verifier" },
+      form: { ...grant, code_verifier: WRONG_VERIFIER },
     })
     const redeemed = await server.send({ path: "/token", form: grant })
     const redeemedAgain = await server.send({ path: "/token", form: grant })
@@ -372,8 +375,49 @@ describe("/token grants", () => {
   })
 
   it.each([
+    { label: "42 characters", codeVerifier: "v".repeat(42) },
+    { label: "129 characters", codeVerifier: "v".repeat(129) },
+    { label: "a character no verifier may have", codeVerifier: `${"v".repeat(43)}+` },
+    { label: "a line break at the end", codeVerifier: `${"v".repeat(43)}\n` },
+  ])("refuses a verifier with $label, and keeps the code redeemable", async ({ codeVerifier }) => {
+    const server = await startOAuthServer()
+    const grant = await server.obtainCodeGrant(await server.registerClient())
+
+    const refused = await server.send({
+      path: "/token",
+      form: { ...grant, code_verifier: codeVerifier },
+    })
+    const redeemed = await server.send({ path: "/token", form: grant })
+
+    expect(await readAnswer(refused)).toEqual(parameterRefusal("code_verifier"))
+    expect(await readAnswer(redeemed)).toEqual(ISSUED_TOKENS)
+  })
+
+  it.each([
+    { label: "43 characters", codeVerifier: "v".repeat(43) },
+    { label: "128 characters", codeVerifier: "v".repeat(128) },
+    { label: "every kind of character", codeVerifier: `${"v".repeat(40)}Z0-._~` },
+  ])("compares a verifier with $label to the challenge", async ({ codeVerifier }) => {
+    const server = await startOAuthServer()
+    const grant = await server.obtainCodeGrant(await server.registerClient())
+
+    const compared = await server.send({
+      path: "/token",
+      form: { ...grant, code_verifier: codeVerifier },
+    })
+
+    expect(await readAnswer(compared)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_grant",
+        error_description: "code_verifier does not match the challenge",
+      },
+    })
+  })
+
+  it.each([
     { label: "the right verifier", changed: {} },
-    { label: "a wrong verifier", changed: { code_verifier: "wrong-verifier" } },
+    { label: "a wrong verifier", changed: { code_verifier: WRONG_VERIFIER } },
     { label: "another server's resource", changed: { resource: "https://other.example/mcp" } },
   ])(
     "tells a client that presents another client's code with $label only that the code is invalid",

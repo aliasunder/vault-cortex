@@ -52,9 +52,15 @@ const ClientCredentialsSchema = z.object({
 
 const GrantTypeSchema = z.object({ grant_type: z.string() })
 
+/** Matches a PKCE verifier of the length and characters every client must use.
+ *  An app with a metadata document has no secret, so its verifier is what keeps
+ *  its code from anyone else, and a short one could be guessed.
+ *  https://www.rfc-editor.org/rfc/rfc7636#section-4.1 */
+const CODE_VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/
+
 const CodeGrantSchema = z.object({
   code: z.string(),
-  code_verifier: z.string(),
+  code_verifier: z.string().regex(CODE_VERIFIER_RE),
   redirect_uri: z.string().optional(),
   resource: z.url().optional(),
 })
