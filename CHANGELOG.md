@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.6.0] — 2026-12-14
+
+### Features
+
+- **oauth:** Server issuer (`iss`) on the sign-in redirect (#913)
+
+### Bug Fixes
+
+- Working setup steps for other computers without https (#909)
+
+### Refactoring
+
+- Server token from Parameter Store in the Lambda authorizer (#912)
+- Server on the MCP SDK's v2 packages (#914)
+- **oauth:** Own sign-in endpoints in place of the MCP SDK's (#908)
+
+### Build
+
+- Node 26 for the server and both Docker images (#907)
+
 ## [1.5.0] — 2026-12-11
 
 ### Features
