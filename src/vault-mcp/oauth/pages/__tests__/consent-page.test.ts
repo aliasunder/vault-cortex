@@ -308,15 +308,18 @@ describe("consent page actions", () => {
   })
 })
 
-/** Matches the script element after the form, which the script looks up as soon as
- *  it runs. Captures the script's code. */
-const SCRIPT_PATTERN = /<\/form>[\s\S]*<script>([\s\S]*?)<\/script>/
+/** The code of the script element after the form. The script looks the form up as
+ *  soon as it runs, so one placed before it would find nothing. */
+const readScript = (html: string): string => {
+  const afterForm = html.split("</form>")[1]
+  const script = afterForm?.split("<script>")[1]?.split("</script>")[0]
+
+  if (!script) throw new Error("the page has no script after its form")
+  return script
+}
 
 /** Runs the page's script against a stand-in for its form and buttons. */
 const loadPageScript = () => {
-  const script = SCRIPT_PATTERN.exec(renderConsentPage(baseParams))?.[1]
-
-  if (!script) throw new Error("the page has no script")
   const formClasses = new Set<string>()
   const form = Object.assign(new EventTarget(), {
     classList: {
@@ -325,7 +328,7 @@ const loadPageScript = () => {
       contains: (className: string) => formClasses.has(className),
     },
   })
-  runInNewContext(script, {
+  runInNewContext(readScript(renderConsentPage(baseParams)), {
     document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
     setTimeout,
   })
