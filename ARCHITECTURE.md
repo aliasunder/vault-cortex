@@ -162,7 +162,7 @@ Each MCP `initialize` gets its own server instance and session in `mcp-core/mcp-
 - **it sits idle for 24 hours:** no request has started in that time.
 - **the server holds 300 sessions and admits another:** the session whose last request started earliest closes. A request still running on it gets no response, though a write it started still completes.
 
-A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the client whose token initialized it, with every raw-bearer request counting as one client; a request that names it with another client's token gets the same 404, and so does a request after a different secret approved the client. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
+A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the sign-in whose token initialized it, with every raw-bearer request counting as one sign-in; a request that names it with another sign-in's token gets the same 404, even when the same client made both. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
 
 ### Note-content parsers
 
@@ -912,7 +912,7 @@ sequenceDiagram
     E-->>C: 302 redirect with auth code and iss
 
     C->>E: POST /token (code + code_verifier + client_id,<br/>+ client_secret when registered)
-    E->>DB: Store refresh token
+    E->>DB: Store the sign-in and its refresh token
     E-->>C: {access_token: JWT, refresh_token}
 
     Note over C,E: Subsequent MCP Requests (dual-validated)
@@ -936,15 +936,12 @@ sequenceDiagram
   `/authorize`, where a stranger can name any address. It connects only to
   public addresses it has checked, follows no redirect, and stops at 5 KB or
   5 seconds.
-- **Each sign-in gets its own client row,** under a random ID that is the access
-  token's `sub`, because every copy of such a client sends the same
-  `client_id`. Ending one sign-in therefore leaves the others alone.
 - **`CIMD_ENABLED`** decides how a new sign-in starts: with `false`, the discovery
   document no longer offers this way, and clients register. `/token` never reads
   it, so the server accepts a sign-in already made, with a document or by
   registration, whether it is `true` or `false`.
 
-**JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
+**JWT payload:** `{ sub: signInId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
 authorizer and Express independently verify the signature and binding claims.
 Express also enforces expiry and revocation. No shared state is needed for the
@@ -973,19 +970,25 @@ token and every refresh carry the same authority as the static token.
 
 **Token storage:** what each credential is and where it lives.
 
-- **Clients** — registrations and sign-ins made with a metadata document are
-  persisted in SQLite (`/data/oauth.db`), so they survive container restarts
-  and active clients don't re-authenticate after a deploy.
+- **Registrations and sign-ins** — persisted in SQLite (`/data/oauth.db`), so they
+  survive container restarts and active clients don't re-authenticate after a
+  deploy. They share the `clients` table, where each has a row of its own:
+  - **A registration** holds a client's ID, secret and redirect addresses.
+  - **A sign-in** is one approval of one client, whether the client registered
+    or has a metadata document. Its random ID is the access token's `sub`.
+    Several people or computers can use the same `client_id`, so this row is
+    what lets one sign-in end while the others stay connected.
+  - **A registration from before sign-ins had their own rows** can also own
+    tokens, and they keep working. Nothing tells its sign-ins apart, so
+    `/revoke` ends only the refresh token it is sent.
 - **Refresh tokens** — persisted in the same database, stored under an HMAC of
   the token keyed by `MCP_AUTH_TOKEN`, never in plaintext. A row is only
   reachable under the auth token that wrote it, and a copied `oauth.db` holds
   no token a client could present.
-- **Refresh grants** — bound to the issuing client, or to the one sign-in when
-  the client has a metadata document; may narrow scope but never widen it.
-  Reuse detection: each rotation records the consumed token, and replaying one
-  revokes the entire grant: every refresh token issued under it and every
-  access token issued before the revocation.
-  Consumed records expire with their parent token's window.
+- **Refreshing** — a refresh token works once, and only for the client that made
+  its sign-in. A refresh may narrow the scope but never widen it. Reuse
+  detection: each rotation records the used token, and replaying one ends the
+  sign-in. Those records expire with their token's window.
 - **Consent requests** — held in memory for 10 minutes while the consent page
   waits for the owner; a restart drops them all. `/authorize` needs no
   sign-in, so the server bounds what anyone can make it hold:
@@ -995,9 +998,8 @@ token and every refresh carry the same authority as the static token.
   - each new request first removes the held requests that have expired;
   - a request that takes over 8 KB of JSON to hold is refused with
     `invalid_request`;
-  - a held request keeps its client's ID rather than a copy of the
-    registration, which can run to 9 KB. For a client with a metadata document
-    it keeps the document's address and the client's name.
+  - a held request keeps its own copy of only what the server needs again: the
+    client's ID and name, and the request's parameters.
 
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
   lists the same bounds for a reporter.
@@ -1009,17 +1011,18 @@ token and every refresh carry the same authority as the static token.
   unauthenticated requests; no sweep runs, and expired codes stay until a
   restart.
 - **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
-  checks per-token revocation and the client's grant-revocation cutoff
-  (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
-  revocation exists for their client.
-- **Revoked tokens** — revoked access tokens are tracked in SQLite. A registered
-  client's revoked refresh token is simply deleted, and one from a sign-in with
-  a metadata document ends that sign-in. Grant-level revocations (from ending
-  such a sign-in, reuse detection, a member's removal, or a code approved with a
-  different secret) insert a per-client cutoff that rejects the access tokens
-  minted before it. A revoked JWT outlives its revocation by
-  at most the access-token lifetime, so rows older than that are purged at boot
-  and before each new revocation.
+  checks per-token revocation and whether the token's sign-in has ended (see
+  Ended sign-ins). A token without `iat` is rejected once its sign-in has ended.
+- **Ended sign-ins** — a sign-in ends when its client signs out, a used refresh
+  token is replayed, or the member who approved it is removed. Its refresh
+  tokens are deleted, and a cutoff stored under its ID rejects every access
+  token issued for it.
+- **Signing out** (`/revoke`) — a client can end only its own sign-ins. A refresh
+  token ends the whole sign-in, even a used one, because someone else may have
+  used it first. An access token is revoked by itself.
+- **Purging** — a JWT outlives its revocation by at most the access-token
+  lifetime, so revoked tokens and cutoffs older than that are deleted at boot
+  and before each new one.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never
@@ -1079,16 +1082,16 @@ gave, because anyone can register or publish one:
 **Registrations that never signed in:** an MCP client without a metadata
 document registers itself through `/register` on first connect, and some
 register more than once per connect, so the client store would grow with rows
-no client ever uses. A registration that never signed in (never had a refresh
-token saved for it) is deleted once it is older than an hour
+no client ever uses. A registration that never signed in is deleted once it is
+older than an hour
 (`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot and before each new registration
 is stored:
 
 - The age cuts off only a late sign-in, because consent follows registration
   within minutes, and a consent request and an authorization code each live
   ten minutes
-- A client that has signed in is never swept, even after its grant is
-  revoked or its last refresh token expires, because it cannot recover from
+- A client that has signed in is never swept, even after its sign-ins have
+  ended or its last refresh token expires, because it cannot recover from
   a sweep on its own — it keeps presenting its `client_id`, and `/authorize`
   answers an unknown one in the browser, where the client never sees the
   error, with a page that tells the user how to clear the sign-in saved in
@@ -1123,12 +1126,11 @@ OAuth session:
 a member secret.
 
 - **Recording:** redeeming a code a member approved stores their name and an
-  HMAC of the secret on the client's row. A row holds one approval, so a code
-  from a different secret first revokes a registered client's earlier grant.
-- **Revoking:** at boot, a row matching no entry has its grant revoked.
-- **Using the name:** the JWT carries no name. Each MCP session looks it up
-  ([MCP sessions](#mcp-sessions) says when it stops answering) and logs it as
-  `approvedBy`, and `AUTHOR_PROPERTY` defaults to it on a new note.
+  HMAC of the secret with the sign-in.
+- **Revoking:** at boot, every sign-in whose approval matches no entry ends.
+- **Using the name:** the JWT carries no name. Each MCP session looks it up when
+  it starts and logs it as `approvedBy`, and `AUTHOR_PROPERTY` defaults to it on
+  a new note.
 
 ### Optional hardening + customization
 

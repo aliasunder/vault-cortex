@@ -428,8 +428,8 @@ error:
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
 - **Size-capped** — a request that takes over 8 KB of JSON to hold is refused with
-  `invalid_request`, and a held request keeps its client's ID, not a copy
-  of the registration
+  `invalid_request`, and a held request keeps its own copy of only the
+  client's ID and name and the request's parameters
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
   by its /56). The rate limit is what bounds how many requests are held,
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
@@ -471,14 +471,13 @@ error:
   token (every install guide makes one of 256 random bits) cannot be guessed,
   so the limiter stays off and no one sharing the owner's IP or proxy can
   lock the owner's clients out
-- **Sessions expire and stay with their client** — an MCP session idle for
+- **Sessions expire and stay with their sign-in** — an MCP session idle for
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
-  404 and starts a new session. A session answers only the client that
-  started it, and only while that client's approval is unchanged. Another
-  signed-in client that learns its ID, and the same client after a different
-  member approves it, get the same 404, so neither can act under the
-  session's member name
+  404 and starts a new session. A session answers only the sign-in that
+  started it. Another signed-in client that learns its ID, and the same client
+  after a different member approves it, get the same 404, so neither can act
+  under the session's member name
 
 ### Client metadata documents
 
