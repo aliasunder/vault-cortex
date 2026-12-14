@@ -117,9 +117,9 @@ export type SurfaceCapture = {
  * and instructions a connected client sees — the SDK's own schema
  * serialization, not a re-derived copy. The server description is captured too,
  * but nothing else mcp-server-factory.ts sets, such as the icons and the declared
- * capabilities. The search index is an empty in-memory
- * database and the vault path is never read: registration only declares
- * metadata, and no tool handler runs.
+ * capabilities. The search index is an empty in-memory database and the vault
+ * path is never read: registration only declares metadata, and no tool handler
+ * runs.
  */
 export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCapture> => {
   const config = loadConfig(combo.env)

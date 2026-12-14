@@ -12,8 +12,8 @@ import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 
 /**
- * Server icon for MCP clients (SEP-973,
- * https://github.com/modelcontextprotocol/modelcontextprotocol/issues/973). Clients that support serverInfo.icons
+ * Server icon for MCP clients. Clients that support serverInfo.icons (SEP-973,
+ * https://github.com/modelcontextprotocol/modelcontextprotocol/issues/973)
  * render this beside the connection instead of a generic or domain-derived
  * icon. Served from the repo so it stays valid regardless of the deployment
  * domain.
