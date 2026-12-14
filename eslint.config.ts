@@ -487,6 +487,7 @@ export default defineConfig(
     },
   },
   {
-    ignores: ["dist/", "cli/dist/"],
+    // A checkout that deployed with SST still has SST's generated code in .sst/.
+    ignores: ["dist/", "cli/dist/", ".sst/"],
   },
 )
