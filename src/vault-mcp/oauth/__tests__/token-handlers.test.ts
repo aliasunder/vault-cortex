@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { DateTime } from "luxon"
-import { OAuthTokensSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthTokensSchema } from "@modelcontextprotocol/core"
 import {
   DOCUMENT_APP,
   DOCUMENT_URL,

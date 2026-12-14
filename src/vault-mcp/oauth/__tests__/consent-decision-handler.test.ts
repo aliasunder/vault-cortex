@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { OAuthMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthMetadataSchema } from "@modelcontextprotocol/core"
 import {
   authorizeParams,
   DOCUMENT_APP,

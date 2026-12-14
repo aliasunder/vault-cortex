@@ -10,10 +10,7 @@ import { join } from "node:path"
 import Database from "better-sqlite3"
 import express from "express"
 import { onTestFinished, vi } from "vitest"
-import {
-  OAuthClientInformationFullSchema,
-  OAuthTokensSchema,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelcontextprotocol/core"
 import { createClientIpResolver } from "../../../../client-ip.js"
 import { createErrorMiddleware } from "../../../../http-error-middleware.js"
 import { logger } from "../../../../logger.js"

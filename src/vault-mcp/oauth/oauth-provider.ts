@@ -20,13 +20,15 @@
 import Database from "better-sqlite3"
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
-import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
+// SdkOAuthError is for the bearer check on /mcp (see verifyAccessToken). Every
+// sign-in endpoint refuses with the project's own OAuthError.
+import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
 import type {
+  AuthInfo,
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
-import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js"
+} from "@modelcontextprotocol/server"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
 import { OAuthError } from "./utils/oauth-error.js"
@@ -1232,9 +1234,14 @@ export const createOAuthProvider = ({
     }
   }
 
-  /** Checks in order: static token (fast path for CLI) → per-token
-   *  revocation → JWT → the client's grant-revocation cutoff. Throws the SDK's
-   *  InvalidTokenError, the class its requireBearerAuth answers with a 401. */
+  /** Checks in order:
+   *  1. MCP_AUTH_TOKEN itself sent as the bearer token
+   *  2. the list of revoked tokens
+   *  3. the JWT
+   *  4. whether the JWT was minted before its client's grants were revoked
+   *
+   *  Throws the SDK's OAuthError with the code invalid_token, the only error
+   *  its requireBearerAuth answers with a 401. */
   const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
     if (safeEqual(token, authToken)) {
       oauthLogger.debug("oauth_token_verified", { method: "static" })
@@ -1253,44 +1260,44 @@ export const createOAuthProvider = ({
 
     if (selectRevokedTokenStmt.get(token)) {
       oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
-      throw new InvalidTokenError("Token has been revoked")
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
     }
 
     const payload = verifyAccessJwt(token)
 
-    if (payload) {
-      const revokedClient = selectRevokedClientStmt.get(payload.sub)
-
-      // Rejects a token minted strictly before the revocation:
-      // - without iat the token cannot be proven newer, so it counts as
-      //   minted at 0 and is rejected;
-      // - a token minted in the revocation's own second passes, so a client
-      //   that signs in again within that second keeps working. An attacker
-      //   who refreshed in that same second keeps one access token until it
-      //   expires; their refresh tokens are already deleted.
-      if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
-        oauthLogger.warn("oauth_token_rejected", {
-          reason: "client_revoked",
-          clientId: payload.sub,
-        })
-        throw new InvalidTokenError("Token has been revoked")
-      }
-      oauthLogger.debug("oauth_token_verified", {
-        method: "jwt",
-        clientId: payload.sub,
+    if (!payload) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "invalid_or_expired",
       })
-      return {
-        token,
-        clientId: payload.sub,
-        scopes: payload.scope ? payload.scope.split(" ") : [],
-        expiresAt: payload.exp,
-      }
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
 
-    oauthLogger.warn("oauth_token_rejected", {
-      reason: "invalid_or_expired",
+    const revokedClient = selectRevokedClientStmt.get(payload.sub)
+
+    // Rejects a token minted strictly before the revocation:
+    // - without iat the token cannot be proven newer, so it counts as
+    //   minted at 0 and is rejected;
+    // - a token minted in the revocation's own second passes, so a client
+    //   that signs in again within that second keeps working. An attacker
+    //   who refreshed in that same second keeps one access token until it
+    //   expires; their refresh tokens are already deleted.
+    if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
+      oauthLogger.warn("oauth_token_rejected", {
+        reason: "client_revoked",
+        clientId: payload.sub,
+      })
+      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
+    }
+    oauthLogger.debug("oauth_token_verified", {
+      method: "jwt",
+      clientId: payload.sub,
     })
-    throw new InvalidTokenError("Token expired or invalid")
+    return {
+      token,
+      clientId: payload.sub,
+      scopes: payload.scope ? payload.scope.split(" ") : [],
+      expiresAt: payload.exp,
+    }
   }
 
   type PresentedToken =

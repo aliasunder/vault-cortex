@@ -5,7 +5,7 @@
  *  caps the tool list's size; `tool-surface-size.ts`, the size report; and
  *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import { McpServer } from "@modelcontextprotocol/server"
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { loadConfig } from "../src/vault-mcp/config.js"
@@ -93,8 +93,8 @@ export const SURFACE_COMBOS: readonly SurfaceCombo[] = [
 ]
 
 const noop = (): void => {}
-/** Every consumer prints its own output, so registration's per-group summary
- *  lines stay quiet. */
+/** Every consumer prints its own output, so the summary lines registerTools
+ *  and registerPrompts log stay quiet. */
 const silentLogger: Logger = {
   debug: noop,
   info: noop,
@@ -119,10 +119,12 @@ export type SurfaceCapture = {
 }
 
 /**
- * Boots the real registration path for one combo and reads the surface a
- * connected client sees — the SDK's own schema serialization, not a re-derived
- * copy. The search index is an empty in-memory database and the vault path is
- * never read: registration only declares metadata, and no tool handler runs.
+ * Boots the real registration path for one combo and reads the tools, prompts
+ * and instructions a connected client sees — the SDK's own schema
+ * serialization, not a re-derived copy. Of what else mcp-router.ts sends, only
+ * the server description is captured. The search index is an empty in-memory
+ * database and the vault path is never read: registration only declares
+ * metadata, and no tool handler runs.
  */
 export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCapture> => {
   const config = loadConfig(combo.env)

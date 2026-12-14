@@ -1,7 +1,7 @@
 /** MCP tool definitions — computes the enabled tool set from the registry
  *  and orchestrates tool group registration through the gated wrapper. */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import type { McpServer, ToolCallback } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
@@ -10,12 +10,7 @@ import { TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
 import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
 import { createToolAvailability } from "./tool-availability.js"
 import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
-import type {
-  RegisterGatedTool,
-  ToolInputObject,
-  ToolRegistrationContext,
-} from "./tools/tool-helpers.js"
-import type { ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js"
+import type { RegisterGatedTool, ToolRegistrationContext } from "./tools/tool-helpers.js"
 import { registerVaultCrudTools } from "./tools/vault-crud-tools.js"
 import { registerSearchTools } from "./tools/search-tools.js"
 import { registerMemoryTools } from "./tools/memory-tools.js"
@@ -50,10 +45,11 @@ const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
+  sessionLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search } = params
+  const { server, enabledToolNames, search, sessionLogger } = params
 
-  return (name, config, handler) => {
+  return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
 
     if (!entry) {
@@ -61,20 +57,21 @@ const createGatedRegisterTool = (params: {
     }
     if (!enabledToolNames.has(name)) return
 
-    // The index counts the call as in flight and returns the handler's own result; background
-    // embedding waits while the count is above zero, for a few seconds at most per model call,
-    // because model inference would share the one JavaScript thread with the call.
-    const trackedHandler: typeof handler = (args, extra) => {
-      // The async wrapper turns a handler's synchronous result into a promise
-      return search.trackForegroundWork(async () => handler(args, extra))
+    const inputSchema = createStrictInputObject(toolConfig.inputSchema)
+    const trackedHandler: ToolCallback<typeof inputSchema> = (args, requestContext) => {
+      const reqLogger = sessionLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
+
+      // The index counts the call as in flight and returns the handler's own result. Background
+      // embedding shares the one JavaScript thread, so before each model call it waits, for a few
+      // seconds at most, until no call is in flight.
+      return search.trackForegroundWork(() => handler(args, reqLogger))
     }
 
-    // Type inference picks the raw shape for InputArgs; no tool has an output schema
-    server.registerTool<ZodRawShapeCompat, ToolInputObject<typeof config.inputSchema>>(
+    server.registerTool(
       name,
       {
-        ...config,
-        inputSchema: createStrictInputObject(config.inputSchema),
+        ...toolConfig,
+        inputSchema,
         annotations: entry.annotations,
       },
       trackedHandler,
@@ -82,9 +79,7 @@ const createGatedRegisterTool = (params: {
   }
 }
 
-/** Group register functions, invoked in registration order. Groups whose
- *  tools are all disabled are skipped entirely, so a disabled group performs
- *  none of its per-group setup. */
+/** Group register functions, invoked in registration order. */
 const GROUP_REGISTRARS: readonly (readonly [
   ToolGroup,
   (context: ToolRegistrationContext) => void,
@@ -118,11 +113,11 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
+      sessionLogger: params.logger,
     }),
     vaultPath: params.vaultPath,
     search: params.search,
     pdfExtractor: params.pdfExtractor,
-    logger: params.logger,
     config: params.config,
     approvedBy: params.approvedBy,
   }
@@ -131,6 +126,8 @@ export const registerTools = (params: {
     return TOOL_REGISTRY.some((entry) => entry.group === group && enabledToolNames.has(entry.name))
   }
 
+  // A group whose tools are all disabled is skipped, so it performs none of its
+  // per-group setup
   for (const [group, registerGroup] of GROUP_REGISTRARS) {
     if (groupHasEnabledTools(group)) {
       registerGroup(context)

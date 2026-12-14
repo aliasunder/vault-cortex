@@ -3,10 +3,7 @@
 
 import cors from "cors"
 import { Router } from "express"
-import type {
-  OAuthMetadata,
-  OAuthProtectedResourceMetadata,
-} from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthMetadata, OAuthProtectedResourceMetadata } from "@modelcontextprotocol/server"
 import { tokenBindingForServer } from "../../auth.js"
 import { allowMethods } from "./allow-methods.js"
 import { VAULT_SCOPE } from "./oauth-provider.js"

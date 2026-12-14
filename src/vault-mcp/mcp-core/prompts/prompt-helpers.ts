@@ -1,7 +1,6 @@
 /** Shared types and helpers for prompt group modules. */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import type { GetPromptResult } from "@modelcontextprotocol/sdk/types.js"
+import type { GetPromptResult, McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
@@ -43,9 +42,10 @@ export const formatNoteLine = (note: { path: string; title: string }): string =>
 
 /** Runs a prompt handler as foreground work: the index counts it as in flight, and
  *  background embedding waits while it runs, because model inference would share
- *  the one JavaScript thread with it. The generic parameters carry the SDK's
- *  `registerPrompt` callback type to the handler passed in, which types that
- *  handler's `args` and `extra`. */
+ *  the one JavaScript thread with it. The generic parameters take the
+ *  SDK's `registerPrompt` callback type, so a prompt with arguments passes
+ *  `(args, requestContext) =>`, one without passes `(requestContext) =>`, and
+ *  both get their types inferred. */
 export const trackedPromptHandler = <HandlerArgs extends unknown[], HandlerResult>(
   search: Pick<SearchIndex, "trackForegroundWork">,
   handler: (...handlerArgs: HandlerArgs) => Promise<HandlerResult>,

@@ -6,10 +6,11 @@ import { DateTime } from "luxon"
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises"
 import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
+import type { z } from "zod"
 import { registerPrompts } from "../../prompt-definitions.js"
 import { loadConfig } from "../../../config.js"
 import { createSearchIndex, type SearchIndex } from "../../../search/search-index.js"
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
+import type { McpServer } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../../logger.js"
 import { withBodyTags } from "../../../search/__tests__/body-tag-test-helpers.js"
 import { stubSearchIndex } from "../../__tests__/helpers/stub-search-index.js"
@@ -17,24 +18,25 @@ import { stubSearchIndex } from "../../__tests__/helpers/stub-search-index.js"
 // ── Types ───────────────────────────────────────────────────────
 
 // A captured registerPrompt(name, config, handler) call. The handler arity
-// varies: vault-orientation is (extra) =>, the others are (args, extra) =>.
+// varies: vault-orientation is (requestContext) =>, the others are
+// (args, requestContext) =>.
 // Both params are optional so a single capture type covers both shapes.
 type PromptConfig = {
   title?: string
   description?: string
-  argsSchema?: Record<string, unknown>
+  argsSchema?: z.ZodObject
 }
 export type PromptResult = {
   messages: Array<{ role: string; content: { type: string; text: string } }>
 }
-export type PromptExtra = { requestId?: string }
+export type PromptRequestContext = { mcpReq: { id: string } }
 type PromptHandler = (
-  argsOrExtra?: Record<string, unknown> | PromptExtra,
-  extra?: PromptExtra,
+  argsOrRequestContext?: Record<string, unknown> | PromptRequestContext,
+  requestContext?: PromptRequestContext,
 ) => Promise<PromptResult>
 export type RegisterPromptCall = [name: string, config: PromptConfig, handler: PromptHandler]
 
-export const fakeExtra: PromptExtra = { requestId: "1" }
+export const fakeRequestContext: PromptRequestContext = { mcpReq: { id: "1" } }
 
 // ── Recording logger ────────────────────────────────────────────
 

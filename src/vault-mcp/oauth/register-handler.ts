@@ -2,7 +2,7 @@
  *  (https://www.rfc-editor.org/rfc/rfc7591). */
 
 import type { RequestHandler } from "express"
-import { OAuthClientMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
 import { listRefusedFields, OAuthError } from "./utils/oauth-error.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 

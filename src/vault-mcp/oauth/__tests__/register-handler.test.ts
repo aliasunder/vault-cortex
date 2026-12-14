@@ -108,6 +108,7 @@ describe("/register metadata", () => {
       redirect_uris: [REDIRECT_URI, "https://app.example/callback", "com.example.app:/callback"],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
+      application_type: "native",
       client_name: "Test Client",
       client_uri: "https://app.example",
       logo_uri: "https://app.example/logo.png",
@@ -231,6 +232,11 @@ describe("/register metadata", () => {
       label: "a client_name that is not text",
       json: { redirect_uris: [REDIRECT_URI], client_name: 1 },
       field: "client_name",
+    },
+    {
+      label: "an application_type that is not text",
+      json: { redirect_uris: [REDIRECT_URI], application_type: 1 },
+      field: "application_type",
     },
     { label: "a list in place of the metadata", json: [], field: "request body" },
   ])("refuses $label, naming $field", async ({ json, field }) => {

@@ -3,7 +3,7 @@
  *  addresses the server downloads from and which documents it accepts.
  *  https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03 */
 
-import { OAuthClientMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
+import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
 import { z } from "zod"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { urlHasCredentials } from "../../utils/url-has-credentials.js"

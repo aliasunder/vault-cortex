@@ -699,9 +699,55 @@ describe("MCP endpoint failed sign-in limiter", () => {
   })
 })
 
-// ── Expired access token challenge ─────────────────────────────
+// ── Access token challenge ─────────────────────────────────────
 
-describe("expired access token challenge", () => {
+// A client refreshes or signs in again on a 401, and the header tells it where
+// the resource metadata is. Each test pins that whole header.
+describe("access token challenge", () => {
+  it("returns the OAuth resource challenge for a request without a token", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+
+    const response = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST" })
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(
+      `Bearer error="invalid_token", error_description="Missing Authorization header", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+    )
+  })
+
+  it("returns the OAuth resource challenge for an access token revoked through /revoke", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+    const registered = await registerClient(port)
+    const { access_token: accessToken } = await authorize({
+      port,
+      client: registered,
+      authToken: TOKEN_A,
+    })
+    const statusBeforeRevocation = await mcpStatusWithBearer(port, accessToken)
+
+    const revocation = await fetch(`http://127.0.0.1:${port}/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        token: accessToken,
+        client_id: registered.client_id,
+        client_secret: registered.client_secret,
+      }),
+    })
+    const response = await mcpResponseWithBearer(port, accessToken)
+
+    expect(statusBeforeRevocation).toBe(200)
+    expect(revocation.status).toBe(200)
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(
+      `Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+    )
+  })
+
   it("returns the OAuth resource challenge for an expired bound JWT", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })

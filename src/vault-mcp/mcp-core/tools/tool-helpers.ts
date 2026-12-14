@@ -5,8 +5,7 @@
  *  tool-description-text.ts. */
 
 import { z } from "zod"
-import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js"
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
+import type { CallToolResult } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../../vault-operations/pdf-extractor.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
@@ -26,27 +25,25 @@ import {
   UnsupportedPropertiesBlockError,
 } from "../../obsidian-markdown/frontmatter.js"
 
-// Zod's base object config would add an index signature to handler args, so a
-// misspelled parameter name would still compile
-export type ToolInputObject<Shape extends z.ZodRawShape> = z.ZodObject<Shape, z.core.$strict>
-
 /** Registers one tool through the enabled-set gate: skips silently when the
  *  config disables the tool, and injects the registry's annotations so group
  *  modules never restate them — the config type carries no annotations key,
  *  making an inline block a compile error. Throws on a name missing from the
  *  registry (a typo'd registration would otherwise be invisible forever).
- *  inputSchema is required because the SDK validates nothing without one. */
+ *  Each call hands the handler a logger that carries the request's ID and the
+ *  tool's name. inputSchema is required because the SDK validates nothing
+ *  without one. */
 export type RegisterGatedTool = <InputShape extends z.ZodRawShape>(
   name: ToolName,
   config: { title: string; description: string; inputSchema: InputShape },
-  handler: ToolCallback<ToolInputObject<InputShape>>,
+  handler: (args: z.output<z.ZodObject<InputShape>>, reqLogger: Logger) => Promise<CallToolResult>,
 ) => void
 
 /** An input object that rejects keys its shape lacks, naming the accepted
  *  ones in the error; a shape with no keys accepts any key. */
 export const createStrictInputObject = <Shape extends z.ZodRawShape>(
   shape: Shape,
-): ToolInputObject<Shape> => {
+): z.ZodObject<Shape> => {
   const acceptedKeys = Object.keys(shape)
 
   // Some clients send a placeholder argument to tools that take no parameters
@@ -71,7 +68,6 @@ export type ToolRegistrationContext = ToolAvailability &
     vaultPath: string
     search: SearchIndex
     pdfExtractor: PdfExtractor
-    logger: Logger
     config: VaultConfig
     /** The name of the member who approved the session's client, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
