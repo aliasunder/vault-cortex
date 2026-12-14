@@ -222,9 +222,7 @@ describe("dev deployment helper", () => {
     const result = runDev({ subcommand: "lightsail:up", homeDirectory: directory })
 
     expect(result.status).toBe(1)
-    expect(result.stderr).toBe(
-      `✕ could not read the deployment environment file at ${deploymentEnvPath}\n`,
-    )
+    expect(result.stderr).toBe("✕ EISDIR: illegal operation on a directory, read\n")
   })
 
   it.each([

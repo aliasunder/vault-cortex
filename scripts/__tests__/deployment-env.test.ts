@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { describe, expect, it, onTestFinished } from "vitest"
 
 import { loadDeploymentEnv } from "../deployment-env.js"
 
@@ -19,10 +19,6 @@ const writeEnvFile = (content: string): string => {
 }
 
 describe("loadDeploymentEnv", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it("parses dotenv quoting, comments, and empty values", () => {
     const envFilePath = writeEnvFile(
       [
@@ -94,7 +90,6 @@ describe("loadDeploymentEnv", () => {
 
   it("uses the invoking environment when an optional external file is missing", () => {
     const missingPath = join(createTempDirectory(), ".env")
-    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined)
 
     const env = loadDeploymentEnv({
       envFilePath: missingPath,
@@ -103,7 +98,6 @@ describe("loadDeploymentEnv", () => {
     })
 
     expect(env).toEqual({ AWS_REGION: "us-east-1", SHELL_ONLY: "kept" })
-    expect(warnLog).toHaveBeenCalledTimes(0)
   })
 
   it("merges an existing optional external file under the invoking environment", () => {
@@ -118,23 +112,6 @@ describe("loadDeploymentEnv", () => {
     expect(env).toEqual({ AWS_REGION: "us-east-1", FILE_ONLY: "kept", MODE: "shell" })
   })
 
-  it("warns and uses the invoking environment when an optional external file is unreadable", () => {
-    const envDirectory = createTempDirectory()
-    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-
-    const env = loadDeploymentEnv({
-      envFilePath: envDirectory,
-      parentEnv: { SHELL_ONLY: "kept" },
-      requireFile: false,
-    })
-
-    expect(env).toEqual({ AWS_REGION: "us-east-1", SHELL_ONLY: "kept" })
-    expect(warnLog).toHaveBeenCalledTimes(1)
-    expect(warnLog).toHaveBeenCalledWith(
-      `⚠ could not read ${envDirectory}; using shell variables only`,
-    )
-  })
-
   it("rejects a missing external file with setup guidance", () => {
     const missingPath = join(createTempDirectory(), ".env")
     const expectedError = new Error(
@@ -146,14 +123,14 @@ describe("loadDeploymentEnv", () => {
     )
   })
 
-  it("rejects an unreadable external file without leaking its read error", () => {
+  it.each([
+    { label: "a required", requireFile: true },
+    { label: "an optional", requireFile: false },
+  ])("stops on $label external file that is there but can't be read", ({ requireFile }) => {
     const envDirectory = createTempDirectory()
-    const expectedError = new Error(
-      `could not read the deployment environment file at ${envDirectory}`,
-    )
 
-    expect(() => loadDeploymentEnv({ envFilePath: envDirectory, parentEnv: {} })).toThrowError(
-      expectedError,
-    )
+    expect(() =>
+      loadDeploymentEnv({ envFilePath: envDirectory, parentEnv: {}, requireFile }),
+    ).toThrowError("EISDIR: illegal operation on a directory, read")
   })
 })

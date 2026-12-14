@@ -11,17 +11,7 @@ type LoadDeploymentEnvParams = {
   requireFile?: boolean
 }
 
-const readEnvFileOrNull = (envFilePath: string): string | null => {
-  try {
-    return readFileSync(envFilePath, "utf8")
-  } catch {
-    // Callers report the file path instead: the raw read error adds nothing
-    // a user can act on.
-    return null
-  }
-}
-
-/** Returns the file's settings, or none when an optional file is missing or unreadable. */
+/** Returns the file's settings, or none when an optional file is missing. */
 const readEnvFileSettings = ({
   envFilePath,
   requireFile,
@@ -29,28 +19,12 @@ const readEnvFileSettings = ({
   envFilePath: string
   requireFile: boolean
 }): NodeJS.ProcessEnv => {
-  if (!existsSync(envFilePath)) {
-    if (!requireFile) return {}
+  if (existsSync(envFilePath)) return parseEnv(readFileSync(envFilePath, "utf8"))
+  if (!requireFile) return {}
 
-    throw new Error(
-      `deployment environment file not found at ${envFilePath}; copy .env.example there and fill in the required values`,
-    )
-  }
-
-  const fileContent = readEnvFileOrNull(envFilePath)
-
-  if (fileContent === null) {
-    // An optional file only supplies defaults, so the invoking environment is
-    // still a usable configuration without it.
-    if (!requireFile) {
-      console.warn(`⚠ could not read ${envFilePath}; using shell variables only`)
-      return {}
-    }
-
-    throw new Error(`could not read the deployment environment file at ${envFilePath}`)
-  }
-
-  return parseEnv(fileContent)
+  throw new Error(
+    `deployment environment file not found at ${envFilePath}; copy .env.example there and fill in the required values`,
+  )
 }
 
 /**
