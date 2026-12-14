@@ -17,6 +17,9 @@ const DOWNLOAD_DEADLINE_MS = 5000
 // A name server that has not answered by now is taken as silent, which leaves
 // time in the deadline to connect to an address the other lookup found.
 const NAME_LOOKUP_TIMEOUT_MS = 2000
+// A name can list thousands of addresses, and the request tries each one in
+// turn. A working site answers at one of its first few.
+const MAX_ADDRESSES_PER_TYPE = 4
 // The most the client metadata document draft recommends reading. The largest
 // document a known app publishes is under 1 KB.
 // https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-10.11
@@ -49,7 +52,7 @@ const describeNetworkError = (error: unknown): string => {
   return isErrnoException(error) && error.code ? error.code : describeError(error)
 }
 
-/** Finds a host's IPv4 and IPv6 addresses.
+/** Finds a host's first few IPv4 and IPv6 addresses.
  *  - This is Node's own resolver and not `dns.lookup`, whose few shared threads
  *    stay taken until the system gives up on a name. A few names that never
  *    resolve would then hold up every other lookup in the server.
@@ -78,8 +81,8 @@ const resolveAddresses = async ({
   const ipv4Addresses = ipv4Result.status === "fulfilled" ? ipv4Result.value : []
   const ipv6Addresses = ipv6Result.status === "fulfilled" ? ipv6Result.value : []
   const addresses = [
-    ...ipv4Addresses.map((address) => ({ address, family: 4 })),
-    ...ipv6Addresses.map((address) => ({ address, family: 6 })),
+    ...ipv4Addresses.slice(0, MAX_ADDRESSES_PER_TYPE).map((address) => ({ address, family: 4 })),
+    ...ipv6Addresses.slice(0, MAX_ADDRESSES_PER_TYPE).map((address) => ({ address, family: 6 })),
   ]
 
   // An empty list must never reach the request: Node raises an error for it

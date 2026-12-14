@@ -180,9 +180,11 @@ describe("fetchPublicJson", () => {
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
-    it("loads from the second address of a name when nothing listens at the first", async () => {
+    it("loads from the fourth address of a name when nothing listens at the first three", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
-      await startNameServer({ [APP_HOST]: { A: ["127.0.0.2", "127.0.0.1"] } })
+      await startNameServer({
+        [APP_HOST]: { A: ["127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.1"] },
+      })
       allowEveryAddress()
 
       const result = await fetchPublicJson(
@@ -190,6 +192,24 @@ describe("fetchPublicJson", () => {
       )
 
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
+    })
+
+    it("tries only the first four addresses of a type", async () => {
+      const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
+      await startNameServer({
+        [APP_HOST]: { A: ["127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.1"] },
+      })
+      allowEveryAddress()
+
+      const result = await fetchPublicJson(
+        new URL(`https://${APP_HOST}:${server.port}/client.json`),
+      )
+
+      expect({ status: result.status, connections: server.countConnections() }).toEqual({
+        status: "failed",
+        connections: 0,
+      })
+      expect(isPublicAddress).toHaveBeenCalledTimes(4)
     })
 
     it("loads from a name whose IPv6 lookup never answers", async () => {

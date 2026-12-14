@@ -160,6 +160,31 @@ describe("consent page for an app with a metadata document", () => {
     ])
   })
 
+  it.each([
+    {
+      label: "text direction and zero-width characters",
+      clientName: `Cla${String.fromCodePoint(0x202e)}u${String.fromCodePoint(0x200b)}de`,
+      shownName: "Cla u de",
+    },
+    {
+      label: "runs of no-break spaces and line breaks",
+      clientName: `App${String.fromCodePoint(0xa0).repeat(70)}Published by\n\nclaude.ai`,
+      shownName: "App Published by claude.ai",
+    },
+    { label: "101 characters", clientName: "a".repeat(101), shownName: "a".repeat(100) },
+    { label: "another script", clientName: "دستیار 助手", shownName: "دستیار 助手" },
+  ])("shows a name with $label as one short line", ({ clientName, shownName }) => {
+    const html = renderConsentPage({ ...baseParams, clientName })
+
+    expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: shownName })
+  })
+
+  it("shows the client ID for a name that shows nothing", () => {
+    const html = renderConsentPage({ ...baseParams, clientName: String.fromCodePoint(0x200b) })
+
+    expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: "client-123" })
+  })
+
   it("escapes the document's host", () => {
     const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
 

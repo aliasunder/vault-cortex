@@ -3,9 +3,10 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import { truncateToCodePointLimit } from "../../../utils/truncate-to-code-point-limit.js"
 
 type ConsentPageParams = {
-  /** The client's registered name; the page shows its ID when the name is missing or empty. */
+  /** The client's registered name; the page shows its ID when the name is missing or shows nothing. */
   clientName: string | undefined
   clientId: string
   /** The host of the app's metadata document, or undefined for an app that
@@ -19,6 +20,21 @@ type ConsentPageParams = {
 // A new sign-in always gets the vault scope, and no tool checks a scope, so
 // approval grants whatever the tools allow.
 const GRANT_DESCRIPTION = "Everything this server's tools can do in your vault"
+
+// Known apps' names are under 20 characters. A name long enough to fill the page
+// would push the rows below it out of sight.
+const MAX_APP_NAME_CODE_POINTS = 100
+
+/** Matches a run of spaces, line breaks and characters that show nothing
+ *  (zero-width, text direction). */
+const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}]+/gu
+
+/** An app's name as one short line. The app chooses its name, and without this
+ *  a name could look like other rows of the page, or read as another name. */
+const toAppNameLine = (clientName: string): string => {
+  const oneLine = clientName.replace(SPACE_OR_INVISIBLE_RUN, " ").trim()
+  return truncateToCodePointLimit(oneLine, MAX_APP_NAME_CODE_POINTS)
+}
 
 /** Where Approve sends access, as the page shows it:
  *  - an address with a host: its scheme and host, port included. The scheme
@@ -73,6 +89,7 @@ export const renderConsentPage = ({
   error,
 }: ConsentPageParams): string => {
   const { publisherRow, loopbackNote } = renderDocumentAppParts({ publishedBy, redirectUri })
+  const appName = toAppNameLine(clientName ?? "") || clientId
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -108,7 +125,7 @@ export const renderConsentPage = ({
   ${error ? `<div class="error">${escapeHtml(error)}</div>` : ""}
   <div class="field">
     <div class="label">Application</div>
-    <div class="value">${escapeHtml(clientName || clientId)}</div>
+    <div class="value">${escapeHtml(appName)}</div>
   </div>${publisherRow}
   <div class="field">
     <div class="label">Client ID</div>
