@@ -35,10 +35,6 @@ const MCP_AUTH_TOKEN_PARAMETER = env.get("MCP_AUTH_TOKEN_PARAMETER").required().
 
 const ssmParameterStore = createSsmParameterStore()
 
-// The client caches the token from this read, so no request waits for it. If the
-// read fails, the function does not start.
-await ssmParameterStore.getValue(MCP_AUTH_TOKEN_PARAMETER)
-
 export const handler = async (
   event: APIGatewayRequestAuthorizerEventV2,
 ): Promise<{ isAuthorized: boolean }> => {

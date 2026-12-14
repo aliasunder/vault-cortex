@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { createHmac } from "node:crypto"
-import { setTimeout } from "node:timers/promises"
 import { DateTime } from "luxon"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
@@ -49,7 +48,6 @@ vi.mock("../../logger.js", () => {
 })
 
 const { handler } = await import("../authorizer.js")
-const parametersReadAtStart = getSsmValue.mock.calls.map(([parameterName]) => parameterName)
 
 const requestTo = (path: string, authorization: string): APIGatewayRequestAuthorizerEventV2 => {
   return {
@@ -340,26 +338,6 @@ describe("authorizer handler", () => {
     expect(getSsmValue).toHaveBeenCalledWith(PARAMETER_NAME)
   })
 
-  it("reads the token while the function starts", () => {
-    expect(parametersReadAtStart).toEqual([PARAMETER_NAME])
-  })
-
-  // Lambda can freeze an environment once it has started, with a read that
-  // nothing waits for cut off halfway.
-  it("finishes reading the token before it takes a request", async () => {
-    const finishedReads: string[] = []
-    getSsmValue.mockImplementationOnce(async (parameterName) => {
-      await setTimeout(50)
-      finishedReads.push(parameterName)
-      return SECRET
-    })
-    vi.resetModules()
-
-    await import("../authorizer.js")
-
-    expect(finishedReads).toEqual([PARAMETER_NAME])
-  })
-
   it("does not read the token for a request with no bearer token", async () => {
     getSsmValue.mockClear()
 
@@ -369,8 +347,6 @@ describe("authorizer handler", () => {
     expect(getSsmValue).not.toHaveBeenCalled()
   })
 
-  // An empty HMAC key is valid, so a function running without the server token
-  // could accept a JWT signed with one.
   it.each([
     { label: "unset", value: undefined, reason: "but it was not set" },
     { label: "empty", value: "", reason: "but its value was empty" },
@@ -386,11 +362,19 @@ describe("authorizer handler", () => {
     )
   })
 
-  it("does not start when the token cannot be read", async () => {
+  // An empty HMAC key is valid, so a JWT signed with one would verify if a
+  // missing server token reached the JWT check.
+  it("accepts no request when the token cannot be read", async () => {
     getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
-    vi.resetModules()
+    const token = accessToken({
+      iss: "https://mcp.example.com/",
+      aud: "https://mcp.example.com/mcp",
+      secret: "",
+    })
 
-    await expect(import("../authorizer.js")).rejects.toThrow(new Error("not allowed"))
+    const answering = handler(protectedRequest(`Bearer ${token}`))
+
+    await expect(answering).rejects.toThrow(new Error("not allowed"))
   })
 
   it("denies when PUBLIC_URL is not a URL", async () => {
