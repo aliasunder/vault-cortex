@@ -1381,7 +1381,7 @@ describe("member secrets", () => {
           message: "oauth_member_grants_revoked",
           component: "oauth",
           names: ["alice"],
-          revokedClientCount: 1,
+          endedSignInCount: 1,
         },
       ],
     )

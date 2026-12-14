@@ -255,15 +255,15 @@ export const createAuthorizeHandler = ({
       requestedUri,
       registeredUris: redirectUris,
     })
-    const signIn = parseParameters(SignInParametersSchema, parameters)
+    const signInParameters = parseParameters(SignInParametersSchema, parameters)
 
     const requestId = oauthProvider.startAuthorization({
       app,
       request: {
         redirectUri,
-        codeChallenge: signIn.code_challenge,
-        state: signIn.state,
-        resource: signIn.resource ? new URL(signIn.resource) : undefined,
+        codeChallenge: signInParameters.code_challenge,
+        state: signInParameters.state,
+        resource: signInParameters.resource ? new URL(signInParameters.resource) : undefined,
       },
     })
     res.type("html").send(

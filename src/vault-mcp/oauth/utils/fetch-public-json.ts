@@ -197,8 +197,8 @@ export const fetchPublicJson = async (url: URL): Promise<DownloadResult> => {
   const { addresses } = lookup
   const refusedAddress = addresses.find(({ address }) => !isPublicAddress(address))
 
-  // One refused address among these refuses the name, so a public address listed beside a
-  // private one gains nothing.
+  // One refused address among these refuses the name, so a public address
+  // listed beside a private one gains nothing.
   if (refusedAddress) return failure("private_address", refusedAddress.address)
   try {
     return await readDocument(await requestDocument({ url, addresses, signal }))

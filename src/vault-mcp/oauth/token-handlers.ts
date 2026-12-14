@@ -100,7 +100,7 @@ const assertClientSecret = (
 
 /** Returns the ID of the app that sends the request. Runs before any other
  *  check, so a caller without a registered app's secret learns nothing about its
- *  grant. An app with a metadata document has no secret. Its code is protected
+ *  codes and tokens. An app with a metadata document has no secret. Its code is protected
  *  by PKCE, and its refresh token by being used once. */
 const authenticateClient = (oauthProvider: OAuthProvider, req: Request): string => {
   const {

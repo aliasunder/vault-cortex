@@ -12,20 +12,26 @@ import { DateTime } from "luxon"
  *  their secret, so a secret replaced under the same name no longer matches. */
 export type MemberApproval = { name: string; secretFingerprint: string }
 
-type SignIn = {
+/** The row a token names as its owner: a sign-in, or the registration that
+ *  earlier versions kept all of an app's sign-ins under. */
+type TokenOwner = {
   /** The ID the app registered with, or its metadata document's address. */
   appId: string
-  /** True for a registration that tokens from earlier versions name as their
-   *  owner. Those versions kept all of an app's sign-ins under its
-   *  registration, so ending this one could end several. */
-  mayHoldSeveral: boolean
+  /** True for a registration. Ending it could end several sign-ins. */
+  mayHoldSeveralSignIns: boolean
 }
 
-/** The fields of a row's JSON that tell a sign-in from a registration. */
-type RowData = { app_id?: unknown; client_secret?: unknown }
+type SignInsStore = {
+  addSignIn: (signIn: { appId: string; approval: MemberApproval | null }) => string
+  findTokenOwner: (ownerId: string) => TokenOwner | undefined
+  stampSignedInIfStored: (ownerId: string) => boolean
+  getApprovedBy: (ownerId: string) => string | undefined
+  listMemberApprovals: () => ReadonlyArray<{ ownerId: string } & MemberApproval>
+  clearApproval: (ownerId: string) => void
+}
 
-export class SignInsStore {
-  private readonly insertSignInStmt: Database.Statement<
+export const createSignInsStore = (db: Database.Database): SignInsStore => {
+  const insertSignInStmt = db.prepare<
     [
       {
         signInId: string
@@ -35,103 +41,93 @@ export class SignInsStore {
         approvedKey: string | null
       },
     ]
-  >
-  private readonly selectRowStmt: Database.Statement<[string], { data: string }>
-  private readonly markSignedInStmt: Database.Statement<[number, string]>
-  private readonly selectApprovedByStmt: Database.Statement<
-    [string],
-    { approved_by: string | null }
-  >
-  private readonly selectMemberApprovalsStmt: Database.Statement<
+  >(`
+    INSERT INTO clients (client_id, data, signed_in_at, approved_by, approved_key)
+    VALUES (@signInId, @data, @signedInAt, @approvedBy, @approvedKey)
+  `)
+  const selectRowStmt = db.prepare<[string], { data: string }>(
+    "SELECT data FROM clients WHERE client_id = ?",
+  )
+  const stampSignedInStmt = db.prepare<[number, string]>(
+    "UPDATE clients SET signed_in_at = ? WHERE client_id = ?",
+  )
+  const selectApprovedByStmt = db.prepare<[string], { approved_by: string | null }>(
+    "SELECT approved_by FROM clients WHERE client_id = ?",
+  )
+  const selectMemberApprovalsStmt = db.prepare<
     [],
     { client_id: string; approved_by: string; approved_key: string }
-  >
-  private readonly clearApprovalStmt: Database.Statement<[string]>
+  >(
+    "SELECT client_id, approved_by, approved_key FROM clients WHERE approved_by IS NOT NULL AND approved_key IS NOT NULL",
+  )
+  const clearApprovalStmt = db.prepare<[string]>(
+    "UPDATE clients SET approved_by = NULL, approved_key = NULL WHERE client_id = ?",
+  )
 
-  constructor(db: Database.Database) {
-    this.insertSignInStmt = db.prepare(`
-      INSERT INTO clients (client_id, data, signed_in_at, approved_by, approved_key)
-      VALUES (@signInId, @data, @signedInAt, @approvedBy, @approvedKey)
-    `)
-    this.selectRowStmt = db.prepare("SELECT data FROM clients WHERE client_id = ?")
-    this.markSignedInStmt = db.prepare("UPDATE clients SET signed_in_at = ? WHERE client_id = ?")
-    this.selectApprovedByStmt = db.prepare("SELECT approved_by FROM clients WHERE client_id = ?")
-    this.selectMemberApprovalsStmt = db.prepare(
-      "SELECT client_id, approved_by, approved_key FROM clients WHERE approved_by IS NOT NULL AND approved_key IS NOT NULL",
-    )
-    this.clearApprovalStmt = db.prepare(
-      "UPDATE clients SET approved_by = NULL, approved_key = NULL WHERE client_id = ?",
-    )
-  }
+  return {
+    /** Adds a sign-in and returns its ID. `approval` is null for MCP_AUTH_TOKEN.
+     *  Call it in the transaction that saves the sign-in's refresh token.
+     *  Nothing deletes sign-in rows, so one left without a token would stay
+     *  forever. */
+    addSignIn: ({ appId, approval }) => {
+      const signInId = randomUUID()
+      const signedInAt = DateTime.now().toUnixInteger()
+      insertSignInStmt.run({
+        signInId,
+        data: JSON.stringify({ app_id: appId }),
+        signedInAt,
+        approvedBy: approval?.name ?? null,
+        approvedKey: approval?.secretFingerprint ?? null,
+      })
 
-  /** Adds a sign-in and returns its ID. `approval` is null for MCP_AUTH_TOKEN.
-   *  Call it in the transaction that saves the sign-in's refresh token. Nothing
-   *  deletes sign-in rows, so one left without a token would stay forever. */
-  addSignIn({
-    app,
-    approval,
-  }: {
-    app: { id: string; name: string | undefined }
-    approval: MemberApproval | null
-  }): string {
-    const signInId = randomUUID()
-    const signedInAt = DateTime.now().toUnixInteger()
-    this.insertSignInStmt.run({
-      signInId,
-      // It holds no secret, so RegistrationsStore and earlier versions of the
-      // server read the row as no client.
-      data: JSON.stringify({ app_id: app.id, app_name: app.name }),
-      signedInAt,
-      approvedBy: approval?.name ?? null,
-      approvedKey: approval?.secretFingerprint ?? null,
-    })
+      // Keeps the app's registration out of the sweep of those that never signed
+      // in. A metadata document's address matches no row.
+      stampSignedInStmt.run(signedInAt, appId)
+      return signInId
+    },
 
-    // Keeps the app's registration out of the sweep of those that never signed
-    // in. A metadata document's address matches no row.
-    this.markSignedInStmt.run(signedInAt, app.id)
-    return signInId
-  }
+    /** The owner a token names, or undefined when its row is gone or its fields
+     *  fit neither kind of row (clients-table.ts), so a damaged row never counts
+     *  as another app's. */
+    findTokenOwner: (ownerId) => {
+      const row = selectRowStmt.get(ownerId)
 
-  /** The sign-in a token names as its owner, or undefined when no row describes
-   *  one. A row that fits neither shape below owns nothing, so a damaged one
-   *  never counts as another app's. */
-  findSignIn(signInId: string): SignIn | undefined {
-    const row = this.selectRowStmt.get(signInId)
+      if (!row) return undefined
+      const { app_id: appId, client_secret: clientSecret }: Record<string, unknown> = JSON.parse(
+        row.data,
+      )
+      const isRegistration = Boolean(clientSecret) && appId === undefined
 
-    if (!row) return undefined
-    const { app_id: appId, client_secret: clientSecret }: RowData = JSON.parse(row.data)
-    const isRegistration = Boolean(clientSecret) && appId === undefined
+      if (isRegistration) return { appId: ownerId, mayHoldSeveralSignIns: true }
+      if (clientSecret || typeof appId !== "string") return undefined
+      return { appId, mayHoldSeveralSignIns: false }
+    },
 
-    if (isRegistration) return { appId: signInId, mayHoldSeveral: true }
-    if (clientSecret || typeof appId !== "string") return undefined
-    return { appId, mayHoldSeveral: false }
-  }
+    /** Stamps the row as signed in and says whether it is still stored. Only a
+     *  registration can lack the stamp here: one that signed in on a version
+     *  without the column, which the sweep would otherwise delete. */
+    stampSignedInIfStored: (ownerId) => {
+      return stampSignedInStmt.run(DateTime.now().toUnixInteger(), ownerId).changes > 0
+    },
 
-  /** Stamps the time of the sign-in's latest refresh token, and says whether its
-   *  row still exists. */
-  markSignedInIfStored(signInId: string): boolean {
-    return this.markSignedInStmt.run(DateTime.now().toUnixInteger(), signInId).changes > 0
-  }
+    /** The name of the member who approved the sign-in, or undefined when
+     *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips
+     *  approved_key because createOAuthProvider, before it returns, clears every
+     *  row whose member secret MEMBER_SECRETS no longer lists. */
+    getApprovedBy: (ownerId) => selectApprovedByStmt.get(ownerId)?.approved_by ?? undefined,
 
-  /** The name of the member who approved the sign-in, or undefined when
-   *  MCP_AUTH_TOKEN approved it or no such sign-in is stored. It skips
-   *  approved_key because createOAuthProvider, before it returns, clears every
-   *  row whose member secret MEMBER_SECRETS no longer lists. */
-  getApprovedBy(signInId: string): string | undefined {
-    return this.selectApprovedByStmt.get(signInId)?.approved_by ?? undefined
-  }
+    listMemberApprovals: () => {
+      return selectMemberApprovalsStmt.all().map((approvedRow) => {
+        return {
+          ownerId: approvedRow.client_id,
+          name: approvedRow.approved_by,
+          secretFingerprint: approvedRow.approved_key,
+        }
+      })
+    },
 
-  listMemberApprovals(): ReadonlyArray<{ signInId: string } & MemberApproval> {
-    return this.selectMemberApprovalsStmt.all().map((approvedRow) => {
-      return {
-        signInId: approvedRow.client_id,
-        name: approvedRow.approved_by,
-        secretFingerprint: approvedRow.approved_key,
-      }
-    })
-  }
-
-  clearApproval(signInId: string): void {
-    this.clearApprovalStmt.run(signInId)
+    clearApproval: (ownerId) => {
+      clearApprovalStmt.run(ownerId)
+    },
   }
 }

@@ -1551,7 +1551,7 @@ describe("OAuth refresh token reuse revocation", () => {
       {
         level: "warn",
         message: "oauth_token_rejected",
-        data: { component: "oauth", reason: "client_revoked", signInId },
+        data: { component: "oauth", reason: "sign_in_ended", signInId },
       },
     ])
   })
@@ -3110,7 +3110,7 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_member_grants_revoked",
-        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+        data: { component: "oauth", names: ["alice"], endedSignInCount: 1 },
       },
     ])
   })
@@ -3162,7 +3162,7 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_member_grants_revoked",
-        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+        data: { component: "oauth", names: ["alice"], endedSignInCount: 1 },
       },
     ])
   })
@@ -3191,8 +3191,25 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_member_grants_revoked",
-        data: { component: "oauth", names: ["alice"], revokedClientCount: 1 },
+        data: { component: "oauth", names: ["alice"], endedSignInCount: 1 },
       },
+    ])
+  })
+
+  it("ends only the sign-ins still open when a member is removed after signing out", async () => {
+    const dbPath = await createOAuthDbPath()
+    const firstBoot = bootProvider({ dbPath, memberSecrets: [ALICE] })
+    const client = seedClient(openDb(dbPath))
+    const signedOutToken = signIn({ oauth: firstBoot, client, submittedToken: ALICE.secret })
+    signIn({ oauth: firstBoot, client, submittedToken: ALICE.secret })
+    firstBoot.revokeToken({ appId: client.client_id, token: signedOutToken })
+    const logs: LogCall[] = []
+
+    bootProvider({ dbPath, memberSecrets: [], logger: recordingLogger(logs) })
+
+    const endedLogs = logs.filter((log) => log.message === "oauth_member_grants_revoked")
+    expect(endedLogs.map((log) => log.data)).toEqual([
+      { component: "oauth", names: ["alice"], endedSignInCount: 1 },
     ])
   })
 
@@ -3217,7 +3234,7 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_member_grants_revoked",
-        data: { component: "oauth", names: ["alice"], revokedClientCount: 2 },
+        data: { component: "oauth", names: ["alice"], endedSignInCount: 2 },
       },
     ])
   })
@@ -3248,7 +3265,7 @@ describe("OAuth member secrets", () => {
       {
         level: "info",
         message: "oauth_member_grants_revoked",
-        data: { component: "oauth", names: ["alice", "bob"], revokedClientCount: 2 },
+        data: { component: "oauth", names: ["alice", "bob"], endedSignInCount: 2 },
       },
     ])
   })
@@ -3422,7 +3439,7 @@ describe("OAuth sign-ins", () => {
            FROM clients WHERE client_id <> ? ORDER BY rowid`,
         )
         .all(app.id)
-      const data = JSON.stringify({ app_id: app.id, app_name: app.name })
+      const data = JSON.stringify({ app_id: app.id })
       expect(signInRows).toEqual([
         { client_id: aliceSignIn.signInId, data, signed_in: 1, approved_by: "alice" },
         { client_id: ownerSignIn.signInId, data, signed_in: 1, approved_by: null },
@@ -3598,7 +3615,7 @@ describe("OAuth sign-ins", () => {
       { tokenType: "access_token", chooseToken: (signedIn: SignIn) => signedIn.accessToken },
       { tokenType: "refresh_token", chooseToken: (signedIn: SignIn) => signedIn.refreshToken },
       {
-        tokenType: "used_refresh_token",
+        tokenType: "consumed_refresh_token",
         chooseToken: (signedIn: SignIn, oauth: OAuthProvider) => {
           refreshSignIn(oauth, signedIn)
           return signedIn.refreshToken

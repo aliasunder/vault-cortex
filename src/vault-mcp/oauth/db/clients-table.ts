@@ -1,7 +1,10 @@
 /** The `clients` table of oauth.db: its columns, its upgrades and its index. It
- *  holds two kinds of row:
- *  - a registration, which registrations-store.ts reads and writes;
- *  - a sign-in, which sign-ins-store.ts reads and writes.
+ *  holds two kinds of row, told apart by the JSON in `data`:
+ *  - a registration has a `client_secret` and no `app_id`
+ *    (registrations-store.ts);
+ *  - a sign-in has an `app_id` and no `client_secret` (sign-ins-store.ts).
+ *    `approved_by` is the member who approved it, and `approved_key` the
+ *    fingerprint of their secret.
  *
  *  Both are in one table because earlier versions of the server read a member's
  *  approval there. After a rollback they still end a removed member's
@@ -24,7 +27,8 @@ const addSignedInAtColumnAndMarkExistingClients = (db: Database.Database, logger
   // The column and its marks commit together. If the column committed
   // alone, the next boot would find it and skip the marks, and the sweep
   // would delete every signed-in client registered more than
-  // NEVER_SIGNED_IN_CLIENT_MAX_AGE_S before the upgrade.
+  // NEVER_SIGNED_IN_CLIENT_MAX_AGE_S (registrations-store.ts) before the
+  // upgrade.
   const addColumnAndMarkClients = db.transaction((): number => {
     const hasSignedInAt = db
       .prepare("SELECT 1 FROM pragma_table_info('clients') WHERE name = 'signed_in_at'")
