@@ -1,7 +1,9 @@
 node_modules/
 dist/
-# Pulumi writes a settings file per stage, whose name is private
+# Both hold the stage name, which is private: Pulumi writes a settings file named after
+# it, and a checkout that deployed with SST still has its .sst/ folder
 infra/Pulumi.*.yaml
+.sst/
 .env
 *.db
 # SQLite's working files, left beside a database when the server stops without closing it

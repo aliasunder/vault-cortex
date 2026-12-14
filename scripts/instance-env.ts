@@ -120,8 +120,8 @@ const DEPLOY_ONLY_SETTINGS = [
   "ORIGIN_ACCESS_CLIENT_SECRET",
 ]
 
-/** Matches a line that sets one of them, in every form parseEnv reads: with
- *  leading spaces, `export`, or spaces around the `=`. */
+/** Matches a line that sets one of them, in every one-line form parseEnv reads:
+ *  with leading spaces, `export`, or spaces around the `=`. */
 const DEPLOY_ONLY_SETTING_LINE = new RegExp(
   `^\\s*(?:export\\s+)?(?:${DEPLOY_ONLY_SETTINGS.join("|")})\\s*=`,
 )

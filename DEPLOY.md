@@ -43,10 +43,10 @@ chmod 600 ~/.config/vault-cortex/.env
 
 `npm run deploy` and the other Pulumi commands load this file, and `lightsail:up` reads it directly, so a value like `CUSTOM_DOMAIN` or a pinned `PUBLIC_URL` reaches the Lambda authorizer and the instance identically.
 
-**3. Create the stage.** Pulumi keeps its record of the AWS resources (the state) in an S3 bucket of yours. Create a private one in the region you deploy to, with versioning on, so an earlier state can be restored:
+**3. Create the stage.** Pulumi keeps its record of the AWS resources (the state) in an S3 bucket of yours. Create a private one in the region you deploy to (`AWS_REGION` in your settings file, `us-east-1` if unset), with versioning on, so an earlier state can be restored:
 
 ```bash
-aws s3 mb s3://<bucket>
+aws s3 mb s3://<bucket> --region <region>
 aws s3api put-bucket-versioning --bucket <bucket> --versioning-configuration Status=Enabled
 ```
 
