@@ -427,9 +427,8 @@ error:
   goes to an app on the owner's own computer
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
-- **Size-capped** — a request that takes over 8 KB of JSON to hold is refused with
-  `invalid_request`, and a held request keeps its own copy of only the
-  client's ID and name and the request's parameters
+- **Size-capped** — a request that would take over 8 KB of JSON to hold is
+  refused with `invalid_request`
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
   by its /56). The rate limit is what bounds how many requests are held,
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and

@@ -975,9 +975,6 @@ token and every refresh carry the same authority as the static token.
 - **A sign-in** is one approval of one client. Its random ID is the access
   token's `sub`. Several people or computers can use the same `client_id`, so
   this row is what lets one sign-in end while the others stay connected.
-- **A registration from before sign-ins had their own rows** can also own tokens,
-  and they keep working. Nothing tells its sign-ins apart, so `/revoke` ends
-  only the refresh token it is sent.
 
 **Tokens and codes:**
 
@@ -991,9 +988,9 @@ token and every refresh carry the same authority as the static token.
   client they were issued to. Only an approved consent creates one, so they
   cannot pile up from unauthenticated requests, and no sweep runs.
 - **Consent requests** — held in memory for 10 minutes while the page waits for
-  the owner. Starting one needs no sign-in, so
+  the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
-  lists what bounds them.
+  lists.
 
 **Ending a sign-in** happens when its client signs out, a used refresh token is
 replayed, or the member who approved it is removed:
