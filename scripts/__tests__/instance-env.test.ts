@@ -1,6 +1,9 @@
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { parseEnv } from "node:util"
-import { describe, it, expect, vi } from "vitest"
+import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { parse as parseYaml } from "yaml"
 import {
   envContentWithPublicUrl,
@@ -323,6 +326,14 @@ describe("removeDeployOnlySettings", () => {
 })
 
 type WorkflowStep = { name?: string; env?: Record<string, string>; run?: string }
+type DeployJob = { env: Record<string, string>; steps: WorkflowStep[] }
+
+const readDeployJob = (workflowFile: string): DeployJob => {
+  const workflow: { jobs: { deploy: DeployJob } } = parseYaml(
+    readFileSync(new URL(`../../.github/workflows/${workflowFile}`, import.meta.url), "utf8"),
+  )
+  return workflow.jobs.deploy
+}
 
 const findDeployStep = ({
   workflowFile,
@@ -331,10 +342,7 @@ const findDeployStep = ({
   workflowFile: string
   stepName: string
 }): WorkflowStep => {
-  const workflow: { jobs: { deploy: { steps: WorkflowStep[] } } } = parseYaml(
-    readFileSync(new URL(`../../.github/workflows/${workflowFile}`, import.meta.url), "utf8"),
-  )
-  const step = workflow.jobs.deploy.steps.find((candidate) => candidate.name === stepName)
+  const step = readDeployJob(workflowFile).steps.find((candidate) => candidate.name === stepName)
 
   if (!step) {
     throw new Error(`${workflowFile} has no "${stepName}" step`)
@@ -379,6 +387,69 @@ describe("deploy workflows", () => {
       DISABLE_EXECUTE_API_ENDPOINT: "${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}",
       PUBLIC_URL: "${{ secrets.PUBLIC_URL }}",
       BIND_ADDRESS: "${{ vars.BIND_ADDRESS }}",
+    })
+  })
+
+  // The wrapper takes both from the job. Without a region it deploys to
+  // us-east-1, where a stage in another region has no resources.
+  it.each(["deploy.yml", "test_deploy.yml"])(
+    "%s gives every step the stage and the region",
+    (workflowFile) => {
+      const { PULUMI_STACK, AWS_REGION } = readDeployJob(workflowFile).env
+
+      expect({ PULUMI_STACK, AWS_REGION }).toEqual({
+        PULUMI_STACK: "${{ secrets.PULUMI_STACK }}",
+        AWS_REGION: "${{ secrets.AWS_REGION || 'us-east-1' }}",
+      })
+    },
+  )
+
+  // The same order as resolvePublicUrl above. With another one, the authorizer
+  // refuses every token the server mints.
+  describe.each(["deploy.yml", "test_deploy.yml"])("%s resolves the public URL", (workflowFile) => {
+    it.each([
+      {
+        label: "from PUBLIC_URL over the custom domain",
+        settings: {
+          PUBLIC_URL: "https://pinned.example.com",
+          CUSTOM_DOMAIN: "mcp.example.com",
+        },
+        expectedUrl: "https://pinned.example.com",
+      },
+      {
+        label: "from the custom domain when PUBLIC_URL is empty",
+        settings: { PUBLIC_URL: "", CUSTOM_DOMAIN: "mcp.example.com" },
+        expectedUrl: "https://mcp.example.com",
+      },
+      {
+        label: "from the gateway when both are empty",
+        settings: { PUBLIC_URL: "", CUSTOM_DOMAIN: "" },
+        expectedUrl: "https://gateway.example.com",
+      },
+    ])("$label", ({ settings, expectedUrl }) => {
+      const { run } = findDeployStep({ workflowFile, stepName: "Resolve public URL" })
+
+      if (!run) throw new Error(`${workflowFile}'s step runs nothing`)
+      const directory = mkdtempSync(join(tmpdir(), "vault-cortex-public-url-step-"))
+      onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+      writeFileSync(join(directory, "aws"), "#!/bin/sh\necho https://gateway.example.com\n", {
+        mode: 0o755,
+      })
+      const outputPath = join(directory, "github-output")
+
+      // The flags Actions runs a bash step with.
+      const step = spawnSync("bash", ["-e", "-c", run], {
+        encoding: "utf8",
+        env: {
+          ...settings,
+          PATH: `${directory}:${process.env.PATH}`,
+          PULUMI_STACK: "teststage",
+          GITHUB_OUTPUT: outputPath,
+        },
+      })
+
+      expect(step.status).toBe(0)
+      expect(readFileSync(outputPath, "utf8")).toBe(`url=${expectedUrl}\n`)
     })
   })
 

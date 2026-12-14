@@ -1,4 +1,6 @@
 import * as pulumi from "@pulumi/pulumi"
+import type { Alias } from "@pulumi/pulumi/proto/alias_pb.js"
+import type { RegisterResourceRequest } from "@pulumi/pulumi/proto/resource_pb.js"
 import { MockMonitor } from "@pulumi/pulumi/runtime/mocks.js"
 import { onTestFinished, vi } from "vitest"
 
@@ -49,7 +51,10 @@ export type DeclaredResource = {
   protect: boolean
   retainOnDelete: boolean
   deleteBeforeReplace: boolean
+  /** Its own, then what the program's transforms add to every resource. */
   ignoreChanges: string[]
+  /** The URNs of the parents it may have in an adopted stage's state. */
+  aliasParents: (string | undefined)[]
 }
 
 const { specialSecretSig, specialSigKey } = pulumi.runtime
@@ -61,6 +66,31 @@ const showSecrets = (inputs: unknown): Record<string, unknown> => {
   return JSON.parse(JSON.stringify(inputs), (_key, value) => {
     return value?.[specialSigKey] === specialSecretSig ? `[secret] ${value.value}` : value
   })
+}
+
+/** The mocks only record a transform, so this runs each as a deploy would. */
+const findIgnoredChanges = async ({
+  request,
+  transforms,
+}: {
+  request: RegisterResourceRequest
+  transforms: ReadonlyArray<pulumi.ResourceTransform>
+}): Promise<string[]> => {
+  // Each transform gets the options that the one before it returned.
+  let opts: pulumi.ResourceOptions = { ignoreChanges: request.getIgnorechangesList() }
+
+  for (const transform of transforms) {
+    const transformed = await transform({
+      custom: request.getCustom(),
+      type: request.getType(),
+      name: request.getName(),
+      props: {},
+      opts,
+    })
+
+    if (transformed) opts = transformed.opts
+  }
+  return opts.ignoreChanges ?? []
 }
 
 /**
@@ -81,6 +111,7 @@ export const runProgram = async (
     registerResource.mockRestore()
     vi.unstubAllEnvs()
   })
+  const transforms: pulumi.ResourceTransform[] = []
   await pulumi.runtime.setMocks(
     {
       newResource: ({ name, inputs }) => ({
@@ -88,6 +119,9 @@ export const runProgram = async (
         state: { name, ...generatedOutputs(name), ...inputs },
       }),
       call: ({ inputs }) => inputs,
+      registerTransform: (transform) => {
+        transforms.push(transform)
+      },
     },
     "vault-cortex",
     "teststage",
@@ -103,13 +137,16 @@ export const runProgram = async (
     await pulumi.runtime.disconnect()
   }
 
-  return registerResource.mock.calls.map(([request]) => ({
-    kind: request.getType().split(":").at(-1),
-    name: request.getName(),
-    inputs: showSecrets(request.getObject().toJavaScript()),
-    protect: request.getProtect(),
-    retainOnDelete: request.getRetainondelete(),
-    deleteBeforeReplace: request.getDeletebeforereplace(),
-    ignoreChanges: request.getIgnorechangesList(),
-  }))
+  return Promise.all(
+    registerResource.mock.calls.map(async ([request]) => ({
+      kind: request.getType().split(":").at(-1),
+      name: request.getName(),
+      inputs: showSecrets(request.getObject().toJavaScript()),
+      protect: request.getProtect(),
+      retainOnDelete: request.getRetainondelete(),
+      deleteBeforeReplace: request.getDeletebeforereplace(),
+      ignoreChanges: await findIgnoredChanges({ request, transforms }),
+      aliasParents: request.getAliasesList().map((alias: Alias) => alias.getSpec()?.getParenturn()),
+    })),
+  )
 }

@@ -1,6 +1,7 @@
 import { MockMonitor } from "@pulumi/pulumi/runtime/mocks.js"
 import { describe, expect, it, vi } from "vitest"
 
+import { bundleAuthorizer } from "../authorizer-bundle.js"
 import { type DeclaredResource, runProgram } from "./helpers/run-program.js"
 
 const inputsOfKind = (
@@ -139,6 +140,18 @@ describe("gateway routes", () => {
   })
 })
 
+describe("the gateway's request limit", () => {
+  // API Gateway reads a limit that is left out as 0, and then refuses every
+  // request (pulumi/pulumi-aws#2363).
+  it("sets both the rate and the burst", async () => {
+    const resources = await runProgram()
+
+    expect(inputValues({ resources, kind: "Stage", inputName: "defaultRouteSettings" })).toEqual([
+      { throttlingRateLimit: 20, throttlingBurstLimit: 40 },
+    ])
+  })
+})
+
 describe("gateway hostnames", () => {
   it("are the default one alone when no custom domain is set", async () => {
     const resources = await runProgram()
@@ -180,25 +193,26 @@ describe("gateway hostnames", () => {
 describe("the authorizer", () => {
   it("gets the server token as an encrypted parameter that its role alone may read", async () => {
     const resources = await runProgram()
-    const [role] = inputsOfKind(resources, "Role")
 
     expect(inputsOfKind(resources, "Parameter")).toEqual([
       { type: "SecureString", value: "[secret] fake-server-token" },
     ])
-    expect(role?.inlinePolicies).toEqual([
-      {
-        name: "inline",
-        policy: JSON.stringify({
-          Version: "2012-10-17",
-          Statement: [
-            {
-              Effect: "Allow",
-              Action: "ssm:GetParameter",
-              Resource: "arn:VaultCortexServerToken",
-            },
-          ],
-        }),
-      },
+    expect(inputValues({ resources, kind: "Role", inputName: "inlinePolicies" })).toEqual([
+      [
+        {
+          name: "inline",
+          policy: JSON.stringify({
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Allow",
+                Action: "ssm:GetParameter",
+                Resource: "arn:VaultCortexServerToken",
+              },
+            ],
+          }),
+        },
+      ],
     ])
   })
 
@@ -224,17 +238,52 @@ describe("the authorizer", () => {
 
   // API Gateway answers a request without this header with the 401 that makes
   // MCP clients sign in.
-  it("is asked about the Authorization header, with no cached answers", async () => {
+  // The function answers { isAuthorized }, which API Gateway reads only with
+  // simple responses on.
+  it("asks its function about the Authorization header on every request", async () => {
     const resources = await runProgram()
-    const [authorizer] = inputsOfKind(resources, "Authorizer")
 
-    expect({
-      identitySources: authorizer?.identitySources,
-      authorizerResultTtlInSeconds: authorizer?.authorizerResultTtlInSeconds,
-    }).toEqual({
-      identitySources: ["$request.header.Authorization"],
-      authorizerResultTtlInSeconds: 0,
-    })
+    expect(inputsOfKind(resources, "Authorizer")).toEqual([
+      {
+        apiId: "id:VaultCortexApiApi",
+        name: "vault-cortex-teststage-bearer-auth",
+        authorizerType: "REQUEST",
+        authorizerUri: "invoke-arn:VaultCortexApiAuthorizerBearerauthHandlerFunction",
+        authorizerPayloadFormatVersion: "2.0",
+        authorizerResultTtlInSeconds: 0,
+        enableSimpleResponses: true,
+        identitySources: ["$request.header.Authorization"],
+      },
+    ])
+  })
+
+  // Without this the gateway answers every protected route with a 500.
+  it("lets the gateway call its function", async () => {
+    const resources = await runProgram()
+
+    expect(inputsOfKind(resources, "Permission")).toEqual([
+      {
+        action: "lambda:InvokeFunction",
+        function: "arn:VaultCortexApiAuthorizerBearerauthHandlerFunction",
+        principal: "apigateway.amazonaws.com",
+        sourceArn:
+          "execution-arn:VaultCortexApiApi/authorizers/id:VaultCortexApiAuthorizerBearerauthAuthorizer",
+      },
+    ])
+  })
+
+  // Lambda finds the handler by its file's name, so the two must agree.
+  it("runs the handler in the one file that the deploy ships", async () => {
+    const resources = await runProgram()
+
+    expect(inputValues({ resources, kind: "Function", inputName: "handler" })).toEqual([
+      "bundle.handler",
+    ])
+    expect(inputValues({ resources, kind: "Function", inputName: "code" })).toEqual([
+      expect.objectContaining({
+        assets: { "bundle.mjs": expect.objectContaining({ text: await bundleAuthorizer() }) },
+      }),
+    ])
   })
 
   // The same order as resolvePublicUrl in scripts/instance-env.ts, which writes
@@ -332,7 +381,12 @@ describe("protection", () => {
 
     expect(
       instances.map(({ ignoreChanges, retainOnDelete }) => ({ ignoreChanges, retainOnDelete })),
-    ).toEqual([{ ignoreChanges: ["userData", "blueprintId"], retainOnDelete: true }])
+    ).toEqual([
+      {
+        ignoreChanges: ["userData", "blueprintId", "tags", "tagsAll"],
+        retainOnDelete: true,
+      },
+    ])
   })
 
   // A Lightsail name is free again only once its old owner is deleted.
@@ -345,6 +399,136 @@ describe("protection", () => {
       "VaultCortexPorts",
       "VaultCortexVm",
     ])
+  })
+})
+
+// Pulumi finds an existing resource by its name, its type and its parent, so a
+// changed name or parent here would replace that resource in AWS.
+describe("a stage that SST created", () => {
+  const SST_API = "sst:aws:ApiGatewayV2::VaultCortexApi"
+  const SST_AUTHORIZER = "sst:aws:ApiGatewayV2Authorizer::VaultCortexApiAuthorizerBearerauth"
+  const SST_AUTHORIZER_FUNCTION =
+    "sst:aws:ApiGatewayV2Authorizer$sst:aws:Function::VaultCortexApiAuthorizerBearerauthHandler"
+
+  /** SST's component for each route, by the route's path. */
+  const SST_ROUTES = {
+    "/authorize": "VaultCortexApiRouteVndzwo",
+    "/token": "VaultCortexApiRouteBdxtkm",
+    "/register": "VaultCortexApiRouteHsofwr",
+    "/revoke": "VaultCortexApiRouteFhuauf",
+    "/healthz": "VaultCortexApiRouteVestdx",
+    "/.well-known/{proxy+}": "VaultCortexApiRouteWbfvxr",
+    "/oauth/{proxy+}": "VaultCortexApiRouteEksmzr",
+    "/{proxy+}": "VaultCortexApiRouteTzvnft",
+    "/": "VaultCortexApiRouteEtshvz",
+  }
+
+  it("keeps each resource outside the routes under SST's name and parent", async () => {
+    const resources = await runProgram(CUSTOM_DOMAIN_SETTINGS)
+    const declared = resources
+      .filter(({ kind }) => kind !== "Route" && kind !== "Integration")
+      .map(({ kind, name, aliasParents }) => [name, { kind, aliasParents }])
+
+    const inState = (kind: string, sstParent?: string): unknown => ({
+      kind,
+      aliasParents: sstParent ? [`urn:pulumi:teststage::vault-cortex::${sstParent}`] : [],
+    })
+
+    expect(Object.fromEntries(declared)).toEqual({
+      VaultCortexKey: inState("KeyPair"),
+      VaultCortexVm: inState("Instance"),
+      VaultCortexIp: inState("StaticIp"),
+      VaultCortexIpAttach: inState("StaticIpAttachment"),
+      VaultCortexPorts: inState("InstancePublicPorts"),
+      VaultCortexServerToken: inState("Parameter"),
+      VaultCortexApiApi: inState("Api", SST_API),
+      VaultCortexApiAccessLog: inState("LogGroup", SST_API),
+      VaultCortexApiStage: inState("Stage", SST_API),
+      VaultCortexApiDomainName: inState("DomainName", SST_API),
+      VaultCortexApiDomainMapping: inState("ApiMapping", SST_API),
+      VaultCortexApiAuthorizerBearerauthAuthorizer: inState("Authorizer", SST_AUTHORIZER),
+      VaultCortexApiAuthorizerBearerauthPermission: inState("Permission", SST_AUTHORIZER),
+      VaultCortexApiAuthorizerBearerauthHandlerFunction: inState(
+        "Function",
+        SST_AUTHORIZER_FUNCTION,
+      ),
+      VaultCortexApiAuthorizerBearerauthHandlerRole: inState("Role", SST_AUTHORIZER_FUNCTION),
+      VaultCortexApiAuthorizerBearerauthHandlerLogGroup: inState(
+        "LogGroup",
+        SST_AUTHORIZER_FUNCTION,
+      ),
+    })
+  })
+
+  it("keeps each route and its integration under SST's name and parent", async () => {
+    const resources = await runProgram()
+    const declared = resources
+      .filter(({ kind }) => kind === "Route" || kind === "Integration")
+      .map(({ name, inputs, aliasParents }) => ({
+        name,
+        // An integration has no path of its own. Its route points at it.
+        target: inputs.routeKey ? `${inputs.routeKey} -> ${inputs.target}` : undefined,
+        aliasParents,
+      }))
+
+    const expected = Object.entries(SST_ROUTES).flatMap(([path, component]) => {
+      const aliasParents = [
+        `urn:pulumi:teststage::vault-cortex::sst:aws:ApiGatewayV2UrlRoute::${component}`,
+      ]
+      return [
+        { name: `${component}Integration`, target: undefined, aliasParents },
+        {
+          name: `${component}Route`,
+          target: `ANY ${path} -> integrations/id:${component}Integration`,
+          aliasParents,
+        },
+      ]
+    })
+    const byName = (first: { name: string }, second: { name: string }): number => {
+      return first.name.localeCompare(second.name)
+    }
+
+    expect(declared.toSorted(byName)).toEqual(expected.toSorted(byName))
+  })
+
+  // SST ended these names in AWS with random letters, and a new name would
+  // replace the resource.
+  it("keeps the names in AWS that SST ended with random letters", async () => {
+    const resources = await runProgram(CUSTOM_DOMAIN_SETTINGS)
+    const ignoringName = resources.filter(({ ignoreChanges }) => ignoreChanges.includes("name"))
+
+    expect(ignoringName.map(({ name }) => name).toSorted()).toEqual([
+      "VaultCortexApiAccessLog",
+      "VaultCortexApiApi",
+      "VaultCortexApiAuthorizerBearerauthAuthorizer",
+      "VaultCortexApiAuthorizerBearerauthHandlerFunction",
+      "VaultCortexApiAuthorizerBearerauthHandlerLogGroup",
+      "VaultCortexApiAuthorizerBearerauthHandlerRole",
+    ])
+  })
+
+  // A Lightsail resource is replaced when its name changes.
+  it("keeps the names that SST gave the key pair, the instance and the static IP", async () => {
+    const resources = await runProgram()
+    const lightsailNames = ["KeyPair", "Instance", "StaticIp"].map((kind) => {
+      return inputValues({ resources, kind, inputName: "name" })
+    })
+
+    expect(lightsailNames).toEqual([
+      ["vault-cortex-key-teststage"],
+      ["vault-cortex-teststage"],
+      ["vault-cortex-ip-teststage"],
+    ])
+  })
+
+  it("keeps the tags that SST set on every resource", async () => {
+    const resources = await runProgram(CUSTOM_DOMAIN_SETTINGS)
+    const withTagChanges = resources.filter(({ ignoreChanges }) => {
+      return !ignoreChanges.includes("tags") || !ignoreChanges.includes("tagsAll")
+    })
+
+    expect(resources.length).toBeGreaterThan(0)
+    expect(withTagChanges.map(({ name }) => name)).toEqual([])
   })
 })
 

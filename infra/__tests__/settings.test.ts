@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { EnvVarError } from "env-var"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { loadDeploymentSettings } from "../settings.js"
@@ -76,6 +77,12 @@ describe("loadDeploymentSettings", () => {
     })
   })
 
+  it("closes a port whose setting is written None", () => {
+    const { sshCidrs } = loadDeploymentSettings({ ...REQUIRED_SETTINGS, SSH_CIDRS: "None" })
+
+    expect(sshCidrs).toEqual(["192.0.2.1/32"])
+  })
+
   // CI passes an unset repo secret or Variable as an empty string.
   it("takes the defaults when every optional setting is empty", () => {
     const emptySettings = {
@@ -106,7 +113,7 @@ describe("loadDeploymentSettings", () => {
     { name: "MCP_AUTH_TOKEN", value: "", reason: "its value was empty" },
   ])("refuses a deploy without $name because $reason", ({ name, value, reason }) => {
     expect(() => loadDeploymentSettings({ ...REQUIRED_SETTINGS, [name]: value })).toThrow(
-      `env-var: "${name}" is a required variable, but ${reason}`,
+      new EnvVarError(`"${name}" is a required variable, but ${reason}`),
     )
   })
 
@@ -200,7 +207,7 @@ describe("loadDeploymentSettings", () => {
           ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: "true",
           ...otherSetting,
         })
-      }).toThrow(`env-var: "${name}" is a required variable, but it was not set`)
+      }).toThrow(new EnvVarError(`"${name}" is a required variable, but it was not set`))
     })
 
     it.each([

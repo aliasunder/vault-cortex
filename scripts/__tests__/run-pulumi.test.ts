@@ -152,7 +152,9 @@ describe("run-pulumi", () => {
     const run = runWrapper({ deployer, args: ["up", "--yes", flag] })
 
     expect(run.status).toBe(1)
-    expect(run.stderr).toContain("Error: --ignore-protect would let Pulumi delete the instance")
+    expect(run.stderr).toContain(
+      "Error: --ignore-protect would let Pulumi delete the instance and the other protected resources; DEPLOY.md, Tearing down, clears the protection instead\n",
+    )
     expect(readPulumiCall(deployer)).toBeNull()
   })
 
@@ -256,6 +258,38 @@ describe("run-pulumi", () => {
       status: expectedStatus,
       pulumiCall: [resolve("infra"), "up"],
     })
+  })
+
+  it("stops when the pinned Pulumi cannot be downloaded", () => {
+    const deployer = createDeployer()
+    rmSync(join(deployer.homeDirectory, "cache"), { recursive: true })
+    const binDirectory = join(deployer.homeDirectory, "bin")
+    mkdirSync(binDirectory)
+    // 22 is curl's status for an HTTP error.
+    writeFileSync(join(binDirectory, "curl"), "#!/bin/sh\nexit 22\n", { mode: 0o755 })
+
+    const run = runWrapper({
+      deployer,
+      args: ["up"],
+      env: { PATH: `${binDirectory}:${deployer.env.PATH}` },
+    })
+
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(
+      `Error: could not get Pulumi: could not download https://github.com/pulumi/pulumi/releases/download/v3.280.0/pulumi-v3.280.0-${process.platform}-${process.arch}.tar.gz\n`,
+    )
+  })
+
+  it("fails when the cached Pulumi cannot be started", () => {
+    const deployer = createDeployer()
+    const pulumiPath = join(deployer.homeDirectory, "cache", CACHED_PULUMI_PATH)
+    chmodSync(pulumiPath, 0o644)
+
+    const run = runWrapper({ deployer, args: ["up"] })
+
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain(`Error: spawnSync ${pulumiPath} EACCES\n`)
+    expect(readPulumiCall(deployer)).toBeNull()
   })
 
   // Pulumi holds a lock on the state while it deploys. If the wrapper ended
