@@ -28,7 +28,28 @@ import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { safeEqual, parseBearer, tokenBindingForServer } from "../auth.js"
 import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { getDeploymentJwtVerification } from "../jwt.js"
-import { logger as rootLogger } from "../logger.js"
+import { logger as rootLogger, type Logger } from "../logger.js"
+import { describeErrorForLog } from "../utils/describe-error.js"
+import { createServerTokenReader } from "./utils/server-token-reader.js"
+
+const readServerToken = createServerTokenReader()
+
+/** The server token, or undefined with the reason logged. It never throws,
+ *  because a throw here is a gateway 500 with no auth_failed line to find. */
+const findServerToken = async (logger: Logger): Promise<string | undefined> => {
+  const parameterName = env.get("MCP_AUTH_TOKEN_PARAMETER").asString()
+
+  if (!parameterName) {
+    logger.error("auth_failed: MCP_AUTH_TOKEN_PARAMETER is empty")
+    return undefined
+  }
+  try {
+    return await readServerToken(parameterName)
+  } catch (error) {
+    logger.error("auth_failed: cannot read the server token", describeErrorForLog(error))
+    return undefined
+  }
+}
 
 export const handler = async (
   event: APIGatewayRequestAuthorizerEventV2,
@@ -49,12 +70,9 @@ export const handler = async (
     return { isAuthorized: false }
   }
 
-  const secret = env.get("MCP_AUTH_TOKEN").asString()
+  const secret = await findServerToken(logger)
 
-  if (!secret) {
-    logger.error("auth_failed: MCP_AUTH_TOKEN is empty")
-    return { isAuthorized: false }
-  }
+  if (!secret) return { isAuthorized: false }
 
   // Checked before PUBLIC_URL: the static token carries no binding, so it
   // keeps working while PUBLIC_URL is misconfigured.

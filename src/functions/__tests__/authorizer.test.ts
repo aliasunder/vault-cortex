@@ -9,8 +9,18 @@ import { readSstConfigLines } from "../../../scripts/__tests__/helpers/sst-confi
 const SECRET = "test-lambda-secret"
 const PUBLIC_URL = "https://mcp.example.com"
 
-vi.stubEnv("MCP_AUTH_TOKEN", SECRET)
+const PARAMETER_NAME = "VaultCortexServerToken-abc1234:3"
+
+vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
 vi.stubEnv("PUBLIC_URL", PUBLIC_URL)
+
+const { readServerToken } = vi.hoisted(() => ({
+  readServerToken: vi.fn<(parameterName: string) => Promise<string>>(),
+}))
+vi.mock("../utils/server-token-reader.js", () => ({
+  createServerTokenReader: () => readServerToken,
+}))
+readServerToken.mockResolvedValue(SECRET)
 
 // Records log data so tests can distinguish the branch that produced an
 // otherwise-identical authorization result.
@@ -319,28 +329,71 @@ describe("authorizer handler", () => {
     })
   })
 
+  it("reads the token from the parameter its settings name", async () => {
+    readServerToken.mockClear()
+
+    await handler(protectedRequest(`Bearer ${SECRET}`))
+
+    expect(readServerToken).toHaveBeenCalledTimes(1)
+    expect(readServerToken).toHaveBeenCalledWith(PARAMETER_NAME)
+  })
+
+  it("does not read the token for a request with no bearer token", async () => {
+    readServerToken.mockClear()
+
+    const result = await handler(protectedRequest("Basic abc"))
+
+    expect(result).toEqual({ isAuthorized: false })
+    expect(readServerToken).not.toHaveBeenCalled()
+  })
+
+  // An empty HMAC key is valid, so a token signed with one would verify if a
+  // missing server token reached the JWT check.
   it.each([
     { label: "unset", value: undefined },
     { label: "empty", value: "" },
-  ])("denies a JWT signed with an empty key when MCP_AUTH_TOKEN is $label", async ({ value }) => {
-    vi.stubEnv("MCP_AUTH_TOKEN", value)
+  ])(
+    "denies a JWT signed with an empty key when MCP_AUTH_TOKEN_PARAMETER is $label",
+    async ({ value }) => {
+      vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", value)
+      recordedLogs.length = 0
+      onTestFinished(() => {
+        vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
+      })
+      const token = accessToken({
+        iss: "https://mcp.example.com/",
+        aud: "https://mcp.example.com/mcp",
+        secret: "",
+      })
+
+      const result = await handler(protectedRequest(`Bearer ${token}`))
+
+      expect(result).toEqual({ isAuthorized: false })
+      expect(recordedLogs).toEqual([
+        { level: "error", message: "auth_failed: MCP_AUTH_TOKEN_PARAMETER is empty" },
+      ])
+    },
+  )
+
+  it("denies a JWT signed with an empty key when the token cannot be read", async () => {
+    readServerToken.mockRejectedValueOnce(new Error("not allowed"))
     recordedLogs.length = 0
-    onTestFinished(() => {
-      vi.stubEnv("MCP_AUTH_TOKEN", SECRET)
-    })
-    // Anyone can sign with an empty key, so without the guard this token
-    // would verify.
     const token = accessToken({
       iss: "https://mcp.example.com/",
       aud: "https://mcp.example.com/mcp",
       secret: "",
     })
+
     const result = await handler(protectedRequest(`Bearer ${token}`))
+
     expect(result).toEqual({ isAuthorized: false })
-    expect(recordedLogs.at(-1)).toEqual({
-      level: "error",
-      message: "auth_failed: MCP_AUTH_TOKEN is empty",
-    })
+    expect(recordedLogs).toEqual([
+      {
+        level: "error",
+        message: "auth_failed: cannot read the server token",
+        data: { error: "[Error]: not allowed" },
+      },
+    ])
   })
 
   it("denies when PUBLIC_URL is not a URL", async () => {
@@ -407,10 +460,27 @@ describe("authorizer handler", () => {
 
 // sst.config.ts cannot be imported into a test (its globals come from SST), so
 // this compares source lines: a variable missing there denies every request.
-describe("authorizer environment in sst.config.ts", () => {
-  it("passes the two variables the handler reads", () => {
-    expect(readSstConfigLines()).toContain(
-      "environment: { MCP_AUTH_TOKEN: mcpAuthToken.value, PUBLIC_URL: resolvePublicUrl() },",
-    )
+describe("authorizer settings in sst.config.ts", () => {
+  it.each([
+    {
+      label: "the parameter's name and version",
+      line: "MCP_AUTH_TOKEN_PARAMETER: $interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,",
+    },
+    { label: "the public URL", line: "PUBLIC_URL: resolvePublicUrl()," },
+    {
+      label: "permission to read that one parameter",
+      line: 'permissions: [{ actions: ["ssm:GetParameter"], resources: [serverTokenParameter.arn] }],',
+    },
+  ])("pass $label", ({ line }) => {
+    expect(readSstConfigLines()).toContain(line)
+  })
+
+  it("keep the token itself out of the function's environment", () => {
+    const linesWithTheToken = readSstConfigLines().filter((line) => {
+      return line.includes("mcpAuthToken.value")
+    })
+
+    // The one use is the encrypted parameter's value.
+    expect(linesWithTheToken).toEqual(["value: mcpAuthToken.value,"])
   })
 })
