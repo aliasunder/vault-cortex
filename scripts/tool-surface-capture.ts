@@ -115,8 +115,9 @@ export type SurfaceCapture = {
 /**
  * Boots the real registration path for one combo and reads the tools, prompts
  * and instructions a connected client sees — the SDK's own schema
- * serialization, not a re-derived copy. Of what else mcp-server-factory.ts sets,
- * only the server description is captured. The search index is an empty in-memory
+ * serialization, not a re-derived copy. The server description is captured too,
+ * but nothing else mcp-server-factory.ts sets, such as the icons and the declared
+ * capabilities. The search index is an empty in-memory
  * database and the vault path is never read: registration only declares
  * metadata, and no tool handler runs.
  */
@@ -141,7 +142,7 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
   })
   const server = createMcpServer({
     logger: silentLogger,
-    // A session's name changes what a tool call does, never the text it lists.
+    // A member's name changes what a tool call does, never the text it lists.
     approvedBy: undefined,
   })
 

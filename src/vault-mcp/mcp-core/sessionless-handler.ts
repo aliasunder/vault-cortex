@@ -1,5 +1,5 @@
 /** Answers requests of MCP revision 2026-07-28, which has no sessions: each
- *  request gets a server of its own, dropped once it is answered. */
+ *  request gets a server of its own, which the SDK closes after the answer. */
 
 import { randomUUID } from "node:crypto"
 import type { RequestHandler } from "express"
@@ -34,11 +34,12 @@ const logMcpResponse = ({
     }
   }
 
+  // The first error is the cause of a refusal. The SDK reports none for some
+  // refusals, such as an unknown method.
   const [firstError] = reportedErrors
   const response = {
     status,
     outcome: "answered without a session",
-    // The SDK names no reason for some refusals, such as an unknown method.
     reason: firstError?.message,
   }
 
@@ -60,8 +61,9 @@ export const createSessionlessHandler = ({
   return async (req, res, next) => {
     const protocolVersionHeader = headerAsString(req.headers["mcp-protocol-version"])
     // createMcpHandler tells the two protocols apart with this same function.
-    // The version header and the body decide it, and createMcpHandler checks
-    // the request's other headers.
+    // "legacy" is a well-formed request whose version header and body claim
+    // nothing newer than the 2025 protocol. createMcpHandler checks the
+    // request's other headers.
     const route = classifyInboundRequest({
       httpMethod: req.method,
       ...(protocolVersionHeader ? { protocolVersionHeader } : {}),
@@ -112,16 +114,20 @@ export const createSessionlessHandler = ({
     const mcpHandler = createMcpHandler(
       () => createMcpServer({ logger: requestLogger, approvedBy }),
       {
+        // No 2025 request gets this far. By default the SDK would answer one
+        // without a session.
         legacy: "reject",
-        // A streamed answer carries a comment every 15 seconds while a tool
-        // runs, which keeps a proxy from closing the connection. The default
-        // sends nothing until the tool is done.
+        // The SDK adds a comment to a streamed answer every 15 seconds while
+        // a tool runs, which keeps a proxy from closing the connection. The
+        // default mode sends nothing until the tool is done.
         responseMode: "sse",
         onerror: collectError,
       },
     )
 
     // The adapter has a callback of its own, for a request it cannot convert.
+    // Its promise resolves once the answer is sent or the client has gone, so
+    // the status and the errors are final for the log line below.
     await toNodeHandler(mcpHandler, { onerror: collectError })(req, res, req.body)
 
     logMcpResponse({ requestLogger, status: res.statusCode, reportedErrors })

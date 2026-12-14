@@ -92,8 +92,8 @@ const authorPropertyDefault = (params: {
 
 /** vault_write_note's Behavior bullet for AUTHOR_PROPERTY, starting with a
  *  line break because it joins a list mid-way; "" when the setting is off.
- *  Every session on the server gets the same text, so it holds for a session
- *  with a name and one without. */
+ *  Every client gets the same text, so it holds for one whose sign-in has a
+ *  member name and one without. */
 const describeAuthorPropertyBehavior = (config: VaultConfig): string => {
   if (!config.authorProperty) return ""
 
@@ -457,8 +457,8 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     .map((line) => `\n${line}`)
     .join("")
 
-  // Computed once per server, because mcp-server-factory.ts builds one for each
-  // session and for each request without one; approvedBy is its member's name.
+  // Computed once for each McpServer, which serves one session or one request
+  // without a session, so approvedBy names the member behind it.
   const newNoteProperties = authorPropertyDefault({
     authorProperty: config.authorProperty,
     approvedBy,
@@ -1233,7 +1233,6 @@ Returns: ${deleteNoteText.returns} Notes how many empty folders were pruned when
   const noteEditSentence = noteEditToolNames
     ? `To only change a note's ${noteEditParts}, use ${noteEditToolNames}.`
     : ""
-
   // The two-tool alternative is worth warning against only while both tools
   // are served
   const writeAndDeleteServed =

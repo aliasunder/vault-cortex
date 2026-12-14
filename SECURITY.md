@@ -476,8 +476,9 @@ error:
   404 and starts a new session. A session answers only the sign-in that
   started it. Another signed-in client that learns its ID, and the same client
   after a different member approves it, get the same 404, so neither can act
-  under the session's member name. A request of MCP 2026-07-28 has no session
-  and acts only under the sign-in its own token names
+  under the session's member name
+- **A request without a session acts under its own token** — a request of MCP
+  2026-07-28 has no session, and acts only under the sign-in its token names
 
 ### Client metadata documents
 

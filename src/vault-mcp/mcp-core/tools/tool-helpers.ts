@@ -209,8 +209,8 @@ type ToolHandlerResult = {
   isError?: true
 }
 
-/** The try/catch wrappers every tool handler runs inside, built per server
- *  from two inputs:
+/** The try/catch wrappers every tool handler runs inside, built for each
+ *  McpServer from two inputs:
  *  - the enabled tool set, because the remedies they add name tools a server
  *    may not serve;
  *  - the vault path, which a Node error's text must not show. */

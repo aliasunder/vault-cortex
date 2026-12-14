@@ -12,7 +12,8 @@ import { registerPrompts } from "./prompt-definitions.js"
 import { buildServerMetadata } from "./server-metadata.js"
 
 /**
- * Server icon for MCP clients (SEP-973). Clients that support serverInfo.icons
+ * Server icon for MCP clients (SEP-973,
+ * https://github.com/modelcontextprotocol/modelcontextprotocol/issues/973). Clients that support serverInfo.icons
  * render this beside the connection instead of a generic or domain-derived
  * icon. Served from the repo so it stays valid regardless of the deployment
  * domain.
@@ -27,11 +28,12 @@ const SERVER_ICONS = [
 
 const SERVER_WEBSITE_URL = "https://github.com/aliasunder/vault-cortex"
 
-// The set of tools and prompts is fixed while the process runs, so there is
-// never a change to announce. The SDK advertises listChanged: true unless it
-// is told otherwise, and would then hold a stream open for every client that
-// sends subscriptions/listen. It adds the completions capability itself when a
-// prompt argument has a completer.
+// - listChanged is false because the set of tools and prompts is fixed while
+//   the process runs. The SDK advertises true unless it is told otherwise, and
+//   would then hold a stream open for every client that asks to hear about
+//   changes (subscriptions/listen).
+// - The SDK adds the completions capability itself when a prompt argument has
+//   a completer, the function that suggests its values.
 const SERVER_CAPABILITIES = {
   tools: { listChanged: false },
   prompts: { listChanged: false },

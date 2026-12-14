@@ -249,6 +249,9 @@ export const parseMemberSecrets = ({
   for (const [index, memberSecret] of memberSecrets.entries()) {
     const { name, secret } = memberSecret
     const earlierMemberSecrets = memberSecrets.slice(0, index)
+    const earlierMemberWithSameSecret = earlierMemberSecrets.find(
+      (earlier) => earlier.secret === secret,
+    )
 
     if (secret === removeTypedTokenWhitespace(authToken)) {
       throw new Error(
@@ -258,11 +261,6 @@ export const parseMemberSecrets = ({
     if (earlierMemberSecrets.some((earlier) => earlier.name === name)) {
       throw new Error(`${MEMBER_SECRETS_ERROR_PREFIX} lists the name "${name}" twice`)
     }
-
-    const earlierMemberWithSameSecret = earlierMemberSecrets.find(
-      (earlier) => earlier.secret === secret,
-    )
-
     if (earlierMemberWithSameSecret) {
       throw new Error(
         `${MEMBER_SECRETS_ERROR_PREFIX} entries "${earlierMemberWithSameSecret.name}" and "${name}" have the same secret`,

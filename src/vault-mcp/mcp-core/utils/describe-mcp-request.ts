@@ -56,6 +56,7 @@ export const describeMcpRequest = ({
 
   return {
     rpcMethod: method,
+    // After initialize, a 2025 client names its version only in the header.
     protocolVersion:
       requestMeta?.[PROTOCOL_VERSION_META_KEY] ?? params?.protocolVersion ?? protocolVersionHeader,
     clientName: clientInfo?.name,
