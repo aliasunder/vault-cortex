@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest"
+import { runInNewContext } from "node:vm"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
 
 const baseParams = {
@@ -291,6 +292,98 @@ describe("consent page actions", () => {
       tokenRequired: true,
       denyButton: '<button type="submit" name="action" value="deny" class="deny" formnovalidate>',
       approveButton: '<button type="submit" name="action" value="approve" class="approve">',
+    })
+  })
+})
+
+/** Matches the page's script element, capturing its code. */
+const SCRIPT_PATTERN = /<script>([\s\S]*?)<\/script>/
+
+/** Runs the page's script against a stand-in for its form and buttons. */
+const loadPageScript = () => {
+  const script = SCRIPT_PATTERN.exec(renderConsentPage(baseParams))?.[1]
+
+  if (!script) throw new Error("the page has no script")
+  const formClasses = new Set<string>()
+  const form = Object.assign(new EventTarget(), {
+    classList: {
+      add: (className: string) => formClasses.add(className),
+      remove: (className: string) => formClasses.delete(className),
+    },
+  })
+  runInNewContext(script, {
+    document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
+    setTimeout,
+  })
+  const approve = { value: "approve", textContent: "Approve" }
+  const deny = { value: "deny", textContent: "Deny" }
+
+  /** Submits the form as a press of `button` does. Returns whether the browser
+   *  would send it. */
+  const press = (button: typeof approve): boolean => {
+    const submitEvent = new Event("submit", { cancelable: true })
+    return form.dispatchEvent(Object.assign(submitEvent, { submitter: button }))
+  }
+
+  const readPage = () => ({
+    approveText: approve.textContent,
+    denyText: deny.textContent,
+    formClasses: [...formClasses],
+  })
+
+  return { approve, deny, press, readPage }
+}
+
+describe("consent page after a press", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    { button: "approve", approveText: "Approving…", denyText: "Deny" },
+    { button: "deny", approveText: "Approve", denyText: "Denying…" },
+  ] as const)("sends a press of $button and shows it", ({ button, approveText, denyText }) => {
+    const page = loadPageScript()
+
+    const isSent = page.press(page[button])
+
+    expect(isSent).toBe(true)
+    expect(page.readPage()).toEqual({ approveText, denyText, formClasses: ["sent"] })
+  })
+
+  it("ignores every press in the ten seconds after the first", () => {
+    const page = loadPageScript()
+    const isFirstSent = page.press(page.approve)
+
+    vi.advanceTimersByTime(9_999)
+    const laterPresses = [page.press(page.approve), page.press(page.deny)]
+
+    expect({ isFirstSent, laterPresses }).toEqual({
+      isFirstSent: true,
+      laterPresses: [false, false],
+    })
+    expect(page.readPage()).toEqual({
+      approveText: "Approving…",
+      denyText: "Deny",
+      formClasses: ["sent"],
+    })
+  })
+
+  it("turns the buttons back on after ten seconds, for a page that is still in view", () => {
+    const page = loadPageScript()
+    page.press(page.approve)
+
+    vi.advanceTimersByTime(10_000)
+
+    expect(page.readPage()).toEqual({ approveText: "Approve", denyText: "Deny", formClasses: [] })
+    expect(page.press(page.deny)).toBe(true)
+    expect(page.readPage()).toEqual({
+      approveText: "Approve",
+      denyText: "Denying…",
+      formClasses: ["sent"],
     })
   })
 })

@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import type { Server } from "node:http"
+import Database from "better-sqlite3"
 import express from "express"
 import { Settings } from "luxon"
 import {
@@ -16,6 +17,7 @@ import type { OAuthProvider } from "../oauth-provider.js"
 import { createClientIpResolver } from "../../../client-ip.js"
 import { createErrorMiddleware } from "../../../http-error-middleware.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
+import { renderClosedRequestPage } from "../pages/closed-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { renderAccessDeniedPage } from "../pages/consent-page.js"
 import { logger } from "../../../logger.js"
@@ -546,7 +548,7 @@ describe("OAuth consent body validation", () => {
     })
 
     expect(response.status).toBe(400)
-    await expect(response.text()).resolves.toBe("Authorization request expired or invalid.")
+    await expect(response.text()).resolves.toBe(renderClosedRequestPage())
   })
 
   it.each([
@@ -769,7 +771,7 @@ describe("OAuth consent audit logging", () => {
 
     expect({ status: response.status, body: await response.text() }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      body: renderClosedRequestPage(),
     })
     const requestLineData = {
       component: "oauth-routes",
@@ -795,7 +797,7 @@ describe("OAuth consent audit logging", () => {
 
     expect({ status: response.status, body: await response.text() }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      body: renderClosedRequestPage(),
     })
     expect(logs.filter((log) => log.message === "oauth_consent_expired")).toEqual([
       {
@@ -2217,7 +2219,30 @@ describe("OAuth consent decision", () => {
     expect(decided.status).toBe(decidedStatus)
     expect({ status: approvedAgain.status, body: await approvedAgain.text() }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      body: renderClosedRequestPage(),
+    })
+  })
+
+  it("refuses to approve a request whose client registration is gone", async () => {
+    const server = await startOAuthServer()
+    const requestId = await openConsentPage(server)
+    const db = new Database(server.dbPath)
+    db.exec("DELETE FROM clients")
+    db.close()
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
+    })
+
+    expect({
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      body: await response.text(),
+    }).toEqual({
+      status: 400,
+      contentType: "text/html; charset=utf-8",
+      body: renderClosedRequestPage(),
     })
   })
 

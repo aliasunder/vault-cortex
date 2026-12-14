@@ -1,17 +1,21 @@
-/** The page a browser gets at /authorize when a sign-in can't go on.
- *  unknown-client-page.ts and unusable-document-page.ts write its text. */
-
-const TITLE = "This sign-in can't continue"
+/** The page a browser gets when a sign-in can't go on. unknown-client-page.ts,
+ *  unusable-document-page.ts and closed-request-page.ts write its text. */
 
 /** `bodyHtml` goes into the page as it is, so the caller escapes whatever came
  *  from a request. */
-export const renderSignInProblemPage = (bodyHtml: string): string => {
+export const renderSignInProblemPage = ({
+  title = "This sign-in can't continue",
+  bodyHtml,
+}: {
+  title?: string
+  bodyHtml: string
+}): string => {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${TITLE} — Vault Cortex</title>
+<title>${title} — Vault Cortex</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
@@ -25,7 +29,7 @@ export const renderSignInProblemPage = (bodyHtml: string): string => {
 </head>
 <body>
 <div class="card">
-  <h1>${TITLE}</h1>
+  <h1>${title}</h1>
   ${bodyHtml}
 </div>
 </body>

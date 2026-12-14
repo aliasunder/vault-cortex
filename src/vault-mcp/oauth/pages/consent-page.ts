@@ -80,6 +80,41 @@ const renderDocumentAppParts = ({
   }
 }
 
+/** How long a press keeps the buttons off. The app's own page normally replaces
+ *  this one sooner. When it doesn't, because the person stopped the loading or an
+ *  app link opened the app outside the browser, the buttons work again. */
+const PRESSED_STATE_MS = 10_000
+
+/** Shows that a press registered, and stops a second press from sending a request
+ *  the server has already answered.
+ *  - The buttons are dimmed, not disabled, because a browser leaves a disabled
+ *    button's `action` value out of the form.
+ *  - The browser raises `submit` for Approve only once the token field is filled
+ *    in, so pressing it with an empty field changes nothing.
+ *  - Without this script the form still works. */
+const PRESSED_BUTTON_SCRIPT = `
+  (function () {
+    var form = document.querySelector('form');
+    var isSent = false;
+    form.addEventListener('submit', function (event) {
+      if (isSent) {
+        event.preventDefault();
+        return;
+      }
+      var button = event.submitter;
+      var label = button.textContent;
+      button.textContent = button.value === 'approve' ? 'Approving…' : 'Denying…';
+      form.classList.add('sent');
+      isSent = true;
+      setTimeout(function () {
+        button.textContent = label;
+        form.classList.remove('sent');
+        isSent = false;
+      }, ${PRESSED_STATE_MS});
+    });
+  })();
+`
+
 export const renderConsentPage = ({
   clientName,
   clientId,
@@ -103,7 +138,7 @@ export const renderConsentPage = ({
   h1{font-size:1.25rem;margin-bottom:1.5rem;color:#fafafa}
   .field{margin-bottom:1rem}
   .label{font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
-  .value{font-size:.9rem;color:#e4e4e7;word-break:break-all}
+  .value{font-size:.9rem;color:#e4e4e7;overflow-wrap:anywhere}
   .app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .note{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
@@ -117,6 +152,7 @@ export const renderConsentPage = ({
   .approve:hover{background:#4f46e5}
   .deny{background:#27272a;color:#a1a1aa;border:1px solid #2e2e38}
   .deny:hover{background:#2e2e38}
+  .sent .actions button{opacity:.6;cursor:default}
   .error{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;padding:.5rem .75rem;border-radius:6px;font-size:.85rem;margin-bottom:1rem}
 </style>
 </head>
@@ -155,6 +191,7 @@ export const renderConsentPage = ({
     </div>
   </form>
 </div>
+<script>${PRESSED_BUTTON_SCRIPT}</script>
 </body>
 </html>`
 }

@@ -11,13 +11,17 @@ const REGISTER_INSTEAD_PARAGRAPH = `<p>To sign in without those details, set <co
 
 /** Shown when the document could not be downloaded. */
 export const renderDocumentNotLoadedPage = (host: string): string => {
-  return renderSignInProblemPage(`<p>The server couldn't load this app's details from <code>${escapeHtml(host)}</code>. Try again in a minute. If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider.</p>
-  ${REGISTER_INSTEAD_PARAGRAPH}`)
+  return renderSignInProblemPage({
+    bodyHtml: `<p>The server couldn't load this app's details from <code>${escapeHtml(host)}</code>. Try again in a minute. If it keeps failing, the server may have no internet access, or that site may be refusing your hosting provider.</p>
+  ${REGISTER_INSTEAD_PARAGRAPH}`,
+  })
 }
 
 /** Shown when the document was downloaded and breaks a rule, or asks for a kind
  *  of sign-in this server does not support. */
 export const renderDocumentNotValidPage = (host: string): string => {
-  return renderSignInProblemPage(`<p>This server can't use the details this app publishes at <code>${escapeHtml(host)}</code>. The app's maker has to change them, and nothing is wrong with your server.</p>
-  ${REGISTER_INSTEAD_PARAGRAPH}`)
+  return renderSignInProblemPage({
+    bodyHtml: `<p>This server can't use the details this app publishes at <code>${escapeHtml(host)}</code>. The app's maker has to change them, and nothing is wrong with your server.</p>
+  ${REGISTER_INSTEAD_PARAGRAPH}`,
+  })
 }

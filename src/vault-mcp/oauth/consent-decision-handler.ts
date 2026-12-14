@@ -6,6 +6,7 @@ import type { RequestHandler } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
+import { renderClosedRequestPage } from "./pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
@@ -39,7 +40,7 @@ export const createConsentDecisionHandler = ({
 
     if (!pendingRequest) {
       requestLogger.warn("oauth_consent_expired")
-      res.status(400).send("Authorization request expired or invalid.")
+      res.status(400).type("html").send(renderClosedRequestPage())
       return
     }
 
