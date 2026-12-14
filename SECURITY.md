@@ -485,9 +485,9 @@ A client can sign in with a
 its `client_id` is the `https` address of a JSON document with its name and
 redirect addresses. Anyone can name an address, so the download is limited:
 
-- **Public addresses only** — against SSRF and DNS rebinding, the server
-  connects only to public IP addresses it has checked, follows no redirect, and
-  never connects to the host in `PUBLIC_URL`
+- **Public addresses only** (SSRF, DNS rebinding) — the server connects only to
+  public IP addresses it checked, follows no redirect, and refuses the host in
+  `PUBLIC_URL`
 - **Small** — at most 5 KB and 5 seconds, within `/authorize`'s rate limit
 - **Quiet failures** — the page names the host, never the reason
 
