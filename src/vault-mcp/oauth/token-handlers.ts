@@ -45,6 +45,9 @@ import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 const ClientCredentialsSchema = z.object({
   client_id: z.string(),
   client_secret: z.string().optional(),
+  // Any value is read, an array included, because authenticateClient checks only
+  // whether one was sent.
+  client_assertion: z.unknown().optional(),
 })
 
 const GrantTypeSchema = z.object({ grant_type: z.string() })
@@ -95,10 +98,11 @@ const checkRegisteredClient = (
  *  with a metadata document has no secret. Its code is protected by PKCE, and
  *  its refresh token by being used once. */
 const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRequestClient => {
-  const { client_id: clientId, client_secret: submittedSecret } = parseParameters(
-    ClientCredentialsSchema,
-    req.body,
-  )
+  const {
+    client_id: clientId,
+    client_secret: submittedSecret,
+    client_assertion: clientAssertion,
+  } = parseParameters(ClientCredentialsSchema, req.body)
 
   if (!isDocumentUrl(clientId)) {
     return checkRegisteredClient(oauthProvider, { clientId, submittedSecret })
@@ -108,7 +112,7 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
   // has nothing to check it against.
   // https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
   const sendsAuthentication = Boolean(
-    submittedSecret || req.body.client_assertion || req.headers.authorization,
+    submittedSecret || clientAssertion || req.headers.authorization,
   )
 
   if (sendsAuthentication) {

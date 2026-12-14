@@ -17,15 +17,16 @@ const MAX_DOCUMENT_URL_LENGTH = 2048
 /** What a sign-in needs from an app's document. */
 type ClientMetadataDocument = { clientName: string; redirectUris: ReadonlyArray<string> }
 
-type DocumentUrlCheck = { status: "accepted"; url: URL } | { status: "refused"; reason: string }
-
 export type DocumentLoadResult =
   | { status: "loaded"; document: ClientMetadataDocument }
   /** The address breaks a rule, so nothing was downloaded. */
   | { status: "url_refused"; reason: string }
-  /** `reason` is for the log only: it can name a private address. */
-  | { status: "not_loaded"; host: string; reason: string }
-  | { status: "not_valid"; host: string; reason: string }
+  /** `detail` is for the log only: it can name a private address. */
+  | { status: "not_loaded"; host: string; detail: string }
+  | { status: "not_valid"; host: string; detail: string }
+
+type DocumentUrlCheck =
+  { status: "accepted"; url: URL } | Extract<DocumentLoadResult, { status: "url_refused" }>
 
 /** Whether a `client_id` names a metadata document. The IDs /register hands out
  *  are UUIDs, so no ID is both. */
@@ -42,22 +43,25 @@ const hostnameWithoutFinalDot = (url: URL): string => url.hostname.replace(/\.$/
  *    call itself and use up the sign-in requests its own IP is allowed. */
 const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck => {
   if (documentUrl.length > MAX_DOCUMENT_URL_LENGTH) {
-    return { status: "refused", reason: `it is over ${MAX_DOCUMENT_URL_LENGTH} characters long` }
+    return {
+      status: "url_refused",
+      reason: `it is over ${MAX_DOCUMENT_URL_LENGTH} characters long`,
+    }
   }
   const url = URL.parse(documentUrl)
 
   if (url?.href !== documentUrl) {
-    return { status: "refused", reason: "it is not a URL in normalized form" }
+    return { status: "url_refused", reason: "it is not a URL in normalized form" }
   }
   // Looks for the character, because an empty fragment leaves `URL.hash` empty.
-  if (documentUrl.includes("#")) return { status: "refused", reason: "it has a fragment" }
-  if (urlHasCredentials(url)) return { status: "refused", reason: "it has a user name" }
-  if (url.pathname === "/") return { status: "refused", reason: "it has no path" }
+  if (documentUrl.includes("#")) return { status: "url_refused", reason: "it has a fragment" }
+  if (urlHasCredentials(url)) return { status: "url_refused", reason: "it has a user name" }
+  if (url.pathname === "/") return { status: "url_refused", reason: "it has no path" }
   if (isIpHostname(url.hostname)) {
-    return { status: "refused", reason: "its host is an IP address" }
+    return { status: "url_refused", reason: "its host is an IP address" }
   }
   if (hostnameWithoutFinalDot(url) === hostnameWithoutFinalDot(serverUrl)) {
-    return { status: "refused", reason: "it is on this server" }
+    return { status: "url_refused", reason: "it is on this server" }
   }
   return { status: "accepted", url }
 }
@@ -91,21 +95,28 @@ const ClientMetadataDocumentSchema = z.object({
   client_secret_expires_at: z.never().optional(),
 })
 
-const parseDocument = (
-  json: unknown,
-  documentUrl: string,
-):
-  | { status: "valid"; document: ClientMetadataDocument }
-  | { status: "not_valid"; reason: string } => {
+const parseDocument = ({
+  json,
+  documentUrl,
+  host,
+}: {
+  json: unknown
+  documentUrl: string
+  host: string
+}): Extract<DocumentLoadResult, { status: "loaded" | "not_valid" }> => {
   const result = ClientMetadataDocumentSchema.safeParse(json)
 
   if (!result.success) {
-    return { status: "not_valid", reason: `refused fields: ${listRefusedFields(result.error)}` }
+    return {
+      status: "not_valid",
+      host,
+      detail: `refused fields: ${listRefusedFields(result.error)}`,
+    }
   }
   const metadata = result.data
 
   if (metadata.client_id !== documentUrl) {
-    return { status: "not_valid", reason: "client_id is not the document's address" }
+    return { status: "not_valid", host, detail: "client_id is not the document's address" }
   }
 
   // The list replaces the single field when both are present, and an app that
@@ -117,11 +128,12 @@ const parseDocument = (
   if (!authMethods.includes("none")) {
     return {
       status: "not_valid",
-      reason: 'the app must authenticate, and this server accepts only "none"',
+      host,
+      detail: 'the app must authenticate, and this server accepts only "none"',
     }
   }
   return {
-    status: "valid",
+    status: "loaded",
     document: { clientName: metadata.client_name, redirectUris: metadata.redirect_uris },
   }
 }
@@ -137,7 +149,7 @@ export const loadClientMetadataDocument = async ({
 }): Promise<DocumentLoadResult> => {
   const urlCheck = checkDocumentUrl(documentUrl, serverUrl)
 
-  if (urlCheck.status === "refused") return { status: "url_refused", reason: urlCheck.reason }
+  if (urlCheck.status === "url_refused") return urlCheck
   const { url } = urlCheck
   const download = await fetchPublicJson({ url })
 
@@ -145,15 +157,10 @@ export const loadClientMetadataDocument = async ({
     return {
       status: "not_loaded",
       host: url.host,
-      reason: `${download.reason}: ${download.detail}`,
+      detail: `${download.reason}: ${download.detail}`,
     }
   }
-  const parsed = parseDocument(download.json, documentUrl)
-
-  if (parsed.status === "not_valid") {
-    return { status: "not_valid", host: url.host, reason: parsed.reason }
-  }
-  return { status: "loaded", document: parsed.document }
+  return parseDocument({ json: download.json, documentUrl, host: url.host })
 }
 
 /** A loopback address without its port, or undefined for any other address and

@@ -9,7 +9,7 @@ import { allowMethods } from "./allow-methods.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
 import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./utils/oauth-error.js"
-import { createDiscoveryDocuments, createDocumentRoute } from "./discovery-routes.js"
+import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { createRegisterHandler } from "./register-handler.js"
 import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
@@ -90,16 +90,23 @@ export const createOAuthRoutes = ({
     },
   }
 
-  const documents = createDiscoveryDocuments({ serverUrl, serviceDocumentationUrl, cimdEnabled })
+  const discoveryDocuments = createDiscoveryDocuments({
+    serverUrl,
+    serviceDocumentationUrl,
+    cimdEnabled,
+  })
   router.use(
     "/.well-known/oauth-authorization-server",
-    createDocumentRoute(documents.authorizationServer),
+    createDiscoveryRoute(discoveryDocuments.authorizationServer),
   )
   router.use(
     "/.well-known/oauth-protected-resource/mcp",
-    createDocumentRoute(documents.mcpResource),
+    createDiscoveryRoute(discoveryDocuments.mcpResource),
   )
-  router.use("/.well-known/oauth-protected-resource", createDocumentRoute(documents.rootResource))
+  router.use(
+    "/.well-known/oauth-protected-resource",
+    createDiscoveryRoute(discoveryDocuments.rootResource),
+  )
 
   /** Mounts one sign-in endpoint. The order is part of its protection: the
    *  limiter runs before the body parser, so an address past its limit costs
@@ -198,7 +205,7 @@ export const createOAuthRoutes = ({
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
     createConsentDecisionHandler({
-      issuer: documents.authorizationServer.issuer,
+      issuer: discoveryDocuments.authorizationServer.issuer,
       oauthProvider,
       resolveClientIp,
       logger: routeLogger,

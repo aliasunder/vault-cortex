@@ -32,7 +32,7 @@ export const createDiscoveryDocuments = ({
 }): DiscoveryDocuments => {
   // The same derivation the provider mints tokens from, so the documents and
   // the tokens can't disagree.
-  const { issuer, audience } = tokenBindingForServer(serverUrl)
+  const { issuer, audience: mcpResourceUri } = tokenBindingForServer(serverUrl)
   const documentationHref = new URL(serviceDocumentationUrl).href
   const endpointUrl = (path: string): string => new URL(path, serverUrl).href
 
@@ -73,14 +73,14 @@ export const createDiscoveryDocuments = ({
       ...(cimdEnabled ? { client_id_metadata_document_supported: true } : {}),
     },
     rootResource,
-    mcpResource: { ...rootResource, resource: audience },
+    mcpResource: { ...rootResource, resource: mcpResourceUri },
   }
 }
 
 /** Serves one document to a page on any origin, which is how browser-based
  *  MCP clients read it. */
-export const createDocumentRoute = (
-  document: OAuthMetadata | OAuthProtectedResourceMetadata,
+export const createDiscoveryRoute = (
+  discoveryDocument: OAuthMetadata | OAuthProtectedResourceMetadata,
 ): Router => {
   const route = Router()
   route.use(cors())
@@ -88,7 +88,7 @@ export const createDocumentRoute = (
   // the 405's Allow header.
   route.use(allowMethods(["GET", "OPTIONS"]))
   route.get("/", (_req, res) => {
-    res.json(document)
+    res.json(discoveryDocument)
   })
   return route
 }

@@ -101,7 +101,7 @@ const resolveRedirectUri = ({
   registeredUris: ReadonlyArray<string>
   redirectUriMatches: RedirectUriMatcher
 }): string => {
-  if (requestedUri !== undefined) {
+  if (requestedUri) {
     const isRegistered = registeredUris.some((registeredUri) => {
       return redirectUriMatches({ requestedUri, registeredUri })
     })
@@ -111,7 +111,7 @@ const resolveRedirectUri = ({
   }
   const [onlyUri, ...otherUris] = registeredUris
 
-  if (onlyUri === undefined || otherUris.length > 0) {
+  if (!onlyUri || otherUris.length > 0) {
     throw new OAuthError(
       "invalid_request",
       "redirect_uri must be specified when client has multiple registered URIs",
@@ -186,7 +186,7 @@ const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<App
         logFields: {
           reason: "document_not_loaded",
           clientId: documentUrl,
-          detail: result.reason,
+          detail: result.detail,
         },
       }
     case "not_valid":
@@ -197,7 +197,7 @@ const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<App
         logFields: {
           reason: "document_not_valid",
           clientId: documentUrl,
-          detail: result.reason,
+          detail: result.detail,
         },
       }
     case "loaded":

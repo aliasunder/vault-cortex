@@ -46,7 +46,7 @@ const ACCEPTED = {
   },
 }
 
-const notValid = (reason: string) => ({ status: "not_valid", host: "app.example", reason })
+const notValid = (detail: string) => ({ status: "not_valid", host: "app.example", detail })
 
 describe("isDocumentUrl", () => {
   it.each([
@@ -392,7 +392,7 @@ describe("the document's contents", () => {
     expect(await loadFrom("https://app.example:8443/client.json")).toEqual({
       status: "not_loaded",
       host: "app.example:8443",
-      reason: "private_address: 10.0.0.7",
+      detail: "private_address: 10.0.0.7",
     })
   })
 })

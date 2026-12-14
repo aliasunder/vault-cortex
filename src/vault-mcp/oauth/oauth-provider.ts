@@ -784,7 +784,8 @@ export const createOAuthProvider = ({
     // is one second ahead and rejects that token too.
     const isDocumentSignIn = Boolean(store.findDocumentUrl(ownerClientId))
     const now = DateTime.now().toUnixInteger()
-    insertRevokedClientStmt.run(ownerClientId, isDocumentSignIn ? now + 1 : now)
+    const rejectTokensMintedBefore = isDocumentSignIn ? now + 1 : now
+    insertRevokedClientStmt.run(ownerClientId, rejectTokensMintedBefore)
     return revokedRefreshTokenCount
   })
 
@@ -923,17 +924,17 @@ export const createOAuthProvider = ({
   const saveSignIn = db.transaction(
     ({
       client,
-      ...grant
+      ...tokenAndApproval
     }: {
       client: ClientReference
       token: string
       scopes: string[]
       approval: MemberApproval | null
     }): string => {
-      const clientId =
+      const ownerClientId =
         client.kind === "document" ? store.addDocumentSignIn(client) : client.client_id
-      saveRefreshTokenAndRecordApproval({ clientId, ...grant })
-      return clientId
+      saveRefreshTokenAndRecordApproval({ clientId: ownerClientId, ...tokenAndApproval })
+      return ownerClientId
     },
   )
 
@@ -1054,8 +1055,8 @@ export const createOAuthProvider = ({
     const params = { ...request, scopes }
     // What the request keeps in memory. The name and address of an app with a
     // document count too, because a stranger chooses them.
-    const keptFields = client.kind === "document" ? { ...params, client } : params
-    const paramsBytes = Buffer.byteLength(JSON.stringify(keptFields))
+    const cappedFields = client.kind === "document" ? { ...params, client } : params
+    const paramsBytes = Buffer.byteLength(JSON.stringify(cappedFields))
 
     if (paramsBytes > MAX_PENDING_REQUEST_PARAMS_BYTES) {
       oauthLogger.warn("oauth_authorize_rejected", {
@@ -1125,7 +1126,7 @@ export const createOAuthProvider = ({
 
     const { scopes } = stored.params
     const refreshToken = randomBytes(32).toString("hex")
-    const clientId = saveSignIn({
+    const ownerClientId = saveSignIn({
       client: stored.client,
       token: refreshToken,
       scopes,
@@ -1134,19 +1135,19 @@ export const createOAuthProvider = ({
     // Minted after the save, because the save may revoke the client's
     // earlier grant, and that cutoff rejects every token issued in an
     // earlier second; a token minted first could carry that earlier second.
-    const accessToken = issueAccessToken(clientId, scopes)
+    const accessToken = issueAccessToken(ownerClientId, scopes)
 
     // Later lines about this sign-in carry only the row's ID, so this one ties
     // the ID to the app.
     if (stored.client.kind === "document") {
       oauthLogger.info("oauth_document_sign_in", {
-        clientId,
+        clientId: ownerClientId,
         documentUrl: stored.client.client_id,
         clientName: stored.client.client_name,
       })
     }
     oauthLogger.info("oauth_code_exchanged", {
-      clientId,
+      clientId: ownerClientId,
       scopes: scopes.join(" "),
     })
     return {
@@ -1168,11 +1169,11 @@ export const createOAuthProvider = ({
     scopes,
     resource,
   }) => {
-    const clientId = client.client_id
+    const presenterClientId = client.client_id
 
     // Checked before the refresh token is consumed, for the same reason
     // as the code exchange: a wrong resource must not consume the token.
-    assertResourceIsThisServer(resource, clientId)
+    assertResourceIsThisServer(resource, presenterClientId)
     const consumed = consumeRefreshToken({ token: refreshToken, client })
 
     if (consumed.status === "reuse") {
@@ -1184,14 +1185,14 @@ export const createOAuthProvider = ({
       revokeClientGrant(consumed.ownerClientId)
       oauthLogger.warn("oauth_refresh_token_reuse", {
         clientId: consumed.ownerClientId,
-        ...(clientId !== consumed.ownerClientId ? { presenterClientId: clientId } : {}),
+        ...(presenterClientId !== consumed.ownerClientId ? { presenterClientId } : {}),
       })
       throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
     }
     if (consumed.status === "not_found") {
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "expired_or_invalid",
-        clientId,
+        clientId: presenterClientId,
       })
       throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
     }
@@ -1209,7 +1210,7 @@ export const createOAuthProvider = ({
       deleteConsumedRefreshTokenStmt.run(consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
-        clientId,
+        clientId: presenterClientId,
       })
       throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
     }
@@ -1356,7 +1357,13 @@ export const createOAuthProvider = ({
    *    Someone else may have used it first, and the app's person would
    *    otherwise sign out while that someone keeps access.
    *  - An access token is revoked by itself. */
-  const revokeForDocumentApp = (documentUrl: string, token: string): PresentedToken["type"] => {
+  const revokeForDocumentApp = ({
+    documentUrl,
+    token,
+  }: {
+    documentUrl: string
+    token: string
+  }): PresentedToken["type"] => {
     const presented = identifyToken(token)
 
     if (presented.type === "unknown") return "unknown"
@@ -1379,7 +1386,7 @@ export const createOAuthProvider = ({
   const revokeToken: OAuthProvider["revokeToken"] = ({ client, token }) => {
     const tokenType =
       client.kind === "document"
-        ? revokeForDocumentApp(client.client_id, token)
+        ? revokeForDocumentApp({ documentUrl: client.client_id, token })
         : revokeForRegisteredApp(token)
     oauthLogger.info("oauth_token_revoked", { clientId: client.client_id, tokenType })
   }
