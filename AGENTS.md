@@ -1275,7 +1275,8 @@ keywords whatever the vectors do.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
   haven't used in this repo (secrets, outputs) — don't infer from other IaC
   tools or older SST versions.
-- A Lambda gets its settings from `environment:`, never from `link:`.
+- A Lambda gets its settings from `environment:`, never from `link:`, so
+  handlers import nothing from SST.
 - A Lambda's secret goes in an encrypted `aws.ssm.Parameter`, and
   `environment:` holds only the parameter's name and version.
 - `$interpolate` for `Output<string>` composition.
