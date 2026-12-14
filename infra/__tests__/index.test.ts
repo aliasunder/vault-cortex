@@ -334,6 +334,18 @@ describe("protection", () => {
       instances.map(({ ignoreChanges, retainOnDelete }) => ({ ignoreChanges, retainOnDelete })),
     ).toEqual([{ ignoreChanges: ["userData", "blueprintId"], retainOnDelete: true }])
   })
+
+  // A Lightsail name is free again only once its old owner is deleted.
+  it("lets a replacement that someone clears the protection for take over the old name", async () => {
+    const resources = await runProgram()
+    const deletedFirst = resources.filter(({ deleteBeforeReplace }) => deleteBeforeReplace)
+
+    expect(deletedFirst.map(({ name }) => name).toSorted()).toEqual([
+      "VaultCortexKey",
+      "VaultCortexPorts",
+      "VaultCortexVm",
+    ])
+  })
 })
 
 describe("a setting the deploy refuses", () => {

@@ -18,10 +18,6 @@ export const bundleAuthorizer = async (): Promise<string> => {
     // Prefers a package's ES module build, which esbuild can drop unused code
     // from, over the CommonJS one that platform: "node" puts first.
     mainFields: ["module", "main"],
-    // CommonJS dependencies call require, which an ES module does not have.
-    banner: {
-      js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
-    },
   })
   const [bundle] = outputFiles
 

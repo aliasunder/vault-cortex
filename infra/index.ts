@@ -52,12 +52,14 @@ pulumi.runtime.registerResourceTransform(({ props, opts }) => ({
 //            `protect` refuses both.
 // GOTCHA #2: Lightsail resource names are unique ACROSS RESOURCE
 //            TYPES within a region. The `-key` suffix avoids
-//            colliding with the instance name.
+//            colliding with the instance name. They are also why
+//            the key pair and the instance set deleteBeforeReplace:
+//            a new one can't be created while the old one has the name.
 // ─────────────────────────────────────────────────────────────────
 const keyPair = new aws.lightsail.KeyPair(
   "VaultCortexKey",
   { name: `vault-cortex-key-${stage}`, publicKey: settings.sshPublicKey },
-  { protect: true },
+  { protect: true, deleteBeforeReplace: true },
 )
 
 // ── Lightsail ────────────────────────────────────────────────────
@@ -115,6 +117,7 @@ const instance = new aws.lightsail.Instance(
   {
     protect: true,
     retainOnDelete: true,
+    deleteBeforeReplace: true,
     // Lightsail treats userData and blueprintId as create-time-only
     // properties. Changing either triggers a full instance replacement
     // (not an in-place update). After a snapshot-based bundle upgrade
