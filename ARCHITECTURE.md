@@ -1070,10 +1070,9 @@ address, because anyone can register one:
 - **A malformed request** gets a 400 from `/authorize` itself.
 - **A denied consent** gets a page. The denial needs no token, so a page anyone
   serves could submit it.
-- **A metadata document that can't be downloaded or breaks a rule** gets a page
-  that names the document's host. The page never says why a download failed, so
-  it reveals nothing about the server's network. The `oauth_authorize_rejected`
-  log line says why.
+- **An unusable metadata document** gets a page that names its host. The reason
+  goes only to the log (`oauth_authorize_rejected`), because it could reveal the
+  server's network.
 
 **Registrations that never signed in:** an MCP client without a metadata
 document registers itself through `/register` on first connect, and some
