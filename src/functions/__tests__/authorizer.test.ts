@@ -509,6 +509,7 @@ describe("authorizer settings in sst.config.ts", () => {
     },
     { label: "the token as an encrypted parameter", line: 'type: "SecureString",' },
     { label: "the public URL", line: "PUBLIC_URL: resolvePublicUrl()," },
+    { label: "more time than the token read's 3-second deadline", line: 'timeout: "5 seconds",' },
     {
       label: "permission to read that one parameter",
       line: 'permissions: [{ actions: ["ssm:GetParameter"], resources: [serverTokenParameter.arn] }],',
