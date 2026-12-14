@@ -6,7 +6,6 @@
 
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
 import { z } from "zod"
-import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { urlHasCredentials } from "../../utils/url-has-credentials.js"
 import { fetchPublicJson } from "./utils/fetch-public-json.js"
 import { listRefusedFields } from "./utils/oauth-error.js"
@@ -60,8 +59,7 @@ const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck
  *  secrets included, because it never asks such an app to authenticate. */
 const ClientMetadataDocumentSchema = z.object({
   client_id: z.string(),
-  // Shown on the approval page, so a blank one would name no app.
-  client_name: z.string().trim().min(1),
+  client_name: z.string(),
   // The SDK's schema, which /register uses too. It refuses a `javascript:`,
   // `data:` or `vbscript:` address.
   redirect_uris: OAuthClientMetadataSchema.shape.redirect_uris.min(1),
@@ -143,33 +141,4 @@ export const loadClientMetadataDocument = async ({
     }
   }
   return parseDocument({ json: download.json, documentUrl, host: url.host })
-}
-
-/** A loopback address without its port. Returns undefined for any other
- *  address, and for one not spelled the way `URL` writes it back, which then
- *  matches only as the exact text. */
-const removeLoopbackPort = (redirectUri: string): string | undefined => {
-  const url = URL.parse(redirectUri)
-
-  if (url?.href !== redirectUri || !isLoopbackHostname(url.hostname)) return undefined
-  url.port = ""
-  return url.href
-}
-
-/** Whether a requested redirect address is the one in an app's document. The
- *  texts must be equal, except that a loopback address may use another port,
- *  because an app on the person's computer listens on whichever port is free.
- *  https://www.rfc-editor.org/rfc/rfc8252#section-7.3 */
-export const documentRedirectUriMatches = ({
-  requestedUri,
-  registeredUri,
-}: {
-  requestedUri: string
-  registeredUri: string
-}): boolean => {
-  if (requestedUri === registeredUri) return true
-  const requestedWithoutPort = removeLoopbackPort(requestedUri)
-  return (
-    requestedWithoutPort !== undefined && requestedWithoutPort === removeLoopbackPort(registeredUri)
-  )
 }

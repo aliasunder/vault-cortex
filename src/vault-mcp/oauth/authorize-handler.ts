@@ -37,11 +37,7 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import {
-  documentRedirectUriMatches,
-  isDocumentUrl,
-  loadClientMetadataDocument,
-} from "./client-metadata-document.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document.js"
 import { findDocumentHost } from "./oauth-provider.js"
 import type { DocumentClient, OAuthProvider, RegisteredClient } from "./oauth-provider.js"
 import {
@@ -52,16 +48,12 @@ import { renderConsentPage } from "./pages/consent-page.js"
 import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
-/** Says whether a requested redirect address is one the app named before. */
-type RedirectUriMatcher = (uris: { requestedUri: string; registeredUri: string }) => boolean
-
 /** The app that asks to sign in, or the page that says why it can't. */
 type AppLookup =
   | {
       status: "found"
       client: RegisteredClient | DocumentClient
       redirectUris: ReadonlyArray<string>
-      redirectUriMatches: RedirectUriMatcher
     }
   | {
       status: "refused"
@@ -74,11 +66,16 @@ type AppLookup =
  *  - A native client listens on whatever loopback port is free, so for two
  *    loopback addresses the port may differ; the scheme, host, path and query
  *    must match. https://www.rfc-editor.org/rfc/rfc8252#section-7.3
- *  - The parsed addresses are compared, so two spellings of one loopback
- *    address match. The metadata document draft requires a text comparison
- *    (documentRedirectUriMatches). Here it could refuse a registered app that
- *    signs in today. */
-const registeredRedirectUriMatches: RedirectUriMatcher = ({ requestedUri, registeredUri }) => {
+ *  - Two spellings of one loopback address match too, because both name the same
+ *    path on the person's own computer. Any other address must be the same
+ *    text. */
+const redirectUriMatches = ({
+  requestedUri,
+  registeredUri,
+}: {
+  requestedUri: string
+  registeredUri: string
+}): boolean => {
   if (requestedUri === registeredUri) return true
 
   const requested = URL.parse(requestedUri)
@@ -99,11 +96,9 @@ const registeredRedirectUriMatches: RedirectUriMatcher = ({ requestedUri, regist
 const resolveRedirectUri = ({
   requestedUri,
   registeredUris,
-  redirectUriMatches,
 }: {
   requestedUri: string | undefined
   registeredUris: ReadonlyArray<string>
-  redirectUriMatches: RedirectUriMatcher
 }): string => {
   if (requestedUri) {
     const isRegistered = registeredUris.some((registeredUri) => {
@@ -163,7 +158,6 @@ const findRegisteredApp = (oauthProvider: OAuthProvider, clientId: string): AppL
     status: "found",
     client,
     redirectUris: client.redirect_uris,
-    redirectUriMatches: registeredRedirectUriMatches,
   }
 }
 
@@ -213,7 +207,6 @@ const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<App
           client_name: result.document.clientName,
         },
         redirectUris: result.document.redirectUris,
-        redirectUriMatches: documentRedirectUriMatches,
       }
   }
 }
@@ -257,11 +250,10 @@ export const createAuthorizeHandler = ({
       res.status(app.httpStatus).type("html").send(app.page)
       return
     }
-    const { client, redirectUris, redirectUriMatches } = app
+    const { client, redirectUris } = app
     const redirectUri = resolveRedirectUri({
       requestedUri,
       registeredUris: redirectUris,
-      redirectUriMatches,
     })
     const signIn = parseParameters(SignInParametersSchema, parameters)
 

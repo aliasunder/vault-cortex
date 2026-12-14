@@ -22,8 +22,9 @@ type ConsentPageParams = {
 const GRANT_DESCRIPTION = "Everything this server's tools can do in your vault"
 
 /** Matches a run of spaces, line breaks and characters that show nothing
- *  (zero-width, text direction, blank letters, the blank Braille pattern). */
-const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu
+ *  (zero-width, text direction, blank letters, the blank Braille pattern, the
+ *  placeholder for an embedded object). */
+const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800\uFFFC]+/gu
 
 /** An app's name with single spaces and no invisible character, which could make
  *  it read as another app's name. The page's `app-name` style then keeps it on
@@ -36,13 +37,16 @@ const clientNameToDisplayName = (clientName: string): string => {
  *  - an address with a host: its scheme and host, port included. The scheme
  *    always shows, so an app link never reads as a website.
  *  - an address with no host, such as the app link `claude.ai:callback`: the
- *    address as written.
+ *    whole address as the browser gets it. Blank and invisible characters in
+ *    it are then codes such as `%C2%A0`, so no long gap can part the scheme
+ *    from text that reads as a website.
  *  /authorize accepts only addresses URL.parse can read; one it cannot would
  *  also show as written. */
 const redirectUriToDestination = (redirectUri: string): string => {
   const redirectUrl = URL.parse(redirectUri)
 
-  if (!redirectUrl?.host) return redirectUri
+  if (!redirectUrl) return redirectUri
+  if (!redirectUrl.host) return redirectUrl.href
   // Not URL.origin, which is "null" for an app scheme such as claude://.
   return `${redirectUrl.protocol}//${redirectUrl.host}`
 }

@@ -520,18 +520,40 @@ describe("/authorize for an app with a metadata document", () => {
     expect(fetchPublicJson).not.toHaveBeenCalled()
   })
 
+  it("accepts another port for a listed loopback address that has no path", async () => {
+    serveAppDocument({ redirect_uris: ["http://localhost"] })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: { ...authorizeParams(DOCUMENT_APP), redirect_uri: "http://localhost:4100" },
+    })
+
+    expect(readFieldRows(await response.text())).toContainEqual([
+      "Sends access to",
+      "http://localhost:4100",
+    ])
+  })
+
+  it("shows the document's address for an app whose document gives it a blank name", async () => {
+    serveAppDocument({ client_name: " " })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: authorizeParams(DOCUMENT_APP),
+    })
+
+    expect(readFieldRows(await response.text())[0]).toEqual(["Application", DOCUMENT_URL])
+  })
+
   it("refuses a redirect address the document does not list, without redirecting to it", async () => {
     serveAppDocument()
     const server = await startOAuthServer()
 
     const response = await server.send({
       path: "/authorize",
-      // The comparison for registered apps would accept this address, because it
-      // compares parsed addresses.
-      query: {
-        ...authorizeParams(DOCUMENT_APP),
-        redirect_uri: "http://localhost:9999/a/../callback",
-      },
+      query: { ...authorizeParams(DOCUMENT_APP), redirect_uri: "http://localhost:9999/other" },
     })
 
     expect(response.headers.get("location")).toBeNull()

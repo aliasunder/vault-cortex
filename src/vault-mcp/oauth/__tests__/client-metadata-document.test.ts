@@ -1,10 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it, vi } from "vitest"
-import {
-  documentRedirectUriMatches,
-  isDocumentUrl,
-  loadClientMetadataDocument,
-} from "../client-metadata-document.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "../client-metadata-document.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 
 vi.mock("../utils/fetch-public-json.js", { spy: true })
@@ -316,8 +312,7 @@ describe("the document's contents", () => {
   })
 
   it.each([
-    { field: "client_name", value: "" },
-    { field: "client_name", value: "  " },
+    { field: "client_name", value: 7 },
     { field: "redirect_uris", value: [] },
     { field: "grant_types", value: ["refresh_token"] },
     { field: "grant_types", value: [] },
@@ -372,47 +367,5 @@ describe("the document's contents", () => {
       host: "app.example:8443",
       detail: "private_address: 10.0.0.7",
     })
-  })
-})
-
-describe("documentRedirectUriMatches", () => {
-  it.each([
-    { requestedUri: "https://app.example/callback", registeredUri: "https://app.example/callback" },
-    { requestedUri: "cursor://app/callback", registeredUri: "cursor://app/callback" },
-    { requestedUri: "http://localhost:4100/callback", registeredUri: "http://localhost/callback" },
-    {
-      requestedUri: "http://127.0.0.1:4100/callback",
-      registeredUri: "http://127.0.0.1:33418/callback",
-    },
-    { requestedUri: "http://127.0.0.1/", registeredUri: "http://127.0.0.1:33418/" },
-    { requestedUri: "http://[::1]:4100/cb?a=1", registeredUri: "http://[::1]/cb?a=1" },
-  ])("accepts $requestedUri for $registeredUri", (uris) => {
-    expect(documentRedirectUriMatches(uris)).toBe(true)
-  })
-
-  it.each([
-    { part: "port, away from loopback", requestedUri: "https://app.example:8443/callback" },
-    { part: "letter case of the host", requestedUri: "https://APP.example/callback" },
-    { part: "final slash", requestedUri: "https://app.example/callback/" },
-    { part: "query", requestedUri: "https://app.example/callback?a=1" },
-  ])("refuses a web address with another $part", ({ requestedUri }) => {
-    const registeredUri = "https://app.example/callback"
-
-    expect(documentRedirectUriMatches({ requestedUri, registeredUri })).toBe(false)
-  })
-
-  it.each([
-    { part: "host", requestedUri: "http://127.0.0.1:4100/callback" },
-    { part: "scheme", requestedUri: "https://localhost:4100/callback" },
-    { part: "path", requestedUri: "http://localhost:4100/other" },
-    { part: "query", requestedUri: "http://localhost:4100/callback?a=1" },
-    { part: "fragment", requestedUri: "http://localhost:4100/callback#a" },
-    { part: "empty fragment", requestedUri: "http://localhost:4100/callback#" },
-    { part: "user name", requestedUri: "http://user@localhost:4100/callback" },
-    { part: "spelling of the path", requestedUri: "http://localhost:4100/a/../callback" },
-  ])("refuses a loopback address with another $part", ({ requestedUri }) => {
-    const registeredUri = "http://localhost/callback"
-
-    expect(documentRedirectUriMatches({ requestedUri, registeredUri })).toBe(false)
   })
 })

@@ -68,6 +68,11 @@ describe("consent page rows", () => {
       destination: "com.example.app:/oauth/callback",
     },
     {
+      label: "blank characters in an app link with no host as codes",
+      redirectUri: `web+x:${String.fromCodePoint(0xa0, 0x2800)}https://claude.ai`,
+      destination: "web+x:%C2%A0%E2%A0%80https://claude.ai",
+    },
+    {
       label: "the host after the userinfo, not the userinfo",
       redirectUri: "https://claude.ai@other.example/cb",
       destination: "https://other.example",
@@ -192,6 +197,7 @@ describe("consent page for an app with a metadata document", () => {
     { label: "a zero-width space", codePoint: 0x200b },
     { label: "a blank Korean letter", codePoint: 0x3164 },
     { label: "a blank Braille pattern", codePoint: 0x2800 },
+    { label: "the placeholder for an embedded object", codePoint: 0xfffc },
   ])("shows the client ID for a name that is only $label", ({ codePoint }) => {
     const clientName = String.fromCodePoint(codePoint)
     const pages = [baseParams, documentAppParams].map((params) => {
