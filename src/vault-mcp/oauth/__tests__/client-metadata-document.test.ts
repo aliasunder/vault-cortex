@@ -127,7 +127,7 @@ describe("published documents", () => {
     const result = await loadFrom(url)
 
     expect(result).toEqual({ status: "loaded", document: { clientName, redirectUris } })
-    expect(fetchPublicJson).toHaveBeenLastCalledWith({ url: new URL(url) })
+    expect(fetchPublicJson).toHaveBeenLastCalledWith(new URL(url))
   })
 })
 
@@ -135,7 +135,6 @@ describe("the document's address", () => {
   it.each([
     { label: "a query", documentUrl: "https://app.example/client?app=1" },
     { label: "a port", documentUrl: "https://app.example:8443/client" },
-    { label: "2,048 characters", documentUrl: `https://app.example/${"a".repeat(2028)}` },
     { label: "a path that ends in a slash", documentUrl: "https://app.example/client/" },
   ])("accepts an address with $label", async ({ documentUrl }) => {
     vi.mocked(fetchPublicJson).mockResolvedValueOnce({
@@ -149,11 +148,6 @@ describe("the document's address", () => {
   const NOT_NORMALIZED = "it is not a URL in normalized form"
 
   it.each([
-    {
-      label: "2,049 characters",
-      documentUrl: `https://app.example/${"a".repeat(2029)}`,
-      reason: "it is over 2048 characters long",
-    },
     { label: "no host", documentUrl: "https://", reason: NOT_NORMALIZED },
     { label: "no path at all", documentUrl: "https://app.example", reason: NOT_NORMALIZED },
     { label: "only a slash", documentUrl: "https://app.example/", reason: "it has no path" },
@@ -206,16 +200,6 @@ describe("the document's address", () => {
       label: "a password alone",
       documentUrl: "https://:password@app.example/client.json",
       reason: "it has a user name",
-    },
-    {
-      label: "an IPv4 host",
-      documentUrl: "https://8.8.8.8/client.json",
-      reason: "its host is an IP address",
-    },
-    {
-      label: "an IPv6 host",
-      documentUrl: "https://[2606:4700:4700::1111]/client.json",
-      reason: "its host is an IP address",
     },
     {
       label: "this server's host",
@@ -292,6 +276,14 @@ describe("the document's contents", () => {
       label: "public keys and other fields the server ignores",
       fields: { jwks: { keys: [] }, logo_uri: "https://app.example/logo.png", policy_uri: 7 },
     },
+    {
+      label: "a secret and a method that needs one, beside none",
+      fields: {
+        client_secret: "secret",
+        client_secret_expires_at: 0,
+        token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
+      },
+    },
   ])("accepts $label", async ({ fields }) => {
     expect(await loadDocument({ ...VALID_DOCUMENT, ...fields })).toEqual(ACCEPTED)
   })
@@ -330,10 +322,6 @@ describe("the document's contents", () => {
     { field: "grant_types", value: ["refresh_token"] },
     { field: "grant_types", value: [] },
     { field: "response_types", value: ["token"] },
-    { field: "client_secret", value: "secret" },
-    { field: "client_secret", value: null },
-    { field: "client_secret_expires_at", value: 0 },
-    { field: "token_endpoint_auth_method", value: "client_secret_basic" },
   ])("refuses a document whose $field is $value", async ({ field, value }) => {
     expect(await loadDocument({ ...VALID_DOCUMENT, [field]: value })).toEqual(
       notValid(`refused fields: ${field}`),
@@ -348,18 +336,6 @@ describe("the document's contents", () => {
       expect(await loadDocument({ ...VALID_DOCUMENT, redirect_uris: redirectUris })).toEqual(
         notValid("refused fields: redirect_uris.1"),
       )
-    },
-  )
-
-  it.each(["client_secret_post", "client_secret_basic", "client_secret_jwt"])(
-    "refuses a list of methods that holds %s beside none",
-    async (authMethod) => {
-      const result = await loadDocument({
-        ...VALID_DOCUMENT,
-        token_endpoint_auth_methods_supported: ["none", authMethod],
-      })
-
-      expect(result).toEqual(notValid("refused fields: token_endpoint_auth_methods_supported.1"))
     },
   )
 

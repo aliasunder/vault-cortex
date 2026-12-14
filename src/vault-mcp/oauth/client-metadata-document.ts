@@ -10,10 +10,6 @@ import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { urlHasCredentials } from "../../utils/url-has-credentials.js"
 import { fetchPublicJson } from "./utils/fetch-public-json.js"
 import { listRefusedFields } from "./utils/oauth-error.js"
-import { isIpHostname } from "./utils/public-address.js"
-
-// The longest address a known app uses is under 60 characters.
-const MAX_DOCUMENT_URL_LENGTH = 2048
 
 /** What a sign-in needs from an app's document. */
 type ClientMetadataDocument = { clientName: string; redirectUris: ReadonlyArray<string> }
@@ -45,12 +41,6 @@ const hostnameWithoutFinalDot = (url: URL): string => url.hostname.replace(/\.$/
  *    call itself, and the rate limiter in oauth-routes.ts would count those
  *    calls against the server's own IP. */
 const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck => {
-  if (documentUrl.length > MAX_DOCUMENT_URL_LENGTH) {
-    return {
-      status: "url_refused",
-      reason: `it is over ${MAX_DOCUMENT_URL_LENGTH} characters long`,
-    }
-  }
   const url = URL.parse(documentUrl)
 
   if (url?.href !== documentUrl) {
@@ -60,27 +50,14 @@ const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck
   if (documentUrl.includes("#")) return { status: "url_refused", reason: "it has a fragment" }
   if (urlHasCredentials(url)) return { status: "url_refused", reason: "it has a user name" }
   if (url.pathname === "/") return { status: "url_refused", reason: "it has no path" }
-  // fetchPublicJson refuses one too, as a failed download. Refused here, the
-  // app's developer is told why.
-  if (isIpHostname(url.hostname)) {
-    return { status: "url_refused", reason: "its host is an IP address" }
-  }
   if (hostnameWithoutFinalDot(url) === hostnameWithoutFinalDot(serverUrl)) {
     return { status: "url_refused", reason: "it is on this server" }
   }
   return { status: "accepted", url }
 }
 
-/** A document is public, so a method that needs a shared secret cannot work for
- *  its app, and the draft forbids listing one. */
-const isSharedSecretMethod = (authMethod: string): boolean => {
-  return authMethod.startsWith("client_secret_")
-}
-
-const AuthMethodSchema = z.string().refine((authMethod) => !isSharedSecretMethod(authMethod))
-
-/** The fields this server reads. It ignores every other one, the app's public
- *  keys included, because it checks no signature from an app. */
+/** The fields this server reads. It ignores every other one, an app's keys and
+ *  secrets included, because it never asks such an app to authenticate. */
 const ClientMetadataDocumentSchema = z.object({
   client_id: z.string(),
   // Shown on the approval page, so a blank one would name no app.
@@ -96,12 +73,8 @@ const ClientMetadataDocumentSchema = z.object({
     .array(z.string())
     .refine((responseTypes) => responseTypes.includes("code"))
     .optional(),
-  token_endpoint_auth_method: AuthMethodSchema.optional(),
-  token_endpoint_auth_methods_supported: z.array(AuthMethodSchema).optional(),
-  // Section 4.1 of the draft forbids both fields, because anyone can read a
-  // document.
-  client_secret: z.never().optional(),
-  client_secret_expires_at: z.never().optional(),
+  token_endpoint_auth_method: z.string().optional(),
+  token_endpoint_auth_methods_supported: z.array(z.string()).optional(),
 })
 
 const parseDocument = ({
@@ -160,7 +133,7 @@ export const loadClientMetadataDocument = async ({
 
   if (urlCheck.status === "url_refused") return urlCheck
   const { url } = urlCheck
-  const download = await fetchPublicJson({ url })
+  const download = await fetchPublicJson(url)
 
   if (download.status === "failed") {
     return {

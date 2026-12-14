@@ -57,16 +57,13 @@ const describeNetworkError = (error: unknown): string => {
  *    with only IPv4 addresses answers the IPv6 question with an error. */
 const resolveAddresses = async ({
   hostname,
-  dnsServers,
   signal,
 }: {
   hostname: string
-  dnsServers: ReadonlyArray<string> | undefined
   signal: AbortSignal
 }): Promise<{ status: "found"; addresses: ReadonlyArray<LookupAddress> } | DownloadFailure> => {
   const resolver = new Resolver({ timeout: NAME_LOOKUP_TIMEOUT_MS, tries: 1 })
 
-  if (dnsServers) resolver.setServers(dnsServers)
   // With several name servers configured, the resolver gives each one the
   // timeout, which could outlast the deadline.
   signal.addEventListener("abort", () => resolver.cancel(), { once: true })
@@ -186,31 +183,15 @@ const readDocument = async (response: IncomingMessage): Promise<DownloadResult> 
 
 /** Downloads the JSON document at a public `https` address. A failure of any
  *  kind comes back as a result, never as an error. */
-export const fetchPublicJson = async ({
-  url,
-  isAllowedAddress = isPublicAddress,
-  dnsServers,
-}: {
-  url: URL
-  /** Which addresses the server may connect to. Only tests pass one, to reach a
-   *  server on this computer. */
-  isAllowedAddress?: (address: string) => boolean
-  /** Name servers to ask in place of the system's, as `address:port`. Only tests
-   *  pass them. */
-  dnsServers?: ReadonlyArray<string>
-}): Promise<DownloadResult> => {
+export const fetchPublicJson = async (url: URL): Promise<DownloadResult> => {
   if (isIpHostname(url.hostname)) return failure("host_is_ip_address", url.hostname)
 
   const signal = AbortSignal.timeout(DOWNLOAD_DEADLINE_MS)
-  const lookup = await resolveAddresses({
-    hostname: url.hostname,
-    dnsServers,
-    signal,
-  })
+  const lookup = await resolveAddresses({ hostname: url.hostname, signal })
 
   if (lookup.status === "failed") return lookup
   const { addresses } = lookup
-  const refusedAddress = addresses.find(({ address }) => !isAllowedAddress(address))
+  const refusedAddress = addresses.find(({ address }) => !isPublicAddress(address))
 
   // One refused address refuses the name, so a public address listed beside a
   // private one gains nothing.

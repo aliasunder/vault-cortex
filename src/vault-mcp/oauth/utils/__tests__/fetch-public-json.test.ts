@@ -1,10 +1,33 @@
 import type { RequestListener } from "node:http"
 import { networkInterfaces } from "node:os"
 import { setTimeout } from "node:timers/promises"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { fetchPublicJson } from "../fetch-public-json.js"
+import { isPublicAddress } from "../public-address.js"
 import { startDnsServer } from "./helpers/dns-test-server.js"
 import { startHttpsServer } from "./helpers/https-test-server.js"
+
+/** The name servers a download asks in place of the system's, as
+ *  `address:port`. */
+const nameServers = vi.hoisted((): string[] => [])
+
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:dns/promises")>()
+  /** Node's own resolver, pointed at the test's name servers. */
+  class TestResolver extends original.Resolver {
+    constructor(...options: ConstructorParameters<typeof original.Resolver>) {
+      super(...options)
+      this.setServers(nameServers)
+    }
+  }
+  return { ...original, Resolver: TestResolver }
+})
+vi.mock("../public-address.js", { spy: true })
+
+afterEach(() => {
+  nameServers.length = 0
+  vi.mocked(isPublicAddress).mockReset()
+})
 
 const APP_HOST = "app.test"
 const DOCUMENT = { client_id: "https://app.test/client.json", client_name: "App" }
@@ -16,24 +39,29 @@ const sendDocument: RequestListener = (_req, res) => {
 
 /** Stands in for the address rule, so a test can reach a server on this
  *  machine. */
-const allowEveryAddress = (): boolean => true
+const allowEveryAddress = (): void => {
+  vi.mocked(isPublicAddress).mockReturnValue(true)
+}
 
-/** Serves `handle` at https://app.test and returns what a download from it
- *  needs, with a name server that points the name at this machine. */
+/** Starts a name server that the test's downloads ask. */
+const startNameServer = async (answersByName: Parameters<typeof startDnsServer>[0]) => {
+  const nameServer = await startDnsServer(answersByName)
+  nameServers.push(nameServer.address)
+  return nameServer
+}
+
+/** Serves `handle` at https://app.test, with a name server that points the name
+ *  at this machine. */
 const startApp = async (handle: RequestListener) => {
   const server = await startHttpsServer({ hostname: APP_HOST, handle })
-  const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.1"] } })
-  return {
-    server,
-    dnsServer,
-    url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-    dnsServers: [dnsServer.address],
-  }
+  const nameServer = await startNameServer({ [APP_HOST]: { A: ["127.0.0.1"] } })
+  return { server, nameServer, url: new URL(`https://${APP_HOST}:${server.port}/client.json`) }
 }
 
 const downloadFromApp = async (handle: RequestListener) => {
-  const { url, dnsServers } = await startApp(handle)
-  return fetchPublicJson({ url, dnsServers, isAllowedAddress: allowEveryAddress })
+  const { url } = await startApp(handle)
+  allowEveryAddress()
+  return fetchPublicJson(url)
 }
 
 const hasIpv6Loopback = Object.values(networkInterfaces())
@@ -46,12 +74,13 @@ describe("fetchPublicJson", () => {
   })
 
   it("sends a plain GET that names neither the server nor the person", async () => {
-    const { server, url, dnsServers } = await startApp((req, res) => {
+    const { server, url } = await startApp((req, res) => {
       res.setHeader("content-type", "application/json")
       res.end(JSON.stringify({ method: req.method, path: req.url, headers: req.headers }))
     })
+    allowEveryAddress()
 
-    const result = await fetchPublicJson({ url, dnsServers, isAllowedAddress: allowEveryAddress })
+    const result = await fetchPublicJson(url)
 
     expect(result).toEqual({
       status: "loaded",
@@ -78,9 +107,9 @@ describe("fetchPublicJson", () => {
 
   describe("addresses", () => {
     it("refuses a name that leads to a private address, without connecting", async () => {
-      const { server, url, dnsServers } = await startApp(sendDocument)
+      const { server, url } = await startApp(sendDocument)
 
-      const result = await fetchPublicJson({ url, dnsServers })
+      const result = await fetchPublicJson(url)
 
       expect(result).toEqual({
         status: "failed",
@@ -91,48 +120,35 @@ describe("fetchPublicJson", () => {
     })
 
     it("refuses a name that lists a private address after public ones", async () => {
-      const dnsServer = await startDnsServer({
+      await startNameServer({
         [APP_HOST]: { A: ["8.8.8.8", "8.8.4.4", "10.0.0.7"] },
       })
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}/client.json`),
-        dnsServers: [dnsServer.address],
-      })
+      const result = await fetchPublicJson(new URL(`https://${APP_HOST}/client.json`))
 
       expect(result).toEqual({ status: "failed", reason: "private_address", detail: "10.0.0.7" })
     })
 
     it("refuses a name whose IPv6 address is private, its IPv4 one being public", async () => {
-      const dnsServer = await startDnsServer({
+      await startNameServer({
         [APP_HOST]: { A: ["8.8.8.8"], AAAA: ["fd00:0:0:0:0:0:0:1"] },
       })
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}/client.json`),
-        dnsServers: [dnsServer.address],
-      })
+      const result = await fetchPublicJson(new URL(`https://${APP_HOST}/client.json`))
 
       expect(result).toEqual({ status: "failed", reason: "private_address", detail: "fd00::1" })
     })
 
     it("looks the name up once and connects to the address it checked", async () => {
-      const { server, dnsServer, url, dnsServers } = await startApp(sendDocument)
-      const checkedAddresses: string[] = []
+      const { server, nameServer, url } = await startApp(sendDocument)
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({
-        url,
-        dnsServers,
-        isAllowedAddress: (address) => {
-          checkedAddresses.push(address)
-          return true
-        },
-      })
+      const result = await fetchPublicJson(url)
 
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
-      expect(checkedAddresses).toEqual(["127.0.0.1"])
+      expect(isPublicAddress).toHaveBeenCalledExactlyOnceWith("127.0.0.1")
       expect(server.countConnections()).toBe(1)
-      expect(dnsServer.questions.toSorted()).toEqual([`A ${APP_HOST}`, `AAAA ${APP_HOST}`])
+      expect(nameServer.questions.toSorted()).toEqual([`A ${APP_HOST}`, `AAAA ${APP_HOST}`])
     })
 
     it.each([
@@ -141,10 +157,9 @@ describe("fetchPublicJson", () => {
       { url: "https://[::1]/client.json", host: "[::1]" },
       { url: "https://8.8.8.8/client.json", host: "8.8.8.8" },
     ])("refuses $url, whose host needs no lookup", async ({ url, host }) => {
-      const result = await fetchPublicJson({
-        url: new URL(url),
-        isAllowedAddress: allowEveryAddress,
-      })
+      allowEveryAddress()
+
+      const result = await fetchPublicJson(new URL(url))
 
       expect(result).toEqual({ status: "failed", reason: "host_is_ip_address", detail: host })
     })
@@ -155,50 +170,44 @@ describe("fetchPublicJson", () => {
         listenAddress: "::1",
         handle: sendDocument,
       })
-      const dnsServer = await startDnsServer({ [APP_HOST]: { AAAA: ["0:0:0:0:0:0:0:1"] } })
+      await startNameServer({ [APP_HOST]: { AAAA: ["0:0:0:0:0:0:0:1"] } })
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-        dnsServers: [dnsServer.address],
-        isAllowedAddress: allowEveryAddress,
-      })
+      const result = await fetchPublicJson(
+        new URL(`https://${APP_HOST}:${server.port}/client.json`),
+      )
 
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
     it("loads from the second address of a name when nothing listens at the first", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
-      const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.2", "127.0.0.1"] } })
+      await startNameServer({ [APP_HOST]: { A: ["127.0.0.2", "127.0.0.1"] } })
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-        dnsServers: [dnsServer.address],
-        isAllowedAddress: allowEveryAddress,
-      })
+      const result = await fetchPublicJson(
+        new URL(`https://${APP_HOST}:${server.port}/client.json`),
+      )
 
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
     it("loads from a name whose IPv6 lookup never answers", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
-      const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.1"], AAAA: "silent" } })
+      await startNameServer({ [APP_HOST]: { A: ["127.0.0.1"], AAAA: "silent" } })
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-        dnsServers: [dnsServer.address],
-        isAllowedAddress: allowEveryAddress,
-      })
+      const result = await fetchPublicJson(
+        new URL(`https://${APP_HOST}:${server.port}/client.json`),
+      )
 
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
     it("fails for a name that exists and has no address", async () => {
-      const dnsServer = await startDnsServer({ [APP_HOST]: {} })
+      await startNameServer({ [APP_HOST]: {} })
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}/client.json`),
-        dnsServers: [dnsServer.address],
-      })
+      const result = await fetchPublicJson(new URL(`https://${APP_HOST}/client.json`))
 
       expect(result).toEqual({
         status: "failed",
@@ -208,12 +217,9 @@ describe("fetchPublicJson", () => {
     })
 
     it("fails for a name that does not exist", async () => {
-      const dnsServer = await startDnsServer({})
+      await startNameServer({})
 
-      const result = await fetchPublicJson({
-        url: new URL("https://missing.test/client.json"),
-        dnsServers: [dnsServer.address],
-      })
+      const result = await fetchPublicJson(new URL("https://missing.test/client.json"))
 
       expect(result).toEqual({
         status: "failed",
@@ -225,7 +231,7 @@ describe("fetchPublicJson", () => {
 
   describe("answers it refuses", () => {
     it.each([301, 302, 307, 308])("does not follow a %i redirect", async (status) => {
-      const { server, url, dnsServers } = await startApp((req, res) => {
+      const { server, url } = await startApp((req, res) => {
         if (req.url === "/moved.json") {
           sendDocument(req, res)
           return
@@ -233,8 +239,9 @@ describe("fetchPublicJson", () => {
         res.writeHead(status, { location: "/moved.json", "content-type": "application/json" })
         res.end(JSON.stringify(DOCUMENT))
       })
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({ url, dnsServers, isAllowedAddress: allowEveryAddress })
+      const result = await fetchPublicJson(url)
 
       expect(result).toEqual({
         status: "failed",
@@ -370,13 +377,12 @@ describe("fetchPublicJson", () => {
 
     it("refuses a certificate made out to another name", async () => {
       const server = await startHttpsServer({ hostname: "other.test", handle: sendDocument })
-      const dnsServer = await startDnsServer({ [APP_HOST]: { A: ["127.0.0.1"] } })
+      await startNameServer({ [APP_HOST]: { A: ["127.0.0.1"] } })
+      allowEveryAddress()
 
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-        dnsServers: [dnsServer.address],
-        isAllowedAddress: allowEveryAddress,
-      })
+      const result = await fetchPublicJson(
+        new URL(`https://${APP_HOST}:${server.port}/client.json`),
+      )
 
       expect(result).toEqual({
         status: "failed",
@@ -413,13 +419,11 @@ describe("fetchPublicJson", () => {
     })
 
     it("fails when nothing listens at the address", async () => {
-      const { server, dnsServers } = await startApp(sendDocument)
+      const { server } = await startApp(sendDocument)
+      allowEveryAddress()
+
       // Port 1 is reserved and unused, unlike one a closed server just freed.
-      const result = await fetchPublicJson({
-        url: new URL(`https://${APP_HOST}:1/client.json`),
-        dnsServers,
-        isAllowedAddress: allowEveryAddress,
-      })
+      const result = await fetchPublicJson(new URL(`https://${APP_HOST}:1/client.json`))
 
       expect(result).toEqual({
         status: "failed",
@@ -436,16 +440,13 @@ describe("fetchPublicJson", () => {
     it(
       "gives up after 5 seconds on a body that stalls",
       async () => {
-        const { url, dnsServers } = await startApp((_req, res) => {
+        const { url } = await startApp((_req, res) => {
           res.setHeader("content-type", "application/json")
           res.write('{"client_id":')
         })
+        allowEveryAddress()
         const startedAt = performance.now()
-        const result = await fetchPublicJson({
-          url,
-          dnsServers,
-          isAllowedAddress: allowEveryAddress,
-        })
+        const result = await fetchPublicJson(url)
         const elapsedMs = performance.now() - startedAt
 
         expect(result).toEqual({ status: "failed", reason: "timed_out", detail: "download" })
@@ -457,14 +458,11 @@ describe("fetchPublicJson", () => {
     it(
       "gives up after 5 seconds when several name servers are silent",
       async () => {
-        const silentServers = await Promise.all(
-          [1, 2, 3].map(() => startDnsServer({ [APP_HOST]: { A: "silent", AAAA: "silent" } })),
+        await Promise.all(
+          [1, 2, 3].map(() => startNameServer({ [APP_HOST]: { A: "silent", AAAA: "silent" } })),
         )
         const startedAt = performance.now()
-        const result = await fetchPublicJson({
-          url: new URL(`https://${APP_HOST}/client.json`),
-          dnsServers: silentServers.map(({ address }) => address),
-        })
+        const result = await fetchPublicJson(new URL(`https://${APP_HOST}/client.json`))
         const elapsedMs = performance.now() - startedAt
 
         expect(result).toEqual({ status: "failed", reason: "timed_out", detail: "name lookup" })
@@ -477,22 +475,18 @@ describe("fetchPublicJson", () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
       const slowNames = [1, 2, 3, 4, 5].map((number) => `slow${number}.test`)
       const silentAnswers = { A: "silent", AAAA: "silent" } as const
-      const dnsServer = await startDnsServer({
+      await startNameServer({
         [APP_HOST]: { A: ["127.0.0.1"] },
         ...Object.fromEntries(slowNames.map((name) => [name, silentAnswers])),
       })
-      const dnsServers = [dnsServer.address]
+      allowEveryAddress()
       const slowDownloads = slowNames.map((name) => {
-        return fetchPublicJson({ url: new URL(`https://${name}/client.json`), dnsServers })
+        return fetchPublicJson(new URL(`https://${name}/client.json`))
       })
 
       const firstToFinish = await Promise.race([
         ...slowDownloads,
-        fetchPublicJson({
-          url: new URL(`https://${APP_HOST}:${server.port}/client.json`),
-          dnsServers,
-          isAllowedAddress: allowEveryAddress,
-        }),
+        fetchPublicJson(new URL(`https://${APP_HOST}:${server.port}/client.json`)),
       ])
 
       expect(firstToFinish).toEqual({ status: "loaded", json: DOCUMENT })

@@ -415,7 +415,7 @@ describe("/authorize for an app with a metadata document", () => {
       ["Sends access to", "http://localhost:9999"],
       ["Access", "Everything this server's tools can do in your vault"],
     ])
-    expect(fetchPublicJson).toHaveBeenLastCalledWith({ url: new URL(DOCUMENT_URL) })
+    expect(fetchPublicJson).toHaveBeenLastCalledWith(new URL(DOCUMENT_URL))
   })
 
   it("shows the port of a document's address beside its host", async () => {

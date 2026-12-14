@@ -78,7 +78,7 @@ const buildReply = ({
 export const startDnsServer = async (
   answersByName: Readonly<Record<string, NameAnswers>>,
 ): Promise<{
-  /** The form `fetchPublicJson` takes name servers in. */
+  /** The form `Resolver.setServers` takes name servers in. */
   address: string
   /** Every question asked so far, such as `A app.test`. */
   questions: ReadonlyArray<string>
