@@ -12,9 +12,9 @@
  *   rotating the token ends every session and the DB holds no usable token
  * - Pending consent requests and the codes an approval issues; redeeming a
  *   code approved with a member secret records the member's name on the
- *   client row, a code approved with a different secret first revokes the
- *   client's earlier grant, and the grants of a member secret no longer listed
- *   are revoked at boot
+ *   client row, a code approved with a different secret first revokes a
+ *   registered client's earlier grant, and the grants of a member secret no
+ *   longer listed are revoked at boot
  */
 
 import Database from "better-sqlite3"
@@ -1289,10 +1289,13 @@ export const createOAuthProvider = ({
     // Rejects a token minted strictly before the revocation:
     // - without iat the token cannot be proven newer, so it counts as
     //   minted at 0 and is rejected;
-    // - a token minted in the revocation's own second passes, so a client
-    //   that signs in again within that second keeps working. An attacker
-    //   who refreshed in that same second keeps one access token until it
-    //   expires; their refresh tokens are already deleted.
+    // - a token minted in the second `revoked_at` names passes, so a
+    //   registered client that signs in again within that second keeps
+    //   working. An attacker who refreshed in that same second keeps one
+    //   access token until it expires; their refresh tokens are already
+    //   deleted;
+    // - for a sign-in with a metadata document, revokeClientGrant sets
+    //   `revoked_at` one second ahead, so none of its tokens pass.
     if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "client_revoked",

@@ -15,7 +15,7 @@ const readPage = (html: string) => ({
 })
 
 const WAY_OUT =
-  "To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because a restart alone doesn't apply the change. Then remove the server from your app and add it again."
+  "To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because <code>docker restart</code> doesn't apply the change. Then remove the server from your app and add it again."
 
 describe("the page for a document that did not load", () => {
   it("names the host, the two likely causes and the way back to registering", () => {

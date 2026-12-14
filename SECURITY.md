@@ -487,7 +487,7 @@ its `client_id` is the `https` address of a JSON document with its name and
 redirect addresses. Anyone can name an address, so the download is limited:
 
 - **Public addresses only** — the server connects only to addresses it has
-  checked (DNS rebinding), and never to its own host
+  checked (DNS rebinding), and never to the host in `PUBLIC_URL`
 - **Small** — no redirects, at most 5 KB and 5 seconds, within `/authorize`'s
   rate limit
 - **Quiet failures** — the page names the host, never the reason
@@ -501,7 +501,8 @@ By design:
   works once. Each sign-in is stored on its own, and only after the owner
   approves it, so a replayed refresh token ends that sign-in and no other.
 
-`CIMD_ENABLED=false` turns these sign-ins and the download off.
+`CIMD_ENABLED=false` stops the download and new sign-ins of this kind. Those
+already made stay signed in.
 
 ### OAuth client registrations
 

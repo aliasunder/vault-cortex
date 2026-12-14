@@ -1013,10 +1013,10 @@ token and every refresh carry the same authority as the static token.
   revocation exists for their client.
 - **Revoked tokens** — revoked access tokens are tracked in SQLite. A registered
   client's revoked refresh token is simply deleted, and one from a sign-in with
-  a metadata document ends that sign-in. Grant-level revocations (from reuse
-  detection, a member's removal, or a code approved with a different secret)
-  insert a per-client cutoff that rejects tokens minted strictly before the
-  revocation time. A revoked JWT outlives its revocation by at most the
+  a metadata document ends that sign-in. Grant-level revocations (from that
+  sign-out, reuse detection, a member's removal, or a code approved with a
+  different secret) insert a per-client cutoff that rejects tokens minted
+  strictly before the revocation time. A revoked JWT outlives its revocation by at most the
   access-token lifetime, so rows older than that are purged at boot and before
   each new revocation.
 
@@ -1121,7 +1121,7 @@ a member secret.
 
 - **Recording:** redeeming a code a member approved stores their name and an
   HMAC of the secret on the client's row. A row holds one approval, so a code
-  from a different secret first revokes the client's earlier grant.
+  from a different secret first revokes a registered client's earlier grant.
 - **Revoking:** at boot, a row matching no entry has its grant revoked.
 - **Using the name:** the JWT carries no name. Each MCP session looks it up
   ([MCP sessions](#mcp-sessions) says when it stops answering) and logs it as

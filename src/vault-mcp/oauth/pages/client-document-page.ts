@@ -33,7 +33,7 @@ const renderDocumentProblemPage = (paragraphsHtml: string): string => {
 }
 
 /** The way out on both pages. Without documents, the app registers instead. */
-const REGISTER_INSTEAD_PARAGRAPH = `<p>To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because a restart alone doesn't apply the change. Then remove the server from your app and add it again.</p>`
+const REGISTER_INSTEAD_PARAGRAPH = `<p>To sign in without those details, set <code>CIMD_ENABLED=false</code> and re-create the server's container, because <code>docker restart</code> doesn't apply the change. Then remove the server from your app and add it again.</p>`
 
 /** Shown when the document could not be downloaded. */
 export const renderDocumentNotLoadedPage = (host: string): string => {
