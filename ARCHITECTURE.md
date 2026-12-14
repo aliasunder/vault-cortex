@@ -864,7 +864,10 @@ Dynamic registration issues a per-client secret and declares
 `client_secret_post` as the client's token-endpoint authentication method.
 Clients persist that secret and include it in the request body for token
 exchange, refresh, and revocation. S256 PKCE also protects the
-authorization-code exchange.
+authorization-code exchange. The redirect that carries the code names the
+server in its `iss` parameter
+([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client that signs in
+to several servers can check which one sent the code before redeeming it.
 
 ```mermaid
 sequenceDiagram
@@ -895,7 +898,7 @@ sequenceDiagram
     E-->>C: Consent page HTML
     Note over C: User enters MCP_AUTH_TOKEN<br/>or their member secret
     C->>E: POST /oauth/decide (token + approve)
-    E-->>C: 302 redirect with auth code
+    E-->>C: 302 redirect with auth code and iss
 
     C->>E: POST /token (code + code_verifier + client_id + client_secret)
     E->>DB: Store refresh token
@@ -923,7 +926,9 @@ Express also enforces expiry and revocation. No shared state is needed for the
 cryptographic or binding checks. The binding claims
 ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)):
 
-- `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash).
+- `iss` — the normalized `PUBLIC_URL` (a bare origin gains a trailing slash),
+  the same string as `issuer` in the OAuth metadata and `iss` on the redirect
+  that carries the code.
 - `aud` — the MCP endpoint's canonical URI: the origin of `PUBLIC_URL` plus
   `/mcp`. `PUBLIC_URL` must be a bare origin; path prefixes are rejected when
   the MCP server starts.

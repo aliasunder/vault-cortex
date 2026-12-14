@@ -184,6 +184,7 @@ describe("/authorize redirect addresses", () => {
 
       expect(codeAddress.searchParams.get("code")).toMatch(/^[a-f0-9]{64}$/)
       codeAddress.searchParams.delete("code")
+      codeAddress.searchParams.delete("iss")
       expect(codeAddress.href).toBe(requested)
     },
   )

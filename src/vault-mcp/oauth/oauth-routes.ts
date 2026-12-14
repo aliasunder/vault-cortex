@@ -1,15 +1,13 @@
-/** The OAuth routes: what each path runs, in which order, and the consent
- *  decision. */
+/** The OAuth routes: what each path runs, and in which order. */
 
 import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
-import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import { allowMethods } from "./allow-methods.js"
 import { createAuthorizeHandler } from "./authorize-endpoint.js"
-import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
+import { createConsentDecisionHandler } from "./consent-decision-endpoint.js"
 import { createOAuthErrorHandler } from "./oauth-error.js"
 import { createDiscoveryDocuments, createDocumentRoute } from "./oauth-metadata.js"
 import type { OAuthProvider } from "./oauth-provider.js"
@@ -25,11 +23,12 @@ type OAuthRoutesOptions = {
   logger: Logger
 }
 
-// The largest registration a real client has stored is under 500 bytes. The
-// cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES), and
-// what is stored has its own (MAX_STORED_CLIENT_BYTES in oauth-provider.ts).
 // /register needs no sign-in, so without a cap anyone could make the server
 // parse 100 KB, the parser's default, per registration.
+// - The largest registration a real client has stored is under 500 bytes.
+// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES),
+//   and what is stored has its own (MAX_STORED_CLIENT_BYTES). Both are in
+//   oauth-provider.ts.
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an
@@ -177,7 +176,8 @@ export const createOAuthRoutes = ({
     handle: createRevokeHandler(oauthProvider),
   })
 
-  // Consent form submission (unauthenticated — part of authorize flow).
+  // The consent form posts here without a sign-in, because the form itself
+  // carries the token that approves the request.
   // - A person reads its refusals in the browser, so it is not built with
   //   mountEndpoint, which answers with OAuth JSON.
   // - The limiter runs before the form parser, so a refused token guess needs
@@ -187,81 +187,12 @@ export const createOAuthRoutes = ({
     "/oauth/decide",
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
-    (req: Request, res: Response) => {
-      const formFields: Record<string, unknown> = req.body ?? {}
-      const { request_id: requestId, token, action } = formFields
-
-      /** The form submits all three fields for either action; only approval checks the token. */
-      const hasStringFields =
-        typeof requestId === "string" && typeof token === "string" && typeof action === "string"
-
-      if (!hasStringFields) {
-        res.status(400).send("Invalid form submission.")
-        return
-      }
-
-      const clientIp = resolveClientIp(req)
-      const pendingRequest = oauthProvider.getPendingRequest(
-        requestId,
-        routeLogger.child({ clientIp, requestId }),
-      )
-
-      if (!pendingRequest) {
-        routeLogger.warn("oauth_consent_expired", {
-          clientIp,
-          requestId,
-        })
-        res.status(400).send("Authorization request expired or invalid.")
-        return
-      }
-
-      const clientId = pendingRequest.client.client_id
-      const consentLogger = routeLogger.child({
-        clientIp,
-        requestId,
-        clientId,
-      })
-
-      // Any action but an explicit Approve denies, so an unexpected form
-      // value can never grant access.
-      // A denial needs no token, so it is answered on the server: a redirect
-      // to the client's registered address would let a page that submits
-      // this form send a visitor from this server's domain to any site.
-      if (action !== "approve") {
-        consentLogger.info("oauth_consent_denied_by_user")
-        oauthProvider.denyRequest(requestId)
-        res.type("html").send(renderAccessDeniedPage())
-        return
-      }
-
-      // Removing all whitespace lets a token copied from a wrapped terminal
-      // line match, and never makes a wrong one match: no documented
-      // MCP_AUTH_TOKEN and no accepted member secret contains whitespace.
-      const submittedToken = removeTypedTokenWhitespace(token)
-      const outcome = oauthProvider.approveRequest({ requestId, submittedToken }, consentLogger)
-
-      if (outcome.status === "wrong_token") {
-        consentLogger.warn("oauth_consent_bad_token")
-        res.type("html").send(
-          renderConsentPage({
-            clientName: pendingRequest.client.client_name,
-            clientId,
-            redirectUri: pendingRequest.params.redirectUri,
-            requestId,
-            error: "Invalid token. Please try again.",
-          }),
-        )
-        return
-      }
-
-      const redirectUrl = new URL(pendingRequest.params.redirectUri)
-      redirectUrl.searchParams.set("code", outcome.code)
-
-      if (pendingRequest.params.state) {
-        redirectUrl.searchParams.set("state", pendingRequest.params.state)
-      }
-      res.redirect(redirectUrl.toString())
-    },
+    createConsentDecisionHandler({
+      issuer: documents.authorizationServer.issuer,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    }),
   )
 
   return router
