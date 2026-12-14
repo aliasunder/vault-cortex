@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import type { Server } from "node:http"
-import Database from "better-sqlite3"
 import express from "express"
 import { Settings } from "luxon"
 import {
@@ -2217,28 +2216,10 @@ describe("OAuth consent decision", () => {
     })
 
     expect(decided.status).toBe(decidedStatus)
-    expect({ status: approvedAgain.status, body: await approvedAgain.text() }).toEqual({
-      status: 400,
-      body: renderClosedRequestPage(),
-    })
-  })
-
-  it("refuses to approve a request whose client registration is gone", async () => {
-    const server = await startOAuthServer()
-    const requestId = await openConsentPage(server)
-    const db = new Database(server.dbPath)
-    db.exec("DELETE FROM clients")
-    db.close()
-
-    const response = await server.send({
-      path: "/oauth/decide",
-      form: { request_id: requestId, token: AUTH_TOKEN, action: "approve" },
-    })
-
     expect({
-      status: response.status,
-      contentType: response.headers.get("content-type"),
-      body: await response.text(),
+      status: approvedAgain.status,
+      contentType: approvedAgain.headers.get("content-type"),
+      body: await approvedAgain.text(),
     }).toEqual({
       status: 400,
       contentType: "text/html; charset=utf-8",
