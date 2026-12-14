@@ -60,7 +60,7 @@ to get started.
    shell to Node 24, the version the Lambda runs, and run its tests:
 
    ```bash
-   npx vitest run src/functions
+   npx vitest run src/lambda-functions
    ```
 
 `npm test` runs the default suite (the CLI PTY, remote-boot and embedding

@@ -1,8 +1,6 @@
 /**
  * Decides which hostnames API Gateway answers on, whether clients need a
- * certificate, and which headers it removes before a request goes on, from
- * the deploy settings. sst.config.ts cannot be imported into a test (its
- * globals come from SST), so the rules live here and it applies the result.
+ * certificate, and which headers it removes before a request goes on.
  */
 
 /**
@@ -23,9 +21,9 @@ const CDN_CLIENT_IP_HEADER = "CDN-Client-IP"
  */
 const REMOVE_CDN_CLIENT_IP_HEADER = { [`remove:header.${CDN_CLIENT_IP_HEADER}`]: "''" }
 
-type GatewayDomain = {
-  /** The `domain` argument of sst.aws.ApiGatewayV2. Undefined keeps the default hostname only. */
-  domain: { name: string; dns: false; cert: string } | undefined
+export type GatewayDomain = {
+  /** Undefined keeps the default hostname only. */
+  domain: { name: string; certificateArn: string } | undefined
   /** True stops the gateway answering on its default execute-api hostname. */
   disableExecuteApiEndpoint: boolean
   /** When set, the custom domain requires a client certificate signed by an authority in the truststore, a PEM file in S3. */
@@ -88,10 +86,7 @@ export const resolveGatewayDomain = ({
   }
 
   return {
-    // dns: false — SST skips DNS record creation (records live with the
-    // external DNS provider) and requires the pre-issued cert instead of
-    // provisioning one.
-    domain: { name: customDomain, dns: false, cert: customDomainCertArn },
+    domain: { name: customDomain, certificateArn: customDomainCertArn },
     disableExecuteApiEndpoint: closesDefaultHostname,
     mutualTlsAuthentication: customDomainTruststoreUri
       ? { truststoreUri: customDomainTruststoreUri }

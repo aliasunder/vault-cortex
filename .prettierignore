@@ -1,5 +1,5 @@
 dist/
-.sst/
+infra/Pulumi.*.yaml
 node_modules/
 # Fixture vault content is byte-exact test data — reformatting it changes
 # what the integration and embedding tests exercise

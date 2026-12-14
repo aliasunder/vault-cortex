@@ -70,8 +70,8 @@ src/
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
-  functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
-  functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
+  lambda-functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
+  lambda-functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"

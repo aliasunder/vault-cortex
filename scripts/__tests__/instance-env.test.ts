@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs"
+import { parseEnv } from "node:util"
 import { describe, it, expect, vi } from "vitest"
 import { parse as parseYaml } from "yaml"
 import {
   closesPublicPortWithoutOrigin,
   envContentWithPublicUrl,
   gatewayApiEndpointQuery,
+  removeDeployOnlySettings,
   resolvePublicUrl,
 } from "../instance-env.js"
-import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
 describe("resolvePublicUrl", () => {
   it("returns an explicit PUBLIC_URL without querying the gateway", () => {
@@ -216,7 +217,7 @@ describe("envContentWithPublicUrl", () => {
 })
 
 describe("gatewayApiEndpointQuery", () => {
-  // The workflows embed the query with the ${SST_STAGE} shell variable where
+  // The workflows embed the query with the ${PULUMI_STACK} shell variable where
   // dev.ts interpolates the stage — substituting that literal reproduces the
   // exact string each workflow must carry. toContain is deliberate: the
   // workflow file is the haystack; only the embedded query is under test.
@@ -231,34 +232,9 @@ describe("gatewayApiEndpointQuery", () => {
         "utf8",
       )
 
-      expect(workflowContent).toContain(gatewayApiEndpointQuery("${SST_STAGE}"))
+      expect(workflowContent).toContain(gatewayApiEndpointQuery("${PULUMI_STACK}"))
     },
   )
-
-  // sst.config.ts carries the chain in source (its gateway fallback is the
-  // deployed API's own URL, so it embeds no JMESPath) — pin its three steps
-  // as source fragments so an edit to the Lambda's derivation fails here
-  // instead of shipping a silent PUBLIC_URL mismatch that 403s every request.
-  it("matches the resolution chain sst.config.ts applies for the Lambda", () => {
-    const sstConfigLines = readSstConfigLines()
-
-    const publicUrlClause = "if (publicUrlOverride) return $output(publicUrlOverride)"
-    const customDomainClause = "if (customDomain) return $output(`https://${customDomain}`)"
-    const gatewayClause = "return api.url"
-
-    expect(sstConfigLines).toContain(publicUrlClause)
-    expect(sstConfigLines).toContain(customDomainClause)
-    expect(sstConfigLines).toContain(gatewayClause)
-
-    // The order is the contract: an explicit PUBLIC_URL must win over
-    // CUSTOM_DOMAIN, which must win over the gateway fallback — swapped
-    // clauses would pass the existence checks while inverting precedence.
-    const publicUrlClausePosition = sstConfigLines.indexOf(publicUrlClause)
-    const customDomainClausePosition = sstConfigLines.indexOf(customDomainClause)
-    const gatewayClausePosition = sstConfigLines.indexOf(gatewayClause)
-    expect(publicUrlClausePosition).toBeLessThan(customDomainClausePosition)
-    expect(customDomainClausePosition).toBeLessThan(gatewayClausePosition)
-  })
 })
 
 describe("closesPublicPortWithoutOrigin", () => {
@@ -303,23 +279,46 @@ describe("closesPublicPortWithoutOrigin", () => {
   ])("refuses $label", ({ bindAddress, originUrl }) => {
     expect(closesPublicPortWithoutOrigin({ bindAddress, originUrl })).toBe(true)
   })
+})
 
-  // sst.config.ts cannot be imported into a test (its globals come from SST),
-  // so pin its call as source: deleting the check, or calling it with the
-  // wrong values, would otherwise pass every test. The check must also come
-  // before the first resource, so a refusal changes nothing.
-  it("is checked at the top of sst.config.ts's run(), before any resource", () => {
-    const sstConfigLines = readSstConfigLines()
+describe("removeDeployOnlySettings", () => {
+  it("drops the Pulumi settings and the service token, and keeps every other line as it is", () => {
+    const envFileContent = [
+      "# PULUMI_STACK names the stage",
+      "MCP_AUTH_TOKEN=fake-token",
+      "PULUMI_STACK=teststage",
+      "PULUMI_BACKEND_URL=s3://example-state-bucket",
+      "PULUMI_CONFIG_PASSPHRASE=fake-passphrase",
+      "",
+      "ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true",
+      "ORIGIN_ACCESS_CLIENT_ID=fake-client-id",
+      "ORIGIN_ACCESS_CLIENT_SECRET=fake-client-secret",
+      "VAULT_NAME=My Vault",
+      "",
+    ].join("\n")
 
-    const originUrlRead = 'const originUrl = env("ORIGIN_URL").asString()'
-    const bindAddressRead = 'const bindAddress = env("BIND_ADDRESS").asString()'
-    const checkCall = "if (closesPublicPortWithoutOrigin({ bindAddress, originUrl })) {"
+    expect(removeDeployOnlySettings(envFileContent)).toBe(
+      [
+        "# PULUMI_STACK names the stage",
+        "MCP_AUTH_TOKEN=fake-token",
+        "",
+        "ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true",
+        "VAULT_NAME=My Vault",
+        "",
+      ].join("\n"),
+    )
+  })
 
-    expect(sstConfigLines).toContain(originUrlRead)
-    expect(sstConfigLines).toContain(bindAddressRead)
-    expect(sstConfigLines).toContain(checkCall)
-    expect(sstConfigLines.indexOf(bindAddressRead)).toBeLessThan(sstConfigLines.indexOf(checkCall))
-    expect(sstConfigLines.indexOf(checkCall)).toBeLessThan(findFirstResourceLine(sstConfigLines))
+  // parseEnv reads each of these as a setting, so each would otherwise carry
+  // its secret to the instance.
+  it.each([
+    { label: "an export prefix", line: "export PULUMI_CONFIG_PASSPHRASE=fake" },
+    { label: "leading spaces", line: "  PULUMI_CONFIG_PASSPHRASE=fake" },
+    { label: "spaces around the equals sign", line: "PULUMI_CONFIG_PASSPHRASE = fake" },
+    { label: "a Windows line ending", line: "PULUMI_CONFIG_PASSPHRASE=fake\r" },
+  ])("drops a line with $label", ({ line }) => {
+    expect(parseEnv(line).PULUMI_CONFIG_PASSPHRASE).toBe("fake")
+    expect(removeDeployOnlySettings(`${line}\nVAULT_NAME=My Vault\n`)).toBe("VAULT_NAME=My Vault\n")
   })
 })
 
@@ -344,45 +343,33 @@ const findDeployStep = ({
 }
 
 describe("deploy workflows", () => {
-  // sst.config.ts refuses a closed public port only with the values the step
-  // passes; without BIND_ADDRESS every bind would pass in CI.
+  // Most of these settings do not stop a deploy that leaves them out. It opens
+  // the ports to every address, reopens the default hostname, lets clients in
+  // without a certificate, or accepts a closed public port.
   it.each([
     { label: "deploy.yml", workflowFile: "deploy.yml" },
     { label: "test_deploy.yml", workflowFile: "test_deploy.yml" },
-  ])(
-    "$label passes the BIND_ADDRESS Variable and the ORIGIN_URL secret to SST deploy",
-    ({ workflowFile }) => {
-      const sstDeployEnv = findDeployStep({ workflowFile, stepName: "SST deploy" }).env
+  ])("$label passes every deploy setting to Pulumi", ({ workflowFile }) => {
+    const { env, run } = findDeployStep({ workflowFile, stepName: "Pulumi deploy" })
 
-      expect({
-        BIND_ADDRESS: sstDeployEnv?.BIND_ADDRESS,
-        ORIGIN_URL: sstDeployEnv?.ORIGIN_URL,
-      }).toEqual({
-        BIND_ADDRESS: "${{ vars.BIND_ADDRESS }}",
-        ORIGIN_URL: "${{ secrets.ORIGIN_URL }}",
-      })
-    },
-  )
-
-  // A deploy without these values does not fail. It opens the ports to every
-  // address, reopens the default hostname and lets clients without a
-  // certificate in again.
-  it.each([
-    { label: "deploy.yml", workflowFile: "deploy.yml" },
-    { label: "test_deploy.yml", workflowFile: "test_deploy.yml" },
-  ])("$label passes the settings that restrict access to SST deploy", ({ workflowFile }) => {
-    const sstDeployEnv = findDeployStep({ workflowFile, stepName: "SST deploy" }).env
-
-    expect({
-      SSH_CIDRS: sstDeployEnv?.SSH_CIDRS,
-      MCP_PORT_CIDRS: sstDeployEnv?.MCP_PORT_CIDRS,
-      CUSTOM_DOMAIN_TRUSTSTORE_URI: sstDeployEnv?.CUSTOM_DOMAIN_TRUSTSTORE_URI,
-      DISABLE_EXECUTE_API_ENDPOINT: sstDeployEnv?.DISABLE_EXECUTE_API_ENDPOINT,
-    }).toEqual({
+    expect(run).toBe("npm run pulumi -- up --yes --non-interactive --suppress-outputs")
+    expect(env).toEqual({
+      PULUMI_BACKEND_URL: "${{ secrets.PULUMI_BACKEND_URL }}",
+      PULUMI_CONFIG_PASSPHRASE: "${{ secrets.PULUMI_CONFIG_PASSPHRASE }}",
+      MCP_AUTH_TOKEN: "${{ secrets.MCP_AUTH_TOKEN }}",
+      SSH_PUBKEY: "${{ secrets.SSH_PUBKEY }}",
       SSH_CIDRS: "${{ secrets.SSH_CIDRS }}",
+      ORIGIN_URL: "${{ secrets.ORIGIN_URL }}",
       MCP_PORT_CIDRS: "${{ secrets.MCP_PORT_CIDRS }}",
+      ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: "${{ vars.ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED }}",
+      ORIGIN_ACCESS_CLIENT_ID: "${{ secrets.ORIGIN_ACCESS_CLIENT_ID }}",
+      ORIGIN_ACCESS_CLIENT_SECRET: "${{ secrets.ORIGIN_ACCESS_CLIENT_SECRET }}",
+      CUSTOM_DOMAIN: "${{ secrets.CUSTOM_DOMAIN }}",
+      CUSTOM_DOMAIN_CERT_ARN: "${{ secrets.CUSTOM_DOMAIN_CERT_ARN }}",
       CUSTOM_DOMAIN_TRUSTSTORE_URI: "${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}",
       DISABLE_EXECUTE_API_ENDPOINT: "${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}",
+      PUBLIC_URL: "${{ secrets.PUBLIC_URL }}",
+      BIND_ADDRESS: "${{ vars.BIND_ADDRESS }}",
     })
   })
 

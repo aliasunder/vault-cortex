@@ -40,7 +40,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 mak
 COPY package.json package-lock.json* ./
 # Without the env var, onnxruntime-node's postinstall downloads CUDA binaries on linux/x64.
 RUN ONNXRUNTIME_NODE_INSTALL=skip npm ci
-COPY tsconfig.json sst-env.d.ts ./
+COPY tsconfig.json ./
 COPY src/ ./src/
 # Server compile only — cli/ is npm-distributed and never copied into the image.
 RUN npm run build:server

@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { createClientIpResolver } from "../../src/client-ip.js"
 import { resolveGatewayDomain } from "../gateway-domain.js"
-import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
 const CERT_ARN = "arn:aws:acm:us-east-1:123456789012:certificate/example"
 const TRUSTSTORE_URI = "s3://example-bucket/mcp-client-ca.pem"
@@ -62,7 +61,7 @@ describe("resolveGatewayDomain", () => {
           disableExecuteApiEndpointSetting: undefined,
         }),
       ).toEqual({
-        domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+        domain: { name: "mcp.example.com", certificateArn: CERT_ARN },
         disableExecuteApiEndpoint: false,
         mutualTlsAuthentication: undefined,
         requestParameters: STRIPS_CDN_CLIENT_IP,
@@ -79,7 +78,7 @@ describe("resolveGatewayDomain", () => {
         disableExecuteApiEndpointSetting: "true",
       }),
     ).toEqual({
-      domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+      domain: { name: "mcp.example.com", certificateArn: CERT_ARN },
       disableExecuteApiEndpoint: true,
       mutualTlsAuthentication: { truststoreUri: TRUSTSTORE_URI },
       requestParameters: {},
@@ -102,7 +101,7 @@ describe("resolveGatewayDomain", () => {
           disableExecuteApiEndpointSetting,
         }),
       ).toEqual({
-        domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+        domain: { name: "mcp.example.com", certificateArn: CERT_ARN },
         disableExecuteApiEndpoint: closesDefaultHostname,
         mutualTlsAuthentication: undefined,
         requestParameters: STRIPS_CDN_CLIENT_IP,
@@ -203,61 +202,5 @@ describe("resolveGatewayDomain", () => {
     )
 
     expect(resolveClientIp({ headers, ip: "10.0.0.1" })).toBe("198.51.100.9")
-  })
-})
-
-describe("resolveGatewayDomain in sst.config.ts", () => {
-  const sstConfigLines = readSstConfigLines()
-
-  it("receives each deploy setting from its own variable", () => {
-    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
-
-    expect(sstConfigLines).toContain('const customDomain = env("CUSTOM_DOMAIN").asString()')
-    expect(sstConfigLines).toContain(
-      'const customDomainCertArn = env("CUSTOM_DOMAIN_CERT_ARN").asString()',
-    )
-    expect(sstConfigLines.slice(callStart, callStart + 6)).toEqual([
-      "const gatewayDomain = resolveGatewayDomain({",
-      "customDomain,",
-      "customDomainCertArn,",
-      'customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),',
-      'disableExecuteApiEndpointSetting: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),',
-      "})",
-    ])
-  })
-
-  it("runs before any resource, so a refusal changes nothing", () => {
-    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
-
-    expect(callStart).toBeGreaterThan(-1)
-    expect(callStart).toBeLessThan(findFirstResourceLine(sstConfigLines))
-  })
-
-  // Without these lines the settings pass every test above and the gateway
-  // still accepts any client.
-  it("sets the gateway's domain, default hostname and certificate requirement", () => {
-    expect(sstConfigLines).toContain("domain: gatewayDomain.domain,")
-    expect(sstConfigLines).toContain(
-      "api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },",
-    )
-    expect(sstConfigLines).toContain(
-      "domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },",
-    )
-  })
-
-  // Without these lines an unlocked gateway passes a client's own
-  // CDN-Client-IP to a server that trusts it.
-  it("applies the domain's parameter mappings on every route, beside the service-token mappings", () => {
-    const routeLines = sstConfigLines.filter((line) => line.startsWith("api.routeUrl("))
-    // The ApiGatewayV2 constructor's own `transform: {` block is not a route's.
-    const routeTransformLines = sstConfigLines.filter(
-      (line) => line.startsWith("transform:") && line !== "transform: {",
-    )
-
-    expect(sstConfigLines).toContain(
-      "requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },",
-    )
-    expect(routeLines).toHaveLength(5)
-    expect(routeTransformLines).toEqual(Array(5).fill("transform: routeTransform,"))
   })
 })

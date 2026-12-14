@@ -19,6 +19,6 @@
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "sst-env.d.ts"],
-  "exclude": ["node_modules", "dist", ".sst"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "infra/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
 }

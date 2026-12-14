@@ -2,7 +2,7 @@ name: Force Deploy
 
 # Redeploys the current release with fresh configuration — no new release,
 # no image rebuild. Use after rotating a secret or repo variable (e.g.
-# PUBLIC_URL): re-runs SST (incremental no-op when infra is unchanged),
+# PUBLIC_URL): re-runs the Pulumi deploy (a no-op when infra is unchanged),
 # rewrites the instance .env from current secrets/vars, and restarts the
 # compose stack, which pulls the already-published image. The release
 # artifact is never rebuilt or overwritten.

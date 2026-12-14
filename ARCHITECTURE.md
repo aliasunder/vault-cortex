@@ -819,7 +819,7 @@ The server accepts two authentication methods, each validated by Express in ever
 | OAuth 2.1 (Authorization Code + PKCE) | Claude Desktop, Claude Code, claude.ai, any OAuth client | JWT (HS256)                 | 6h access, 60-day sliding refresh (SQLite) |
 | Static bearer token                   | MCP Inspector, curl                                      | Raw string (MCP_AUTH_TOKEN) | No expiry                                  |
 
-**Layer 1 — API Gateway Lambda authorizer** (`src/functions/authorizer.ts`):
+**Layer 1 — API Gateway Lambda authorizer** (`src/lambda-functions/authorizer.ts`):
 Attached to protected routes only. OAuth discovery paths (`/.well-known/*`,
 `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*`, `/healthz`) are
 separate unauthenticated routes in `sst.config.ts` (required by the

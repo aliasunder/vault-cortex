@@ -15,30 +15,28 @@
  * Dockerfile's remote target, because this script's purpose is the
  * Lightsail deployment and that's the tag its compose file pulls. The
  * Lightsail IP is fetched from AWS (`aws lightsail get-static-ip`)
- * using the stage in `.sst/stage` — it's deliberately not an SST
+ * using the stage name in PULUMI_STACK — it's deliberately not a Pulumi
  * output, so deploys never print it (CI logs are public).
  */
 
 import { execSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseEnv } from "node:util"
 
 import { DateTime } from "luxon"
 
 import { DEPLOYMENT_ENV_PATH, loadDeploymentEnv } from "./deployment-env.js"
+import { expandHome } from "./expand-home.js"
 import {
   closesPublicPortWithoutOrigin,
   envContentWithPublicUrl,
   gatewayApiEndpointQuery,
+  removeDeployOnlySettings,
   resolvePublicUrl,
   type ResolvedPublicUrl,
 } from "./instance-env.js"
-
-const expandHome = (path: string): string => {
-  return path.startsWith("~/") ? `${homedir()}${path.slice(1)}` : path
-}
 
 const loadEnvForDeploy = ({ requireFile }: { requireFile: boolean }): NodeJS.ProcessEnv => {
   try {
@@ -77,10 +75,6 @@ if (!ghcrUser) {
   process.exit(1)
 }
 const image = `ghcr.io/${ghcrUser}/vault-cortex:remote`
-
-// sst.config.ts deploys to AWS_REGION, else us-east-1. Without the same
-// default, the AWS CLI would search its profile's region for the stack.
-const awsCliEnv = { ...env, AWS_REGION: env.AWS_REGION ?? "us-east-1" }
 
 const SSH_OPTS = "-o StrictHostKeyChecking=accept-new"
 
@@ -141,26 +135,28 @@ const waitForDocker = ({
 }
 
 const readStage = (): string => {
-  if (!existsSync(".sst/stage")) {
-    console.error("✕  .sst/stage not found. Run `npm run deploy` first.")
+  const stage = env.PULUMI_STACK
+
+  if (!stage) {
+    console.error("✕  PULUMI_STACK not set. Set it in ~/.config/vault-cortex/.env")
     process.exit(1)
   }
-  return readFileSync(".sst/stage", "utf8").trim()
+  return stage
 }
 
 const resolveSshHost = (): string => {
   if (env.LIGHTSAIL_SSH_HOST) return env.LIGHTSAIL_SSH_HOST
 
   const stage = readStage()
-  // Fetched from AWS rather than read from SST outputs — the IP is
+  // Fetched from AWS rather than read from the Pulumi outputs — the IP is
   // deliberately not an output, so deploys never print it (CI logs are
-  // public). The static-ip name matches sst.config.ts
+  // public). The static-ip name matches infra/index.ts
   // (`vault-cortex-ip-${stage}`).
   const staticIpName = `vault-cortex-ip-${stage}`
   const staticIpAddress = execSync(
     `aws lightsail get-static-ip --static-ip-name ${staticIpName} ` +
       `--query staticIp.ipAddress --output text`,
-    { env: awsCliEnv },
+    { env },
   )
     .toString()
     .trim()
@@ -175,7 +171,7 @@ const resolveSshHost = (): string => {
 /**
  * Returns `-i <path>` for the SSH identity to use.
  * Defaults to ~/.ssh/vault-cortex (the dedicated deploy key that
- * matches the Lightsail KeyPair in sst.config.ts). Override with
+ * matches the Lightsail KeyPair in infra/index.ts). Override with
  * LIGHTSAIL_SSH_KEY for a different keypair.
  */
 const getSshIdentityOption = (): string => {
@@ -196,7 +192,7 @@ const fetchGatewayUrl = (): string => {
   const stage = readStage()
   return execSync(
     `aws apigatewayv2 get-apis --query "${gatewayApiEndpointQuery(stage)}" --output text`,
-    { env: awsCliEnv },
+    { env },
   )
     .toString()
     .trim()
@@ -258,7 +254,7 @@ switch (subcommand) {
     }
 
     // The instance .env must carry the same PUBLIC_URL the Lambda authorizer
-    // derived at `sst deploy` — a mismatch 403s every request at the gateway.
+    // got at the last `npm run deploy` — a mismatch 403s every request at the gateway.
     // Resolved before anything touches the instance, so a failed resolution
     // copies nothing (no partial deploy of new compose + stale .env).
     const { url: resolvedPublicUrl, source: publicUrlSource } = resolvePublicUrlForDeploy()
@@ -267,7 +263,7 @@ switch (subcommand) {
       console.log(`> PUBLIC_URL derived from ${publicUrlSource}`)
     }
     const shippedEnvContent = envContentWithPublicUrl({
-      envFileContent,
+      envFileContent: removeDeployOnlySettings(envFileContent),
       publicUrl: resolvedPublicUrl,
     })
     const targetHost = resolveSshHost()

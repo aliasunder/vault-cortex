@@ -45,12 +45,10 @@ const runDev = ({
   subcommand,
   homeDirectory,
   additionalEnv = {},
-  workingDirectory = process.cwd(),
 }: {
   subcommand: string
   homeDirectory: string
   additionalEnv?: Readonly<Record<string, string>>
-  workingDirectory?: string
 }): ReturnType<typeof spawnSync> => {
   const inheritedPath = process.env.PATH
 
@@ -62,7 +60,6 @@ const runDev = ({
     process.execPath,
     [resolve("node_modules/tsx/dist/cli.mjs"), resolve("scripts/dev.ts"), subcommand],
     {
-      cwd: workingDirectory,
       encoding: "utf8",
       env: {
         HOME: homeDirectory,
@@ -169,11 +166,8 @@ describe("dev deployment helper", () => {
     mkdirSync(deploymentEnvDirectory, { recursive: true })
     writeFileSync(
       join(deploymentEnvDirectory, ".env"),
-      "GHCR_USER=file-user\nPUBLIC_URL=https://mcp.example.com\nBIND_ADDRESS=127.0.0.1\n",
+      "GHCR_USER=file-user\nPULUMI_STACK=teststage\nPUBLIC_URL=https://mcp.example.com\nBIND_ADDRESS=127.0.0.1\n",
     )
-    const workingDirectory = join(directory, "repo")
-    mkdirSync(join(workingDirectory, ".sst"), { recursive: true })
-    writeFileSync(join(workingDirectory, ".sst", "stage"), "teststage\n")
     // If the bind check read the shell's value, the deployment would pass it
     // and stop at this stubbed instance address lookup instead.
     writeCommandStub({ directory, name: "aws", script: "echo None\n" })
@@ -181,7 +175,6 @@ describe("dev deployment helper", () => {
     const result = runDev({
       subcommand: "lightsail:up",
       homeDirectory: directory,
-      workingDirectory,
       additionalEnv: { BIND_ADDRESS: "0.0.0.0" },
     })
 
@@ -206,11 +199,8 @@ describe("dev deployment helper", () => {
     mkdirSync(deploymentEnvDirectory, { recursive: true })
     writeFileSync(
       join(deploymentEnvDirectory, ".env"),
-      `GHCR_USER=file-user\nPUBLIC_URL=https://mcp.example.com\n${bindLines}`,
+      `GHCR_USER=file-user\nPULUMI_STACK=teststage\nPUBLIC_URL=https://mcp.example.com\n${bindLines}`,
     )
-    const workingDirectory = join(directory, "repo")
-    mkdirSync(join(workingDirectory, ".sst"), { recursive: true })
-    writeFileSync(join(workingDirectory, ".sst", "stage"), "teststage\n")
     // The instance address lookup runs after the bind check, so its failure
     // shows the check let the deployment through; "None" stops it before ssh.
     writeCommandStub({ directory, name: "aws", script: "echo None\n" })
@@ -218,7 +208,6 @@ describe("dev deployment helper", () => {
     const result = runDev({
       subcommand: "lightsail:up",
       homeDirectory: directory,
-      workingDirectory,
     })
 
     expect(result.status).toBe(1)
@@ -256,11 +245,8 @@ describe("dev deployment helper", () => {
     mkdirSync(deploymentEnvDirectory, { recursive: true })
     writeFileSync(
       join(deploymentEnvDirectory, ".env"),
-      `GHCR_USER=file-user\nPUBLIC_URL=https://mcp.example.com\n${fileRegionLine}`,
+      `GHCR_USER=file-user\nPULUMI_STACK=teststage\nPUBLIC_URL=https://mcp.example.com\n${fileRegionLine}`,
     )
-    const workingDirectory = join(directory, "repo")
-    mkdirSync(join(workingDirectory, ".sst"), { recursive: true })
-    writeFileSync(join(workingDirectory, ".sst", "stage"), "teststage\n")
     // An empty lookup result ("None") stops the helper before it runs ssh.
     const awsPath = join(directory, "aws")
     writeFileSync(awsPath, '#!/bin/sh\nprintf "%s" "$AWS_REGION" > "$AWS_REGION_PATH"\necho None\n')
@@ -269,7 +255,6 @@ describe("dev deployment helper", () => {
     const result = runDev({
       subcommand: "lightsail:up",
       homeDirectory: directory,
-      workingDirectory,
       additionalEnv: { AWS_REGION_PATH: awsRegionPath },
     })
 
@@ -321,23 +306,71 @@ describe("dev deployment helper", () => {
     expect(readdirSync(tempDirectory).filter(isEnvCopyDirectory)).toEqual([])
   })
 
+  it("ships the settings file with the resolved PUBLIC_URL and without the deploy's own settings", () => {
+    const directory = createTempDirectory()
+    const shippedEnvPath = join(directory, "shipped.env")
+    const sshKeyPath = join(directory, "deploy-key")
+    writeFileSync(sshKeyPath, "fake-key\n")
+    const deploymentEnvDirectory = join(directory, ".config", "vault-cortex")
+    mkdirSync(deploymentEnvDirectory, { recursive: true })
+    writeFileSync(
+      join(deploymentEnvDirectory, ".env"),
+      "GHCR_USER=file-user\nPULUMI_STACK=teststage\nPULUMI_BACKEND_URL=s3://example-state-bucket\n" +
+        "PULUMI_CONFIG_PASSPHRASE=fake-passphrase\nCUSTOM_DOMAIN=mcp.example.com\n" +
+        "ORIGIN_ACCESS_CLIENT_ID=fake-client-id\nORIGIN_ACCESS_CLIENT_SECRET=fake-client-secret\n" +
+        `LIGHTSAIL_SSH_HOST=instance.example\nLIGHTSAIL_SSH_KEY=${sshKeyPath}\n`,
+    )
+    writeCommandStub({ directory, name: "ssh", script: "exit 0\n" })
+    // The copied file is scp's second-to-last argument.
+    writeCommandStub({
+      directory,
+      name: "scp",
+      script:
+        'case "$*" in *:/opt/vault-cortex/.env) shift $(($# - 2)); cp "$1" "$SHIPPED_ENV_PATH" ;; esac\n',
+    })
+
+    const result = runDev({
+      subcommand: "lightsail:up",
+      homeDirectory: directory,
+      additionalEnv: { SHIPPED_ENV_PATH: shippedEnvPath },
+    })
+
+    expect(result.status).toBe(0)
+    expect(readFileSync(shippedEnvPath, "utf8")).toBe(
+      "GHCR_USER=file-user\nCUSTOM_DOMAIN=mcp.example.com\n" +
+        `LIGHTSAIL_SSH_HOST=instance.example\nLIGHTSAIL_SSH_KEY=${sshKeyPath}\n` +
+        "PUBLIC_URL=https://mcp.example.com\n",
+    )
+  })
+
+  it("stops naming PULUMI_STACK when a lookup needs the stage and it is unset", () => {
+    const directory = createTempDirectory()
+    const deploymentEnvDirectory = join(directory, ".config", "vault-cortex")
+    mkdirSync(deploymentEnvDirectory, { recursive: true })
+    writeFileSync(join(deploymentEnvDirectory, ".env"), "GHCR_USER=file-user\n")
+
+    const result = runDev({ subcommand: "lightsail:up", homeDirectory: directory })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toBe("✕  PULUMI_STACK not set. Set it in ~/.config/vault-cortex/.env\n")
+  })
+
   it("stops before touching the instance when the API Gateway lookup fails", () => {
     const directory = createTempDirectory()
     const sshCallsPath = join(directory, "ssh-calls.txt")
     const deploymentEnvDirectory = join(directory, ".config", "vault-cortex")
     mkdirSync(deploymentEnvDirectory, { recursive: true })
     // Without PUBLIC_URL or CUSTOM_DOMAIN, lightsail:up asks API Gateway for the URL.
-    writeFileSync(join(deploymentEnvDirectory, ".env"), "GHCR_USER=file-user\n")
-    const workingDirectory = join(directory, "repo")
-    mkdirSync(join(workingDirectory, ".sst"), { recursive: true })
-    writeFileSync(join(workingDirectory, ".sst", "stage"), "teststage\n")
+    writeFileSync(
+      join(deploymentEnvDirectory, ".env"),
+      "GHCR_USER=file-user\nPULUMI_STACK=teststage\n",
+    )
     writeCommandStub({ directory, name: "aws", script: "exit 1\n" })
     writeCommandStub({ directory, name: "ssh", script: 'echo called >> "$SSH_CALLS_PATH"\n' })
 
     const result = runDev({
       subcommand: "lightsail:up",
       homeDirectory: directory,
-      workingDirectory,
       additionalEnv: { SSH_CALLS_PATH: sshCallsPath },
     })
 

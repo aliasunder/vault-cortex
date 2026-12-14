@@ -1,17 +1,17 @@
 /**
- * Rules that the instance .env and the API Gateway deploy must agree on,
- * shared by sst.config.ts and laptop deploys (scripts/dev.ts lightsail:up).
+ * Rules for the instance .env that a laptop deploy ships (scripts/dev.ts
+ * lightsail:up), some of which the gateway's deploy applies too.
  *
- * Builds the PUBLIC_URL the instance .env ships with. The Lambda authorizer
- * derives its own copy at `sst deploy` (sst.config.ts resolvePublicUrl) and
- * rejects tokens minted for any other URL, so the two must resolve identically
- * — deploy.yml's "Resolve public URL" step applies this rule for CI deploys,
- * and these helpers apply it for laptop deploys (scripts/dev.ts lightsail:up).
+ * PUBLIC_URL is the one value both sides hold: the server mints tokens for it
+ * and the Lambda authorizer refuses tokens minted for any other address. Three
+ * places resolve it, in the same order:
+ * - resolvePublicUrl below, for laptop deploys
+ * - infra/settings.ts with infra/index.ts, for the authorizer, where the last
+ *   step is the gateway resource's own address
+ * - the deploy workflows' "Resolve public URL" step, for CI
  *
- * sst.config.ts's gateway fallback is `api.url` — the deployed API resource's
- * own address, the ground truth. The JMESPath query below is how contexts
- * without that resource reference (CI, this script) find the same gateway;
- * the parity tests pin all three copies of the chain to each other.
+ * CI and this script have no reference to the gateway resource, so they find
+ * it with the JMESPath query below.
  */
 
 type PublicUrlSource = "PUBLIC_URL" | "CUSTOM_DOMAIN" | "API Gateway"
@@ -21,7 +21,7 @@ type PublicUrlSource = "PUBLIC_URL" | "CUSTOM_DOMAIN" | "API Gateway"
  * prefix — an API left over from an earlier deploy can carry the same
  * prefix, and picking it would bind tokens to a gateway the Lambda no
  * longer fronts. CI's deploy workflows embed the same expression (with the
- * `${SST_STAGE}` shell variable); the parity test in instance-env.test.ts
+ * `${PULUMI_STACK}` shell variable); the parity test in instance-env.test.ts
  * fails when the two copies diverge.
  */
 export const gatewayApiEndpointQuery = (stage: string): string => {
@@ -108,4 +108,29 @@ export const envContentWithPublicUrl = ({
   const lineEnding = envFileContent.includes("\r\n") ? "\r\n" : "\n"
   const separator = envFileContent === "" || envFileContent.endsWith(lineEnding) ? "" : lineEnding
   return `${envFileContent}${separator}${publicUrlLine}${lineEnding}`
+}
+
+/** What the deploy needs and the instance does not: the Pulumi settings and
+ *  the Cloudflare Access service token that only API Gateway presents. */
+const DEPLOY_ONLY_SETTINGS = [
+  "PULUMI_STACK",
+  "PULUMI_BACKEND_URL",
+  "PULUMI_CONFIG_PASSPHRASE",
+  "ORIGIN_ACCESS_CLIENT_ID",
+  "ORIGIN_ACCESS_CLIENT_SECRET",
+]
+
+/** Matches a line that sets one of them, in every form parseEnv reads: with
+ *  leading spaces, `export`, or spaces around the `=`. */
+const DEPLOY_ONLY_SETTING_LINE = new RegExp(
+  `^\\s*(?:export\\s+)?(?:${DEPLOY_ONLY_SETTINGS.join("|")})\\s*=`,
+)
+
+/** Returns the .env content without the settings the instance has no use for,
+ *  so their secrets stay off it. */
+export const removeDeployOnlySettings = (envFileContent: string): string => {
+  return envFileContent
+    .split("\n")
+    .filter((line) => !DEPLOY_ONLY_SETTING_LINE.test(line))
+    .join("\n")
 }

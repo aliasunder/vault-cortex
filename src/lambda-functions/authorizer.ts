@@ -1,7 +1,7 @@
 /**
  * Lambda authorizer for API Gateway HTTP API (payload format 2.0).
  *
- * Attached only to protected routes (see sst.config.ts) — the OAuth
+ * Attached only to protected routes (see infra/index.ts) — the OAuth
  * endpoints and /healthz are separate unauthenticated routes that never
  * invoke this Lambda. Validates the bearer token as defense in depth
  * with Express: accepts the static MCP_AUTH_TOKEN and JWT access tokens
@@ -65,7 +65,7 @@ export const handler = async (
     return { isAuthorized: true }
   }
 
-  // sst.config.ts derives this function's PUBLIC_URL by the same rule that
+  // infra/settings.ts derives this function's PUBLIC_URL by the same rule that
   // writes Express's instance `.env`.
   const publicUrl = env.get("PUBLIC_URL").asString()
 
@@ -84,7 +84,7 @@ export const handler = async (
   }
 
   // Credentials in the URL would become part of the expected `iss`
-  // claim; sst.config.ts fails the deploy on them, so a value carrying them
+  // claim; infra/settings.ts fails the deploy on them, so a value carrying them
   // here is misconfiguration — deny rather than compare against it.
   if (urlHasCredentials(serverUrl)) {
     logger.error("auth_failed: PUBLIC_URL contains credentials")

@@ -14,7 +14,7 @@ on:
           - major
       skip_deploy:
         description: >-
-          Skip SST deploy and Lightsail restart — the Docker image is
+          Skip the Pulumi deploy and the Lightsail restart — the Docker image is
           still built and pushed to GHCR. Use when restarting compose
           would overwrite a manually-deployed stack.
         required: false

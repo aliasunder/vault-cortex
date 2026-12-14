@@ -1,6 +1,5 @@
 node_modules
 .git
-.sst
 dist
 *.db
 *.sqlite
@@ -13,6 +12,7 @@ dist
 cli/
 assets/
 deploy/
+infra/
 scripts/
 templates/
 docs/

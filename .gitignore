@@ -1,6 +1,7 @@
 node_modules/
 dist/
-.sst/
+# Pulumi writes a settings file per stage, whose name is private
+infra/Pulumi.*.yaml
 .env
 *.db
 # SQLite's working files, left beside a database when the server stops without closing it

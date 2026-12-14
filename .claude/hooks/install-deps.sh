@@ -2,10 +2,10 @@
 # Prepares the current checkout for a Claude Code session:
 # - At session start, puts the checkout's Node first on PATH for the session's
 #   later Bash commands.
-# - Installs the checkout's dependencies (npm ci, sst install) when they are
-#   missing, or when package-lock.json or the checkout's Node ABI changed
-#   since the hook's own last install. Fresh cloud clones and fresh git
-#   worktrees start without node_modules.
+# - Installs the checkout's dependencies (npm ci) when they are missing, or
+#   when package-lock.json or the checkout's Node ABI changed since the hook's
+#   own last install. Fresh cloud clones and fresh git worktrees start without
+#   node_modules.
 # Registered on SessionStart for startup, resume, and /clear, and on
 # PostToolUse for EnterWorktree.
 set -euo pipefail
@@ -212,10 +212,6 @@ if [[ -n "${lockfile_hash}" ]]; then
   install_identity="${lockfile_hash} node-abi-$(cd "${checkout}" && node -p process.versions.modules 2>/dev/null || echo unknown)"
 fi
 
-# The build:sst npm script typechecks sst.config.ts via tsconfig.sst.json,
-# which references this file. sst install generates it, not npm ci.
-sst_platform_types="${checkout}/.sst/platform/config.d.ts"
-
 # Succeeds when node_modules needs no install: it exists, no interrupted
 # install left the marker, and either the developer installed it (no stamp) or
 # the stamp matches the current lockfile and Node.
@@ -250,20 +246,9 @@ record_finished_install() {
   rm -f "${marker}"
 }
 
-# A transient sst install failure leaves the types missing, so every session
-# retries until they land.
-install_sst_platform_types() {
-  if [[ -f "${sst_platform_types}" ]]; then
-    return 0
-  fi
-
-  log "installing SST platform types in ${checkout}"
-  (cd "${checkout}" && npx sst install >&2) || log "sst install failed — build:sst will not typecheck"
-}
-
 # Checked once without the lock, so a ready checkout never waits on another
 # session's install; checked again under the lock below.
-if dependencies_are_current && [[ -f "${sst_platform_types}" ]]; then
+if dependencies_are_current; then
   log "node_modules current in ${checkout} — nothing to do"
   exit 0
 fi
@@ -282,7 +267,7 @@ fi
 #   cloud images all have: macOS lacks flock(1), and all of them ship perl.
 #   Minimal images without perl, such as Alpine, skip the install.
 if ! command -v perl >/dev/null 2>&1; then
-  log "perl not found, so the install lock cannot be taken — skipping the install in ${checkout}; run npm ci and npx sst install yourself"
+  log "perl not found, so the install lock cannot be taken — skipping the install in ${checkout}; run npm ci yourself"
   exit 0
 fi
 
@@ -317,16 +302,14 @@ if ((lock_status == 75)); then
   exit 0
 fi
 if ((lock_status != 0)); then
-  log "could not take the install lock in ${checkout} (perl exit ${lock_status}) — skipping the install; run npm ci and npx sst install yourself"
+  log "could not take the install lock in ${checkout} (perl exit ${lock_status}) — skipping the install; run npm ci yourself"
   exit 0
 fi
 
-# Dependencies can be current here for two reasons: they already were and only
-# the SST platform types are missing, or the session that held the lock just
-# installed this lockfile under this Node.
+# The session that held the lock may just have installed this lockfile under
+# this Node.
 if dependencies_are_current; then
   log "node_modules current in ${checkout}"
-  install_sst_platform_types
   exit 0
 fi
 
@@ -377,7 +360,6 @@ if orphaned_install_finished; then
   # Node ABI checks for this checkout forever.
   record_finished_install
   log "marker left by an interrupted hook but the dependency tree in ${checkout} is complete — clearing"
-  install_sst_platform_types
   exit 0
 fi
 
@@ -397,7 +379,6 @@ log "installing dependencies in ${checkout} (node $(node --version 2>/dev/null |
 if ONNXRUNTIME_NODE_INSTALL=skip npm ci >&2; then
   record_finished_install
   log "install complete"
-  install_sst_platform_types
 else
   # npm ci writes node_modules/.package-lock.json before the project's own
   # lifecycle scripts run, so when one of them fails, that file is newer than

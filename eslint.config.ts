@@ -43,10 +43,11 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
  *  vault-mcp/ at runtime. A new top-level src/ module goes here, so both
  *  layer blocks ban it. */
 const SRC_INFRASTRUCTURE_MODULES = [
-  "**/functions/**",
+  "**/lambda-functions/**",
   "**/auth.js",
   "**/client-ip.js",
   "**/jwt.js",
+  "**/public-url.js",
   "**/http-error-middleware.js",
   "**/logger.js",
 ]
@@ -177,12 +178,6 @@ export default defineConfig(
     rules: {
       "@typescript-eslint/consistent-type-assertions": ["warn", { assertionStyle: "never" }],
       "@typescript-eslint/no-non-null-assertion": "warn",
-    },
-  },
-  {
-    files: ["sst.config.ts"],
-    rules: {
-      "@typescript-eslint/triple-slash-reference": "off",
     },
   },
   // Layering boundaries (see AGENTS.md → Module layering): lower layers never
@@ -492,6 +487,6 @@ export default defineConfig(
     },
   },
   {
-    ignores: ["dist/", "cli/dist/", ".sst/", "sst-env.d.ts"],
+    ignores: ["dist/", "cli/dist/"],
   },
 )
