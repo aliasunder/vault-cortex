@@ -45,9 +45,9 @@ const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
-  sessionLogger: Logger
+  parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, sessionLogger } = params
+  const { server, enabledToolNames, search, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -59,7 +59,7 @@ const createGatedRegisterTool = (params: {
 
     const inputSchema = createStrictInputObject(toolConfig.inputSchema)
     const trackedHandler: ToolCallback<typeof inputSchema> = (args, requestContext) => {
-      const reqLogger = sessionLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
+      const reqLogger = parentLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
 
       // The index counts the call as in flight and returns the handler's own result. Background
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
@@ -113,7 +113,7 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
-      sessionLogger: params.logger,
+      parentLogger: params.logger,
     }),
     vaultPath: params.vaultPath,
     search: params.search,

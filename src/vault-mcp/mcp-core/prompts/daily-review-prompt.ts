@@ -137,7 +137,7 @@ export const registerDailyReviewPrompt = ({
   server,
   vaultPath,
   search,
-  logger: sessionLogger,
+  logger: parentLogger,
   config,
   isToolEnabled,
   whenToolEnabledText,
@@ -161,7 +161,7 @@ export const registerDailyReviewPrompt = ({
     },
     // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
     trackedPromptHandler(search, async (args, requestContext) => {
-      const reqLogger = sessionLogger.child({
+      const reqLogger = parentLogger.child({
         requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.DAILY_REVIEW,
       })
