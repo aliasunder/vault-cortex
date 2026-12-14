@@ -893,7 +893,7 @@ If the VM is replaced (key rotation, bundle upgrade) and `MCP_PORT_CIDRS=none`, 
    SSH_CIDRS=0.0.0.0/0 ORIGIN_URL= MCP_PORT_CIDRS=0.0.0.0/0 npm run deploy
    ```
 
-3. Deploy the instance with `npm run lightsail:up`.
+3. Deploy the instance with `LIGHTSAIL_SSH_HOST= npm run lightsail:up`. The empty value makes it use the public IP, because the new VM has no Tailscale until step 4.
 4. SSH in via public IP, install Tailscale (see [SSH Hardening](#ssh-hardening-with-tailscale-optional))
 5. Install `cloudflared` using step 2 of [Port 8000 Hardening](#port-8000-hardening-optional), including its apt repository and key, and register with the existing tunnel token.
 6. Verify the locked tunnel using the service-token request in step 7 of [Port 8000 Hardening](#port-8000-hardening-optional).
@@ -1038,7 +1038,7 @@ While the gateway requires the certificate:
 - **The container stops with `First sync failed with N file(s) still waiting to download` in its logs** — files in your Obsidian Sync vault haven't downloaded to the server yet, and two-way sync without them would delete them from your other devices. This usually follows a change to `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or an update that adds a type to the `SYNC_FILE_TYPES` default. Follow the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) entry. On this deployment, set `SYNC_MODE` or `SYNC_FILE_TYPES` in `~/.config/vault-cortex/.env` (the repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy).
 - **`npm run deploy` errors with `env-var: "<name>" is a required variable`** — that setting is missing from `~/.config/vault-cortex/.env` or empty (for CI deploys, the repo secret). [One-time setup](#one-time-setup) says what each holds.
 - **`npm run deploy` asks `Please choose a stack, or create a new one`, or a CI deploy errors with `no stack selected`** — the bucket in `PULUMI_BACKEND_URL` holds no stage with the name in `PULUMI_STACK`. Press Ctrl+C and correct the one that is wrong, or create the stage ([One-time setup](#one-time-setup) step 3).
-- **`npm run deploy` errors with `incorrect passphrase`** — `PULUMI_CONFIG_PASSPHRASE` differs from the one the stage was created with. If that one is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
+- **`npm run deploy` errors with `incorrect passphrase`** — `PULUMI_CONFIG_PASSPHRASE` differs from the one the stage was created with. Correct it. If the error stays, delete `infra/Pulumi.<stage>.yaml`, which the run with the wrong passphrase wrote and the next run writes again. If the right passphrase is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
 - **`npm run deploy` errors with `the stack is currently locked`** — another deploy is running, or one was stopped halfway. Once no other deploy runs, clear the lock with `npm run pulumi -- cancel` and deploy again; the second run finishes the change.
 - **`curl <lightsailIp>` hangs** — use `:8000`. The firewall only allows ports 22 and 8000 by default (port 22 may be blocked if `SSH_CIDRS=none`, port 8000 may be blocked if `MCP_PORT_CIDRS=none`).
 - **`curl http://<lightsailIp>:8000/healthz` gets `Connection refused`** — `BIND_ADDRESS=127.0.0.1` publishes port 8000 on loopback only. Check the server over SSH with `curl http://localhost:8000/healthz`, or follow [Rollback](#rollback-1) under Port 8000 Hardening to publish the port on every address again.
