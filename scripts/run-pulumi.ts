@@ -71,14 +71,14 @@ const PULUMI_COMMANDS = ["up", "preview", "refresh", "cancel", "stack", "state",
 // In CI the workflow passes every setting, and there is no file.
 const env = loadDeploymentEnv({ requireFile: !process.env.CI })
 
-const readRequired = (name: string): string => envVar.from(env).get(name).required().asString()
+const settings = envVar.from(env)
+const PULUMI_STACK = settings.get("PULUMI_STACK").required().asString()
 
-const PULUMI_STACK = readRequired("PULUMI_STACK")
 // Pulumi reads these two itself. Checked here because it doesn't stop when one
 // is missing: without the first it signs in to Pulumi Cloud, and with an empty
 // second it encrypts a new stack's secrets with an empty passphrase.
-readRequired("PULUMI_BACKEND_URL")
-readRequired("PULUMI_CONFIG_PASSPHRASE")
+settings.get("PULUMI_BACKEND_URL").required().asString()
+settings.get("PULUMI_CONFIG_PASSPHRASE").required().asString()
 
 /** Throws unless the command is allowed, and returns what Pulumi is run with. */
 const toPulumiArgs = ([command, ...commandArgs]: readonly string[]): string[] => {

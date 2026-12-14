@@ -30,9 +30,9 @@ import { DateTime } from "luxon"
 import { DEPLOYMENT_ENV_PATH, loadDeploymentEnv } from "./deployment-env.js"
 import { expandHome } from "./expand-home.js"
 import {
-  closesPublicPortWithoutOrigin,
   envContentWithPublicUrl,
   gatewayApiEndpointQuery,
+  gatewayWouldCallClosedPort,
   removeDeployOnlySettings,
   resolvePublicUrl,
   type ResolvedPublicUrl,
@@ -246,7 +246,7 @@ switch (subcommand) {
     const envFileContent = readFileSync(DEPLOYMENT_ENV_PATH, "utf8")
     const bindAddress = parseEnv(envFileContent).BIND_ADDRESS
 
-    if (closesPublicPortWithoutOrigin({ bindAddress, originUrl: env.ORIGIN_URL })) {
+    if (gatewayWouldCallClosedPort({ bindAddress, originUrl: env.ORIGIN_URL })) {
       console.error(
         `✕  BIND_ADDRESS=${bindAddress} takes port 8000 off the instance's public address, but ORIGIN_URL is empty, so API Gateway would call that address. Set ORIGIN_URL, or remove BIND_ADDRESS from ~/.config/vault-cortex/.env`,
       )

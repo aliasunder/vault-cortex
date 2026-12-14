@@ -23,24 +23,34 @@ const stage = pulumi.getStack()
 //   ignore changes to `name`.
 // - SST's tags stay as they are.
 // ─────────────────────────────────────────────────────────────────
-const sstComponent = (componentTypes: string, componentName: string): pulumi.Alias => ({
-  parent: `urn:pulumi:${stage}::vault-cortex::${componentTypes}::${componentName}`,
+const sstParentAlias = ({
+  qualifiedType,
+  componentName,
+}: {
+  qualifiedType: string
+  componentName: string
+}): pulumi.Alias => {
+  return {
+    parent: `urn:pulumi:${stage}::${pulumi.getProject()}::${qualifiedType}::${componentName}`,
+  }
+}
+
+const SST_API = sstParentAlias({
+  qualifiedType: "sst:aws:ApiGatewayV2",
+  componentName: "VaultCortexApi",
+})
+const SST_AUTHORIZER = sstParentAlias({
+  qualifiedType: "sst:aws:ApiGatewayV2Authorizer",
+  componentName: "VaultCortexApiAuthorizerBearerauth",
+})
+const SST_AUTHORIZER_FUNCTION = sstParentAlias({
+  qualifiedType: "sst:aws:ApiGatewayV2Authorizer$sst:aws:Function",
+  componentName: "VaultCortexApiAuthorizerBearerauthHandler",
 })
 
-const SST_API = sstComponent("sst:aws:ApiGatewayV2", "VaultCortexApi")
-const SST_AUTHORIZER = sstComponent(
-  "sst:aws:ApiGatewayV2Authorizer",
-  "VaultCortexApiAuthorizerBearerauth",
-)
-const SST_AUTHORIZER_FUNCTION = sstComponent(
-  "sst:aws:ApiGatewayV2Authorizer$sst:aws:Function",
-  "VaultCortexApiAuthorizerBearerauthHandler",
-)
-
-pulumi.runtime.registerResourceTransform(({ props, opts }) => ({
-  props,
-  opts: pulumi.mergeOptions(opts, { ignoreChanges: ["tags", "tagsAll"] }),
-}))
+pulumi.runtime.registerResourceTransform(({ props, opts }) => {
+  return { props, opts: pulumi.mergeOptions(opts, { ignoreChanges: ["tags", "tagsAll"] }) }
+})
 
 // ── SSH key pair ─────────────────────────────────────────────────
 // The dedicated deploy key (~/.ssh/vault-cortex.pub), the same one on a
@@ -296,6 +306,8 @@ const authorizerLog = new aws.cloudwatch.LogGroup(
  *  authorizer accepts. */
 export const publicUrl = settings.publicUrl ?? api.apiEndpoint
 
+const authorizerBundle = await bundleAuthorizer()
+
 const authorizerFunction = new aws.lambda.Function(
   "VaultCortexApiAuthorizerBearerauthHandlerFunction",
   {
@@ -307,7 +319,7 @@ const authorizerFunction = new aws.lambda.Function(
     runtime: "nodejs24.x",
     handler: "bundle.handler",
     code: new pulumi.asset.AssetArchive({
-      "bundle.mjs": new pulumi.asset.StringAsset(await bundleAuthorizer()),
+      "bundle.mjs": new pulumi.asset.StringAsset(authorizerBundle),
     }),
     // Seconds. More than the 3 the token read may take.
     timeout: 5,
@@ -369,7 +381,7 @@ type GatewayRoute = {
   forwardsTo: string
   requiresToken: boolean
   /** The start of both resources' names, which end in the letters SST gave the route. */
-  resourceName: string
+  resourceNamePrefix: string
 }
 
 /**
@@ -386,55 +398,55 @@ const GATEWAY_ROUTES: ReadonlyArray<GatewayRoute> = [
     path: "/authorize",
     forwardsTo: "/authorize",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteVndzwo",
+    resourceNamePrefix: "VaultCortexApiRouteVndzwo",
   },
   {
     path: "/token",
     forwardsTo: "/token",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteBdxtkm",
+    resourceNamePrefix: "VaultCortexApiRouteBdxtkm",
   },
   {
     path: "/register",
     forwardsTo: "/register",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteHsofwr",
+    resourceNamePrefix: "VaultCortexApiRouteHsofwr",
   },
   {
     path: "/revoke",
     forwardsTo: "/revoke",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteFhuauf",
+    resourceNamePrefix: "VaultCortexApiRouteFhuauf",
   },
   {
     path: "/healthz",
     forwardsTo: "/healthz",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteVestdx",
+    resourceNamePrefix: "VaultCortexApiRouteVestdx",
   },
   {
     path: "/.well-known/{proxy+}",
     forwardsTo: "/.well-known/{proxy}",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteWbfvxr",
+    resourceNamePrefix: "VaultCortexApiRouteWbfvxr",
   },
   {
     path: "/oauth/{proxy+}",
     forwardsTo: "/oauth/{proxy}",
     requiresToken: false,
-    resourceName: "VaultCortexApiRouteEksmzr",
+    resourceNamePrefix: "VaultCortexApiRouteEksmzr",
   },
   {
     path: "/{proxy+}",
     forwardsTo: "/{proxy}",
     requiresToken: true,
-    resourceName: "VaultCortexApiRouteTzvnft",
+    resourceNamePrefix: "VaultCortexApiRouteTzvnft",
   },
   {
     path: "/",
     forwardsTo: "",
     requiresToken: true,
-    resourceName: "VaultCortexApiRouteEtshvz",
+    resourceNamePrefix: "VaultCortexApiRouteEtshvz",
   },
 ]
 
@@ -453,10 +465,15 @@ const requestParameters: Record<string, pulumi.Input<string>> = {
   ...settings.gatewayDomain.requestParameters,
 }
 
-for (const { path, forwardsTo, requiresToken, resourceName } of GATEWAY_ROUTES) {
-  const aliases = [sstComponent("sst:aws:ApiGatewayV2UrlRoute", resourceName)]
+for (const { path, forwardsTo, requiresToken, resourceNamePrefix } of GATEWAY_ROUTES) {
+  const aliases = [
+    sstParentAlias({
+      qualifiedType: "sst:aws:ApiGatewayV2UrlRoute",
+      componentName: resourceNamePrefix,
+    }),
+  ]
   const integration = new aws.apigatewayv2.Integration(
-    `${resourceName}Integration`,
+    `${resourceNamePrefix}Integration`,
     {
       apiId: api.id,
       integrationType: "HTTP_PROXY",
@@ -468,7 +485,7 @@ for (const { path, forwardsTo, requiresToken, resourceName } of GATEWAY_ROUTES) 
   )
 
   new aws.apigatewayv2.Route(
-    `${resourceName}Route`,
+    `${resourceNamePrefix}Route`,
     {
       apiId: api.id,
       routeKey: `ANY ${path}`,

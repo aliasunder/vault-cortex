@@ -9,9 +9,9 @@ import { readFileSync } from "node:fs"
 import envVar from "env-var"
 
 import { expandHome } from "../scripts/expand-home.js"
-import { resolveGatewayDomain, type GatewayDomain } from "./gateway-domain.js"
-import { closesPublicPortWithoutOrigin } from "../scripts/instance-env.js"
+import { gatewayWouldCallClosedPort } from "../scripts/instance-env.js"
 import { parsePublicUrl } from "../src/public-url.js"
+import { resolveGatewayDomain, type GatewayDomain } from "./gateway-domain.js"
 
 export type DeploymentSettings = {
   awsRegion: string
@@ -32,6 +32,7 @@ export type DeploymentSettings = {
 }
 
 const OPEN_TO_ALL = ["0.0.0.0/0"]
+
 /** No real source address is in this RFC 5737 range
  *  (https://www.rfc-editor.org/rfc/rfc5737), so it stands for "nobody". */
 const OPEN_TO_NOBODY = ["192.0.2.1/32"]
@@ -68,6 +69,7 @@ const findConfiguredPublicUrl = ({
 /** Throws on the first setting that is missing, malformed or contradicts another. */
 export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): DeploymentSettings => {
   const readRequired = (name: string): string => envVar.from(env).get(name).required().asString()
+
   // An unset repo secret or Variable reaches the workflow as "", so an empty
   // value counts as unset.
   const readOptional = (name: string): string | undefined => {
@@ -79,7 +81,7 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
 
   // A rollback that clears ORIGIN_URL while the instance still has
   // BIND_ADDRESS would send the gateway to a closed port.
-  if (closesPublicPortWithoutOrigin({ bindAddress, originUrl })) {
+  if (gatewayWouldCallClosedPort({ bindAddress, originUrl })) {
     throw new Error(
       `BIND_ADDRESS=${bindAddress} takes port 8000 off the instance's public address, but ORIGIN_URL is empty, so API Gateway would call that address. Set ORIGIN_URL, or first remove BIND_ADDRESS and redeploy the instance (DEPLOY.md, Port 8000 Hardening, Rollback).`,
     )
@@ -90,18 +92,15 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
   const presentsServiceToken =
     Boolean(originUrl) &&
     readOptional("ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED")?.toLowerCase() === "true"
+
   const customDomain = readOptional("CUSTOM_DOMAIN")
+  const sshPublicKeyPath = expandHome(readOptional("SSH_PUBKEY_PATH") ?? "~/.ssh/vault-cortex.pub")
 
   return {
     awsRegion: readRequired("AWS_REGION"),
     serverToken: readRequired("MCP_AUTH_TOKEN"),
     // CI passes the key itself; a laptop names the file.
-    sshPublicKey:
-      readOptional("SSH_PUBKEY") ??
-      readFileSync(
-        expandHome(readOptional("SSH_PUBKEY_PATH") ?? "~/.ssh/vault-cortex.pub"),
-        "utf8",
-      ).trim(),
+    sshPublicKey: readOptional("SSH_PUBKEY") ?? readFileSync(sshPublicKeyPath, "utf8").trim(),
     sshCidrs: parseFirewallCidrs(readOptional("SSH_CIDRS")),
     mcpPortCidrs: parseFirewallCidrs(readOptional("MCP_PORT_CIDRS")),
     originUrl,

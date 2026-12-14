@@ -65,7 +65,7 @@ export const resolvePublicUrl = ({
  * can't tell which interface the gateway's traffic arrives on, and a bind to
  * the instance's private address still answers through the public IP.
  */
-export const closesPublicPortWithoutOrigin = ({
+export const gatewayWouldCallClosedPort = ({
   bindAddress,
   originUrl,
 }: {

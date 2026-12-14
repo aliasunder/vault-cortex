@@ -3,9 +3,9 @@ import { parseEnv } from "node:util"
 import { describe, it, expect, vi } from "vitest"
 import { parse as parseYaml } from "yaml"
 import {
-  closesPublicPortWithoutOrigin,
   envContentWithPublicUrl,
   gatewayApiEndpointQuery,
+  gatewayWouldCallClosedPort,
   removeDeployOnlySettings,
   resolvePublicUrl,
 } from "../instance-env.js"
@@ -237,7 +237,7 @@ describe("gatewayApiEndpointQuery", () => {
   )
 })
 
-describe("closesPublicPortWithoutOrigin", () => {
+describe("gatewayWouldCallClosedPort", () => {
   it.each([
     { label: "BIND_ADDRESS unset", bindAddress: undefined, originUrl: undefined },
     { label: "an empty BIND_ADDRESS (an unset CI Variable)", bindAddress: "", originUrl: "" },
@@ -264,7 +264,7 @@ describe("closesPublicPortWithoutOrigin", () => {
       originUrl: undefined,
     },
   ])("does not refuse $label", ({ bindAddress, originUrl }) => {
-    expect(closesPublicPortWithoutOrigin({ bindAddress, originUrl })).toBe(false)
+    expect(gatewayWouldCallClosedPort({ bindAddress, originUrl })).toBe(false)
   })
 
   it.each([
@@ -277,7 +277,7 @@ describe("closesPublicPortWithoutOrigin", () => {
     { label: "another 127.0.0.0/8 address", bindAddress: "127.0.0.2", originUrl: undefined },
     { label: "the IPv6 loopback ::1", bindAddress: "::1", originUrl: undefined },
   ])("refuses $label", ({ bindAddress, originUrl }) => {
-    expect(closesPublicPortWithoutOrigin({ bindAddress, originUrl })).toBe(true)
+    expect(gatewayWouldCallClosedPort({ bindAddress, originUrl })).toBe(true)
   })
 })
 
