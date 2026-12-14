@@ -972,10 +972,9 @@ token and every refresh carry the same authority as the static token.
 (`/data/oauth.db`), so active clients don't re-authenticate after a deploy:
 
 - **A registration** holds a client's ID, secret and redirect addresses.
-- **A sign-in** is one approval of one client, whether the client registered or
-  has a metadata document. Its random ID is the access token's `sub`. Several
-  people or computers can use the same `client_id`, so this row is what lets one
-  sign-in end while the others stay connected.
+- **A sign-in** is one approval of one client. Its random ID is the access
+  token's `sub`. Several people or computers can use the same `client_id`, so
+  this row is what lets one sign-in end while the others stay connected.
 - **A registration from before sign-ins had their own rows** can also own tokens,
   and they keep working. Nothing tells its sign-ins apart, so `/revoke` ends
   only the refresh token it is sent.
