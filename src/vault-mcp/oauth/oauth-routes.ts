@@ -19,9 +19,8 @@ type OAuthRoutesOptions = {
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
-  /** Whether an app can sign in with a metadata document. When false, sign-ins
-   *  made that way before keep working, because /token and /revoke accept them
-   *  whatever this says. */
+  /** Whether a new sign-in can use a metadata document. Sign-ins already made
+   *  keep working with either value, because /token and /revoke never read it. */
   cimdEnabled: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger

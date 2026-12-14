@@ -623,6 +623,30 @@ describe("/revoke", () => {
   })
 })
 
+describe("/token after CIMD_ENABLED changes", () => {
+  it("keeps refreshing a registered app's sign-in once documents are turned on", async () => {
+    const firstServer = await startOAuthServer({ cimdEnabled: false })
+    const client = await firstServer.registerClient()
+    const refreshGrant = await firstServer.obtainRefreshGrant(client)
+    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: true })
+
+    const response = await server.send({ path: "/token", form: refreshGrant })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+
+  it("keeps refreshing a sign-in made with a document once documents are turned off", async () => {
+    serveAppDocument()
+    const firstServer = await startOAuthServer({ cimdEnabled: true })
+    const refreshGrant = await firstServer.obtainRefreshGrant(DOCUMENT_APP)
+    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: false })
+
+    const response = await server.send({ path: "/token", form: refreshGrant })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+})
+
 describe("/token and /revoke for an app with a metadata document", () => {
   const INVALID_REFRESH_TOKEN = {
     status: 400,
@@ -712,17 +736,6 @@ describe("/token and /revoke for an app with a metadata document", () => {
       path: "/token",
       form: { ...refreshGrant, client_secret: "" },
     })
-
-    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
-  })
-
-  it("keeps refreshing a sign-in after documents are turned off", async () => {
-    serveAppDocument()
-    const firstServer = await startOAuthServer()
-    const refreshGrant = await firstServer.obtainRefreshGrant(DOCUMENT_APP)
-    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: false })
-
-    const response = await server.send({ path: "/token", form: refreshGrant })
 
     expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
   })

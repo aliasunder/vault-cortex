@@ -53,7 +53,7 @@ services:
       MEMBER_SECRETS: ${MEMBER_SECRETS:-}
       AUTHOR_PROPERTY: ${AUTHOR_PROPERTY:-}
       # Sign-in with the details a client's maker publishes (see .env.example).
-      # "false" makes every client register with the server instead.
+      # "false" makes a new sign-in register the client with the server instead.
       CIMD_ENABLED: ${CIMD_ENABLED:-true}
       # Client-IP trust for rate limiting (see .env.example): the defaults
       # are safe with nothing in front of the server. Set TRUST_PROXY_HOPS=1

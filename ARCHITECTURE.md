@@ -939,8 +939,9 @@ sequenceDiagram
 - **Each sign-in gets its own client row,** under a random ID that is the access
   token's `sub`, because every copy of such a client sends the same
   `client_id`. Ending one sign-in therefore leaves the others alone.
-- **`CIMD_ENABLED=false`** makes clients register. Sign-ins already made with a
-  document keep refreshing.
+- **`CIMD_ENABLED`** decides only how a new sign-in starts: `false` makes clients
+  register. `/token` never reads it, so a sign-in already made, of either kind,
+  keeps refreshing with either value.
 
 **JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
