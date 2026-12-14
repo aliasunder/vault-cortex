@@ -1,6 +1,11 @@
 import { execFileSync } from "node:child_process"
 import { describe, it, expect } from "vitest"
 import {
+  assertLinearGrowth,
+  measureCpuMedians,
+  TIMING_FLOOR_MS,
+} from "../vault-mcp/obsidian-markdown/__tests__/helpers/linear-timing.js"
+import {
   canonicalResourceUri,
   safeEqual,
   parseBearer,
@@ -11,6 +16,9 @@ import {
 /** A quadratic scan of a run this long takes minutes; a linear one takes
  *  milliseconds. */
 const LONG_RUN_LENGTH = 1_000_000
+
+/** U+2028, which a regular expression's `.` never matches. */
+const LINE_SEPARATOR = String.fromCodePoint(0x2028)
 
 /** Leaves room for the child's tsx start-up on a loaded machine. */
 const CHILD_DEADLINE_MS = 20_000
@@ -154,6 +162,23 @@ describe("parseBearer", () => {
   it.each(scenarios)("$name", ({ input, expected }) => {
     const result = parseBearer(input)
     expect(result).toBe(expected)
+  })
+
+  // A token holding a line separator is refused, which makes a pattern that
+  // can split the spaces in many ways retry all of them.
+  it("refuses a header with a long run of spaces in linear time", () => {
+    const sizes = [10_000, 20_000, 40_000]
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (size) => {
+        const header = `Bearer${" ".repeat(size)}x${LINE_SEPARATOR}y`
+        return () => {
+          expect(parseBearer(header)).toBeNull()
+        }
+      },
+    })
+
+    assertLinearGrowth({ label: "Bearer space run", sizes, medians, floorMs: TIMING_FLOOR_MS })
   })
 })
 

@@ -71,6 +71,7 @@ src/
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
+  functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
@@ -181,7 +182,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   each lower layer's `no-restricted-imports` bans `setup/` and `oauth/`).
   The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
-- **`utils/`** (at `src/`) — generic cross-cutting helpers.
+- **`utils/`** (at `src/`) — generic cross-cutting helpers. A wrapper around an
+  outside service's SDK is not one: it goes in a `clients/` folder, in a file
+  named for the service.
 
 Three rules keep this honest:
 
@@ -684,6 +687,9 @@ The rest are the author's responsibility at write time.
   machine-derived values (the stored value byte-exactly matches the
   tool's own earlier output) → auto-correct and report. User-authored
   values are never auto-corrected.
+- A file that can't work without an env var reads it with `.required()`
+  into a top-level const, so importing the file fails. Otherwise, the
+  function that needs the variable reads it.
 - Required inputs are enforced at every entry point: fail fast at
   boot/load, not only the friendliest launcher. Making an
   already-expected value mandatory is a bug fix, not a breaking change.
@@ -1286,12 +1292,12 @@ keywords whatever the vectors do.
 
 - Secrets via `sst.Secret`, PascalCase names. Never hardcode.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
-  haven't used in this repo (linking, secrets, outputs) — don't infer from
-  other IaC tools or older SST versions.
-- Plain configuration a Lambda needs (`PUBLIC_URL`) goes in the function's
-  `environment:`, read with `env-var`; `link:` is for SST resources a
-  handler reads through `Resource.*` (the `McpAuthToken` secret).
-  Type-generation timing is in "Build pipeline gotcha" below.
+  haven't used in this repo (secrets, outputs) — don't infer from other IaC
+  tools or older SST versions.
+- A Lambda gets its settings from `environment:`, never from `link:`, so
+  handlers import nothing from SST.
+- A Lambda's secret goes in an encrypted `aws.ssm.Parameter`, and
+  `environment:` holds only the parameter's name and version.
 - `$interpolate` for `Output<string>` composition.
 - Raw Pulumi `aws.*` for Lightsail (no SST component exists).
 - `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.
@@ -1299,11 +1305,9 @@ keywords whatever the vectors do.
 
 ## Build pipeline gotcha
 
-`Resource.McpAuthToken` (used by `src/functions/authorizer.ts`) is
-typed via `sst-env.d.ts` at the project root, which SST writes when
-it runs the resource graph. The file is committed, so a fresh clone builds
-without a deploy. If you add or rename a secret in `sst.config.ts`, run
-`npm run deploy` (setup: `DEPLOY.md` → One-time setup) to regenerate it.
+`npm run deploy` rewrites `sst-env.d.ts` at the project root after you add or
+rename a secret or an SST component in `sst.config.ts`. No code reads its
+types, but the `Dockerfile` copies the file, so keep it committed.
 
 `sst.config.ts` is typechecked by `npm run build:sst` (part of
 `npm run build`) through its own `tsconfig.sst.json`, whose comment says why
