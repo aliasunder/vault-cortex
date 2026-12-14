@@ -183,7 +183,7 @@ describe("fetchPublicJson", () => {
     it("loads from the fourth address of a name when nothing listens at the first three", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
       await startNameServer({
-        [APP_HOST]: { A: ["127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.1"] },
+        [APP_HOST]: { A: ["224.0.0.1", "224.0.0.2", "224.0.0.3", "127.0.0.1"] },
       })
       allowEveryAddress()
 
@@ -194,10 +194,11 @@ describe("fetchPublicJson", () => {
       expect(result).toEqual({ status: "loaded", json: DOCUMENT })
     })
 
-    it("tries only the first four addresses of a type", async () => {
+    it("never connects to the fifth address of a type", async () => {
       const server = await startHttpsServer({ hostname: APP_HOST, handle: sendDocument })
+      // A TCP connection to a multicast address fails at once.
       await startNameServer({
-        [APP_HOST]: { A: ["127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.1"] },
+        [APP_HOST]: { A: ["224.0.0.1", "224.0.0.2", "224.0.0.3", "224.0.0.4", "127.0.0.1"] },
       })
       allowEveryAddress()
 
@@ -205,11 +206,40 @@ describe("fetchPublicJson", () => {
         new URL(`https://${APP_HOST}:${server.port}/client.json`),
       )
 
-      expect({ status: result.status, connections: server.countConnections() }).toEqual({
-        status: "failed",
-        connections: 0,
+      // The detail is the system's own error code, which differs between systems.
+      expect(result).toMatchObject({ status: "failed", reason: "connection_failed" })
+      expect(server.countConnections()).toBe(0)
+    })
+
+    it("checks the first four IPv4 and the first four IPv6 addresses of a name", async () => {
+      // Multicast addresses, so no connection leaves this machine.
+      await startNameServer({
+        [APP_HOST]: {
+          A: ["224.0.0.1", "224.0.0.2", "224.0.0.3", "224.0.0.4", "224.0.0.5"],
+          AAAA: [
+            "ff02:0:0:0:0:0:0:1",
+            "ff02:0:0:0:0:0:0:2",
+            "ff02:0:0:0:0:0:0:3",
+            "ff02:0:0:0:0:0:0:4",
+            "ff02:0:0:0:0:0:0:5",
+          ],
+        },
       })
-      expect(isPublicAddress).toHaveBeenCalledTimes(4)
+      allowEveryAddress()
+
+      await fetchPublicJson(new URL(`https://${APP_HOST}/client.json`))
+
+      const checkedAddresses = vi.mocked(isPublicAddress).mock.calls.map(([address]) => address)
+      expect(checkedAddresses).toEqual([
+        "224.0.0.1",
+        "224.0.0.2",
+        "224.0.0.3",
+        "224.0.0.4",
+        "ff02::1",
+        "ff02::2",
+        "ff02::3",
+        "ff02::4",
+      ])
     })
 
     it("loads from a name whose IPv6 lookup never answers", async () => {

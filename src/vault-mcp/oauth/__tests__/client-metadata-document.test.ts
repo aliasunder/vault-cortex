@@ -322,6 +322,8 @@ describe("the document's contents", () => {
     { field: "grant_types", value: ["refresh_token"] },
     { field: "grant_types", value: [] },
     { field: "response_types", value: ["token"] },
+    { field: "token_endpoint_auth_method", value: 7 },
+    { field: "token_endpoint_auth_methods_supported", value: "none" },
   ])("refuses a document whose $field is $value", async ({ field, value }) => {
     expect(await loadDocument({ ...VALID_DOCUMENT, [field]: value })).toEqual(
       notValid(`refused fields: ${field}`),

@@ -178,9 +178,14 @@ describe("consent page for an app with a metadata document", () => {
     },
     { label: "another script", clientName: "دستیار 助手", shownName: "دستیار 助手" },
   ])("shows a name with $label as plain text", ({ clientName, shownName }) => {
-    const html = renderConsentPage({ ...baseParams, clientName })
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
 
-    expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: shownName })
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: shownName },
+      { label: "Application", value: shownName },
+    ])
   })
 
   it.each([
@@ -188,9 +193,15 @@ describe("consent page for an app with a metadata document", () => {
     { label: "a blank Korean letter", codePoint: 0x3164 },
     { label: "a blank Braille pattern", codePoint: 0x2800 },
   ])("shows the client ID for a name that is only $label", ({ codePoint }) => {
-    const html = renderConsentPage({ ...baseParams, clientName: String.fromCodePoint(codePoint) })
+    const clientName = String.fromCodePoint(codePoint)
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
 
-    expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: "client-123" })
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: "client-123" },
+      { label: "Application", value: "https://app.example/oauth/client.json" },
+    ])
   })
 
   it("keeps a name of any length on one line, so it can't look like other rows", () => {
