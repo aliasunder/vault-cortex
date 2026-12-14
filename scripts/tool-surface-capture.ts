@@ -5,17 +5,11 @@
  *  caps the tool list's size; `tool-surface-size.ts`, the size report; and
  *  `lobehub-manifest.ts`, which publishes the default combo's surface. */
 
-import { McpServer } from "@modelcontextprotocol/server"
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client"
 import type { Prompt, Tool } from "@modelcontextprotocol/client"
 import { loadConfig } from "../src/vault-mcp/config.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
-import {
-  computeEnabledToolNames,
-  registerTools,
-} from "../src/vault-mcp/mcp-core/tool-definitions.js"
-import { registerPrompts } from "../src/vault-mcp/mcp-core/prompt-definitions.js"
-import { buildServerMetadata } from "../src/vault-mcp/mcp-core/server-metadata.js"
+import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
 
 type SurfaceAxis = {
@@ -128,10 +122,7 @@ export type SurfaceCapture = {
  */
 export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCapture> => {
   const config = loadConfig(combo.env)
-  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
-  const server = new McpServer({ name: "vault-cortex", version: "0.0.0" }, { instructions })
-  const registrationContext = {
-    server,
+  const createMcpServer = createMcpServerFactory({
     vaultPath: "/vault",
     pdfExtractor: {
       extractForIndex: async () => {
@@ -146,13 +137,13 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),
-    logger: silentLogger,
     config,
+  })
+  const server = createMcpServer({
+    logger: silentLogger,
     // A session's name changes what a tool call does, never the text it lists.
     approvedBy: undefined,
-  }
-  registerTools(registrationContext)
-  registerPrompts(registrationContext)
+  })
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: "tool-surface-capture", version: "0.0.0" })
@@ -162,17 +153,20 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
   // be cut short.
   const toolsResult = await client.listTools()
   const promptsResult = await client.listPrompts()
-  const capturedInstructions = client.getInstructions()
+  const description = client.getServerVersion()?.description
+  const instructions = client.getInstructions()
   await client.close()
 
-  if (!capturedInstructions) {
-    throw new Error("server sent no instructions; buildServerMetadata always provides them")
+  if (!description || !instructions) {
+    throw new Error(
+      "server sent no description or no instructions; buildServerMetadata always provides both",
+    )
   }
 
   return {
     env: combo.env,
     description,
-    instructions: capturedInstructions,
+    instructions,
     tools: sortByName(toolsResult.tools),
     prompts: sortByName(promptsResult.prompts),
   }
