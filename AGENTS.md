@@ -71,6 +71,7 @@ src/
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
+  functions/utils/server-token-reader.ts # Reads the server token from SSM Parameter Store for the authorizer
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
@@ -1272,8 +1273,10 @@ keywords whatever the vectors do.
 - Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
   haven't used in this repo (secrets, outputs) — don't infer from other IaC
   tools or older SST versions.
-- A Lambda reads settings and secrets from its `environment:`, never through
-  `link:`, so handlers import nothing from SST.
+- A Lambda reads its settings from its `environment:`, never through `link:`,
+  so handlers import nothing from SST. AWS prints that environment whenever it
+  lists functions, so a secret goes in an encrypted `aws.ssm.Parameter`, and
+  the environment holds only the parameter's name and version.
 - `$interpolate` for `Output<string>` composition.
 - Raw Pulumi `aws.*` for Lightsail (no SST component exists).
 - `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.

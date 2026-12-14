@@ -48,6 +48,7 @@ vi.mock("../../logger.js", () => {
 })
 
 const { handler } = await import("../authorizer.js")
+const parametersReadAtStart = readServerToken.mock.calls.map(([parameterName]) => parameterName)
 
 const requestTo = (path: string, authorization: string): APIGatewayRequestAuthorizerEventV2 => {
   return {
@@ -336,6 +337,29 @@ describe("authorizer handler", () => {
 
     expect(readServerToken).toHaveBeenCalledTimes(1)
     expect(readServerToken).toHaveBeenCalledWith(PARAMETER_NAME)
+  })
+
+  it("reads the token while the function starts", () => {
+    expect(parametersReadAtStart).toEqual([PARAMETER_NAME])
+  })
+
+  it("still answers requests after a read that failed at the start", async () => {
+    readServerToken.mockRejectedValueOnce(new Error("not allowed"))
+    recordedLogs.length = 0
+    vi.resetModules()
+    const restarted = await import("../authorizer.js")
+
+    const result = await restarted.handler(protectedRequest(`Bearer ${SECRET}`))
+
+    expect(result).toEqual({ isAuthorized: true })
+    expect(recordedLogs).toEqual([
+      {
+        level: "error",
+        message: "auth_failed: cannot read the server token",
+        data: { error: "[Error]: not allowed" },
+      },
+      { level: "info", message: "auth_success", data: { method: "static" } },
+    ])
   })
 
   it("does not read the token for a request with no bearer token", async () => {

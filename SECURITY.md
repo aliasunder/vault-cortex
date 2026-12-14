@@ -555,9 +555,9 @@ server's own auth tokens) are handled:
 - **Storage** — CI credentials live in GitHub Actions secrets; local and
   deployment credentials live in gitignored env files. Secrets are never
   committed to the repository. In the reference deployment, `MCP_AUTH_TOKEN`
-  is also an SST secret and a variable in the Lambda authorizer's
-  environment, which AWS encrypts at rest. Anyone in that AWS account who
-  can read the function's configuration can read the token.
+  is also an SST secret and an encrypted parameter in AWS Systems Manager
+  Parameter Store, the only parameter the Lambda authorizer may read. Anyone
+  in that AWS account who may read the parameter can read the token.
 - **Access** — the maintainer is the only person with access to project
   credentials; workflows receive only the scoped secrets they need (see
   [GOVERNANCE.md](./GOVERNANCE.md) for the full access list).

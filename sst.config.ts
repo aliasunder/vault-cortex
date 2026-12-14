@@ -395,7 +395,10 @@ export default $config({
           // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",
           timeout: "5 seconds",
-          memory: "128 MB",
+          // Lambda shares out CPU by memory. At 128 MB the first request after an
+          // idle spell is several times slower, and the AWS client leaves little
+          // memory spare.
+          memory: "256 MB",
           logging: { retention: "1 year" },
         },
         // Registering the Authorization header as the identity source makes

@@ -51,6 +51,10 @@ const findServerToken = async (logger: Logger): Promise<string | undefined> => {
   }
 }
 
+// Reads the token while the environment starts, so the first request finds it in
+// memory. A read that fails here is logged, and the first request tries again.
+await findServerToken(rootLogger)
+
 export const handler = async (
   event: APIGatewayRequestAuthorizerEventV2,
 ): Promise<{ isAuthorized: boolean }> => {
