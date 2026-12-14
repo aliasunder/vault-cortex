@@ -1,8 +1,10 @@
-/** The page a browser gets when a sign-in can't go on. unknown-client-page.ts,
- *  unusable-document-page.ts and closed-request-page.ts write its text. */
+/** The page a browser gets when a sign-in request ends without going on to the
+ *  app: refused, denied or no longer open. unknown-client-page.ts,
+ *  unusable-document-page.ts, closed-request-page.ts and consent-page.ts write
+ *  its text. */
 
-/** `bodyHtml` goes into the page as it is, so the caller escapes whatever came
- *  from a request. */
+/** `title` and `bodyHtml` go into the page as they are, so the caller escapes
+ *  whatever came from a request. */
 export const renderSignInProblemPage = ({
   title = "This sign-in can't continue",
   bodyHtml,

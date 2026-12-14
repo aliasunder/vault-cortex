@@ -222,6 +222,18 @@ describe("consent page for an app with a metadata document", () => {
     <div class="value">${"a".repeat(4500)}</div>`)
   })
 
+  // Wrapped between words, a host such as account-claude.ai could show
+  // "claude.ai" alone on a line.
+  it("wraps between words only in the row that holds a sentence", () => {
+    const html = renderConsentPage(documentAppParams)
+
+    expect(html).toContain(".value{font-size:.9rem;color:#e4e4e7;word-break:break-all}")
+    expect(html).toContain(".access .value{word-break:normal}")
+    expect(html).toContain(`<div class="field access">
+    <div class="label">Access</div>`)
+    expect(html.match(/class="field access"/g)).toHaveLength(1)
+  })
+
   it("escapes the document's host", () => {
     const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
 
@@ -296,8 +308,9 @@ describe("consent page actions", () => {
   })
 })
 
-/** Matches the page's script element, capturing its code. */
-const SCRIPT_PATTERN = /<script>([\s\S]*?)<\/script>/
+/** Matches the script element after the form, which the script looks up as soon as
+ *  it runs. Captures the script's code. */
+const SCRIPT_PATTERN = /<\/form>[\s\S]*<script>([\s\S]*?)<\/script>/
 
 /** Runs the page's script against a stand-in for its form and buttons. */
 const loadPageScript = () => {
@@ -309,14 +322,15 @@ const loadPageScript = () => {
     classList: {
       add: (className: string) => formClasses.add(className),
       remove: (className: string) => formClasses.delete(className),
+      contains: (className: string) => formClasses.has(className),
     },
   })
   runInNewContext(script, {
     document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
     setTimeout,
   })
-  const approve = { value: "approve", textContent: "Approve" }
-  const deny = { value: "deny", textContent: "Deny" }
+  const approve = { value: "approve", textContent: "Approve", disabled: false }
+  const deny = { value: "deny", textContent: "Deny", disabled: false }
 
   /** Submits the form as a press of `button` does. Returns whether the browser
    *  would send it. */
@@ -354,16 +368,32 @@ describe("consent page after a press", () => {
     expect(page.readPage()).toEqual({ approveText, denyText, formClasses: ["sent"] })
   })
 
+  // A browser leaves a disabled button's `action` out of the form, and the
+  // server refuses a form without one.
+  it("never disables the pressed button", () => {
+    const page = loadPageScript()
+
+    page.press(page.approve)
+
+    expect(page.approve).toEqual({
+      value: "approve",
+      textContent: "Approving…",
+      disabled: false,
+    })
+  })
+
   it("ignores every press in the ten seconds after the first", () => {
     const page = loadPageScript()
     const isFirstSent = page.press(page.approve)
+    const pressesAtOnce = [page.press(page.approve), page.press(page.deny)]
 
     vi.advanceTimersByTime(9_999)
-    const laterPresses = [page.press(page.approve), page.press(page.deny)]
+    const pressesAtTheEnd = [page.press(page.approve), page.press(page.deny)]
 
-    expect({ isFirstSent, laterPresses }).toEqual({
+    expect({ isFirstSent, pressesAtOnce, pressesAtTheEnd }).toEqual({
       isFirstSent: true,
-      laterPresses: [false, false],
+      pressesAtOnce: [false, false],
+      pressesAtTheEnd: [false, false],
     })
     expect(page.readPage()).toEqual({
       approveText: "Approving…",

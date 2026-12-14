@@ -3,6 +3,7 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
+import { renderSignInProblemPage } from "./sign-in-problem-page.js"
 
 type ConsentPageParams = {
   /** The app's name as the app gave it. The page shows the ID instead when the
@@ -80,9 +81,10 @@ const renderDocumentAppParts = ({
   }
 }
 
-/** How long a press keeps the buttons off. The app's own page normally replaces
- *  this one sooner. When it doesn't, because the person stopped the loading or an
- *  app link opened the app outside the browser, the buttons work again. */
+/** How long a press keeps the buttons off. The next page normally replaces this
+ *  one sooner. The buttons have to work again when the person stopped the loading
+ *  or pressed Back, or when an app link opened the app outside the browser. A
+ *  press while a slower page is still loading cancels that load. */
 const PRESSED_STATE_MS = 10_000
 
 /** Shows that a press registered, and stops a second press from sending a request
@@ -93,26 +95,22 @@ const PRESSED_STATE_MS = 10_000
  *    in, so pressing it with an empty field changes nothing.
  *  - Without this script the form still works. */
 const PRESSED_BUTTON_SCRIPT = `
-  (function () {
-    var form = document.querySelector('form');
-    var isSent = false;
-    form.addEventListener('submit', function (event) {
-      if (isSent) {
-        event.preventDefault();
-        return;
-      }
-      var button = event.submitter;
-      var label = button.textContent;
-      button.textContent = button.value === 'approve' ? 'Approving…' : 'Denying…';
-      form.classList.add('sent');
-      isSent = true;
-      setTimeout(function () {
-        button.textContent = label;
-        form.classList.remove('sent');
-        isSent = false;
-      }, ${PRESSED_STATE_MS});
-    });
-  })();
+  document.querySelector('form').addEventListener('submit', (event) => {
+    const form = event.target;
+
+    if (form.classList.contains('sent')) {
+      event.preventDefault();
+      return;
+    }
+    const button = event.submitter;
+    const label = button.textContent;
+    button.textContent = button.value === 'approve' ? 'Approving…' : 'Denying…';
+    form.classList.add('sent');
+    setTimeout(() => {
+      button.textContent = label;
+      form.classList.remove('sent');
+    }, ${PRESSED_STATE_MS});
+  });
 `
 
 export const renderConsentPage = ({
@@ -138,8 +136,9 @@ export const renderConsentPage = ({
   h1{font-size:1.25rem;margin-bottom:1.5rem;color:#fafafa}
   .field{margin-bottom:1rem}
   .label{font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
-  .value{font-size:.9rem;color:#e4e4e7;overflow-wrap:anywhere}
+  .value{font-size:.9rem;color:#e4e4e7;word-break:break-all}
   .app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .access .value{word-break:normal}
   .note{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
   .token-input input{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -172,7 +171,7 @@ export const renderConsentPage = ({
     <div class="label">Sends access to</div>
     <div class="value">${escapeHtml(redirectUriToDestination(redirectUri))}</div>${loopbackNote}
   </div>
-  <div class="field">
+  <div class="field access">
     <div class="label">Access</div>
     <div class="value">${escapeHtml(GRANT_DESCRIPTION)}</div>
   </div>
@@ -200,25 +199,8 @@ export const renderConsentPage = ({
  *  the client's registered address, for the same reason /authorize answers
  *  its errors here: anyone can register an address. */
 export const renderAccessDeniedPage = (): string => {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Access denied — Vault Cortex</title>
-<style>
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:system-ui,-apple-system,sans-serif;background:#0f1117;color:#e4e4e7;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:1rem}
-  .card{background:#1c1c22;border:1px solid #2e2e38;border-radius:12px;padding:2rem;max-width:420px;width:100%}
-  h1{font-size:1.25rem;margin-bottom:1rem;color:#fafafa}
-  p{font-size:.9rem;line-height:1.5}
-</style>
-</head>
-<body>
-<div class="card">
-  <h1>Access denied</h1>
-  <p>This sign-in was denied and the application was not given access. You can close this window.</p>
-</div>
-</body>
-</html>`
+  return renderSignInProblemPage({
+    title: "Access denied",
+    bodyHtml: `<p>This sign-in was denied and the application was not given access. You can close this window.</p>`,
+  })
 }
