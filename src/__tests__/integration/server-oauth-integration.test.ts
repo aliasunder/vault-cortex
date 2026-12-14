@@ -3,6 +3,7 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { createHash, randomBytes } from "node:crypto"
 import { request as httpRequest } from "node:http"
+import { createServer } from "node:net"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -44,6 +45,24 @@ const isIssuedTokens = (value: unknown): value is IssuedTokens =>
   "access_token" in value &&
   "refresh_token" in value &&
   "scope" in value
+
+/** Every structured line the server logged with this message, without the
+ *  fields every line carries. */
+const loggedLines = ({
+  stdout,
+  message,
+}: {
+  stdout: string
+  message: string
+}): Record<string, unknown>[] => {
+  return stdout
+    .split("\n")
+    .filter((line) => line.includes(`"message":"${message}"`))
+    .map((line) => {
+      const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
+      return fields
+    })
+}
 
 /** Initialize over /mcp with the transport's required Accept header, so
  *  a valid bearer is distinguishable (200) from a rejected one (401). */
@@ -1044,6 +1063,94 @@ describe("issuer on the sign-in redirect", () => {
   })
 })
 
+// ── Apps with a metadata document ─────────────────────────────
+
+describe("an app with a metadata document", () => {
+  /** Asks to sign in as the app whose document is at `documentUrl`. */
+  const askToSignIn = (port: number, documentUrl: string): Promise<Response> => {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: documentUrl,
+      redirect_uri: REDIRECT_URI,
+      code_challenge: base64Url(randomBytes(32)),
+      code_challenge_method: "S256",
+    })
+    return fetch(`http://127.0.0.1:${port}/authorize?${query}`, { redirect: "manual" })
+  }
+
+  it("never connects to a private address an app's host name leads to", async () => {
+    // Stands for a service on the owner's network. fetch-public-json.test.ts
+    // shows that such a server is reachable without the address rule.
+    let connectionCount = 0
+    const privateService = createServer((socket) => {
+      connectionCount += 1
+      socket.destroy()
+    })
+    await new Promise<void>((resolve) => privateService.listen(0, "127.0.0.1", resolve))
+    onTestFinished(() => new Promise<void>((resolve) => privateService.close(() => resolve())))
+    const serviceAddress = privateService.address()
+
+    if (!serviceAddress || typeof serviceAddress === "string") {
+      throw new Error("the private service did not bind a TCP address")
+    }
+    const documentUrl = `https://app.example:${serviceAddress.port}/client.json`
+    const preloadUrl = new URL("./helpers/resolve-names-to-loopback.ts", import.meta.url)
+    const port = await freePort()
+    const server = await startServer(port, {
+      NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
+    })
+    onTestFinished(server.cleanup)
+
+    const response = await askToSignIn(port, documentUrl)
+
+    expect(response.status).toBe(503)
+    expect(await response.text()).toContain(
+      `The server couldn't load this app's details from <code>app.example:${serviceAddress.port}</code>.`,
+    )
+    expect(loggedLines({ stdout: server.stdout(), message: "oauth_authorize_rejected" })).toEqual([
+      {
+        level: "warn",
+        name: "vault-cortex",
+        component: "oauth-routes",
+        message: "oauth_authorize_rejected",
+        clientIp: "127.0.0.1",
+        clientId: documentUrl,
+        reason: "document_not_loaded",
+        detail: "private_address: 127.0.0.1",
+      },
+    ])
+    expect(connectionCount).toBe(0)
+  })
+
+  it("is advertised by default, and not with CIMD_ENABLED=false", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {})
+    onTestFinished(server.cleanup)
+    const portWithoutDocuments = await freePort()
+    const serverWithoutDocuments = await startServer(portWithoutDocuments, {
+      CIMD_ENABLED: "false",
+    })
+    onTestFinished(serverWithoutDocuments.cleanup)
+
+    const metadata = await discoverAuthorizationServerMetadata(`http://127.0.0.1:${port}/`)
+    const metadataWithoutDocuments = await discoverAuthorizationServerMetadata(
+      `http://127.0.0.1:${portWithoutDocuments}/`,
+    )
+    const refusal = await askToSignIn(portWithoutDocuments, "https://app.example/client.json")
+
+    expect({
+      supported: metadata?.client_id_metadata_document_supported,
+      authMethods: metadata?.token_endpoint_auth_methods_supported,
+    }).toEqual({ supported: true, authMethods: ["client_secret_post", "none"] })
+    expect({
+      supported: metadataWithoutDocuments?.client_id_metadata_document_supported,
+      authMethods: metadataWithoutDocuments?.token_endpoint_auth_methods_supported,
+    }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
+    expect(refusal.status).toBe(400)
+    expect(await refusal.text()).toContain("The server no longer has this client's registration.")
+  })
+})
+
 // ── Granted scope ─────────────────────────────────────────────
 
 describe("granted scope", () => {
@@ -1121,24 +1228,6 @@ describe("scope-widening refresh", () => {
 describe("member secrets", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE_SECRET = "alice".repeat(8)
-
-  /** Every structured line the server logged with this message, without the
-   *  fields every line carries. */
-  const loggedLines = ({
-    stdout,
-    message,
-  }: {
-    stdout: string
-    message: string
-  }): Record<string, unknown>[] => {
-    return stdout
-      .split("\n")
-      .filter((line) => line.includes(`"message":"${message}"`))
-      .map((line) => {
-        const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
-        return fields
-      })
-  }
 
   it("signs a person in with their listed secret, and ends only their sign-ins when their entry is removed", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-named-"))
