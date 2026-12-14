@@ -1,6 +1,7 @@
 /** The rules for an app whose `client_id` is the `https` address of a JSON
- *  document describing it, a Client ID Metadata Document. They decide which
- *  addresses the server downloads from and which documents it accepts.
+ *  document describing it, a Client ID Metadata Document (CIMD). They decide
+ *  which addresses the server downloads from and which documents it accepts,
+ *  and follow this IETF draft:
  *  https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03 */
 
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
@@ -37,10 +38,12 @@ const hostnameWithoutFinalDot = (url: URL): string => url.hostname.replace(/\.$/
 
 /** Checks an app's address before anything is downloaded from it.
  *  - It must be spelled the way `URL` writes it back. The server compares the
- *    text and downloads from the parsed address, and this keeps the two the
- *    same: no dot segments, hidden characters or upper-case host.
+ *    text with the `client_id` inside the document and downloads from the
+ *    parsed address, and this keeps the two the same: no dot segments, hidden
+ *    characters or upper-case host.
  *  - It must not be on this server. A stranger could otherwise make the server
- *    call itself and use up the sign-in requests its own IP is allowed. */
+ *    call itself, and the rate limiter in oauth-routes.ts would count those
+ *    calls against the server's own IP. */
 const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck => {
   if (documentUrl.length > MAX_DOCUMENT_URL_LENGTH) {
     return {
@@ -57,6 +60,8 @@ const checkDocumentUrl = (documentUrl: string, serverUrl: URL): DocumentUrlCheck
   if (documentUrl.includes("#")) return { status: "url_refused", reason: "it has a fragment" }
   if (urlHasCredentials(url)) return { status: "url_refused", reason: "it has a user name" }
   if (url.pathname === "/") return { status: "url_refused", reason: "it has no path" }
+  // fetchPublicJson refuses one too, as a failed download. Refused here, the
+  // app's developer is told why.
   if (isIpHostname(url.hostname)) {
     return { status: "url_refused", reason: "its host is an IP address" }
   }
@@ -80,6 +85,8 @@ const ClientMetadataDocumentSchema = z.object({
   client_id: z.string(),
   // Shown on the approval page, so a blank one would name no app.
   client_name: z.string().trim().min(1),
+  // The SDK's schema, which /register uses too. It refuses a `javascript:`,
+  // `data:` or `vbscript:` address.
   redirect_uris: OAuthClientMetadataSchema.shape.redirect_uris.min(1),
   grant_types: z
     .array(z.string())
@@ -91,6 +98,8 @@ const ClientMetadataDocumentSchema = z.object({
     .optional(),
   token_endpoint_auth_method: AuthMethodSchema.optional(),
   token_endpoint_auth_methods_supported: z.array(AuthMethodSchema).optional(),
+  // Section 4.1 of the draft forbids both fields, because anyone can read a
+  // document.
   client_secret: z.never().optional(),
   client_secret_expires_at: z.never().optional(),
 })
@@ -163,8 +172,9 @@ export const loadClientMetadataDocument = async ({
   return parseDocument({ json: download.json, documentUrl, host: url.host })
 }
 
-/** A loopback address without its port, or undefined for any other address and
- *  for one not spelled the way `URL` writes it back. */
+/** A loopback address without its port. Returns undefined for any other
+ *  address, and for one not spelled the way `URL` writes it back, which then
+ *  matches only as the exact text. */
 const removeLoopbackPort = (redirectUri: string): string | undefined => {
   const url = URL.parse(redirectUri)
 

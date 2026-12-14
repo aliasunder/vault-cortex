@@ -63,7 +63,7 @@ const resolveAddresses = async ({
   hostname: string
   dnsServers: ReadonlyArray<string> | undefined
   signal: AbortSignal
-}): Promise<{ addresses: ReadonlyArray<LookupAddress>; lookupErrors: ReadonlyArray<string> }> => {
+}): Promise<{ status: "found"; addresses: ReadonlyArray<LookupAddress> } | DownloadFailure> => {
   const resolver = new Resolver({ timeout: NAME_LOOKUP_TIMEOUT_MS, tries: 1 })
 
   if (dnsServers) resolver.setServers(dnsServers)
@@ -75,17 +75,25 @@ const resolveAddresses = async ({
     resolver.resolve4(hostname),
     resolver.resolve6(hostname),
   ])
+
+  // The abort above makes both lookups fail, as a name without addresses does.
+  if (signal.aborted) return failure("timed_out", "name lookup")
   const ipv4Addresses = ipv4Result.status === "fulfilled" ? ipv4Result.value : []
   const ipv6Addresses = ipv6Result.status === "fulfilled" ? ipv6Result.value : []
-  return {
-    addresses: [
-      ...ipv4Addresses.map((address) => ({ address, family: 4 })),
-      ...ipv6Addresses.map((address) => ({ address, family: 6 })),
-    ],
-    lookupErrors: [ipv4Result, ipv6Result]
+  const addresses = [
+    ...ipv4Addresses.map((address) => ({ address, family: 4 })),
+    ...ipv6Addresses.map((address) => ({ address, family: 6 })),
+  ]
+
+  // An empty list must never reach the request: Node raises an error for it
+  // that no listener can catch.
+  if (addresses.length === 0) {
+    const lookupErrors = [ipv4Result, ipv6Result]
       .filter((result) => result.status === "rejected")
-      .map((result) => describeNetworkError(result.reason)),
+      .map((result) => describeNetworkError(result.reason))
+    return failure("no_address_found", lookupErrors.join(", "))
   }
+  return { status: "found", addresses }
 }
 
 /** Sends the request to the given addresses and nowhere else. The name is not
@@ -119,8 +127,8 @@ const requestDocument = ({
     // read raises the error here too, and an error without a listener ends the
     // process.
     request.on("error", reject)
-    // Node closes a connection that switches protocols without raising an
-    // error. Once an answer has arrived, this does nothing.
+    // Node closes the connection without raising an error when the answer is
+    // 101 (Switching Protocols). Once an answer has arrived, this does nothing.
     request.on("close", () => reject(new Error("The connection closed before an answer")))
   })
 }
@@ -184,25 +192,24 @@ export const fetchPublicJson = async ({
   dnsServers,
 }: {
   url: URL
-  /** Which addresses the server may connect to. */
+  /** Which addresses the server may connect to. Only tests pass one, to reach a
+   *  server on this computer. */
   isAllowedAddress?: (address: string) => boolean
-  /** Name servers to ask in place of the system's, as `address:port`. */
+  /** Name servers to ask in place of the system's, as `address:port`. Only tests
+   *  pass them. */
   dnsServers?: ReadonlyArray<string>
 }): Promise<DownloadResult> => {
   if (isIpHostname(url.hostname)) return failure("host_is_ip_address", url.hostname)
 
   const signal = AbortSignal.timeout(DOWNLOAD_DEADLINE_MS)
-  const { addresses, lookupErrors } = await resolveAddresses({
+  const lookup = await resolveAddresses({
     hostname: url.hostname,
     dnsServers,
     signal,
   })
 
-  if (signal.aborted) return failure("timed_out", "name lookup")
-  // An empty list must never reach the request: Node raises an error for it
-  // that no listener can catch.
-  if (addresses.length === 0) return failure("no_address_found", lookupErrors.join(", "))
-
+  if (lookup.status === "failed") return lookup
+  const { addresses } = lookup
   const refusedAddress = addresses.find(({ address }) => !isAllowedAddress(address))
 
   // One refused address refuses the name, so a public address listed beside a

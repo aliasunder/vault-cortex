@@ -3823,6 +3823,41 @@ describe("OAuth sign-ins with a metadata document", () => {
     )
   })
 
+  describe("the log line for a used refresh token shown again", () => {
+    /** Shows a refresh token APP already used, as `presenter`, and returns
+     *  the row's ID and the fields of the line about it. */
+    const replayUsedToken = async (presenter: SignInClient) => {
+      const logs: LogCall[] = []
+      const oauth = bootProvider(await createOAuthDbPath(), {
+        providerLogger: recordingLogger(logs),
+      })
+      const { accessToken, refreshToken } = signIn(oauth, APP)
+      const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
+      refresh(oauth, refreshToken)
+      expect(() => refresh(oauth, refreshToken, presenter)).toThrow(INVALID_REFRESH_TOKEN)
+      const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
+      return { rowId, reuseLines: reuseLogs.map((log) => log.data) }
+    }
+
+    it("names only the sign-in when its own app shows the token", async () => {
+      const { rowId, reuseLines } = await replayUsedToken(APP)
+
+      expect(reuseLines).toEqual([{ component: "oauth", clientId: rowId }])
+    })
+
+    it("names the other app as well when that app shows the token", async () => {
+      const { rowId, reuseLines } = await replayUsedToken(OTHER_APP)
+
+      expect(reuseLines).toEqual([
+        {
+          component: "oauth",
+          clientId: rowId,
+          presenterClientId: "https://other.example/client.json",
+        },
+      ])
+    })
+  })
+
   describe("a token minted in the second its sign-in ended", () => {
     it("is refused after a used refresh token is shown again", async () => {
       freezeClock()

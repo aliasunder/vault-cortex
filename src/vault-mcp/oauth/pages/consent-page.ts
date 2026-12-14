@@ -39,7 +39,9 @@ const redirectUriToDestination = (redirectUri: string): string => {
  *  - The host is where the document was downloaded from, so an app cannot claim
  *    another one's, as it can with its name.
  *  - Any program on a computer can receive access sent to that same computer, so
- *    for such an address the host does not prove which program asked. */
+ *    for such an address the host does not prove which program asked.
+ *  - An app that registered gets neither part, because its page names no
+ *    publisher. */
 const renderDocumentAppParts = ({
   publishedBy,
   redirectUri,

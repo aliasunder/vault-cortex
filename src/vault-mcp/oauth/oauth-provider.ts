@@ -46,10 +46,11 @@ const REFRESH_TOKEN_TTL_S = 60 * 24 * 60 * 60
 const AUTH_CODE_TTL_S = 10 * 60
 // 10 minutes for the user to approve a consent request before it expires.
 const PENDING_REQUEST_TTL_S = 10 * 60
-// Caps the JSON size of a consent request's stored parameters. Real clients
-// send under 2 KB, and a JWT used as `state` can reach about 4 KB. Without
-// the cap, anyone could make a held request keep up to 100 KB, the default
-// body limit of the express.urlencoded parsers on /authorize.
+// Caps the JSON size of a consent request's stored parameters, counting in the
+// name and address of an app with a metadata document. Real clients send under
+// 2 KB, and a JWT used as `state` can reach about 4 KB. Without the cap, anyone
+// could make a held request keep up to 100 KB, the default body limit of the
+// express.urlencoded parsers on /authorize.
 const MAX_PENDING_REQUEST_PARAMS_BYTES = 8 * 1024
 // Caps the UTF-8 size of a stored client registration:
 // - /register's body cap (REGISTRATION_BODY_LIMIT_BYTES in oauth-routes.ts)
@@ -492,7 +493,11 @@ class SqliteClientsStore {
   /** Adds the row that stands for one sign-in by an app with a metadata
    *  document, and returns the row's new ID. Every copy of the app sends the
    *  same `client_id`, so a row per sign-in is what lets one person's sign-in
-   *  end without ending anyone else's. */
+   *  end without ending anyone else's.
+   *
+   *  Call it in the transaction that saves the sign-in's refresh token
+   *  (saveSignIn). The sweep skips a row with no issue time, so one left
+   *  without a token would stay forever. */
   addDocumentSignIn(client: DocumentClient): string {
     const rowId = randomUUID()
     const signInData: DocumentSignInData = {
@@ -504,7 +509,9 @@ class SqliteClientsStore {
   }
 
   /** The address of the document a row's sign-in was made with, or undefined
-   *  for a registered app's row and for a row that does not exist. */
+   *  for a registered app's row and for a row that does not exist. A registered
+   *  app cannot put `metadata_document_url` in its own row, because /register
+   *  drops every field its schema does not define. */
   findDocumentUrl(clientId: string): string | undefined {
     const row = this.selectClientStmt.get(clientId)
 
@@ -894,6 +901,9 @@ export const createOAuthProvider = ({
     }): void => {
       const { approval, ...refreshToken } = params
       const currentGrant = store.findSignedInApproval(params.clientId)
+
+      // Never true for a sign-in with a metadata document: saveSignIn has just
+      // added its row.
       const approvalChanged =
         currentGrant.status === "signed_in" && !isSameApproval(currentGrant.approval, approval)
 
@@ -1053,8 +1063,9 @@ export const createOAuthProvider = ({
     const requestId = randomUUID()
     const scopes = [VAULT_SCOPE]
     const params = { ...request, scopes }
-    // What the request keeps in memory. The name and address of an app with a
-    // document count too, because a stranger chooses them.
+    // The name and address of an app with a document count toward the cap,
+    // because a stranger chooses them. A registered app's ID does not, because
+    // the server chose it.
     const cappedFields = client.kind === "document" ? { ...params, client } : params
     const paramsBytes = Buffer.byteLength(JSON.stringify(cappedFields))
 
@@ -1185,7 +1196,7 @@ export const createOAuthProvider = ({
       revokeClientGrant(consumed.ownerClientId)
       oauthLogger.warn("oauth_refresh_token_reuse", {
         clientId: consumed.ownerClientId,
-        ...(presenterClientId !== consumed.ownerClientId ? { presenterClientId } : {}),
+        ...(isRowOfClient(consumed.ownerClientId, client) ? {} : { presenterClientId }),
       })
       throw new OAuthError("invalid_grant", "Refresh token expired or invalid")
     }
@@ -1210,7 +1221,7 @@ export const createOAuthProvider = ({
       deleteConsumedRefreshTokenStmt.run(consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
-        clientId: presenterClientId,
+        clientId: consumed.ownerClientId,
       })
       throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
     }

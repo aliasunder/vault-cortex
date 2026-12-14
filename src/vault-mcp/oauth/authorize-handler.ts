@@ -70,10 +70,14 @@ type AppLookup =
       logFields: { reason: string; clientId?: string; detail?: string }
     }
 
-/** Whether a requested redirect address is the registered one. A native
- *  client listens on whatever loopback port is free, so for two loopback
- *  addresses the port may differ; the scheme, host, path and query must match.
- *  https://www.rfc-editor.org/rfc/rfc8252#section-7.3 */
+/** Whether a requested redirect address is the registered one.
+ *  - A native client listens on whatever loopback port is free, so for two
+ *    loopback addresses the port may differ; the scheme, host, path and query
+ *    must match. https://www.rfc-editor.org/rfc/rfc8252#section-7.3
+ *  - The parsed addresses are compared, so two spellings of one loopback
+ *    address match. The metadata document draft requires a text comparison
+ *    (documentRedirectUriMatches). Here it could refuse a registered app that
+ *    signs in today. */
 const registeredRedirectUriMatches: RedirectUriMatcher = ({ requestedUri, registeredUri }) => {
   if (requestedUri === registeredUri) return true
 
@@ -222,9 +226,10 @@ export const createAuthorizeHandler = ({
   logger,
 }: {
   serverUrl: URL
-  /** Whether an app can sign in with a metadata document. When false, its
-   *  address is looked up as a registered ID, and the page for an unknown one
-   *  tells the person to add the server again, which makes the app register. */
+  /** Whether an app can sign in with a Client ID Metadata Document (CIMD). When
+   *  false, its address is looked up as a registered ID, and the page for an
+   *  unknown one tells the person to add the server again, which makes the app
+   *  register. */
   cimdEnabled: boolean
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver

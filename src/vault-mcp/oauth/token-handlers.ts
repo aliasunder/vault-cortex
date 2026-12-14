@@ -104,6 +104,10 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
     client_assertion: clientAssertion,
   } = parseParameters(ClientCredentialsSchema, req.body)
 
+  // - CIMD_ENABLED is not checked, so turning it off leaves the sign-ins
+  //   already made with a document working.
+  // - Only /authorize checks the address rules. Here the address is compared
+  //   with the stored one, and nothing is downloaded.
   if (!isDocumentUrl(clientId)) {
     return checkRegisteredClient(oauthProvider, { clientId, submittedSecret })
   }
