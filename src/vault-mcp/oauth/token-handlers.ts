@@ -77,7 +77,7 @@ const RevocationSchema = z.object({
 })
 
 /** The registered client, once the secret it sent matches its own. */
-const checkRegisteredClient = (
+const authenticateRegisteredClient = (
   oauthProvider: OAuthProvider,
   { clientId, submittedSecret }: { clientId: string; submittedSecret: string | undefined },
 ): RegisteredClient => {
@@ -115,7 +115,7 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRe
   // - Only /authorize checks the address rules. Here the address is compared
   //   with the stored one, and nothing is downloaded.
   if (!isDocumentUrl(clientId)) {
-    return checkRegisteredClient(oauthProvider, { clientId, submittedSecret })
+    return authenticateRegisteredClient(oauthProvider, { clientId, submittedSecret })
   }
 
   // An app that authenticates expects the server to check it, and the server

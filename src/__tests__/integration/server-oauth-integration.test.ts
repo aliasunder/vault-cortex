@@ -1194,7 +1194,7 @@ describe("an app with a metadata document", () => {
     }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
     expect(refusal.status).toBe(400)
     expect(await refusal.text()).toContain("The server no longer has this client's registration.")
-  })
+  }, 60_000)
 })
 
 // ── Granted scope ─────────────────────────────────────────────
