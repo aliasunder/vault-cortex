@@ -8,7 +8,9 @@ def resourceName: .urn | split("::")[-1];
 def resourceType: .urn | split("::")[2] | split("$")[-1];
 def authorizerNamePrefix: "VaultCortexApiAuthorizerBearerauthHandler";
 
-# The resources the adoption updates, with the properties it may change.
+# The resources the adoption updates, with the properties it may change. Pulumi
+# uploads the authorizer's code itself, where SST kept it in S3, and the SST_*
+# variables were SST's own.
 def updates: {
   (authorizerNamePrefix + "Role"): {
     type: "aws:iam/role:Role",
@@ -30,6 +32,8 @@ def leftovers: [
   authorizerNamePrefix + "Code", authorizerNamePrefix + "Sourcemap0", "LambdaEncryptionKey"
 ];
 
+# The trust policy decides who can use the role, so its new content is checked
+# too. IAM takes Action as one string or a list, so it is compared as a list.
 def trustsOnlyLambda:
   (.newState.inputs.assumeRolePolicy | fromjson
     | [.Statement[] | del(.Sid) | .Action |= ([.] | flatten)])
@@ -56,6 +60,8 @@ def isExpected:
 [
   (if (.changeSummary.same // 0) > 0 then empty
    else "the preview covers no existing resource" end),
+  # Checked beside the steps, so an operation the steps leave out still stops the
+  # deploy.
   (if ((.changeSummary // {} | keys) - ["delete", "same", "update"]) == [] then empty
    else "it plans: " + (.changeSummary | keys | join(", ")) end),
   (.steps[]? | select(isExpected | not)

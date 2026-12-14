@@ -92,8 +92,8 @@ jobs:
         #   new one would get its own gateway, key and static IP.
         # - --suppress-outputs keeps the server's address out of the job log,
         #   which is public on a public repo.
-        # - The check lets the deploy run only when its preview is the adoption
-        #   of SST's state and nothing else.
+        # - The check lets the deploy run only when its preview holds the
+        #   adoption of SST's state, or no change.
         run: |
           bash .github/scripts/check-adoption.sh
           npm run pulumi -- up --yes --non-interactive --suppress-outputs

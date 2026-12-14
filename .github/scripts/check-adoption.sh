@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Stops the first Pulumi deploy of a stage that SST created unless its preview
-# is the adoption of SST's state and nothing else. adoption-changes.jq says what
-# the adoption may change.
+# Stops a test deploy unless its preview holds only the adoption of SST's state,
+# or no change. adoption-changes.jq says what the adoption may change.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 preview="$(mktemp)"
 trap 'rm -f "${preview}"' EXIT
 
-# --silent: npm's own lines would break the JSON.
+# - --silent: npm's own lines would break the JSON.
+# - A failed preview's output is not printed, because it can hold addresses and
+#   secrets. Run the preview on a laptop to read the error.
 if ! npm run --silent pulumi -- preview --json --non-interactive > "${preview}"; then
   echo "The preview failed. Nothing was deployed."
   exit 1
