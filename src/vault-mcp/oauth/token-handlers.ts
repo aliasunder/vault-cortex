@@ -34,7 +34,8 @@ import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
 import { isDocumentUrl } from "./client-metadata-document.js"
-import type { OAuthProvider, RegisteredClient, TokenRequestClient } from "./oauth-provider.js"
+import type { RegisteredClient } from "./clients/sqlite-clients-store.js"
+import type { OAuthProvider, TokenRequestClient } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
 // A repeated parameter reaches these schemas as an array, and an array is

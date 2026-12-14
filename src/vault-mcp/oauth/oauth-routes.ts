@@ -30,9 +30,9 @@ type OAuthRoutesOptions = {
 // /register needs no sign-in, so without a cap anyone could make the server
 // parse 100 KB, the parser's default, per registration.
 // - The largest registration a real client has stored is under 500 bytes.
-// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES),
-//   and what is stored has its own (MAX_STORED_CLIENT_BYTES). Both are in
-//   oauth-provider.ts.
+// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES
+//   in oauth-provider.ts), and what is stored has its own
+//   (MAX_STORED_CLIENT_BYTES in clients/sqlite-clients-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an
