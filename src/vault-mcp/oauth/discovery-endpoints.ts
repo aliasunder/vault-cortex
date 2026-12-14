@@ -8,7 +8,7 @@ import type {
   OAuthProtectedResourceMetadata,
 } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { tokenBindingForServer } from "../../auth.js"
-import { allowMethods } from "./utils/allow-methods-middleware.js"
+import { allowMethods } from "./allow-methods.js"
 import { VAULT_SCOPE } from "./oauth-provider.js"
 
 type DiscoveryDocuments = {
