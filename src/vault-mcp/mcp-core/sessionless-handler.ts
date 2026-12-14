@@ -39,7 +39,7 @@ const logMcpResponse = ({
   const [firstError] = reportedErrors
   const response = {
     status,
-    outcome: "answered without a session",
+    outcome: "handled without a session",
     reason: firstError?.message,
   }
 

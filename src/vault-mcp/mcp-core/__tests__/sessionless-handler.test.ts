@@ -254,7 +254,7 @@ describe("a request of the 2026-07-28 protocol", () => {
       {
         level: "info",
         message: "mcp_response",
-        data: { ...requestFields, status: 200, outcome: "answered without a session" },
+        data: { ...requestFields, status: 200, outcome: "handled without a session" },
       },
     ])
   })
@@ -343,7 +343,7 @@ describe("a refused request", () => {
         ...ALICE_LOG_FIELDS,
         httpRequestId: logCalls[0]?.data.httpRequestId,
         status: 400,
-        outcome: "answered without a session",
+        outcome: "handled without a session",
         reason: `Rejected inbound request (name-header-mismatch): ${message}`,
       },
     })
@@ -374,7 +374,7 @@ describe("a refused request", () => {
         ...ALICE_LOG_FIELDS,
         httpRequestId: logCalls[0]?.data.httpRequestId,
         status: 400,
-        outcome: "answered without a session",
+        outcome: "handled without a session",
         reason: "Unsupported protocol version: 2027-03-30",
       },
     })
@@ -397,7 +397,7 @@ describe("a refused request", () => {
         ...ALICE_LOG_FIELDS,
         httpRequestId: logCalls[0]?.data.httpRequestId,
         status: 404,
-        outcome: "answered without a session",
+        outcome: "handled without a session",
       },
     })
   })
@@ -457,7 +457,7 @@ describe("a failure while a request is answered", () => {
         data: {
           ...requestFields,
           status: 500,
-          outcome: "answered without a session",
+          outcome: "handled without a session",
           reason: "tool registration failed",
         },
       },
@@ -524,7 +524,7 @@ describe("a failure while a request is answered", () => {
         data: {
           ...requestFields,
           status: 500,
-          outcome: "answered without a session",
+          outcome: "handled without a session",
           reason: "Failed to parse URL from http://[/mcp",
         },
       },
