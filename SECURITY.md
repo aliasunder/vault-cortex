@@ -435,9 +435,9 @@ error:
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
   `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
   and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
-  `CDN-Client-IP` is the only way to reach the server. Someone on the owner's
-  IP who uses up the limit makes the owner's own sign-ins wait a minute;
-  `/mcp` is unaffected
+  `CDN-Client-IP` is the only way to reach the server. Someone who shares
+  the owner's IP or proxy can keep using up the limit, and the owner can't sign
+  in while they do; `/mcp` is unaffected
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every member secret. The
@@ -502,8 +502,9 @@ By design:
   certificate check still has to pass for the name the client gave.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
   works once. Each sign-in is stored on its own, so a replayed refresh token
-  ends that sign-in and no other. A sign-in is stored only after the owner
-  approves it.
+  ends that sign-in and no other.
+- **Nothing is stored before approval.** A sign-in reaches `oauth.db` only after
+  the owner approves it.
 
 `CIMD_ENABLED=false` stops the download and new sign-ins of this kind. Those
 already made stay signed in.
