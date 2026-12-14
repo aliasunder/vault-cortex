@@ -968,61 +968,44 @@ cryptographic or binding checks. The binding claims
 it at authorization time, whatever scope the client requests, so the access
 token and every refresh carry the same authority as the static token.
 
-**Token storage:** what each credential is and where it lives.
+**Registrations and sign-ins** are rows of the `clients` table in SQLite
+(`/data/oauth.db`), so active clients don't re-authenticate after a deploy:
 
-- **Registrations and sign-ins** — persisted in SQLite (`/data/oauth.db`), so they
-  survive container restarts and active clients don't re-authenticate after a
-  deploy. They share the `clients` table, where each has a row of its own:
-  - **A registration** holds a client's ID, secret and redirect addresses.
-  - **A sign-in** is one approval of one client, whether the client registered
-    or has a metadata document. Its random ID is the access token's `sub`.
-    Several people or computers can use the same `client_id`, so this row is
-    what lets one sign-in end while the others stay connected.
-  - **A registration from before sign-ins had their own rows** can also own
-    tokens, and they keep working. Nothing tells its sign-ins apart, so
-    `/revoke` ends only the refresh token it is sent.
-- **Refresh tokens** — persisted in the same database, stored under an HMAC of
-  the token keyed by `MCP_AUTH_TOKEN`, never in plaintext. A row is only
-  reachable under the auth token that wrote it, and a copied `oauth.db` holds
-  no token a client could present.
-- **Refreshing** — a refresh token works once, and only for the client that made
-  its sign-in. A refresh may narrow the scope but never widen it. Reuse
-  detection: each rotation records the used token, and replaying one ends the
-  sign-in. Those records expire with their token's window.
-- **Consent requests** — held in memory for 10 minutes while the consent page
-  waits for the owner; a restart drops them all. `/authorize` needs no
-  sign-in, so the server bounds what anyone can make it hold:
-  - the per-client-IP rate limit bounds how many requests arrive in those
-    10 minutes, so the bound is only as strong as the client IP (**Rate
-    limiting** below);
-  - each new request first removes the held requests that have expired;
-  - a request that takes over 8 KB of JSON to hold is refused with
-    `invalid_request`;
-  - a held request keeps its own copy of only what the server needs again: the
-    client's ID and name, and the request's parameters.
+- **A registration** holds a client's ID, secret and redirect addresses.
+- **A sign-in** is one approval of one client, whether the client registered or
+  has a metadata document. Its random ID is the access token's `sub`. Several
+  people or computers can use the same `client_id`, so this row is what lets one
+  sign-in end while the others stay connected.
+- **A registration from before sign-ins had their own rows** can also own tokens,
+  and they keep working. Nothing tells its sign-ins apart, so `/revoke` ends
+  only the refresh token it is sent.
 
+**Tokens and codes:**
+
+- **Refresh tokens** — in the same database, stored under an HMAC of the token
+  keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
+  could present. Each works once, and only for the client that made its
+  sign-in. A refresh may narrow the scope but never widen it.
+- **Access tokens** — JWTs, checked against the revoked tokens and the ended
+  sign-ins.
+- **Auth codes** — held in memory for 10 minutes and redeemable only by the
+  client they were issued to. Only an approved consent creates one, so they
+  cannot pile up from unauthenticated requests, and no sweep runs.
+- **Consent requests** — held in memory for 10 minutes while the page waits for
+  the owner. Starting one needs no sign-in, so
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
-  lists the same bounds for a reporter.
+  lists what bounds them.
 
-- **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
-  drops any code not yet redeemed. A code is redeemable only by the client
-  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or a
-  member secret creates a code, so codes cannot pile up from
-  unauthenticated requests; no sweep runs, and expired codes stay until a
-  restart.
-- **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
-  checks per-token revocation and whether the token's sign-in has ended (see
-  Ended sign-ins). A token without `iat` is rejected once its sign-in has ended.
-- **Ended sign-ins** — a sign-in ends when its client signs out, a used refresh
-  token is replayed, or the member who approved it is removed. Its refresh
-  tokens are deleted, and a cutoff stored under its ID rejects every access
-  token issued for it.
-- **Signing out** (`/revoke`) — a client can end only its own sign-ins. A refresh
-  token ends the whole sign-in, even a used one, because someone else may have
-  used it first. An access token is revoked by itself.
-- **Purging** — a JWT outlives its revocation by at most the access-token
-  lifetime, so revoked tokens and cutoffs older than that are deleted at boot
-  and before each new one.
+**Ending a sign-in** happens when its client signs out, a used refresh token is
+replayed, or the member who approved it is removed:
+
+- Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
+  access token issued for it.
+- At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
+  whole sign-in, even a used one, because someone else may have used it first.
+  An access token is revoked by itself.
+- Revoked tokens and cutoffs are deleted once they are older than an access
+  token can live, at boot and before each new one.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never
