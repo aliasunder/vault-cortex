@@ -33,7 +33,7 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
 }
 
 /** The set of tool names this config serves — shared by registration, the
- *  router's server metadata, and prompt gating so they cannot disagree. */
+ *  server's metadata, and prompt gating so they cannot disagree. */
 export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolName> => {
   const enabledEntries = TOOL_REGISTRY.filter((entry) => isEntryEnabled(entry, config))
   return new Set(enabledEntries.map((entry) => entry.name))

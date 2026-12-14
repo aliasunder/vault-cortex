@@ -150,7 +150,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
     branching in group modules.
   - **`tool-availability.ts`** says how text may name a tool, given the enabled
     set: `isToolEnabled`, `whenToolEnabledText` and `formatEnabledToolList`.
-    Tool descriptions, prompt steps and the router's server metadata all build
+    Tool descriptions, prompt steps and the server's metadata all build
     on it, so a cross-reference disappears whenever its target does.
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and

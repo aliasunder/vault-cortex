@@ -78,8 +78,8 @@ const describeDisplacedLeadingContent = ({
   return `${nestedSentence} To add a section above the first heading without pulling existing content into it, use operation "insert_before" with heading "${firstHeading.text}" (H${firstHeading.level}).`
 }
 
-/** The properties vault_write_note gives a note it creates: the session's
- *  member name under AUTHOR_PROPERTY, when both are set. */
+/** The properties vault_write_note gives a note it creates: the name of the
+ *  member behind the call under AUTHOR_PROPERTY, when both are set. */
 const authorPropertyDefault = (params: {
   authorProperty: string | undefined
   approvedBy: string | undefined
@@ -456,8 +456,8 @@ Returns: JSON array of every matching vault-relative path (e.g. ["Notes/idea.md"
     .filter(Boolean)
     .map((line) => `\n${line}`)
     .join("")
-  // Computed once per session, because mcp-router.ts registers the tools on a
-  // new McpServer for each initialize request; approvedBy is this session's name.
+  // Computed once per server, because mcp-server-factory.ts builds one for each
+  // session and for each request without one; approvedBy is its member's name.
   const newNoteProperties = authorPropertyDefault({
     authorProperty: config.authorProperty,
     approvedBy,

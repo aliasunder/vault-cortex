@@ -69,7 +69,7 @@ export type ToolRegistrationContext = ToolAvailability &
     search: SearchIndex
     pdfExtractor: PdfExtractor
     config: VaultConfig
-    /** The name of the member who approved the session's client, or
+    /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
     approvedBy: string | undefined
   }

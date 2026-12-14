@@ -474,8 +474,8 @@ export type VaultConfig = Readonly<{
    *  trash setting are swept — Obsidian's own trash entries are never
    *  touched. */
   trashRetentionDays: number | null
-  /** The property vault_write_note sets to the session's member name
-   *  when it creates a note whose call left the property out; undefined turns
+  /** The property vault_write_note sets to the name of the member whose app
+   *  creates a note, when the call left the property out; undefined turns
    *  the default off. Set via AUTHOR_PROPERTY. */
   authorProperty: string | undefined
 }>
