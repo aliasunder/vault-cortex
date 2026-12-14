@@ -433,10 +433,13 @@ export const createOAuthProvider = ({
     const { changes: revokedRefreshTokenCount } = deleteClientRefreshTokensStmt.run(ownerClientId)
     deleteClientConsumedTokensStmt.run(ownerClientId)
 
-    // A token minted in the cutoff's own second passes (see verifyAccessToken),
-    // because a registered app can sign in again in that second under the same
-    // ID. A document sign-in's row is never signed in to again, so its cutoff
-    // is one second ahead and rejects that token too.
+    // verifyAccessToken refuses every token minted before the cutoff, and a
+    // token records only the second it was minted in.
+    // - A registered app can sign in again under the same ID within this second,
+    //   so a token minted in it has to pass. One that an attacker refreshed in
+    //   it passes too, until it expires; their refresh tokens are deleted above.
+    // - A document sign-in's row never gets another sign-in, so its cutoff is
+    //   the next second, which refuses every token it was issued.
     const isDocumentSignIn = Boolean(store.findDocumentUrl(ownerClientId))
     const now = DateTime.now().toUnixInteger()
     const rejectTokensMintedBefore = isDocumentSignIn ? now + 1 : now
@@ -919,18 +922,13 @@ export const createOAuthProvider = ({
     }
 
     const revokedClient = selectRevokedClientStmt.get(payload.sub)
+    // A token without a mint time can't be shown to be newer than the
+    // revocation, so it counts as older.
+    const mintedAt = payload.iat ?? 0
+    // revokeClientGrant chooses the cutoff and says which tokens it lets pass.
+    const mintedBeforeRevocation = Boolean(revokedClient && mintedAt < revokedClient.revoked_at)
 
-    // Rejects a token minted strictly before the revocation:
-    // - without iat the token cannot be proven newer, so it counts as
-    //   minted at 0 and is rejected;
-    // - a token minted in the second `revoked_at` names passes, so a
-    //   registered client that signs in again within that second keeps
-    //   working. An attacker who refreshed in that same second keeps one
-    //   access token until it expires; their refresh tokens are already
-    //   deleted;
-    // - for a sign-in with a metadata document, revokeClientGrant sets
-    //   `revoked_at` one second ahead, so none of its tokens pass.
-    if (revokedClient && (payload.iat ?? 0) < revokedClient.revoked_at) {
+    if (mintedBeforeRevocation) {
       oauthLogger.warn("oauth_token_rejected", {
         reason: "client_revoked",
         clientId: payload.sub,
