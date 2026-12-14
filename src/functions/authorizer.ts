@@ -30,9 +30,9 @@ import { urlHasCredentials } from "../utils/url-has-credentials.js"
 import { getDeploymentJwtVerification } from "../jwt.js"
 import { logger as rootLogger, type Logger } from "../logger.js"
 import { describeErrorForLog } from "../utils/describe-error.js"
-import { createServerTokenReader } from "./utils/server-token-reader.js"
+import { createSsmParameterStore } from "./clients/ssm-parameter-store.js"
 
-const readServerToken = createServerTokenReader()
+const ssmParameterStore = createSsmParameterStore()
 
 /** The server token, or undefined with the reason logged. It never throws,
  *  because a throw here is a gateway 500 with no auth_failed line to find. */
@@ -45,7 +45,7 @@ const findServerToken = async (logger: Logger): Promise<string | undefined> => {
   }
 
   try {
-    return await readServerToken(parameterName)
+    return await ssmParameterStore.getValue(parameterName)
   } catch (error) {
     logger.error("auth_failed: cannot read the server token", describeErrorForLog(error))
     return undefined

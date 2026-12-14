@@ -71,7 +71,7 @@ src/
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
-  functions/utils/server-token-reader.ts # Reads the server token from SSM Parameter Store for the authorizer
+  functions/clients/ssm-parameter-store.ts # Client for AWS SSM Parameter Store, where the authorizer reads the server token
   __tests__/integration/ # Server tests over real HTTP through the SDK Client; files listed under "Integration tests — when to add"
   __tests__/docker/ # :remote image boot tests; see "Remote image boot tests — when to add"
   __tests__/embedding/ # Embedding tests; see "Embedding tests — when to add"
@@ -182,7 +182,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   each lower layer's `no-restricted-imports` bans `setup/` and `oauth/`).
   The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
-- **`utils/`** (at `src/`) — generic cross-cutting helpers.
+- **`utils/`** (at `src/`) — generic cross-cutting helpers. A wrapper around an
+  outside service's SDK is not one: it goes in a `clients/` folder, in a file
+  named for the service.
 
 Three rules keep this honest:
 

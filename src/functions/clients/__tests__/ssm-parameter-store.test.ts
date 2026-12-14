@@ -2,13 +2,13 @@ import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { createServer, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { json } from "node:stream/consumers"
-import { createServerTokenReader } from "../server-token-reader.js"
+import { createSsmParameterStore } from "../ssm-parameter-store.js"
 
 const PARAMETER_NAME = "VaultCortexServerToken-abc1234:3"
 
 type Answer = (response: ServerResponse) => void
 
-const tokenAnswer =
+const valueAnswer =
   (value: string): Answer =>
   (response) => {
     response.setHeader("Content-Type", "application/x-amz-json-1.1")
@@ -48,13 +48,13 @@ const startParameterStore = async (
   return { requests }
 }
 
-describe("createServerTokenReader", () => {
+describe("createSsmParameterStore", () => {
   it("asks for the named version, decrypted, and returns its value", async () => {
-    const { requests } = await startParameterStore([tokenAnswer("the-token")])
+    const { requests } = await startParameterStore([valueAnswer("the-value")])
 
-    const token = await createServerTokenReader()(PARAMETER_NAME)
+    const value = await createSsmParameterStore().getValue(PARAMETER_NAME)
 
-    expect(token).toBe("the-token")
+    expect(value).toBe("the-value")
     expect(requests).toEqual([
       {
         target: "AmazonSSM.GetParameter",
@@ -65,29 +65,29 @@ describe("createServerTokenReader", () => {
 
   it("answers later reads from memory", async () => {
     const { requests } = await startParameterStore([
-      tokenAnswer("the-token"),
-      tokenAnswer("a-second-answer"),
+      valueAnswer("the-value"),
+      valueAnswer("a-second-answer"),
     ])
-    const readServerToken = createServerTokenReader()
-    await readServerToken(PARAMETER_NAME)
+    const ssmParameterStore = createSsmParameterStore()
+    await ssmParameterStore.getValue(PARAMETER_NAME)
 
-    const token = await readServerToken(PARAMETER_NAME)
+    const value = await ssmParameterStore.getValue(PARAMETER_NAME)
 
-    expect(token).toBe("the-token")
+    expect(value).toBe("the-value")
     expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])
   })
 
   it("reads another parameter when it is asked for one", async () => {
     const { requests } = await startParameterStore([
-      tokenAnswer("the-token"),
-      tokenAnswer("the-next-token"),
+      valueAnswer("the-value"),
+      valueAnswer("the-next-value"),
     ])
-    const readServerToken = createServerTokenReader()
-    await readServerToken("VaultCortexServerToken-abc1234:3")
+    const ssmParameterStore = createSsmParameterStore()
+    await ssmParameterStore.getValue("VaultCortexServerToken-abc1234:3")
 
-    const token = await readServerToken("VaultCortexServerToken-abc1234:4")
+    const value = await ssmParameterStore.getValue("VaultCortexServerToken-abc1234:4")
 
-    expect(token).toBe("the-next-token")
+    expect(value).toBe("the-next-value")
     expect(requests.map((request) => request.body)).toEqual([
       { Name: "VaultCortexServerToken-abc1234:3", WithDecryption: true },
       { Name: "VaultCortexServerToken-abc1234:4", WithDecryption: true },
@@ -95,22 +95,22 @@ describe("createServerTokenReader", () => {
   })
 
   it("reads again after a refused read", async () => {
-    await startParameterStore([refusalAnswer, tokenAnswer("the-token")])
-    const readServerToken = createServerTokenReader()
-    await expect(readServerToken(PARAMETER_NAME)).rejects.toMatchObject({
+    await startParameterStore([refusalAnswer, valueAnswer("the-value")])
+    const ssmParameterStore = createSsmParameterStore()
+    await expect(ssmParameterStore.getValue(PARAMETER_NAME)).rejects.toMatchObject({
       name: "AccessDeniedException",
       message: "not allowed",
     })
 
-    const token = await readServerToken(PARAMETER_NAME)
+    const value = await ssmParameterStore.getValue(PARAMETER_NAME)
 
-    expect(token).toBe("the-token")
+    expect(value).toBe("the-value")
   })
 
   it("refuses a parameter with no value", async () => {
-    await startParameterStore([tokenAnswer("")])
+    await startParameterStore([valueAnswer("")])
 
-    const reading = createServerTokenReader()(PARAMETER_NAME)
+    const reading = createSsmParameterStore().getValue(PARAMETER_NAME)
 
     await expect(reading).rejects.toThrow(new Error("the parameter has no value"))
   })
@@ -122,7 +122,7 @@ describe("createServerTokenReader", () => {
       const { requests } = await startParameterStore([() => {}])
       const startedAt = performance.now()
 
-      const reading = createServerTokenReader()(PARAMETER_NAME)
+      const reading = createSsmParameterStore().getValue(PARAMETER_NAME)
 
       await expect(reading).rejects.toMatchObject({ name: "AbortError" })
       const elapsedMs = performance.now() - startedAt

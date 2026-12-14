@@ -15,13 +15,13 @@ const PARAMETER_NAME = "VaultCortexServerToken-abc1234:3"
 vi.stubEnv("MCP_AUTH_TOKEN_PARAMETER", PARAMETER_NAME)
 vi.stubEnv("PUBLIC_URL", PUBLIC_URL)
 
-const { readServerToken } = vi.hoisted(() => ({
-  readServerToken: vi.fn<(parameterName: string) => Promise<string>>(),
+const { getSsmValue } = vi.hoisted(() => ({
+  getSsmValue: vi.fn<(parameterName: string) => Promise<string>>(),
 }))
-vi.mock("../utils/server-token-reader.js", () => ({
-  createServerTokenReader: () => readServerToken,
+vi.mock("../clients/ssm-parameter-store.js", () => ({
+  createSsmParameterStore: () => ({ getValue: getSsmValue }),
 }))
-readServerToken.mockResolvedValue(SECRET)
+getSsmValue.mockResolvedValue(SECRET)
 
 // Records log data so tests can distinguish the branch that produced an
 // otherwise-identical authorization result.
@@ -49,7 +49,7 @@ vi.mock("../../logger.js", () => {
 })
 
 const { handler } = await import("../authorizer.js")
-const parametersReadAtStart = readServerToken.mock.calls.map(([parameterName]) => parameterName)
+const parametersReadAtStart = getSsmValue.mock.calls.map(([parameterName]) => parameterName)
 
 const requestTo = (path: string, authorization: string): APIGatewayRequestAuthorizerEventV2 => {
   return {
@@ -332,12 +332,12 @@ describe("authorizer handler", () => {
   })
 
   it("reads the token from the parameter its settings name", async () => {
-    readServerToken.mockClear()
+    getSsmValue.mockClear()
 
     await handler(protectedRequest(`Bearer ${SECRET}`))
 
-    expect(readServerToken).toHaveBeenCalledTimes(1)
-    expect(readServerToken).toHaveBeenCalledWith(PARAMETER_NAME)
+    expect(getSsmValue).toHaveBeenCalledTimes(1)
+    expect(getSsmValue).toHaveBeenCalledWith(PARAMETER_NAME)
   })
 
   it("reads the token while the function starts", () => {
@@ -348,7 +348,7 @@ describe("authorizer handler", () => {
   // nothing waits for cut off halfway.
   it("finishes reading the token before it takes a request", async () => {
     const finishedReads: string[] = []
-    readServerToken.mockImplementationOnce(async (parameterName) => {
+    getSsmValue.mockImplementationOnce(async (parameterName) => {
       await setTimeout(50)
       finishedReads.push(parameterName)
       return SECRET
@@ -361,7 +361,7 @@ describe("authorizer handler", () => {
   })
 
   it("still answers requests after a read that failed at the start", async () => {
-    readServerToken.mockRejectedValueOnce(new Error("not allowed"))
+    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
     recordedLogs.length = 0
     vi.resetModules()
     const restarted = await import("../authorizer.js")
@@ -380,12 +380,12 @@ describe("authorizer handler", () => {
   })
 
   it("does not read the token for a request with no bearer token", async () => {
-    readServerToken.mockClear()
+    getSsmValue.mockClear()
 
     const result = await handler(protectedRequest("Basic abc"))
 
     expect(result).toEqual({ isAuthorized: false })
-    expect(readServerToken).not.toHaveBeenCalled()
+    expect(getSsmValue).not.toHaveBeenCalled()
   })
 
   // An empty HMAC key is valid, so a token signed with one would verify if a
@@ -417,7 +417,7 @@ describe("authorizer handler", () => {
   )
 
   it("denies a JWT signed with an empty key when the token cannot be read", async () => {
-    readServerToken.mockRejectedValueOnce(new Error("not allowed"))
+    getSsmValue.mockRejectedValueOnce(new Error("not allowed"))
     recordedLogs.length = 0
     const token = accessToken({
       iss: "https://mcp.example.com/",
