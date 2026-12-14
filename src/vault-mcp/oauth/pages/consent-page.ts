@@ -2,11 +2,15 @@
  *  denied sign-in ends on. */
 
 import { escapeHtml } from "../../../utils/escape-html.js"
+import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
 
 type ConsentPageParams = {
   /** The client's registered name; the page shows its ID when the name is missing or empty. */
   clientName: string | undefined
   clientId: string
+  /** The host of the app's metadata document, or undefined for an app that
+   *  registered, whose publisher the server does not know. */
+  publishedBy: string | undefined
   redirectUri: string
   requestId: string
   error?: string
@@ -31,13 +35,42 @@ const redirectUriToDestination = (redirectUri: string): string => {
   return `${redirectUrl.protocol}//${redirectUrl.host}`
 }
 
+/** The extra row and line for an app with a metadata document.
+ *  - The host is where the document was downloaded from, so an app cannot claim
+ *    another one's, as it can with its name.
+ *  - Any program on a computer can receive access sent to that same computer, so
+ *    for such an address the host does not prove which program asked. */
+const renderDocumentAppParts = ({
+  publishedBy,
+  redirectUri,
+}: {
+  publishedBy: string | undefined
+  redirectUri: string
+}): { publisherRow: string; loopbackNote: string } => {
+  if (!publishedBy) return { publisherRow: "", loopbackNote: "" }
+  const sendsToThisComputer = isLoopbackHostname(URL.parse(redirectUri)?.hostname ?? "")
+  return {
+    publisherRow: `
+  <div class="field">
+    <div class="label">Published by</div>
+    <div class="value">${escapeHtml(publishedBy)}</div>
+  </div>`,
+    loopbackNote: sendsToThisComputer
+      ? `
+    <div class="note">An app on the computer you're using. Approve only if you started this sign-in there.</div>`
+      : "",
+  }
+}
+
 export const renderConsentPage = ({
   clientName,
   clientId,
+  publishedBy,
   redirectUri,
   requestId,
   error,
 }: ConsentPageParams): string => {
+  const { publisherRow, loopbackNote } = renderDocumentAppParts({ publishedBy, redirectUri })
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -52,6 +85,7 @@ export const renderConsentPage = ({
   .field{margin-bottom:1rem}
   .label{font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
   .value{font-size:.9rem;color:#e4e4e7;word-break:break-all}
+  .note{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
   .token-input input{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .token-input input:focus{outline:none;border-color:#6366f1}
@@ -73,14 +107,14 @@ export const renderConsentPage = ({
   <div class="field">
     <div class="label">Application</div>
     <div class="value">${escapeHtml(clientName || clientId)}</div>
-  </div>
+  </div>${publisherRow}
   <div class="field">
     <div class="label">Client ID</div>
     <div class="value">${escapeHtml(clientId)}</div>
   </div>
   <div class="field">
     <div class="label">Sends access to</div>
-    <div class="value">${escapeHtml(redirectUriToDestination(redirectUri))}</div>
+    <div class="value">${escapeHtml(redirectUriToDestination(redirectUri))}</div>${loopbackNote}
   </div>
   <div class="field">
     <div class="label">Access</div>

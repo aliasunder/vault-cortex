@@ -19,6 +19,9 @@ type OAuthRoutesOptions = {
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
+  /** Whether an app can sign in with a metadata document. When false, sign-ins
+   *  made that way before keep working. */
+  cimdEnabled: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -42,6 +45,7 @@ export const createOAuthRoutes = ({
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
+  cimdEnabled,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -86,7 +90,7 @@ export const createOAuthRoutes = ({
     },
   }
 
-  const documents = createDiscoveryDocuments({ serverUrl, serviceDocumentationUrl })
+  const documents = createDiscoveryDocuments({ serverUrl, serviceDocumentationUrl, cimdEnabled })
   router.use(
     "/.well-known/oauth-authorization-server",
     createDocumentRoute(documents.authorizationServer),
@@ -149,7 +153,13 @@ export const createOAuthRoutes = ({
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
     parseBody: express.urlencoded({ extended: false }),
-    handle: createAuthorizeHandler({ oauthProvider, resolveClientIp, logger: routeLogger }),
+    handle: createAuthorizeHandler({
+      serverUrl,
+      cimdEnabled,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    }),
   })
   mountEndpoint({
     path: "/token",

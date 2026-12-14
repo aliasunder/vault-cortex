@@ -292,6 +292,7 @@ export const startServer = async (): Promise<void> => {
         serverUrl,
         oauthProvider,
         serviceDocumentationUrl: config.serviceDocumentationUrl,
+        cimdEnabled: config.cimdEnabled,
         resolveClientIp,
         logger,
       }),

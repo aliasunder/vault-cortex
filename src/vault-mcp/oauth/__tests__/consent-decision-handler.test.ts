@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { OAuthMetadataSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
-import { authorizeParams, REDIRECT_URI, startOAuthServer } from "./helpers/oauth-test-server.js"
+import {
+  authorizeParams,
+  DOCUMENT_APP,
+  DOCUMENT_URL,
+  REDIRECT_URI,
+  serveAppDocument,
+  startOAuthServer,
+} from "./helpers/oauth-test-server.js"
+
+vi.mock("../utils/fetch-public-json.js", { spy: true })
 
 const AUTHORIZATION_CODE = expect.stringMatching(/^[a-f0-9]{64}$/)
 
@@ -101,4 +110,36 @@ describe("the redirect after an approval", () => {
       }).toEqual({ redirect: issuer, document: issuer })
     },
   )
+})
+
+describe("the approval page after a wrong token", () => {
+  const REQUEST_ID_PATTERN = /name="request_id" value="([^"]+)"/
+
+  it("is the same page again, with an error, for an app with a metadata document", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+    const consentPage = await server.send({
+      path: "/authorize",
+      query: authorizeParams(DOCUMENT_APP),
+    })
+    const firstPage = await consentPage.text()
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      form: {
+        request_id: REQUEST_ID_PATTERN.exec(firstPage)?.[1] ?? "no request",
+        token: "wrong-token",
+        action: "approve",
+      },
+    })
+
+    const ERROR_LINE = '<div class="error">Invalid token. Please try again.</div>'
+    const secondPage = await response.text()
+    expect(secondPage).toContain(ERROR_LINE)
+    expect(secondPage.replace(ERROR_LINE, "")).toBe(firstPage)
+    // The two parts only such an app's page has.
+    expect(firstPage).toContain('<div class="value">app.example</div>')
+    expect(firstPage).toContain('<div class="note">')
+    expect(firstPage).toContain(DOCUMENT_URL)
+  })
 })

@@ -665,6 +665,22 @@ describe("loadConfig", () => {
     })
   })
 
+  describe("CIMD_ENABLED", () => {
+    it("defaults to true", () => {
+      expect(loadConfig({}).cimdEnabled).toBe(true)
+    })
+
+    it("turns metadata documents off with false", () => {
+      expect(loadConfig({ CIMD_ENABLED: "false" }).cimdEnabled).toBe(false)
+    })
+
+    it("refuses a value that is not a boolean", () => {
+      expect(() => loadConfig({ CIMD_ENABLED: "none" })).toThrow(
+        new EnvVarError(`"CIMD_ENABLED" ${BOOLEAN_REQUIREMENT}`),
+      )
+    })
+  })
+
   describe("READONLY_MODE", () => {
     it("defaults to false when unset", () => {
       const config = loadConfig(EMPTY_ENV)

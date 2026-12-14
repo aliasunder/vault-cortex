@@ -12,33 +12,7 @@ import { createOAuthProvider } from "../oauth-provider.js"
 import type { DocumentClient, OAuthProvider, RegisteredClient } from "../oauth-provider.js"
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { logger, type Logger } from "../../../logger.js"
-
-type LogCall = {
-  level: "debug" | "info" | "warn" | "error"
-  message: string
-  data: Record<string, unknown>
-}
-const recordingLogger = (sink: LogCall[]): Logger => {
-  const captureLine = (chunk: string | Uint8Array): boolean => {
-    const {
-      timestamp: _timestamp,
-      name: _name,
-      source: _source,
-      level,
-      message,
-      ...data
-    } = JSON.parse(String(chunk))
-    sink.push({ level, message, data })
-    return true
-  }
-  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(captureLine)
-  const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(captureLine)
-  onTestFinished(() => {
-    stdoutSpy.mockRestore()
-    stderrSpy.mockRestore()
-  })
-  return logger
-}
+import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
 
 const AUTH_TOKEN = "test-static-token"
 const OTHER_AUTH_TOKEN = "rotated-static-token"

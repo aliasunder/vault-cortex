@@ -77,7 +77,13 @@ export type DocumentClient = { kind: "document"; client_id: string; client_name:
 
 /** The app that sends a token request. One with a document sends only its
  *  address, so its name is not known there. */
-type TokenRequestClient = RegisteredClient | Omit<DocumentClient, "client_name">
+export type TokenRequestClient = RegisteredClient | Omit<DocumentClient, "client_name">
+
+/** The host an app's metadata document is on, or undefined for an app that
+ *  registered. */
+export const findDocumentHost = (client: RegisteredClient | DocumentClient): string | undefined => {
+  return client.kind === "document" ? new URL(client.client_id).host : undefined
+}
 
 /** What a pending request and a code keep about their app:
  *  - a registered app's ID alone, because its registration is in the database

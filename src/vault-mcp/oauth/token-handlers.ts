@@ -25,16 +25,17 @@
  * and `server/auth/middleware/clientAuth.ts` in @modelcontextprotocol/sdk 1.32.2.
  */
 
-/** /token and /revoke, the two endpoints a client calls with its own
- *  credentials. */
+/** /token and /revoke, the two endpoints an app calls directly, not through the
+ *  person's browser. */
 
-import type { RequestHandler } from "express"
+import type { Request, RequestHandler } from "express"
 import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
 import { safeEqual } from "../../auth.js"
+import { isDocumentUrl } from "./client-metadata-document.js"
+import type { OAuthProvider, RegisteredClient, TokenRequestClient } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
-import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"
 
 // A repeated parameter reaches these schemas as an array, and an array is
 // refused. So every parameter is listed, even the two the server ignores:
@@ -66,13 +67,11 @@ const RevocationSchema = z.object({
   token_type_hint: z.string().optional(),
 })
 
-/** The client whose ID and secret the form carries. Runs before any other
- *  check, so a caller without the secret learns nothing about a grant. */
-const authenticateClient = (oauthProvider: OAuthProvider, form: unknown): RegisteredClient => {
-  const { client_id: clientId, client_secret: submittedSecret } = parseParameters(
-    ClientCredentialsSchema,
-    form,
-  )
+/** The registered client, once the secret it sent matches its own. */
+const checkRegisteredClient = (
+  oauthProvider: OAuthProvider,
+  { clientId, submittedSecret }: { clientId: string; submittedSecret: string | undefined },
+): RegisteredClient => {
   const client = oauthProvider.getClient(clientId)
 
   if (!client) throw new OAuthError("invalid_client", "Invalid client_id")
@@ -91,9 +90,39 @@ const authenticateClient = (oauthProvider: OAuthProvider, form: unknown): Regist
   return client
 }
 
+/** The app that sends the request. Runs before any other check, so a caller
+ *  without a registered app's secret learns nothing about its grant. An app
+ *  with a metadata document has no secret. Its code is protected by PKCE, and
+ *  its refresh token by being used once. */
+const authenticateClient = (oauthProvider: OAuthProvider, req: Request): TokenRequestClient => {
+  const { client_id: clientId, client_secret: submittedSecret } = parseParameters(
+    ClientCredentialsSchema,
+    req.body,
+  )
+
+  if (!isDocumentUrl(clientId)) {
+    return checkRegisteredClient(oauthProvider, { clientId, submittedSecret })
+  }
+
+  // An app that authenticates expects the server to check it, and the server
+  // has nothing to check it against.
+  // https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
+  const sendsAuthentication = Boolean(
+    submittedSecret || req.body.client_assertion || req.headers.authorization,
+  )
+
+  if (sendsAuthentication) {
+    throw new OAuthError(
+      "invalid_client",
+      "A client with a metadata document must not authenticate here",
+    )
+  }
+  return { kind: "document", client_id: clientId }
+}
+
 const redeemCode = (
   oauthProvider: OAuthProvider,
-  { client, form }: { client: RegisteredClient; form: unknown },
+  { client, form }: { client: TokenRequestClient; form: unknown },
 ): OAuthTokens => {
   const tokenRequest = parseParameters(CodeGrantSchema, form)
   return oauthProvider.exchangeAuthorizationCode({
@@ -106,7 +135,7 @@ const redeemCode = (
 
 const refreshTokens = (
   oauthProvider: OAuthProvider,
-  { client, form }: { client: RegisteredClient; form: unknown },
+  { client, form }: { client: TokenRequestClient; form: unknown },
 ): OAuthTokens => {
   const tokenRequest = parseParameters(RefreshGrantSchema, form)
   return oauthProvider.exchangeRefreshToken({
@@ -122,7 +151,7 @@ const refreshTokens = (
  *  saveRefreshTokenAndMarkSignedIn in oauth-provider.ts). */
 export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
-    const client = authenticateClient(oauthProvider, req.body)
+    const client = authenticateClient(oauthProvider, req)
     const { grant_type: grantType } = parseParameters(GrantTypeSchema, req.body)
 
     switch (grantType) {
@@ -143,7 +172,7 @@ export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler
 
 export const createRevokeHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
-    const client = authenticateClient(oauthProvider, req.body)
+    const client = authenticateClient(oauthProvider, req)
     const { token } = parseParameters(RevocationSchema, req.body)
     oauthProvider.revokeToken({ client, token })
 

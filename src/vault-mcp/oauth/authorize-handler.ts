@@ -37,22 +37,44 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
+import {
+  documentRedirectUriMatches,
+  isDocumentUrl,
+  loadClientMetadataDocument,
+} from "./client-metadata-document.js"
+import { findDocumentHost } from "./oauth-provider.js"
+import type { DocumentClient, OAuthProvider, RegisteredClient } from "./oauth-provider.js"
+import {
+  renderDocumentNotLoadedPage,
+  renderDocumentNotValidPage,
+} from "./pages/client-document-page.js"
 import { renderConsentPage } from "./pages/consent-page.js"
-import { OAuthError, parseParameters } from "./utils/oauth-error.js"
-import type { OAuthProvider } from "./oauth-provider.js"
 import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
+import { OAuthError, parseParameters } from "./utils/oauth-error.js"
+
+/** Says whether a requested redirect address is one the app named before. */
+type RedirectUriMatcher = (uris: { requestedUri: string; registeredUri: string }) => boolean
+
+/** The app that asks to sign in, or the page that says why it can't. */
+type AppLookup =
+  | {
+      status: "found"
+      client: RegisteredClient | DocumentClient
+      redirectUris: ReadonlyArray<string>
+      redirectUriMatches: RedirectUriMatcher
+    }
+  | {
+      status: "refused"
+      httpStatus: 400 | 503
+      page: string
+      logFields: { reason: string; clientId?: string; detail?: string }
+    }
 
 /** Whether a requested redirect address is the registered one. A native
  *  client listens on whatever loopback port is free, so for two loopback
  *  addresses the port may differ; the scheme, host, path and query must match.
  *  https://www.rfc-editor.org/rfc/rfc8252#section-7.3 */
-const redirectUriMatches = ({
-  requestedUri,
-  registeredUri,
-}: {
-  requestedUri: string
-  registeredUri: string
-}): boolean => {
+const registeredRedirectUriMatches: RedirectUriMatcher = ({ requestedUri, registeredUri }) => {
   if (requestedUri === registeredUri) return true
 
   const requested = URL.parse(requestedUri)
@@ -73,9 +95,11 @@ const redirectUriMatches = ({
 const resolveRedirectUri = ({
   requestedUri,
   registeredUris,
+  redirectUriMatches,
 }: {
   requestedUri: string | undefined
   registeredUris: ReadonlyArray<string>
+  redirectUriMatches: RedirectUriMatcher
 }): string => {
   if (requestedUri !== undefined) {
     const isRegistered = registeredUris.some((registeredUri) => {
@@ -116,37 +140,124 @@ const SignInParametersSchema = z.object({
   resource: z.url().optional(),
 })
 
+const findRegisteredApp = (oauthProvider: OAuthProvider, clientId: string): AppLookup => {
+  const client = oauthProvider.getClient(clientId)
+
+  // A browser reaches this page when the MCP client that opened it holds a
+  // client_id the server no longer stores: the server's data was reset, or
+  // the registration never signed in and was deleted. The person can recover
+  // by reconnecting.
+  if (!client) {
+    return {
+      status: "refused",
+      httpStatus: 400,
+      page: renderUnknownClientPage(),
+      logFields: { reason: "unknown_client" },
+    }
+  }
+  return {
+    status: "found",
+    client,
+    redirectUris: client.redirect_uris,
+    redirectUriMatches: registeredRedirectUriMatches,
+  }
+}
+
+/** Downloads the app's document and reads the app's name and redirect
+ *  addresses from it. */
+const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<AppLookup> => {
+  const result = await loadClientMetadataDocument({ documentUrl, serverUrl })
+
+  switch (result.status) {
+    // Only an app whose developer built the address wrongly gets here, so the
+    // answer is for that developer.
+    case "url_refused":
+      throw new OAuthError(
+        "invalid_request",
+        `client_id can't be used as a metadata document address: ${result.reason}`,
+      )
+    // 503 and not 502, because Cloudflare replaces a server's 502 page with its
+    // own.
+    case "not_loaded":
+      return {
+        status: "refused",
+        httpStatus: 503,
+        page: renderDocumentNotLoadedPage(result.host),
+        logFields: {
+          reason: "document_not_loaded",
+          clientId: documentUrl,
+          detail: result.reason,
+        },
+      }
+    case "not_valid":
+      return {
+        status: "refused",
+        httpStatus: 400,
+        page: renderDocumentNotValidPage(result.host),
+        logFields: {
+          reason: "document_not_valid",
+          clientId: documentUrl,
+          detail: result.reason,
+        },
+      }
+    case "loaded":
+      return {
+        status: "found",
+        client: {
+          kind: "document",
+          client_id: documentUrl,
+          client_name: result.document.clientName,
+        },
+        redirectUris: result.document.redirectUris,
+        redirectUriMatches: documentRedirectUriMatches,
+      }
+  }
+}
+
 export const createAuthorizeHandler = ({
+  serverUrl,
+  cimdEnabled,
   oauthProvider,
   resolveClientIp,
   logger,
 }: {
+  serverUrl: URL
+  /** Whether an app can sign in with a metadata document. When false, its
+   *  address is looked up as a registered ID, and the page for an unknown one
+   *  tells the person to add the server again, which makes the app register. */
+  cimdEnabled: boolean
   oauthProvider: OAuthProvider
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): RequestHandler => {
-  return (req, res) => {
+  return async (req, res) => {
     const parameters: unknown = req.method === "POST" ? req.body : req.query
     const { client_id: clientId, redirect_uri: requestedUri } = parseParameters(
       ClientParametersSchema,
       parameters,
     )
-    const client = oauthProvider.getClient(clientId)
+    const app =
+      cimdEnabled && isDocumentUrl(clientId)
+        ? await findDocumentApp(clientId, serverUrl)
+        : findRegisteredApp(oauthProvider, clientId)
 
-    // A browser reaches this page when the MCP client that opened it holds a
-    // client_id the server no longer stores: the server's data was reset, or
-    // the registration never signed in and was deleted. Only this refusal gets
-    // a page, because the person can recover by reconnecting. Every other one
-    // answers a request the client built wrongly.
-    if (!client) {
+    // Only these refusals get a page, because the person can act on them or
+    // needs to know the app is at fault. Every other one answers a request the
+    // client built wrongly.
+    if (app.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),
-        reason: "unknown_client",
+        ...app.logFields,
       })
-      res.status(400).type("html").send(renderUnknownClientPage())
+      res.status(app.httpStatus).type("html").send(app.page)
       return
     }
-    const redirectUri = resolveRedirectUri({ requestedUri, registeredUris: client.redirect_uris })
+    const { client, redirectUris, redirectUriMatches } = app
+    const redirectUri = resolveRedirectUri({
+      requestedUri,
+      registeredUris: redirectUris,
+      redirectUriMatches,
+    })
     const signIn = parseParameters(SignInParametersSchema, parameters)
 
     const requestId = oauthProvider.startAuthorization({
@@ -162,6 +273,7 @@ export const createAuthorizeHandler = ({
       renderConsentPage({
         clientName: client.client_name,
         clientId: client.client_id,
+        publishedBy: findDocumentHost(client),
         redirectUri,
         requestId,
       }),

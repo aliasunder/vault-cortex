@@ -9,6 +9,23 @@ const DOCUMENT_PATHS = [
   { path: "/.well-known/oauth-protected-resource/mcp" },
 ]
 
+/** What the server advertises while every app has to register. */
+const REGISTRATION_ONLY_DOCUMENT = {
+  issuer: "http://localhost:8000/",
+  service_documentation: "https://example.com/",
+  authorization_endpoint: "http://localhost:8000/authorize",
+  response_types_supported: ["code"],
+  code_challenge_methods_supported: ["S256"],
+  token_endpoint: "http://localhost:8000/token",
+  token_endpoint_auth_methods_supported: ["client_secret_post"],
+  grant_types_supported: ["authorization_code", "refresh_token"],
+  scopes_supported: ["vault"],
+  revocation_endpoint: "http://localhost:8000/revoke",
+  revocation_endpoint_auth_methods_supported: ["client_secret_post"],
+  registration_endpoint: "http://localhost:8000/register",
+  authorization_response_iss_parameter_supported: true,
+}
+
 describe("discovery documents", () => {
   it.each([
     { label: "at its path", path: AUTHORIZATION_SERVER_PATH },
@@ -21,21 +38,20 @@ describe("discovery documents", () => {
     expect(await readAnswer(response)).toEqual({
       status: 200,
       body: {
-        issuer: "http://localhost:8000/",
-        service_documentation: "https://example.com/",
-        authorization_endpoint: "http://localhost:8000/authorize",
-        response_types_supported: ["code"],
-        code_challenge_methods_supported: ["S256"],
-        token_endpoint: "http://localhost:8000/token",
-        token_endpoint_auth_methods_supported: ["client_secret_post"],
-        grant_types_supported: ["authorization_code", "refresh_token"],
-        scopes_supported: ["vault"],
-        revocation_endpoint: "http://localhost:8000/revoke",
-        revocation_endpoint_auth_methods_supported: ["client_secret_post"],
-        registration_endpoint: "http://localhost:8000/register",
-        authorization_response_iss_parameter_supported: true,
+        ...REGISTRATION_ONLY_DOCUMENT,
+        token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
+        revocation_endpoint_auth_methods_supported: ["client_secret_post", "none"],
+        client_id_metadata_document_supported: true,
       },
     })
+  })
+
+  it("advertises only registration when metadata documents are turned off", async () => {
+    const server = await startOAuthServer({ cimdEnabled: false })
+
+    const response = await server.send({ path: AUTHORIZATION_SERVER_PATH })
+
+    expect(await readAnswer(response)).toEqual({ status: 200, body: REGISTRATION_ONLY_DOCUMENT })
   })
 
   it.each(DOCUMENT_PATHS)("lets a page on any origin read $path", async ({ path }) => {

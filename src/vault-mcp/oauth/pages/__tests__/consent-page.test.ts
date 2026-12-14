@@ -4,6 +4,7 @@ import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
 const baseParams = {
   clientName: "Test Client",
   clientId: "client-123",
+  publishedBy: undefined,
   redirectUri: "https://claude.ai/api/mcp/auth_callback",
   requestId: "req-abc",
 }
@@ -116,6 +117,60 @@ describe("consent page rows", () => {
       { label: "Application", value: "client-123" },
       ...expectedRows("https://claude.ai").slice(1),
     ])
+  })
+})
+
+describe("consent page for an app with a metadata document", () => {
+  const documentAppParams = {
+    ...baseParams,
+    clientId: "https://app.example/oauth/client.json",
+    publishedBy: "app.example",
+  }
+
+  /** The line below the address access is sent to. */
+  const NOTE_PATTERN = /<div class="note">([^<]*)<\/div>/
+  const LOOPBACK_NOTE =
+    "An app on the computer you're using. Approve only if you started this sign-in there."
+
+  it("names the document's host above the client ID", () => {
+    const html = renderConsentPage(documentAppParams)
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "Test Client" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/oauth/client.json" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
+  it("escapes the document's host", () => {
+    const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
+
+    expect(readFieldRows(html)[1]).toEqual({
+      label: "Published by",
+      value: "a&amp;b.example",
+    })
+  })
+
+  it.each([
+    "http://localhost:4100/callback",
+    "http://127.0.0.1:4100/callback",
+    "http://[::1]:4100/callback",
+  ])("warns that %s is an app on the person's own computer", (redirectUri) => {
+    const html = renderConsentPage({ ...documentAppParams, redirectUri })
+
+    expect(NOTE_PATTERN.exec(html)?.[1]).toBe(LOOPBACK_NOTE)
+  })
+
+  it.each([
+    { label: "an app with a web address", params: documentAppParams },
+    {
+      label: "a registered app on the person's own computer",
+      params: { ...baseParams, redirectUri: "http://localhost:4100/callback" },
+    },
+  ])("shows no such warning for $label", ({ params }) => {
+    expect(NOTE_PATTERN.exec(renderConsentPage(params))).toBeNull()
   })
 })
 

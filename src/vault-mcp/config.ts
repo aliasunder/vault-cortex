@@ -370,6 +370,10 @@ export type VaultConfig = Readonly<{
    *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
    *  boot). */
   disabledTools: ReadonlySet<ToolName>
+  /** When true, an app can sign in with a Client ID Metadata Document in place
+   *  of registering, and the server downloads that document from the address
+   *  the app sends. When false, every app registers. Set via CIMD_ENABLED. */
+  cimdEnabled: boolean
   /** Number of proxy hops trusted when deriving the client IP from
    *  X-Forwarded-For (Express `trust proxy`). With 0 — the default — req.ip
    *  is the socket peer and injected forwarding headers are ignored. Set to
@@ -493,6 +497,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
 
   const readOnlyMode = envVar.from(env).get("READONLY_MODE").default("false").asBool()
 
+  const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
+
   // Unknown names are rejected at boot: a typo that silently disabled
   // nothing would leave the operator believing a tool is off when it isn't.
   const disabledToolsRaw = env.DISABLED_TOOLS?.trim()
@@ -589,6 +595,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     fileToolsEnabled,
     readOnlyMode,
     disabledTools,
+    cimdEnabled,
     trustProxyHops,
     trustForwardedHops,
     trustCdnClientIpHeader,

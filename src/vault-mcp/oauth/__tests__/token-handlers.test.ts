@@ -1,12 +1,18 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { DateTime } from "luxon"
+import { OAuthTokensSchema } from "@modelcontextprotocol/sdk/shared/auth.js"
 import {
+  DOCUMENT_APP,
+  DOCUMENT_URL,
   omitField,
   parameterRefusal,
   readAnswer,
   repeatField,
+  serveAppDocument,
   startOAuthServer,
 } from "./helpers/oauth-test-server.js"
+
+vi.mock("../utils/fetch-public-json.js", { spy: true })
 
 const WRONG_SECRET_REFUSAL = {
   status: 400,
@@ -570,5 +576,121 @@ describe("/revoke", () => {
 
     expect(subPath.status).toBe(404)
     expect(await readAnswer(refresh)).toEqual(ISSUED_TOKENS)
+  })
+})
+
+describe("/token and /revoke for an app with a metadata document", () => {
+  const INVALID_REFRESH_TOKEN = {
+    status: 400,
+    body: {
+      error: "invalid_grant",
+      error_description: "Refresh token expired or invalid",
+    },
+  }
+
+  it("redeems a code, refreshes and signs out without a secret", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+
+    const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+    const refreshed = await readAnswer(await server.send({ path: "/token", form: refreshGrant }))
+    const { refresh_token: newRefreshToken } = OAuthTokensSchema.parse(refreshed.body)
+
+    if (!newRefreshToken) throw new Error("the refresh returned no refresh token")
+    const signOut = await server.send({
+      path: "/revoke",
+      form: { ...DOCUMENT_APP, token: newRefreshToken },
+    })
+    const afterSignOut = await server.send({
+      path: "/token",
+      form: { ...refreshGrant, refresh_token: newRefreshToken },
+    })
+
+    expect(refreshed).toEqual(ISSUED_TOKENS)
+    expect(await readAnswer(signOut)).toEqual({ status: 200, body: {} })
+    expect(await readAnswer(afterSignOut)).toEqual(INVALID_REFRESH_TOKEN)
+  })
+
+  const AUTHENTICATION_CASES = [
+    { label: "a client_secret", fields: { client_secret: "secret" }, headers: {} },
+    {
+      label: "a client_assertion",
+      fields: {
+        client_assertion: "signed.client.assertion",
+        client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      },
+      headers: {},
+    },
+    {
+      label: "an Authorization header",
+      fields: {},
+      headers: { authorization: `Basic ${btoa(`${DOCUMENT_URL}:`)}` },
+    },
+  ]
+
+  it.each(AUTHENTICATION_CASES)(
+    "refuses $label at /token and /revoke, and the sign-in stays valid",
+    async ({ fields, headers }) => {
+      serveAppDocument()
+      const server = await startOAuthServer()
+      const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+      const refusal = {
+        status: 400,
+        body: {
+          error: "invalid_client",
+          error_description: "A client with a metadata document must not authenticate here",
+        },
+      }
+
+      const refresh = await server.send({
+        path: "/token",
+        form: { ...refreshGrant, ...fields },
+        headers,
+      })
+      const signOut = await server.send({
+        path: "/revoke",
+        form: { ...DOCUMENT_APP, ...fields, token: refreshGrant.refresh_token },
+        headers,
+      })
+
+      expect([await readAnswer(refresh), await readAnswer(signOut)]).toEqual([refusal, refusal])
+      const stillValid = await server.send({ path: "/token", form: refreshGrant })
+      expect(await readAnswer(stillValid)).toEqual(ISSUED_TOKENS)
+    },
+  )
+
+  it("accepts an empty client_secret, which is no authentication", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+    const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+
+    const response = await server.send({
+      path: "/token",
+      form: { ...refreshGrant, client_secret: "" },
+    })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+
+  it("keeps refreshing a sign-in after documents are turned off", async () => {
+    serveAppDocument()
+    const firstServer = await startOAuthServer()
+    const refreshGrant = await firstServer.obtainRefreshGrant(DOCUMENT_APP)
+    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: false })
+
+    const response = await server.send({ path: "/token", form: refreshGrant })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+
+  it("refuses an address no sign-in was made with", async () => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/token",
+      form: { ...DOCUMENT_APP, grant_type: "refresh_token", refresh_token: "a".repeat(64) },
+    })
+
+    expect(await readAnswer(response)).toEqual(INVALID_REFRESH_TOKEN)
   })
 })
