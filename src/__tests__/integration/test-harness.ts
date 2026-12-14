@@ -330,15 +330,35 @@ export const startServerExpectingFailure = async (
   return { exitCode, stderr: stderr() }
 }
 
-/** Connect an MCP SDK Client to the running server, signed in with the static
- *  token unless a bearer such as an OAuth access token is given. */
-export const createTestClient = async (port: number, bearer = AUTH_TOKEN): Promise<Client> => {
+/** The two protocols the server answers: the last revision with sessions, and
+ *  the one without. */
+export type TestProtocolVersion = "2025-11-25" | "2026-07-28"
+
+type TestClientOptions = {
+  /** Defaults to the static token; an OAuth access token signs in as its
+   *  sign-in. */
+  bearer?: string
+  protocolVersion?: TestProtocolVersion
+}
+
+/** Connect an MCP SDK Client to the running server. */
+export const createTestClient = async (
+  port: number,
+  { bearer = AUTH_TOKEN, protocolVersion = "2025-11-25" }: TestClientOptions = {},
+): Promise<Client> => {
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
     requestInit: {
       headers: { Authorization: `Bearer ${bearer}` },
     },
   })
-  const client = new Client({ name: "integration-test", version: "1.0.0" })
+  // Pinned, so a server that stops answering 2026-07-28 fails the connection
+  // rather than letting the client fall back. Without the option, the client
+  // speaks the 2025 protocol.
+  const clientOptions =
+    protocolVersion === "2026-07-28"
+      ? { versionNegotiation: { mode: { pin: protocolVersion } } }
+      : {}
+  const client = new Client({ name: "integration-test", version: "1.0.0" }, clientOptions)
   await client.connect(transport)
   return client
 }

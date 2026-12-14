@@ -20,6 +20,7 @@ import {
   callTool,
   textContent,
 } from "./test-harness.js"
+import type { TestProtocolVersion } from "./test-harness.js"
 
 // Each test boots its own server, which can take longer than Vitest's
 // 5-second default on a loaded machine. Tests that boot twice set their own.
@@ -63,27 +64,64 @@ const loggedLines = ({
     })
 }
 
-/** Initialize over /mcp with the transport's required Accept header, so
- *  a valid bearer is distinguishable (200) from a rejected one (401). */
-const mcpResponseWithBearer = (port: number, bearer: string): Promise<Response> => {
+type McpOpening = { headers: Record<string, string>; body: Record<string, unknown> }
+
+/** The first request of a client on the 2025 protocol. */
+const INITIALIZE_OPENING: McpOpening = {
+  headers: {},
+  body: {
+    jsonrpc: "2.0",
+    method: "initialize",
+    id: 1,
+    params: {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1.0.0" },
+    },
+  },
+}
+
+/** The first request of a client on protocol 2026-07-28. */
+const DISCOVER_OPENING: McpOpening = {
+  headers: { "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" },
+  body: {
+    jsonrpc: "2.0",
+    method: "server/discover",
+    id: 1,
+    params: {
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
+    },
+  },
+}
+
+const sendMcpOpening = ({
+  port,
+  bearer,
+  opening,
+}: {
+  port: number
+  bearer: string
+  opening: McpOpening
+}): Promise<Response> => {
   return fetch(`http://127.0.0.1:${port}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       authorization: `Bearer ${bearer}`,
+      ...opening.headers,
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      method: "initialize",
-      id: 1,
-      params: {
-        protocolVersion: "2025-03-26",
-        capabilities: {},
-        clientInfo: { name: "test", version: "1.0.0" },
-      },
-    }),
+    body: JSON.stringify(opening.body),
   })
+}
+
+/** Initialize over /mcp with the transport's required Accept header, so
+ *  a valid bearer is distinguishable (200) from a rejected one (401). */
+const mcpResponseWithBearer = (port: number, bearer: string): Promise<Response> => {
+  return sendMcpOpening({ port, bearer, opening: INITIALIZE_OPENING })
 }
 
 const mcpStatusWithBearer = async (port: number, bearer: string): Promise<number> => {
@@ -716,59 +754,70 @@ describe("access token challenge", () => {
     )
   })
 
-  it("returns the OAuth resource challenge for an access token revoked through /revoke", async () => {
-    const port = await freePort()
-    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
-    onTestFinished(() => server.cleanup())
-    const registered = await registerClient(port)
-    const { access_token: accessToken } = await authorize({
-      port,
-      client: registered,
-      authToken: TOKEN_A,
-    })
-    const statusBeforeRevocation = await mcpStatusWithBearer(port, accessToken)
+  const openings = [
+    { protocol: "2025", opening: INITIALIZE_OPENING },
+    { protocol: "2026-07-28", opening: DISCOVER_OPENING },
+  ]
 
-    const revocation = await fetch(`http://127.0.0.1:${port}/revoke`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        token: accessToken,
-        client_id: registered.client_id,
-        client_secret: registered.client_secret,
-      }),
-    })
-    const response = await mcpResponseWithBearer(port, accessToken)
+  it.each(openings)(
+    "returns the OAuth resource challenge on protocol $protocol for an access token revoked through /revoke",
+    async ({ opening }) => {
+      const port = await freePort()
+      const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+      onTestFinished(() => server.cleanup())
+      const registered = await registerClient(port)
+      const { access_token: accessToken } = await authorize({
+        port,
+        client: registered,
+        authToken: TOKEN_A,
+      })
+      const beforeRevocation = await sendMcpOpening({ port, bearer: accessToken, opening })
 
-    expect(statusBeforeRevocation).toBe(200)
-    expect(revocation.status).toBe(200)
-    expect(response.status).toBe(401)
-    expect(response.headers.get("www-authenticate")).toBe(
-      `Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
-    )
-  })
+      const revocation = await fetch(`http://127.0.0.1:${port}/revoke`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          token: accessToken,
+          client_id: registered.client_id,
+          client_secret: registered.client_secret,
+        }),
+      })
+      const response = await sendMcpOpening({ port, bearer: accessToken, opening })
 
-  it("returns the OAuth resource challenge for an expired bound JWT", async () => {
-    const port = await freePort()
-    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
-    onTestFinished(() => server.cleanup())
-    const token = signJwt(
-      {
-        sub: "expired-client",
-        scope: "vault",
-        exp: DateTime.now().minus({ minutes: 1 }).toUnixInteger(),
-        iss: `http://127.0.0.1:${port}/`,
-        aud: `http://127.0.0.1:${port}/mcp`,
-      },
-      TOKEN_A,
-    )
+      expect(beforeRevocation.status).toBe(200)
+      expect(revocation.status).toBe(200)
+      expect(response.status).toBe(401)
+      expect(response.headers.get("www-authenticate")).toBe(
+        `Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+      )
+    },
+  )
 
-    const response = await mcpResponseWithBearer(port, token)
+  it.each(openings)(
+    "returns the OAuth resource challenge on protocol $protocol for an expired bound JWT",
+    async ({ opening }) => {
+      const port = await freePort()
+      const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+      onTestFinished(() => server.cleanup())
+      const token = signJwt(
+        {
+          sub: "expired-client",
+          scope: "vault",
+          exp: DateTime.now().minus({ minutes: 1 }).toUnixInteger(),
+          iss: `http://127.0.0.1:${port}/`,
+          aud: `http://127.0.0.1:${port}/mcp`,
+        },
+        TOKEN_A,
+      )
 
-    expect(response.status).toBe(401)
-    expect(response.headers.get("www-authenticate")).toBe(
-      `Bearer error="invalid_token", error_description="Token expired or invalid", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
-    )
-  })
+      const response = await sendMcpOpening({ port, bearer: token, opening })
+
+      expect(response.status).toBe(401)
+      expect(response.headers.get("www-authenticate")).toBe(
+        `Bearer error="invalid_token", error_description="Token expired or invalid", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+      )
+    },
+  )
 })
 
 // ── Rotating MCP_AUTH_TOKEN ends every OAuth session ───────────
@@ -1327,7 +1376,7 @@ describe("member secrets", () => {
     const aliceTokens = await authorize({ port, client: aliceClient, authToken: ALICE_SECRET })
     const ownerClient = await registerClient(port)
     const ownerTokens = await authorize({ port, client: ownerClient, authToken: TOKEN_A })
-    const aliceSession = await createTestClient(port, aliceTokens.access_token)
+    const aliceSession = await createTestClient(port, { bearer: aliceTokens.access_token })
     onTestFinished(() => aliceSession.close())
     const listing = await callTool({
       client: aliceSession,
@@ -1411,64 +1460,99 @@ describe("member secrets", () => {
       return server
     }
 
-    /** An MCP session signed in through the consent page with the token. */
-    const signedInSession = async (port: number, consentToken: string) => {
+    /** An MCP client signed in through the consent page with the token. */
+    const connectSignedIn = async ({
+      port,
+      consentToken,
+      protocolVersion = "2025-11-25",
+    }: {
+      port: number
+      consentToken: string
+      protocolVersion?: TestProtocolVersion
+    }) => {
       const tokens = await authorize({
         port,
         client: await registerClient(port),
         authToken: consentToken,
       })
-      const session = await createTestClient(port, tokens.access_token)
-      onTestFinished(() => session.close())
-      return session
+      const client = await createTestClient(port, {
+        bearer: tokens.access_token,
+        protocolVersion,
+      })
+      onTestFinished(() => client.close())
+      return client
     }
 
-    it("sets the author on a note a named session creates", async () => {
-      const server = await startSharedServer()
-      const aliceSession = await signedInSession(server.port, ALICE_SECRET)
-
-      const written = await callTool({
-        client: aliceSession,
-        name: "vault_write_note",
-        args: { path: "Shared/alice-note.md", body: "Hello\n", properties: { title: "Hi" } },
-      })
-
-      expect(textContent(written)).toBe("Wrote Shared/alice-note.md")
-      expect(await readFile(join(server.vaultPath, "Shared/alice-note.md"), "utf8")).toBe(
-        "---\ntitle: Hi\nauthor: alice\n---\nHello\n",
-      )
-      const writeCallLines = loggedLines({ stdout: server.stdout(), message: "tool_call" }).filter(
-        (line) => {
-          return line.tool === "vault_write_note"
+    it.each([
+      {
+        protocolVersion: "2025-11-25",
+        // The IDs are generated per run.
+        requestFields: { sessionId: expect.any(String) },
+      },
+      {
+        protocolVersion: "2026-07-28",
+        requestFields: {
+          httpRequestId: expect.any(String),
+          signInId: expect.any(String),
+          clientName: "integration-test",
         },
-      )
-      expect(writeCallLines).toEqual([
-        {
-          level: "info",
-          name: "vault-cortex",
+      },
+    ] as const)(
+      "sets the author on a note a member creates on protocol $protocolVersion",
+      async ({ protocolVersion, requestFields }) => {
+        const server = await startSharedServer()
+        const aliceClient = await connectSignedIn({
+          port: server.port,
+          consentToken: ALICE_SECRET,
+          protocolVersion,
+        })
+
+        const written = await callTool({
+          client: aliceClient,
+          name: "vault_write_note",
+          args: { path: "Shared/alice-note.md", body: "Hello\n", properties: { title: "Hi" } },
+        })
+
+        expect(textContent(written)).toBe("Wrote Shared/alice-note.md")
+        expect(await readFile(join(server.vaultPath, "Shared/alice-note.md"), "utf8")).toBe(
+          "---\ntitle: Hi\nauthor: alice\n---\nHello\n",
+        )
+        const writeCallLines = loggedLines({
+          stdout: server.stdout(),
           message: "tool_call",
-          // The session and request IDs are generated per run.
-          sessionId: expect.any(String),
-          requestId: expect.anything(),
-          clientIp: "127.0.0.1",
-          approvedBy: "alice",
-          tool: "vault_write_note",
-          path: "Shared/alice-note.md",
-          hasProperties: true,
-          overwrite: false,
-        },
-      ])
-    })
+        }).filter((line) => {
+          return line.tool === "vault_write_note"
+        })
+        expect(writeCallLines).toEqual([
+          {
+            level: "info",
+            name: "vault-cortex",
+            message: "tool_call",
+            ...requestFields,
+            requestId: expect.anything(),
+            clientIp: "127.0.0.1",
+            approvedBy: "alice",
+            tool: "vault_write_note",
+            path: "Shared/alice-note.md",
+            hasProperties: true,
+            overwrite: false,
+          },
+        ])
+      },
+    )
 
-    it("leaves the author off a note a named session overwrites", async () => {
+    it("leaves the author off a note a member overwrites", async () => {
       const server = await startSharedServer()
       const notePath = join(server.vaultPath, "Shared/kept.md")
       await mkdir(join(server.vaultPath, "Shared"))
       await writeFile(notePath, "---\ntitle: Kept\n---\nold\n", "utf8")
-      const aliceSession = await signedInSession(server.port, ALICE_SECRET)
+      const aliceClient = await connectSignedIn({
+        port: server.port,
+        consentToken: ALICE_SECRET,
+      })
 
       const written = await callTool({
-        client: aliceSession,
+        client: aliceClient,
         name: "vault_write_note",
         args: { path: "Shared/kept.md", body: "new\n", overwrite: true },
       })
@@ -1477,12 +1561,12 @@ describe("member secrets", () => {
       expect(await readFile(notePath, "utf8")).toBe("---\ntitle: Kept\n---\nnew\n")
     })
 
-    it("leaves the author off a note the owner's session creates", async () => {
+    it("leaves the author off a note the owner creates", async () => {
       const server = await startSharedServer()
-      const ownerSession = await signedInSession(server.port, TOKEN_A)
+      const ownerClient = await connectSignedIn({ port: server.port, consentToken: TOKEN_A })
 
       await callTool({
-        client: ownerSession,
+        client: ownerClient,
         name: "vault_write_note",
         args: { path: "Shared/owner-note.md", body: "Mine\n" },
       })
