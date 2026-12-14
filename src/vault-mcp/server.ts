@@ -23,11 +23,11 @@ import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,
   parseMemberSecrets,
-  parsePublicUrl,
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "../client-ip.js"
+import { parsePublicUrl } from "../public-url.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { securityHeaders } from "../utils/security-headers.js"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { parsePublicUrl } from "../../../../src/vault-mcp/config.js"
+import { parsePublicUrl } from "../../../../src/public-url.js"
 import {
   detectMode,
   parseEnvValues,
