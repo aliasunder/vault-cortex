@@ -7,12 +7,12 @@ replace it on purpose. Companion to `infra/index.ts`.
 
 Four layers cover different failure classes:
 
-| Layer                                 | What it does                                                                                                          | Where                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| The Pulumi wrapper                    | Runs no command that deletes a stage, except `npm run remove -- <stage>` with the name of the stage                   | `scripts/run-pulumi.ts`        |
-| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                         | `infra/index.ts` instance opts |
-| Resource-level `retainOnDelete: true` | If Pulumi ever does delete the Instance (`npm run remove` once `protect` is cleared), leaves the AWS resource running | `infra/index.ts` instance opts |
-| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                | `addOn` on the Instance        |
+| Layer                                 | What it does                                                                                                                                                   | Where                          |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `npm run pulumi`                      | The only way the repository runs Pulumi. It leaves out every command that deletes AWS resources, except `npm run remove -- <stage>` with the name of the stage | `scripts/run-pulumi.ts`        |
+| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                                                                  | `infra/index.ts` instance opts |
+| Resource-level `retainOnDelete: true` | If Pulumi ever does delete the Instance (`npm run remove` once `protect` is cleared), leaves the AWS resource running                                          | `infra/index.ts` instance opts |
+| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                                                         | `addOn` on the Instance        |
 
 `protect: true` also covers the SSH key pair, the static IP, the gateway, its
 custom domain and both CloudWatch log groups.
@@ -42,8 +42,10 @@ Pulumi-driven replacement and `npm run remove`.
 ## Restore scenarios
 
 The `npm run` commands in this guide load `~/.config/vault-cortex/.env` and
-stop if it is missing. On a machine without it, create it first as in
-[DEPLOY.md one-time setup](./DEPLOY.md#one-time-setup) step 2.
+stop if it is missing. On a machine without it, create it as in
+[DEPLOY.md one-time setup](./DEPLOY.md#one-time-setup) step 2 and fill in the
+values the stage already uses. Skip steps 3 and 4, which create a new stage
+and a new token.
 
 ### Scenario A — VM alive, container crashed
 
@@ -75,7 +77,7 @@ aws lightsail get-auto-snapshots \
 ```
 
 Restore into a temporary name (Lightsail can't reuse the original name
-while Pulumi still has the old resource in state):
+while the old instance still exists):
 
 ```bash
 SNAPSHOT_DATE=<from above>
@@ -128,9 +130,7 @@ npm run pulumi -- refresh
 npm run deploy
 ```
 
-You'll need to re-run the post-provision steps in
-[DEPLOY.md → Deploy](./DEPLOY.md#deploy) (populate `.env`,
-`docker compose up -d`, etc.). Vault content
+Then install the server on it with `npm run lightsail:up`. Vault content
 repopulates automatically via Obsidian Sync on first `vault-cortex`
 container start, and the FTS5 index rebuilds itself once the MCP
 server boots.
@@ -209,7 +209,10 @@ npm run deploy
 #    deletes the old instance first, because the new one takes its name.
 npm run deploy
 
-# 6. Restore `protect: true` and `retainOnDelete: true`, then deploy once more
+# 6. Install the server on the new instance:
+npm run lightsail:up
+
+# 7. Restore `protect: true` and `retainOnDelete: true`, then deploy once more
 #    so the new instance is protected:
 npm run deploy
 ```
@@ -236,8 +239,8 @@ another ~5 minutes and a brief downtime window.
    the old name.
 3. Run `npm run pulumi -- import aws:lightsail/instance:Instance VaultCortexVm <restored-name>`.
    Pulumi prints code for the instance, which you don't need.
-4. Run `npm run deploy`, which opens the ports on the restored instance and
-   turns its daily auto-snapshot on.
+4. Run `npm run deploy`, which opens the ports on the restored instance, turns
+   its daily auto-snapshot on and protects it.
 
 For a personal single-stage setup, Path 1 is usually cleanest. For
 production-style multi-stage, Path 2 is faster and avoids the second
@@ -252,7 +255,8 @@ passphrase without a change to the VM. No other deploy may run meanwhile.
 ```bash
 STAGE=<your-stage>                                # PULUMI_STACK in ~/.config/vault-cortex/.env
 
-# 1. In ~/.config/vault-cortex/.env, set PULUMI_CONFIG_PASSPHRASE to a new value:
+# 1. Print a new passphrase, and set PULUMI_CONFIG_PASSPHRASE to it in
+#    ~/.config/vault-cortex/.env before you go on:
 openssl rand -base64 32
 
 # 2. Export the state, and drop the encrypted values that nothing can read now:
@@ -308,15 +312,18 @@ CI deploys, set the `PULUMI_CONFIG_PASSPHRASE` repo secret to the new value.
 End-to-end drill. Do this once on a throwaway stage and record the RTO:
 
 ```bash
-DRILL_STAGE=recovery-drill
+export PULUMI_STACK=recovery-drill
+
+# 0. Create the stage:
+npm run pulumi -- stack init "${PULUMI_STACK}" && npm run deploy
 
 # 1. Confirm auto-snapshot is wired up (after first 24h):
 aws lightsail get-auto-snapshots \
-  --resource-name "vault-cortex-${DRILL_STAGE}"
+  --resource-name "vault-cortex-${PULUMI_STACK}"
 
 # 2. Confirm protect blocks a replace-triggering change:
 #    (Temporarily change bundleId in infra/index.ts, then:)
-PULUMI_STACK="${DRILL_STAGE}" npm run deploy
+npm run deploy
 #    Expected: deploy fails with a protected-resource error. Revert the change.
 
 # 3. Confirm the restore path:

@@ -8,13 +8,14 @@ For simpler setups, see [`deploy/local/`](./deploy/local/) (Docker on your machi
 
 ---
 
-Pulumi manages the AWS infrastructure declared in `infra/`, with each deployment's resources isolated under a stage (a Pulumi stack). You choose the stage name in one-time setup step 3, and every command below reads it from `PULUMI_STACK` in your settings file. `<stage>` in an `aws` command stands for that name.
+Pulumi manages the AWS infrastructure declared in `infra/`, with each deployment's resources isolated under a stage (a Pulumi stack). You choose the stage name in one-time setup step 3, and the commands below read it from `PULUMI_STACK` in your settings file, `~/.config/vault-cortex/.env`. `<stage>` in a command stands for that name.
 
 Already running a stage that SST deployed? Follow [Moving an SST stage](#moving-an-sst-stage) instead of steps 3 and 4 of the one-time setup.
 
 ## Prerequisites
 
 - AWS credentials configured (`aws configure` or `AWS_PROFILE`)
+- A clone of this repository, and Node.js 26 (see `.nvmrc`)
 - macOS or Linux, with `curl` and `tar` (on Windows, work from [WSL](https://learn.microsoft.com/windows/wsl/install)). The first Pulumi command uses them to download the Pulumi release the repo pins
 - Docker installed locally
 - A GitHub PAT with `read:packages` + `write:packages` scopes — only for pushing images from your machine with `npm run deploy:dev` (GitHub Actions uses its built-in `GITHUB_TOKEN` instead, and a public GHCR package pulls anonymously)
@@ -115,7 +116,7 @@ npm run deploy:dev
 
 That runs, in order:
 
-1. `npm run deploy` — provisions Lightsail VM, API Gateway, Lambda authorizer
+1. `npm run deploy` — shows what it will create, asks, then provisions Lightsail VM, API Gateway, Lambda authorizer
 2. `npm run docker:publish` — builds (targeting linux/amd64) + pushes to GHCR
 3. `npm run lightsail:up` — ensures `/opt/vault-cortex` exists, waits for Docker (cloud-init), logs into GHCR on the instance, resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway URL — the same rule the Lambda authorizer uses), SCPs `docker-compose.yml` + `.env` carrying that value, then `docker compose pull && up -d`
 
@@ -233,14 +234,14 @@ aws logs tail <authorizer-log-group> --since 24h
 
 ## Command reference
 
-| Command                       | What it does                                                                                                                                                                                   |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run pulumi -- <command>` | Runs one Pulumi command with `~/.config/vault-cortex/.env` loaded: `up`, `preview`, `refresh`, `cancel`, `stack`, `state` or `import`. A shell variable overrides the matching file value.     |
-| `npm run deploy`              | `pulumi up` — shows what would change in AWS, asks, then creates or updates it. `npm run deploy -- --yes` skips the question.                                                                  |
-| `npm run docker:publish`      | Builds the vault-cortex `:remote` image (linux/amd64) and pushes to GHCR.                                                                                                                      |
-| `npm run lightsail:up`        | Resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway), bootstraps the VM (mkdir, Docker wait, GHCR login), SCPs config, pulls + restarts containers. Volumes persist. |
-| `npm run deploy:dev`          | Full chain: `deploy` → `docker:publish` → `lightsail:up`.                                                                                                                                      |
-| `npm run remove -- <stage>`   | **Destructive** — deletes Lightsail VM, API Gateway, Lambda. Frees the ~$12–24 USD/mo Lightsail cost. Fails while the stage's resources are protected; see [Tearing down](#tearing-down).      |
+| Command                       | What it does                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run pulumi -- <command>` | Runs one Pulumi command with `~/.config/vault-cortex/.env` loaded: `up`, `preview`, `refresh`, `cancel`, `stack`, `state` or `import`. A shell variable overrides the matching file value.                |
+| `npm run deploy`              | `pulumi up` — shows what would change in AWS, asks, then creates or updates it. `npm run deploy -- --yes` skips the question.                                                                             |
+| `npm run docker:publish`      | Builds the vault-cortex `:remote` image (linux/amd64) and pushes to GHCR.                                                                                                                                 |
+| `npm run lightsail:up`        | Resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway), bootstraps the VM (mkdir, Docker wait, GHCR login), SCPs config, pulls + restarts containers. Volumes persist.            |
+| `npm run deploy:dev`          | Full chain: `deploy` → `docker:publish` → `lightsail:up`.                                                                                                                                                 |
+| `npm run remove -- <stage>`   | **Destructive** — deletes Lightsail VM, API Gateway, Lambda. Frees the ~$12–24 USD/mo Lightsail cost. Asks first, and fails while the stage's resources are protected; see [Tearing down](#tearing-down). |
 
 The `deploy`, `docker:publish`, `lightsail:up` and `deploy:dev` commands are idempotent and safe to run repeatedly.
 
@@ -273,11 +274,11 @@ The stage's record stays in the state bucket. `npm run pulumi -- stack rm <stage
 
 ## Moving an SST stage
 
-Vault Cortex up to the last release with an `sst.config.ts` deployed with SST. These steps hand such a stage over to Pulumi. They create and replace nothing: the deploy in step 7 changes only the Lambda authorizer and its role, so the instance, its address and every client's URL stay as they are.
+Releases that have an `sst.config.ts` deploy with SST. These steps hand such a stage over to Pulumi. They create and replace nothing: the deploy in step 7 changes only the Lambda authorizer and its role, so the instance, its address and every client's URL stay as they are.
 
 Nobody else may deploy the stage until step 8 is done.
 
-**1. Deploy v1.6.0 or later with SST,** from a checkout of a release that still has `sst.config.ts`. Keep that checkout: it is the way back.
+**1. Deploy with SST once more,** from a checkout of v1.6.0 or a later release that still has `sst.config.ts`. Earlier releases keep the server token in a place that Pulumi doesn't take over. Keep this checkout for [going back](#going-back-to-sst).
 
 **2. Lock SST,** so that no old checkout or workflow deploys the stage from a state that is out of date. Run this in the old checkout:
 
@@ -290,7 +291,7 @@ printf '{"created":"%s","updateID":"moved-to-pulumi","runID":"","command":"moved
   | aws s3 cp - "s3://$SST_BUCKET/lock/vault-cortex/$STAGE.json"
 ```
 
-An SST deploy of this stage now fails with a message that suggests `sst unlock`. Don't run it: two tools would then change the same resources.
+An SST deploy of this stage now fails with a message that suggests `sst unlock`. Run that only to go back: otherwise two tools would change the same resources.
 
 **3. Export SST's state** to a file that only you can read:
 
@@ -324,10 +325,9 @@ npm run pulumi -- preview
 
 The preview must hold these changes and no other:
 
-| Change      | Resources                                                                                                                                                  |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2 to update | `VaultCortexApiAuthorizerBearerauthHandlerFunction` and `VaultCortexApiAuthorizerBearerauthHandlerRole`                                                    |
-| To delete   | SST's own entries: every type that starts with `sst:`, `LambdaEncryptionKey`, and the two objects whose names end in `HandlerCode` and `HandlerSourcemap0` |
+- **2 to update:** `VaultCortexApiAuthorizerBearerauthHandlerFunction` and `VaultCortexApiAuthorizerBearerauthHandlerRole`.
+- **To delete, from the state alone:** SST's own entries, which are every type that starts with `sst:` and `LambdaEncryptionKey`.
+- **To delete, in SST's S3 bucket:** the authorizer's old code, `VaultCortexApiAuthorizerBearerauthHandlerCode` and `VaultCortexApiAuthorizerBearerauthHandlerSourcemap0`.
 
 If it plans anything else, a setting in `~/.config/vault-cortex/.env` differs from the one SST deployed with. Correct it and preview again.
 
@@ -335,7 +335,19 @@ If it plans anything else, a setting in `~/.config/vault-cortex/.env` differs fr
 
 **8. For CI deploys,** add the repo secrets `PULUMI_STACK`, `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE`, with `ORIGIN_ACCESS_CLIENT_ID` and `ORIGIN_ACCESS_CLIENT_SECRET` if you set them in step 4.
 
-Leave SST's S3 buckets, its `/sst/` parameters and the `SST_STAGE` secret in place. The state bucket holds the lock, and without the secret an old workflow run would create a second stage.
+Leave SST's S3 buckets, its `/sst/` parameters and the `SST_STAGE` secret in place. SST's state bucket holds the lock, and without the secret an old workflow run would create a second stage.
+
+### Going back to SST
+
+In the checkout from step 1:
+
+```bash
+npm run sst -- unlock
+npm run sst -- refresh
+npm run deploy
+```
+
+Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`. For CI deploys, go back to a release that deploys with SST.
 
 ---
 
@@ -507,9 +519,9 @@ CI deploys land on the same Lightsail instance as your laptop deploys because bo
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AWS_DEPLOY_ROLE_ARN`          | IAM role ARN from the [OIDC setup](#github-oidc-setup-for-forkers) above.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `AWS_REGION`                   | AWS region for the deployment (default: `us-east-1`). Must match `AWS_REGION` in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `PULUMI_STACK`                 | The stage name. Same value as in your `~/.config/vault-cortex/.env`, as are the next two — see [CI and laptop deploys share the stage](#ci-and-laptop-deploys-share-the-stage).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `PULUMI_BACKEND_URL`           | The bucket that holds the Pulumi state, as `s3://<bucket>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `PULUMI_CONFIG_PASSPHRASE`     | The passphrase that encrypts the secrets in the state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `PULUMI_STACK`                 | The stage name. Same value as in your `~/.config/vault-cortex/.env` — see [CI and laptop deploys share the stage](#ci-and-laptop-deploys-share-the-stage).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `PULUMI_BACKEND_URL`           | The bucket that holds the Pulumi state, as `s3://<bucket>`. Same value as in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `PULUMI_CONFIG_PASSPHRASE`     | The passphrase that encrypts the secrets in the state. Same value as in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUBLIC_URL`                   | Optional. The URL clients reach the server at. When unset, the deploy derives it: `https://<CUSTOM_DOMAIN>` if that secret is set, otherwise the gateway's own `https://<id>.execute-api.<region>.amazonaws.com`. Set it to pin a hostname, for example to keep the execute-api URL through a [custom-domain](#custom-domain-optional) cutover. Whatever the value, it is written into the instance `.env`, used for the healthcheck, and set on the Lambda authorizer, which rejects any access token whose issuer or audience was minted for a different URL. Changing it on a live deployment therefore invalidates every access token (403) — every connected client stays cut off until you reconnect it. |
 | `VAULT_NAME`                   | Exact (case-sensitive) Obsidian vault name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `GHCR_TOKEN`                   | Optional. Only needed when your GHCR package is private (a fork's first push defaults to private): a classic PAT with `read:packages`, used to log the instance in for pulls. Image pushes use the built-in `GITHUB_TOKEN`; when unset, the deploy clears any stored credential and the instance pulls anonymously.                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -553,7 +565,8 @@ Changing the deploy keypair **triggers a VM replacement**. The public key (the `
 2. Regenerate the key: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`
 3. Update both `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
 4. Deploy from the checkout with that edit (`npm run deploy`) — the VM is replaced with a fresh disk. A CI deploy would stop, because the committed program still protects both
-5. Re-protect the new key pair and instance: RECOVERY.md Option B step 6, with the `VaultCortexKey` line too
+5. Install the server on the new VM: `npm run lightsail:up`
+6. Re-protect the new key pair and instance: RECOVERY.md Option B step 7, with the `VaultCortexKey` line too
 
 **Data implications:** vault re-syncs from Obsidian and the search index rebuilds automatically, so the MCP server recovers quickly. What you lose:
 
@@ -574,14 +587,11 @@ ssh -i ~/.ssh/vault-cortex ubuntu@<lightsailIp> \
 
 Rotation ends every OAuth session. The gateway answers each connected client's old token with `403`, which clients don't treat as a sign-in prompt, so reconnect each client to send it back through the consent page. Clients that use the token directly need the new value.
 
-You hold the token in two places: the GitHub repo secret and `~/.config/vault-cortex/.env`. A CI deploy copies the secret to the authorizer's parameter and to the instance `.env`. From a laptop, `npm run deploy` copies the file's value to the parameter and `npm run lightsail:up` to the instance. So the rotation procedure is:
+You hold the token in `~/.config/vault-cortex/.env` and, for CI deploys, in the `MCP_AUTH_TOKEN` repo secret. A deploy copies it to the authorizer's parameter and to the instance. To rotate it:
 
-```bash
-NEW_TOKEN=$(openssl rand -hex 32)
-gh secret set MCP_AUTH_TOKEN --body "$NEW_TOKEN"
-# Set MCP_AUTH_TOKEN to the same value in ~/.config/vault-cortex/.env.
-# Then dispatch force_deploy.yml (Force Deploy) — CI takes care of the rest.
-```
+1. Generate a new value with `openssl rand -hex 32`, and set `MCP_AUTH_TOKEN` to it in `~/.config/vault-cortex/.env`.
+2. If you deploy with CI, set the repo secret to the same value: `gh secret set MCP_AUTH_TOKEN` asks for it.
+3. Deploy both copies: run [Force Deploy](#workflows), or `npm run deploy` and `npm run lightsail:up` from your laptop.
 
 ### Don't fork-deploy without re-staging
 
@@ -942,6 +952,8 @@ Then check that `curl https://mcp.example.com/healthz` returns `{"ok":true}`.
 
 **5. Close the default hostname (optional)** once every client has moved: set `DISABLE_EXECUTE_API_ENDPOINT=true` in `~/.config/vault-cortex/.env` (a repo Variable for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). A client still on the `execute-api` URL then fails to connect until it is re-pointed.
 
+**To rename or remove the domain later,** clear its protection first, or the deploy stops: run `npm run pulumi -- state unprotect '<urn>'` with the URN that the deploy's error names, then deploy again.
+
 ### Refuse clients that skip the CDN (Optional)
 
 With a proxied Cloudflare record in front of the domain, the gateway still answers clients that connect to its target hostname directly, even with the default hostname closed. Requiring a client certificate that only Cloudflare holds (mutual TLS) makes Cloudflare the only way in, and lets the server take each visitor's address from Cloudflare (step 6).
@@ -1022,6 +1034,8 @@ While the gateway requires the certificate:
   - **`401` or `403` — the token is rejected too:** the authorizer's parameter and the instance `.env` hold different tokens. Give both copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value, then redeploy the gateway and the instance (`npm run deploy` and `npm run lightsail:up`, or a CI deploy). If a `403` remains, the `auth_failed` lines in the authorizer's CloudWatch log say why.
 - **The container stops with `First sync failed with N file(s) still waiting to download` in its logs** — files in your Obsidian Sync vault haven't downloaded to the server yet, and two-way sync without them would delete them from your other devices. This usually follows a change to `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or an update that adds a type to the `SYNC_FILE_TYPES` default. Follow the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) entry. On this deployment, set `SYNC_MODE` or `SYNC_FILE_TYPES` in `~/.config/vault-cortex/.env` (the repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy).
 - **`npm run deploy` errors with `env-var: "<name>" is a required variable`** — that setting is missing from `~/.config/vault-cortex/.env` or empty (for CI deploys, the repo secret). [One-time setup](#one-time-setup) says what each holds.
+- **`npm run deploy` asks `Please choose a stack, or create a new one`, or a CI deploy errors with `no stack selected`** — the bucket in `PULUMI_BACKEND_URL` holds no stage with the name in `PULUMI_STACK`. Press Ctrl+C and correct the one that is wrong, or create the stage ([One-time setup](#one-time-setup) step 3).
+- **`npm run deploy` errors with `incorrect passphrase`** — `PULUMI_CONFIG_PASSPHRASE` differs from the one the stage was created with. If that one is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
 - **`npm run deploy` errors with `the stack is currently locked`** — another deploy is running, or one was stopped halfway. Once no other deploy runs, clear the lock with `npm run pulumi -- cancel` and deploy again; the second run finishes the change.
 - **`curl <lightsailIp>` hangs** — use `:8000`. The firewall only allows ports 22 and 8000 by default (port 22 may be blocked if `SSH_CIDRS=none`, port 8000 may be blocked if `MCP_PORT_CIDRS=none`).
 - **`curl http://<lightsailIp>:8000/healthz` gets `Connection refused`** — `BIND_ADDRESS=127.0.0.1` publishes port 8000 on loopback only. Check the server over SSH with `curl http://localhost:8000/healthz`, or follow [Rollback](#rollback-1) under Port 8000 Hardening to publish the port on every address again.
