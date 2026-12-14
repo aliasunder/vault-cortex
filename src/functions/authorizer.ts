@@ -43,6 +43,7 @@ const findServerToken = async (logger: Logger): Promise<string | undefined> => {
     logger.error("auth_failed: MCP_AUTH_TOKEN_PARAMETER is empty")
     return undefined
   }
+
   try {
     return await readServerToken(parameterName)
   } catch (error) {
@@ -74,13 +75,13 @@ export const handler = async (
     return { isAuthorized: false }
   }
 
-  const secret = await findServerToken(logger)
+  const serverToken = await findServerToken(logger)
 
-  if (!secret) return { isAuthorized: false }
+  if (!serverToken) return { isAuthorized: false }
 
   // Checked before PUBLIC_URL: the static token carries no binding, so it
   // keeps working while PUBLIC_URL is misconfigured.
-  if (safeEqual(token, secret)) {
+  if (safeEqual(token, serverToken)) {
     logger.info("auth_success", { method: "static" })
     return { isAuthorized: true }
   }
@@ -116,7 +117,7 @@ export const handler = async (
   const { issuer: expectedIssuer, audience: expectedAudience } = tokenBindingForServer(serverUrl)
   const deploymentJwtVerification = getDeploymentJwtVerification({
     token,
-    secret,
+    secret: serverToken,
     expectedIssuer,
     expectedAudience,
   })

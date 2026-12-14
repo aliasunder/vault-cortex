@@ -380,8 +380,8 @@ export default $config({
       lambda: {
         function: {
           handler: "src/functions/authorizer.handler",
-          // `link:` would tie the function's code to SST, and the token itself
-          // would show in every command that prints a function's settings.
+          // Holds the parameter's name, never the token, because AWS prints this
+          // environment whenever it lists functions.
           environment: {
             // The version makes a new token restart the function, which reads
             // the token only once.

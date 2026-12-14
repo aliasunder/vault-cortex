@@ -77,6 +77,23 @@ describe("createServerTokenReader", () => {
     expect(requests.map((request) => request.target)).toEqual(["AmazonSSM.GetParameter"])
   })
 
+  it("reads another parameter when it is asked for one", async () => {
+    const { requests } = await startParameterStore([
+      tokenAnswer("the-token"),
+      tokenAnswer("the-next-token"),
+    ])
+    const readServerToken = createServerTokenReader()
+    await readServerToken("VaultCortexServerToken-abc1234:3")
+
+    const token = await readServerToken("VaultCortexServerToken-abc1234:4")
+
+    expect(token).toBe("the-next-token")
+    expect(requests.map((request) => request.body)).toEqual([
+      { Name: "VaultCortexServerToken-abc1234:3", WithDecryption: true },
+      { Name: "VaultCortexServerToken-abc1234:4", WithDecryption: true },
+    ])
+  })
+
   it("reads again after a refused read", async () => {
     await startParameterStore([refusalAnswer, tokenAnswer("the-token")])
     const readServerToken = createServerTokenReader()

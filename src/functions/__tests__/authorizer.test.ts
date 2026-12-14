@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import { createHmac } from "node:crypto"
+import { setTimeout } from "node:timers/promises"
 import { DateTime } from "luxon"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
@@ -343,6 +344,22 @@ describe("authorizer handler", () => {
     expect(parametersReadAtStart).toEqual([PARAMETER_NAME])
   })
 
+  // Lambda can freeze an environment once it has started, with a read that
+  // nothing waits for cut off halfway.
+  it("finishes reading the token before it takes a request", async () => {
+    const finishedReads: string[] = []
+    readServerToken.mockImplementationOnce(async (parameterName) => {
+      await setTimeout(50)
+      finishedReads.push(parameterName)
+      return SECRET
+    })
+    vi.resetModules()
+
+    await import("../authorizer.js")
+
+    expect(finishedReads).toEqual([PARAMETER_NAME])
+  })
+
   it("still answers requests after a read that failed at the start", async () => {
     readServerToken.mockRejectedValueOnce(new Error("not allowed"))
     recordedLogs.length = 0
@@ -490,6 +507,7 @@ describe("authorizer settings in sst.config.ts", () => {
       label: "the parameter's name and version",
       line: "MCP_AUTH_TOKEN_PARAMETER: $interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,",
     },
+    { label: "the token as an encrypted parameter", line: 'type: "SecureString",' },
     { label: "the public URL", line: "PUBLIC_URL: resolvePublicUrl()," },
     {
       label: "permission to read that one parameter",
@@ -501,10 +519,13 @@ describe("authorizer settings in sst.config.ts", () => {
 
   it("keep the token itself out of the function's environment", () => {
     const linesWithTheToken = readSstConfigLines().filter((line) => {
-      return line.includes("mcpAuthToken.value")
+      return line.includes("mcpAuthToken") || line.includes("serverTokenParameter.value")
     })
 
-    // The one use is the encrypted parameter's value.
-    expect(linesWithTheToken).toEqual(["value: mcpAuthToken.value,"])
+    // Its declaration, and its one use as the encrypted parameter's value.
+    expect(linesWithTheToken).toEqual([
+      'const mcpAuthToken = new sst.Secret("McpAuthToken")',
+      "value: mcpAuthToken.value,",
+    ])
   })
 })

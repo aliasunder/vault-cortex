@@ -16,11 +16,11 @@ const READ_DEADLINE_MS = 3_000
  */
 export const createServerTokenReader = (): ((parameterName: string) => Promise<string>) => {
   const ssmClient = new SSMClient({})
-  // Reassigned once, by the first read that succeeds.
-  let keptToken: string | undefined
+  // Reassigned by a read that succeeds.
+  let kept: { parameterName: string; token: string } | undefined
 
   return async (parameterName) => {
-    if (keptToken) return keptToken
+    if (kept?.parameterName === parameterName) return kept.token
 
     const { Parameter: parameter } = await ssmClient.send(
       new GetParameterCommand({ Name: parameterName, WithDecryption: true }),
@@ -28,7 +28,8 @@ export const createServerTokenReader = (): ((parameterName: string) => Promise<s
     )
 
     if (!parameter?.Value) throw new Error("the parameter has no value")
-    keptToken = parameter.Value
-    return keptToken
+
+    kept = { parameterName, token: parameter.Value }
+    return kept.token
   }
 }
