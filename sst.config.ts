@@ -395,9 +395,8 @@ export default $config({
           // function's tests on the same major, so change both together.
           runtime: "nodejs24.x",
           timeout: "5 seconds",
-          // Lambda shares out CPU by memory. At 128 MB the first request after an
-          // idle spell is several times slower, and the AWS client leaves little
-          // memory spare.
+          // With the AWS client loaded, the function uses about 110 MB, too close
+          // to a 128 MB limit.
           memory: "256 MB",
           logging: { retention: "1 year" },
         },
