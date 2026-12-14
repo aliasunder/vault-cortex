@@ -526,7 +526,8 @@ describe("/authorize for an app with a metadata document", () => {
 
     const response = await server.send({
       path: "/authorize",
-      // Today's comparison for registered apps reads the dot segments away.
+      // The comparison for registered apps would accept this address, because it
+      // compares parsed addresses.
       query: {
         ...authorizeParams(DOCUMENT_APP),
         redirect_uri: "http://localhost:9999/a/../callback",

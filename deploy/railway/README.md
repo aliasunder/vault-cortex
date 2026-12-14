@@ -436,12 +436,10 @@ leave out, and a sync that completes skips those.
 and apply the staged change.
 
 **"This sign-in can't continue", and the page says the server couldn't load the
-app's details.** Your MCP client gave the server an `https` address where its
-maker publishes the client's details, and the server couldn't download them.
-Try again in a minute. If it keeps failing, that site may refuse your hosting
-provider's addresses. Have your clients register with the server instead:
+app's details.** The server downloads those details from the website of your
+MCP client's maker, and the download failed. Try again in a minute. If it keeps
+failing, that site may refuse your hosting provider's addresses. Have your
+clients register with the server instead:
 
 1. Set `CIMD_ENABLED=false` under **Variables** and apply the staged change.
 2. Remove the server from your client and add it again.
-
-Clients that are already signed in stay connected.

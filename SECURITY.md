@@ -483,23 +483,16 @@ error:
 
 A client can sign in with a
 [Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03):
-its `client_id` is an `https` address, and the server reads its name and
-redirect addresses from the JSON document there. `/authorize` needs no sign-in,
-so anyone can name an address, and the download is limited:
+its `client_id` is the `https` address of a JSON document that holds its name
+and redirect addresses. Anyone can name an address, so the server limits the
+download:
 
-- **Public addresses only** — the host name is looked up once, the download is
-  refused when any address found is private, loopback, link-local or otherwise
-  special-use, and the server connects only to the addresses it checked (DNS
-  rebinding). A host written as an IP address, and this server's own host, are
-  refused. No setting turns this off
-- **One small `https` GET** — no redirects, at most 5 KB and 5 seconds, with no
-  cookie and no header that names the server or the owner
-- **Rate-limited** — by `/authorize`'s limit of 5 requests per minute per client
-  IP
-- **Nothing stored before approval** — the document is not cached, and a client
-  row is written only when an approved sign-in redeems its code
-- **Failures say little** — the page names the host and never why a download
-  failed; the reason is only in the server's log
+- **Public addresses only** — the name is looked up once, and the server
+  connects only to the addresses it checked (DNS rebinding). Its own host is
+  refused
+- **Small** — no redirects, at most 5 KB and 5 seconds, within `/authorize`'s
+  rate limit
+- **Quiet failures** — the page names the host, never the reason
 
 By design:
 
@@ -507,8 +500,8 @@ By design:
   clients: the owner decides on the consent page, which names the document's
   host and where access goes.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
-  works once. Each sign-in is stored on its own, so a replayed refresh token
-  ends that sign-in and no other.
+  works once. Each sign-in is stored on its own, and only after the owner
+  approves it, so a replayed refresh token ends that sign-in and no other.
 
 `CIMD_ENABLED=false` turns these sign-ins and the download off.
 

@@ -1,5 +1,5 @@
 /** A small DNS server on this machine, so the real resolver can be tested
- *  against names that answer, change, fail or never answer. */
+ *  against names that have addresses, have none, don't exist or never answer. */
 
 import { createSocket } from "node:dgram"
 import type { RemoteInfo } from "node:dgram"

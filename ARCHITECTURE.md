@@ -932,26 +932,18 @@ sequenceDiagram
 
 **Clients with a metadata document:**
 
-- **The document is downloaded only at `/authorize`.** Anyone can name an
-  address there without signing in, so the download
-  (`oauth/utils/fetch-public-json.ts`) is guarded:
-  - it connects only to public addresses. The name is looked up once, every
-    address found is checked, and the connection goes to those addresses, so a
-    second lookup can't swap in a private one;
-  - it follows no redirect and reads at most 5 KB;
-  - it ends after 5 seconds, name lookup included. The lookup uses Node's own
-    resolver, because names that never resolve would hold the few threads
-    `dns.lookup` shares and stall every other lookup.
+- **The download** (`oauth/utils/fetch-public-json.ts`) happens only at
+  `/authorize`, where a stranger can name any address. It looks the name up
+  once and connects only to the public addresses it checked, follows no
+  redirect, and stops at 5 KB or 5 seconds.
 - **The rules for the address and the document** are in
-  `oauth/client-metadata-document.ts`. An address on this server is refused, or
-  a stranger could make the server spend its own IP's rate limit.
-- **Each sign-in is stored on its own.** Every copy of such a client sends the
-  same `client_id`, so the server gives each sign-in a client row under a random
-  ID, created when the code is redeemed, and that ID is the access token's
-  `sub`. A replayed refresh token or a sign-out therefore ends that one sign-in,
-  and removing a member ends only theirs.
-- **`CIMD_ENABLED=false`** stops advertising and accepting documents, so clients
-  register. Sign-ins already made with a document keep refreshing.
+  `oauth/client-metadata-document.ts`.
+- **Each sign-in gets its own client row,** under a random ID that is the access
+  token's `sub`, because every copy of such a client sends the same
+  `client_id`. A sign-out or a replayed refresh token therefore ends that
+  sign-in alone, and removing a member ends only theirs.
+- **`CIMD_ENABLED=false`** makes clients register. Sign-ins already made with a
+  document keep refreshing.
 
 **JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
