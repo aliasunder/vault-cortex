@@ -424,7 +424,7 @@ See [ARCHITECTURE.md → Data Integrity](./ARCHITECTURE.md#data-integrity) for t
 
 ## Authentication
 
-For a server with read/write access to personal notes, authentication is not optional. Vault Cortex implements OAuth 2.1 with Authorization Code and PKCE, refresh-token rotation, Client ID Metadata Documents and dynamic client registration, so no Client ID or Secret is typed by hand. The [reference AWS deployment](#deployment-options) (SST) adds defense-in-depth: requests are validated at two independent layers (API Gateway Lambda authorizer + Express middleware). Per [BlueRock's 2026 MCP security analysis](https://www.bluerock.io/use-cases/safely-adopt-mcp), only 8.5% of MCP servers implement OAuth; 41% have no authentication at all.
+For a server with read/write access to personal notes, authentication is not optional. Vault Cortex implements OAuth 2.1 with Authorization Code and PKCE, refresh-token rotation and dynamic client registration, so no Client ID or Secret is typed by hand. The [reference AWS deployment](#deployment-options) (Pulumi) adds defense-in-depth: requests are validated at two independent layers (API Gateway Lambda authorizer + Express middleware). Per [BlueRock's 2026 MCP security analysis](https://www.bluerock.io/use-cases/safely-adopt-mcp), only 8.5% of MCP servers implement OAuth; 41% have no authentication at all.
 
 Two methods:
 
@@ -447,12 +447,12 @@ Local runs on your machine. Remote deployments run on a VPS or a hosted containe
 
 Whichever path you pick, the server is replaceable and your vault isn't. Your notes are plain Markdown files, synced by Obsidian to every device you own; the container holds a copy and an index it can rebuild from scratch. Shut down the VPS, delete the Render or Railway service, switch hosts — the same files are still on your machine and in Obsidian Sync, readable by anything. That's the difference from an AI notebook whose real home is the vendor's database: here the host is a convenience, not a custodian.
 
-| Path                     | What                                                              | Guide                                                                         |
-| ------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **Local**                | Your vault on your machine — free, no cloud                       | [`deploy/local/`](./deploy/local/)                                            |
-| **Remote · one-click**   | Render or Railway — one persistent volume, no server to manage    | [`deploy/render/`](./deploy/render/) · [`deploy/railway/`](./deploy/railway/) |
-| **Remote · self-hosted** | VPS + Obsidian Sync — access from any device                      | [`deploy/remote/`](./deploy/remote/)                                          |
-| **Remote · AWS (SST)**   | IaC reference deployment — automated infra, defense-in-depth auth | [`DEPLOY.md`](./DEPLOY.md)                                                    |
+| Path                      | What                                                              | Guide                                                                         |
+| ------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Local**                 | Your vault on your machine — free, no cloud                       | [`deploy/local/`](./deploy/local/)                                            |
+| **Remote · one-click**    | Render or Railway — one persistent volume, no server to manage    | [`deploy/render/`](./deploy/render/) · [`deploy/railway/`](./deploy/railway/) |
+| **Remote · self-hosted**  | VPS + Obsidian Sync — access from any device                      | [`deploy/remote/`](./deploy/remote/)                                          |
+| **Remote · AWS (Pulumi)** | IaC reference deployment — automated infra, defense-in-depth auth | [`DEPLOY.md`](./DEPLOY.md)                                                    |
 
 Every path runs the same image, `ghcr.io/aliasunder/vault-cortex`: `:latest` is the MCP server alone, and `:remote` adds Obsidian Sync in the same container.
 

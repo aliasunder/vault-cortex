@@ -36,7 +36,7 @@ See the [README](./README.md) for the full value proposition.
 
 Most of this document is deployment-independent, and Vault Cortex runs
 anywhere Docker does. These parts describe the **reference deployment**, the
-AWS setup this repo's own IaC provisions (Lightsail + API Gateway via SST,
+AWS setup this repo's own IaC provisions (Lightsail + API Gateway via Pulumi,
 walkthrough in [`DEPLOY.md`](./DEPLOY.md)):
 
 - the [Component Diagram](#component-diagram)
@@ -803,7 +803,7 @@ flowchart TD
 
 The reference deployment: API Gateway terminates TLS and authenticates at the
 edge, fronting a Lightsail instance that runs the `:remote` container — all
-provisioned via SST (`sst.config.ts` is the full IaC). The subsections cover
+provisioned via Pulumi (`infra/index.ts` is the full IaC). The subsections cover
 the reference deployment's edge (the Lambda authorizer, Optional hardening,
 Durability), the server's own auth, which runs in every deployment, the
 `:remote` image's container startup, and the app-level
@@ -822,7 +822,7 @@ The server accepts two authentication methods, each validated by Express in ever
 **Layer 1 — API Gateway Lambda authorizer** (`src/lambda-functions/authorizer.ts`):
 Attached to protected routes only. OAuth discovery paths (`/.well-known/*`,
 `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*`, `/healthz`) are
-separate unauthenticated routes in `sst.config.ts` (required by the
+separate unauthenticated routes in `infra/index.ts` (required by the
 OAuth/MCP spec) and never invoke the Lambda.
 
 For protected requests, the authorizer:
@@ -1124,11 +1124,11 @@ a member secret.
 
 ### Optional hardening + customization
 
-`sst.config.ts` takes three optional groups of settings, each walked through in `DEPLOY.md`:
+`infra/settings.ts` takes three optional groups of settings, each walked through in `DEPLOY.md`:
 
 - **Close port 8000** ([Port 8000 hardening](./DEPLOY.md#port-8000-hardening-optional)): `ORIGIN_URL` routes API Gateway through a tunnel or reverse proxy that terminates on the instance, and `MCP_PORT_CIDRS=none` closes the port on the Lightsail firewall, so no bearer token crosses a network in plaintext. `BIND_ADDRESS=127.0.0.1` also closes the port on interfaces that firewall does not filter, and `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` locks the tunnel host to the gateway.
 - **Restrict SSH** ([SSH hardening](./DEPLOY.md#ssh-hardening-with-tailscale-optional)): `SSH_CIDRS=none` blocks public SSH, and the instance is reached over a Tailscale mesh, whose traffic bypasses the public-IP firewall.
-- **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside SST. With a CDN in front, `CUSTOM_DOMAIN_TRUSTSTORE_URI` makes the domain refuse clients without the CDN's client certificate (mutual TLS), so the CDN is the only way in.
+- **Custom domain** ([Custom domain](./DEPLOY.md#custom-domain-optional)): `CUSTOM_DOMAIN` + `CUSTOM_DOMAIN_CERT_ARN` serve the gateway on your own hostname. The execute-api URL stays active beside it until `DISABLE_EXECUTE_API_ENDPOINT=true` closes it, and the ACM certificate and DNS records are managed outside Pulumi. With a CDN in front, `CUSTOM_DOMAIN_TRUSTSTORE_URI` makes the domain refuse clients without the CDN's client certificate (mutual TLS), so the CDN is the only way in.
 
 ### Container startup
 
@@ -1368,18 +1368,21 @@ document adds what belongs to the build and the host:
 
 Four layers protect the Lightsail VM, each against a different failure class:
 
-- app-level Pulumi `protect: true`
-- resource-level Pulumi `protect: true`
-- resource-level `retainOnDelete: true`
+- the wrapper around the Pulumi CLI (`scripts/run-pulumi.ts`), which runs no
+  command that deletes a stage except `npm run remove -- <stage>`
+- Pulumi's `protect: true`, which refuses to replace or delete the VM
+- `retainOnDelete: true`, which leaves the VM running if Pulumi ever does
+  delete it from its state
 - Lightsail's daily auto-snapshot (`addOn`, 7-day rolling retention)
 
 Only the snapshot covers AWS-side events (hardware
 failure, AZ outage) and in-VM mistakes (fat-finger `rm -rf`, container
-compromise); the IaC seatbelts cover only Pulumi-driven replacement and
-`sst remove`. The layer table, restore procedures, the intentional-replace
-flow (unprotect → deploy → re-protect, e.g. for a bundle upgrade), SST state
-reconciliation, and auth implications post-restore live in
-[`RECOVERY.md`](./RECOVERY.md).
+compromise); the IaC seatbelts cover only what Pulumi does. `protect` also
+covers the SSH key pair, the static IP, the gateway, its custom domain and both
+CloudWatch log groups. The layer table, restore procedures, the
+intentional-replace flow (unprotect → deploy → re-protect, e.g. for a bundle
+upgrade), Pulumi state reconciliation, and auth implications post-restore live
+in [`RECOVERY.md`](./RECOVERY.md).
 
 ### Data integrity
 
@@ -1714,7 +1717,8 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Decision                                    | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lightsail over ECS                          | $12–24 vs ~$50+. Single-user server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| API Gateway over Caddy                      | Free HTTPS URL without a custom domain, SST native, and per-route auth (OAuth endpoints and `/healthz` pass through, a Lambda authorizer validates every other route). Tradeoff: the gateway closes a client's keep-alive connection after 10 idle minutes, so a client's first call after a long idle can fail with `Connection closed` before it reconnects.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| API Gateway over Caddy                      | Free HTTPS URL without a custom domain, declared beside the instance in one program, and per-route auth (OAuth endpoints and `/healthz` pass through, a Lambda authorizer validates every other route). Tradeoff: the gateway closes a client's keep-alive connection after 10 idle minutes, so a client's first call after a long idle can fail with `Connection closed` before it reconnects.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Plain Pulumi for the AWS setup              | The deploy's rules are TypeScript functions that `lightsail:up` shares, and tests run the whole program on mocks. The state is one file in the deployer's own S3 bucket, so a deployment needs no account beside AWS. Tradeoff: the program spells out the gateway's routes and the Lambda's bundling, which a higher-level framework hides.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Obsidian Sync over git-based sync           | Bidirectional real-time sync to all devices, automatic conflict resolution, no manual push/pull. Tradeoff: dependency on Obsidian's proprietary cloud service.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Single image over a separate sync container | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work).                                                                                                                                                                                                                                                                                                                                                                                                           |
 | OAuth 2.1 + static token                    | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

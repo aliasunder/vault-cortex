@@ -1,23 +1,26 @@
 # Recovery
 
 What to do when the Lightsail VM is lost — and what to do when you need to
-replace it on purpose. Companion to `sst.config.ts`.
+replace it on purpose. Companion to `infra/index.ts`.
 
 ## What's protecting the VM
 
 Four layers cover different failure classes:
 
-| Layer                                 | What it does                                                                                                              | Where                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| App-level `protect: true`             | Refuses `sst remove` and `sst dev` on the stage before any resource is touched                                            | `sst.config.ts` `app()`       |
-| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                             | `sst.config.ts` instance opts |
-| Resource-level `retainOnDelete: true` | If SST ever does decide to delete (`sst remove` once `protect` is cleared), orphan the AWS resource instead of destroying | `sst.config.ts` instance opts |
-| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                    | `addOn` on the Instance       |
+| Layer                                 | What it does                                                                                                          | Where                          |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| The Pulumi wrapper                    | Runs no command that deletes a stage, except `npm run remove -- <stage>` with the name of the stage                   | `scripts/run-pulumi.ts`        |
+| Resource-level `protect: true`        | Refuses any Pulumi op that would destroy/replace the Instance                                                         | `infra/index.ts` instance opts |
+| Resource-level `retainOnDelete: true` | If Pulumi ever does delete the Instance (`npm run remove` once `protect` is cleared), leaves the AWS resource running | `infra/index.ts` instance opts |
+| Lightsail auto-snapshot               | Daily disk image at 03:00 UTC, 7-day rolling retention                                                                | `addOn` on the Instance        |
+
+`protect: true` also covers the SSH key pair, the static IP, the gateway, its
+custom domain and both CloudWatch log groups.
 
 The auto-snapshot is the only one that protects against AWS-side events
 (hardware failure, AZ outage) and against in-VM mistakes (fat-finger
 `rm -rf`, container compromise). The IaC seatbelts only protect against
-Pulumi-driven replacement and `sst remove`.
+Pulumi-driven replacement and `npm run remove`.
 
 ## Snapshot policy
 
@@ -72,7 +75,7 @@ aws lightsail get-auto-snapshots \
 ```
 
 Restore into a temporary name (Lightsail can't reuse the original name
-while SST still has the old resource in state):
+while Pulumi still has the old resource in state):
 
 ```bash
 SNAPSHOT_DATE=<from above>
@@ -110,8 +113,8 @@ cd /opt/vault-cortex && docker compose ps
 curl -sf http://localhost:8000/healthz
 ```
 
-Reconcile SST state so the next deploy uses the new instance — see
-"Reconciling SST state after a restore" below.
+Reconcile the Pulumi state so the next deploy uses the new instance — see
+"Reconciling the Pulumi state after a restore" below.
 
 ### Scenario C — VM gone AND the auto-snapshot has aged out
 
@@ -119,10 +122,10 @@ Auto-snapshots expire after 7 days. If the VM has been gone longer and
 you have no manual snapshot, you're rebuilding from scratch:
 
 ```bash
-# Remove the stale state entry (the existing state still claims the VM exists)
-npm run sst -- state remove VaultCortexVm --stage "${STAGE}"
+# Compare the state with AWS, which drops the VM that no longer exists
+npm run pulumi -- refresh
 # Then a normal deploy provisions a fresh VM
-npm run deploy -- --stage "${STAGE}"
+npm run deploy
 ```
 
 You'll need to re-run the post-provision steps in
@@ -156,24 +159,21 @@ survive — only on-disk state carries over.
 6. If Tailscale is installed: reset state and re-authenticate (snapshot
    restore creates a duplicate node key)
 7. Start Docker Compose and verify
-8. Update `sst.config.ts` with the new `bundleId` (and `blueprintId`
+8. Update `infra/index.ts` with the new `bundleId` (and `blueprintId`
    if the OS was upgraded in-place)
-9. Remove the old instance from SST state:
-   `npm run sst -- state remove VaultCortexVm --stage "${STAGE}"`
-10. Import the new instance: add `import: "<instance-name>"` to the
-    resource options in `sst.config.ts`, then
-    `npm run deploy -- --stage "${STAGE}"`
-11. Clean up the import: remove the `import` line, run
-    `npm run sst -- refresh --stage "${STAGE}"`, then
-    `npm run deploy -- --stage "${STAGE}"` again to confirm a clean no-diff
-    deploy
-12. Delete the old instance after verification
+9. Compare the state with AWS: `npm run pulumi -- refresh`. Pulumi knows an
+   instance by its name, so under the canonical name it takes the new
+   instance for the old one and records its bundle
+10. Run `npm run deploy`. It turns the daily auto-snapshot back on, which the
+    new instance doesn't inherit, and must plan no other change to the
+    instance
+11. Delete the old instance after verification
 
 If the new instance name differs from the canonical name (`vault-cortex-<stage>`),
-use Path 1 from "Reconciling SST state" below to rename it back before
+use Path 1 from "Reconciling the Pulumi state" below to rename it back before
 reconciling — avoids permanent state drift.
 
-### Option B — SST replace (clean provision)
+### Option B — Pulumi replace (clean provision)
 
 Provisions a fresh instance from the `userData` bootstrap script. Simpler
 but destroys all on-disk state: installed packages, Docker volumes,
@@ -184,7 +184,7 @@ you're comfortable re-provisioning from scratch.
 To intentionally replace (e.g. changing `bundleId`):
 
 ```bash
-STAGE=<your-stage>                                # the name in .sst/stage
+STAGE=<your-stage>                                # PULUMI_STACK in ~/.config/vault-cortex/.env
 
 # 1. Take a manual snapshot first — the auto-snapshot from up to 23h ago
 #    may not be recent enough for what you're about to do.
@@ -199,40 +199,80 @@ aws lightsail get-instance-snapshot \
   --instance-snapshot-name "${SNAPSHOT_NAME}" \
   --query 'instanceSnapshot.state' --output text
 
-# 3. SST has no unprotect command. In sst.config.ts, remove `protect: true`
-#    and `retainOnDelete: true` from the VaultCortexVm options, then deploy
-#    with no other change so SST state drops both:
-npm run deploy -- --stage "${STAGE}"
+# 3. In infra/index.ts, remove `protect: true` and `retainOnDelete: true`
+#    from the VaultCortexVm options, then deploy with no other change so the
+#    Pulumi state drops both:
+npm run deploy
 
-# 4. Make the change in sst.config.ts (e.g. bundleId: "large_3_0")
-# 5. Deploy — this is the one and only time replacement is allowed.
-npm run deploy -- --stage "${STAGE}"
+# 4. Make the change in infra/index.ts (e.g. bundleId: "large_3_0")
+# 5. Deploy — this is the one and only time replacement is allowed. Pulumi
+#    deletes the old instance first, because the new one takes its name.
+npm run deploy
 
 # 6. Restore `protect: true` and `retainOnDelete: true`, then deploy once more
 #    so the new instance is protected:
-npm run deploy -- --stage "${STAGE}"
+npm run deploy
 ```
 
-## Reconciling SST state after a restore
+## Reconciling the Pulumi state after a restore
 
-After Scenario B, AWS has a new instance with a different name, but SST's
-state still references the old name. Two paths depending on how much
+After Scenario B, AWS has a new instance with a different name, but the
+Pulumi state still references the old name. Two paths depending on how much
 drift you're willing to keep:
 
 **Path 1 — Rename the restored instance back to the canonical name.**
 Lightsail can't rename in place, so this means a second snapshot of the
 restored VM, then a fresh restore under the canonical name, then a
-StaticIp re-attach. This restores the SST-state-matches-reality
-invariant. Costs another ~5 minutes and a brief downtime window.
+StaticIp re-attach. Finish with `npm run pulumi -- refresh` and
+`npm run deploy`, so that the Pulumi state matches reality again. Costs
+another ~5 minutes and a brief downtime window.
 
 **Path 2 — Adopt the restored instance into state.**
-Update `sst.config.ts` to point at the restored name (e.g. via a stage
-override), run `npm run sst -- refresh` to pick up actual cloud state, then
-deploy. SST state and AWS reality converge without further AWS-side changes.
+
+1. Run `npm run pulumi -- refresh`, which drops the lost instance from the
+   state.
+2. In `infra/index.ts`, set the `name` of `VaultCortexVm` to the restored
+   name. Commit it before the next CI deploy, which would otherwise look for
+   the old name.
+3. Run `npm run pulumi -- import aws:lightsail/instance:Instance VaultCortexVm <restored-name>`.
+   Pulumi prints code for the instance, which you don't need.
+4. Run `npm run deploy`, which opens the ports on the restored instance and
+   turns its daily auto-snapshot on.
 
 For a personal single-stage setup, Path 1 is usually cleanest. For
 production-style multi-stage, Path 2 is faster and avoids the second
 downtime.
+
+## When the Pulumi passphrase is lost
+
+`PULUMI_CONFIG_PASSPHRASE` encrypts only the secrets in the Pulumi state, and
+each of them is also one of your deploy settings. So a stage can take a new
+passphrase without a change to the VM. No other deploy may run meanwhile.
+
+```bash
+STAGE=<your-stage>                                # PULUMI_STACK in ~/.config/vault-cortex/.env
+
+# 1. In ~/.config/vault-cortex/.env, set PULUMI_CONFIG_PASSPHRASE to a new value:
+openssl rand -base64 32
+
+# 2. Export the state, and drop the encrypted values that nothing can read now:
+npm run pulumi -- stack export --file ~/state.json
+jq 'del(.deployment.secrets_providers)
+  | walk(if type == "object" and has("ciphertext") then "lost" else . end)' \
+  ~/state.json > ~/state-without-secrets.json
+
+# 3. Replace the stage's record with one under the new passphrase. --force
+#    removes only the record: every AWS resource stays.
+npm run pulumi -- stack rm "${STAGE}" --force
+npm run pulumi -- stack init "${STAGE}"
+npm run pulumi -- stack import --file ~/state-without-secrets.json
+
+# 4. Deploy, which writes the secrets from your settings again:
+npm run deploy
+```
+
+Keep `~/state.json` until that deploy has finished, then delete both files. For
+CI deploys, set the `PULUMI_CONFIG_PASSPHRASE` repo secret to the new value.
 
 ## Auth implications after any restore
 
@@ -253,7 +293,7 @@ downtime.
     remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting)
     lists the steps for each client.
 - **`MCP_AUTH_TOKEN`** signs access JWTs and keys the lookup of stored
-  refresh tokens. It's in SST secrets and gets redeployed to
+  refresh tokens. It's in `~/.config/vault-cortex/.env` and the GitHub repo secrets, and gets redeployed to
   `/opt/vault-cortex/.env` on any fresh boot. If you also rotated it during
   the outage, the rotation rules apply on top of the restore:
   - Existing access JWTs are rejected on their next request — their
@@ -275,8 +315,8 @@ aws lightsail get-auto-snapshots \
   --resource-name "vault-cortex-${DRILL_STAGE}"
 
 # 2. Confirm protect blocks a replace-triggering change:
-#    (Temporarily change bundleId in sst.config.ts, then:)
-npm run deploy -- --stage "${DRILL_STAGE}"
+#    (Temporarily change bundleId in infra/index.ts, then:)
+PULUMI_STACK="${DRILL_STAGE}" npm run deploy
 #    Expected: deploy fails with a protected-resource error. Revert the change.
 
 # 3. Confirm the restore path:

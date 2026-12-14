@@ -11,7 +11,7 @@ s6-overlay supervising obsidian-sync beside it (services in `rootfs/`).
 Both processes run as UID 1000 (`PUID`/`PGID` adjust it). The image's Debian
 base (`node:26-trixie-slim`) is fixed by the glibc versions its native
 packages need; the `Dockerfile` comments give them. The reference deployment
-(Lightsail, API Gateway, a Lambda authorizer, SST v4), the search pipeline
+(Lightsail, API Gateway, a Lambda authorizer, Pulumi), the search pipeline
 and the memory layer are described in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 All solutions must be portable — they can't rely on one-off manual fixes,
@@ -52,9 +52,11 @@ rootfs/ # Container filesystem overlay for the :remote image: s6 init chain and 
 templates/memory/ # About Me/ memory file templates for new vaults
 deploy/ # End-user quickstarts (no clone needed): local/ and remote/ (guide, compose file, .env.example), render/ and railway/ (one-click guides; the Railway template definition lives in CONTRIBUTING.md)
 assets/ # Static assets (not shipped in Docker)
+infra/ # The AWS reference deployment as a Pulumi program (not shipped in Docker): index (the resources), settings (the deploy settings, checked before the first resource), gateway-domain, authorizer-bundle
 scripts/ # Dev and ops helpers in TypeScript (not shipped in Docker); most open with a header comment saying what they do
   deployment-env.ts # Loads ~/.config/vault-cortex/.env; shell variables override its values
-  instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way sst.config.ts and deploy.yml do, or the Lambda authorizer rejects tokens
+  instance-env.ts # Derives PUBLIC_URL for manual deploys (npm run lightsail:up) the same way infra/ and deploy.yml do, or the Lambda authorizer rejects tokens
+  run-pulumi.ts # npm run pulumi, deploy and remove: the pinned Pulumi CLI, with the settings file loaded and only the commands the docs use
   tool-surface-capture.ts # Boots one server per settings combination for the tool-surface snapshot test, size report, and LobeHub manifest; an on/off setting that gates tools goes in its SURFACE_AXES
   obsidian-tag-oracle.ts, generate-body-tag-vectors.ts, compare-body-tags-random.ts # Check body tags, stored links and the %% comment rule against Obsidian's own parser (see CONTRIBUTING.md → Upgrading remark-parse)
 cli/src/ # npx vault-cortex CLI, run on the host: bin (entry) → main (wiring) → program (Commander), the only loose files; layers under "CLI layering"
@@ -68,6 +70,7 @@ src/
   auth.ts # Auth helpers shared by the Lambda authorizer and vault-mcp/
   client-ip.ts # A request's client IP behind the configured proxies and CDN, for the full server and setup mode, not the Lambda authorizer
   jwt.ts # Minimal HS256 JWT sign and verify for the Lambda authorizer and the OAuth server
+  public-url.ts # The rule for PUBLIC_URL, shared by the full server, setup mode and the AWS deploy
   http-error-middleware.ts # Express error handler shared by the full server and setup mode: short 4xx for bad request bodies, 500 with a stack otherwise
   utils/ # Generic helpers with no domain logic (admission rules under Module layering)
   lambda-functions/authorizer.ts # Lambda: validates the static token or a JWT on every protected route
@@ -1295,32 +1298,30 @@ keywords whatever the vectors do.
 - Chunk shapes — `chunker.test.ts` pins them, including effects too
   small to change ranks at fixture scale.
 
-## SST conventions
+## Pulumi conventions
 
-- Secrets via `sst.Secret`, PascalCase names. Never hardcode.
-- Check the [SST v4 docs](https://sst.dev/docs/) before writing config you
-  haven't used in this repo (secrets, outputs) — don't infer from other IaC
-  tools or older SST versions.
-- A Lambda gets its settings from `environment:`, never from `link:`, so
-  handlers import nothing from SST.
-- A Lambda's secret goes in an encrypted `aws.ssm.Parameter`, and
-  `environment:` holds only the parameter's name and version.
-- `$interpolate` for `Output<string>` composition.
-- Raw Pulumi `aws.*` for Lightsail (no SST component exists).
-- `sst.aws.ApiGatewayV2` + `routeUrl()` for HTTP proxy.
-- SST bundles Lambda handlers with esbuild from entry file.
-
-## Build pipeline gotcha
-
-`npm run deploy` rewrites `sst-env.d.ts` at the project root after you add or
-rename a secret or an SST component in `sst.config.ts`. No code reads its
-types, but the `Dockerfile` copies the file, so keep it committed.
-
-`sst.config.ts` is typechecked by `npm run build:sst` (part of
-`npm run build`) through its own `tsconfig.sst.json`, whose comment says why
-it cannot share `tsconfig.json`. The typecheck needs `.sst/platform`, which
-exists only after `npx sst install` — CI runs it before the build; run it once
-locally on a fresh clone.
+- **Run Pulumi as `npm run pulumi -- <command>`,** never the `pulumi` command
+  itself. The wrapper loads the settings file, runs the pinned CLI and leaves
+  out the commands that delete a stage.
+- **`infra/settings.ts` reads every deploy setting,** before `index.ts`
+  declares a resource, so a deploy that a setting stops has changed nothing. A
+  new setting also goes in the root `.env.example`, the "Pulumi deploy" step of
+  both deploy workflows and DEPLOY.md's tables. `instance-env.test.ts` pins
+  what the workflows pass.
+- **Never rename a resource or move it under another parent without an alias.**
+  Pulumi deletes the live one and creates another.
+- **Protect a resource that a redeploy can't bring back as it was,** such as
+  one that holds data, a log or an address clients use: `protect: true`, and
+  its name in `index.test.ts`'s protection test.
+- **Pass a secret through `pulumi.secret()`,** so Pulumi encrypts it in the
+  state and hides it in previews.
+- **Keep the instance's address out of the outputs.** A deploy prints them.
+- A Lambda gets its settings from `environment`. Its secret goes in an
+  encrypted `aws.ssm.Parameter`, and `environment` holds only the parameter's
+  name and version.
+- Compose strings from outputs with `pulumi.interpolate`.
+- Check the [AWS provider's docs](https://www.pulumi.com/registry/packages/aws/api-docs/)
+  before declaring a kind of resource this repo doesn't have yet.
 
 ## Upgrading pinned dependencies
 
@@ -1329,8 +1330,9 @@ Tasks plugin declares, `remark-parse` the release Obsidian's metadata cache
 forked and `parse-entities` the version remark-parse 8 calls (all three
 excluded from Dependabot), and `obsidian-headless` is the
 Sync CLI whose observed behaviour the `:remote` init chain depends on
-(Dependabot opens a PR for each of its releases). Before bumping any of them,
-or merging such a PR, read
+(Dependabot opens a PR for each of its releases). The `@pulumi/*` packages
+decide what a deploy changes in AWS, so Dependabot opens PRs only for their
+security updates. Before bumping any of them, or merging such a PR, read
 [CONTRIBUTING.md → Upgrading pinned dependencies](./CONTRIBUTING.md#upgrading-pinned-dependencies)
 and run that package's re-verification first.
 
