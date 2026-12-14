@@ -882,59 +882,25 @@ export const createOAuthProvider = ({
     },
   )
 
-  /** Saves the redeemed code's refresh token and records who approved its
-   *  consent in one transaction, so that token is never saved while the row
-   *  still names an earlier approval.
+  /** Saves the sign-in a redeemed code completes: its refresh token and who
+   *  approved its consent. Returns the ID of the client row it belongs to,
+   *  which is the access token's `sub`: a registered app's own row, or a new
+   *  one for an app with a metadata document.
+   *  - One transaction, so a token is never saved while the row still names an
+   *    earlier approval, and a new row is never left without its token.
    *  - A client row holds one approval, and removing a member revokes the
-   *    grants of the rows that name them. So when a client that signed in
-   *    under one approval is approved by another, its earlier grant is
-   *    revoked first: otherwise those tokens would outlive their approver's
+   *    grants of the rows that name them. So when a registered client that
+   *    signed in under one approval is approved by another, its earlier grant
+   *    is revoked first: otherwise those tokens would outlive their approver's
    *    removal and act under the new approver's name.
    *  - The caller mints the new access token after this returns, so the
    *    revocation's cutoff never falls after it. */
-  const saveRefreshTokenAndRecordApproval = db.transaction(
-    (params: {
-      token: string
-      clientId: string
-      scopes: string[]
-      approval: MemberApproval | null
-    }): void => {
-      const { approval, ...refreshToken } = params
-      const currentGrant = store.findSignedInApproval(params.clientId)
-
-      // Never true for a sign-in with a metadata document: saveSignIn has just
-      // added its row.
-      const approvalChanged =
-        currentGrant.status === "signed_in" && !isSameApproval(currentGrant.approval, approval)
-
-      if (approvalChanged) {
-        purgeExpiredRevocations()
-        const revokedRefreshTokenCount = revokeClientGrant(params.clientId)
-
-        // When a boot already revoked this grant, the row's approval is
-        // cleared and its refresh tokens are gone, so the member's next
-        // approval revokes nothing and nothing is logged.
-        if (revokedRefreshTokenCount > 0) {
-          oauthLogger.info("oauth_earlier_approval_revoked", {
-            clientId: params.clientId,
-            revokedRefreshTokenCount,
-          })
-        }
-      }
-
-      saveRefreshTokenAndMarkSignedIn(refreshToken)
-      store.recordApproval(params.clientId, approval)
-    },
-  )
-
-  /** Saves the sign-in a redeemed code completes, and returns the ID of the
-   *  client row it belongs to: a registered app's own, or a new one for an app
-   *  with a metadata document. That ID is the access token's `sub`. One
-   *  transaction, so a new row is never left without its refresh token. */
   const saveSignIn = db.transaction(
     ({
       client,
-      ...tokenAndApproval
+      token,
+      scopes,
+      approval,
     }: {
       client: ClientReference
       token: string
@@ -943,7 +909,29 @@ export const createOAuthProvider = ({
     }): string => {
       const ownerClientId =
         client.kind === "document" ? store.addDocumentSignIn(client) : client.client_id
-      saveRefreshTokenAndRecordApproval({ clientId: ownerClientId, ...tokenAndApproval })
+      const currentGrant = store.findSignedInApproval(ownerClientId)
+
+      // Never true for a sign-in with a metadata document, whose row is new.
+      const approvalChanged =
+        currentGrant.status === "signed_in" && !isSameApproval(currentGrant.approval, approval)
+
+      if (approvalChanged) {
+        purgeExpiredRevocations()
+        const revokedRefreshTokenCount = revokeClientGrant(ownerClientId)
+
+        // When a boot already revoked this grant, the row's approval is
+        // cleared and its refresh tokens are gone, so the member's next
+        // approval revokes nothing and nothing is logged.
+        if (revokedRefreshTokenCount > 0) {
+          oauthLogger.info("oauth_earlier_approval_revoked", {
+            clientId: ownerClientId,
+            revokedRefreshTokenCount,
+          })
+        }
+      }
+
+      saveRefreshTokenAndMarkSignedIn({ token, clientId: ownerClientId, scopes })
+      store.recordApproval(ownerClientId, approval)
       return ownerClientId
     },
   )
@@ -1148,18 +1136,16 @@ export const createOAuthProvider = ({
     // earlier second; a token minted first could carry that earlier second.
     const accessToken = issueAccessToken(ownerClientId, scopes)
 
-    // Later lines about this sign-in carry only the row's ID, so this one ties
-    // the ID to the app.
-    if (stored.client.kind === "document") {
-      oauthLogger.info("oauth_document_sign_in", {
-        clientId: ownerClientId,
-        documentUrl: stored.client.client_id,
-        clientName: stored.client.client_name,
-      })
-    }
+    // Later lines about a sign-in with a metadata document carry only the row's
+    // ID, so this one ties the ID to the app.
+    const documentApp =
+      stored.client.kind === "document"
+        ? { documentUrl: stored.client.client_id, clientName: stored.client.client_name }
+        : {}
     oauthLogger.info("oauth_code_exchanged", {
       clientId: ownerClientId,
       scopes: scopes.join(" "),
+      ...documentApp,
     })
     return {
       access_token: accessToken,

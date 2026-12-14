@@ -3667,14 +3667,15 @@ describe("OAuth sign-ins with a metadata document", () => {
     const { accessToken } = signIn(oauth, APP)
 
     const { clientId: rowId } = await oauth.verifyAccessToken(accessToken)
-    const signInLogs = logs.filter((log) => log.message === "oauth_document_sign_in")
-    expect(signInLogs).toEqual([
+    const exchangeLogs = logs.filter((log) => log.message === "oauth_code_exchanged")
+    expect(exchangeLogs).toEqual([
       {
         level: "info",
-        message: "oauth_document_sign_in",
+        message: "oauth_code_exchanged",
         data: {
           component: "oauth",
           clientId: rowId,
+          scopes: "vault",
           documentUrl: "https://app.example/client.json",
           clientName: "Example App",
         },
@@ -3704,18 +3705,9 @@ describe("OAuth sign-ins with a metadata document", () => {
       new OAuthError("invalid_scope", "Requested scope exceeds the granted scope"),
     )
     const tokenLogs = logs.filter((log) => {
-      return [
-        "oauth_code_exchanged",
-        "oauth_token_refreshed",
-        "oauth_token_refresh_failed",
-      ].includes(log.message)
+      return ["oauth_token_refreshed", "oauth_token_refresh_failed"].includes(log.message)
     })
     expect(tokenLogs).toEqual([
-      {
-        level: "info",
-        message: "oauth_code_exchanged",
-        data: { component: "oauth", clientId: rowId, scopes: "vault" },
-      },
       {
         level: "info",
         message: "oauth_token_refreshed",
