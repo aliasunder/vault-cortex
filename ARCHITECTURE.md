@@ -939,9 +939,10 @@ sequenceDiagram
 - **Each sign-in gets its own client row,** under a random ID that is the access
   token's `sub`, because every copy of such a client sends the same
   `client_id`. Ending one sign-in therefore leaves the others alone.
-- **`CIMD_ENABLED`** decides only how a new sign-in starts: `false` makes clients
-  register. `/token` never reads it, so a sign-in already made, of either kind,
-  keeps refreshing with either value.
+- **`CIMD_ENABLED`** decides how a new sign-in starts: with `false`, the discovery
+  document no longer offers this way, and clients register. `/token` never reads
+  it, so the server accepts a sign-in already made, with a document or by
+  registration, whether it is `true` or `false`.
 
 **JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
@@ -983,7 +984,7 @@ token and every refresh carry the same authority as the static token.
   the client has a metadata document; may narrow scope but never widen it.
   Reuse detection: each rotation records the consumed token, and replaying one
   revokes the entire grant: every refresh token issued under it and every
-  access token issued strictly before the revocation.
+  access token issued before it.
   Consumed records expire with their parent token's window.
 - **Consent requests** — held in memory for 10 minutes while the consent page
   waits for the owner; a restart drops them all. `/authorize` needs no
@@ -1015,8 +1016,8 @@ token and every refresh carry the same authority as the static token.
   client's revoked refresh token is simply deleted, and one from a sign-in with
   a metadata document ends that sign-in. Grant-level revocations (from ending
   such a sign-in, reuse detection, a member's removal, or a code approved with a
-  different secret) insert a per-client cutoff that rejects tokens minted
-  strictly before the revocation time. A revoked JWT outlives its revocation by
+  different secret) insert a per-client cutoff that rejects the access tokens
+  minted before it. A revoked JWT outlives its revocation by
   at most the access-token lifetime, so rows older than that are purged at boot
   and before each new revocation.
 

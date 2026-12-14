@@ -506,8 +506,8 @@ By design:
 - **Nothing is stored before approval.** A sign-in reaches `oauth.db` only after
   the owner approves it.
 
-`CIMD_ENABLED=false` stops the download and new sign-ins of this kind. Changing
-the setting never ends a sign-in already made.
+`CIMD_ENABLED=false` stops the download and new sign-ins of this kind. The server
+accepts a sign-in already made whether the setting is `true` or `false`.
 
 ### OAuth client registrations
 

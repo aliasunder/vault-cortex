@@ -175,7 +175,7 @@
         },
         {
           "name": "CIMD_ENABLED",
-          "description": "Let an MCP client sign in with the details its maker publishes at an https address (a Client ID Metadata Document), which the server downloads at each new sign-in. Set to false when the server can't reach the internet; clients then register.",
+          "description": "Let an MCP client sign in with the details its maker publishes at an https address (a Client ID Metadata Document), which the server downloads at each new sign-in. Set to false when the server can't reach the internet; new sign-ins then register the client.",
           "default": "true"
         },
         {

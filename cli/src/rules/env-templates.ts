@@ -57,9 +57,10 @@ PUBLIC_URL=http://localhost:8000
 # Let an MCP client sign in with the details its maker publishes at an https
 # address (a Client ID Metadata Document) instead of registering with this
 # server (default: true). The server downloads those details at each new sign-in.
-# Clients already signed in stay connected with either value. Set to false when
-# the server can't reach the internet, or when a sign-in keeps ending on a page
-# that says the app's details couldn't be loaded. Clients then register.
+# Clients already signed in stay connected whether this is true or false. Set to
+# false when the server can't reach the internet, or when a sign-in keeps ending
+# on a page that says the app's details couldn't be loaded. New sign-ins then
+# register the client.
 CIMD_ENABLED=true
 
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
@@ -296,9 +297,10 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # Let an MCP client sign in with the details its maker publishes at an https
 # address (a Client ID Metadata Document) instead of registering with this
 # server (default: true). The server downloads those details at each new sign-in.
-# Clients already signed in stay connected with either value. Set to false when
-# the server can't reach the internet, or when a sign-in keeps ending on a page
-# that says the app's details couldn't be loaded. Clients then register.
+# Clients already signed in stay connected whether this is true or false. Set to
+# false when the server can't reach the internet, or when a sign-in keeps ending
+# on a page that says the app's details couldn't be loaded. New sign-ins then
+# register the client.
 CIMD_ENABLED=true
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.
