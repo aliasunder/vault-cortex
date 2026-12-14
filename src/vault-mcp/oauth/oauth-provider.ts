@@ -1138,14 +1138,14 @@ export const createOAuthProvider = ({
 
     // Later lines about a sign-in with a metadata document carry only the row's
     // ID, so this one ties the ID to the app.
-    const documentApp =
+    const documentLogFields =
       stored.client.kind === "document"
         ? { documentUrl: stored.client.client_id, clientName: stored.client.client_name }
         : {}
     oauthLogger.info("oauth_code_exchanged", {
       clientId: ownerClientId,
       scopes: scopes.join(" "),
-      ...documentApp,
+      ...documentLogFields,
     })
     return {
       access_token: accessToken,

@@ -3,10 +3,10 @@
 
 import { escapeHtml } from "../../../utils/escape-html.js"
 import { isLoopbackHostname } from "../../../utils/is-loopback-hostname.js"
-import { truncateToCodePointLimit } from "../../../utils/truncate-to-code-point-limit.js"
 
 type ConsentPageParams = {
-  /** The client's registered name; the page shows its ID when the name is missing or shows nothing. */
+  /** The app's name as the app gave it. The page shows the ID instead when the
+   *  name is missing or has no visible character. */
   clientName: string | undefined
   clientId: string
   /** The host of the app's metadata document, or undefined for an app that
@@ -21,19 +21,15 @@ type ConsentPageParams = {
 // approval grants whatever the tools allow.
 const GRANT_DESCRIPTION = "Everything this server's tools can do in your vault"
 
-// Known apps' names are under 20 characters. A name long enough to fill the page
-// would push the rows below it out of sight.
-const MAX_APP_NAME_CODE_POINTS = 100
-
 /** Matches a run of spaces, line breaks and characters that show nothing
- *  (zero-width, text direction). */
-const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}]+/gu
+ *  (zero-width, text direction, blank letters, the blank Braille pattern). */
+const SPACE_OR_INVISIBLE_RUN = /[\p{Z}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu
 
-/** An app's name as one short line. The app chooses its name, and without this
- *  a name could look like other rows of the page, or read as another name. */
-const toAppNameLine = (clientName: string): string => {
-  const oneLine = clientName.replace(SPACE_OR_INVISIBLE_RUN, " ").trim()
-  return truncateToCodePointLimit(oneLine, MAX_APP_NAME_CODE_POINTS)
+/** An app's name with single spaces and no invisible character, which could make
+ *  it read as another app's name. The page's `app-name` style then keeps it on
+ *  one line, because a name that wraps could look like other rows of the page. */
+const clientNameToDisplayName = (clientName: string): string => {
+  return clientName.replace(SPACE_OR_INVISIBLE_RUN, " ").trim()
 }
 
 /** Where Approve sends access, as the page shows it:
@@ -89,7 +85,7 @@ export const renderConsentPage = ({
   error,
 }: ConsentPageParams): string => {
   const { publisherRow, loopbackNote } = renderDocumentAppParts({ publishedBy, redirectUri })
-  const appName = toAppNameLine(clientName ?? "") || clientId
+  const displayName = clientNameToDisplayName(clientName ?? "") || clientId
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -104,6 +100,7 @@ export const renderConsentPage = ({
   .field{margin-bottom:1rem}
   .label{font-size:.75rem;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.25rem}
   .value{font-size:.9rem;color:#e4e4e7;word-break:break-all}
+  .app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .note{font-size:.85rem;color:#a1a1aa;line-height:1.4;margin-top:.25rem}
   .token-input{display:flex;gap:.5rem;margin-top:.25rem}
   .token-input input{flex:1;min-width:0;padding:.6rem .75rem;background:#0f1117;border:1px solid #2e2e38;border-radius:6px;color:#fafafa;font-size:.9rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -123,9 +120,9 @@ export const renderConsentPage = ({
 <div class="card">
   <h1>Authorize access</h1>
   ${error ? `<div class="error">${escapeHtml(error)}</div>` : ""}
-  <div class="field">
+  <div class="field app-name">
     <div class="label">Application</div>
-    <div class="value">${escapeHtml(appName)}</div>
+    <div class="value">${escapeHtml(displayName)}</div>
   </div>${publisherRow}
   <div class="field">
     <div class="label">Client ID</div>

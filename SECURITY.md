@@ -498,8 +498,8 @@ By design:
 - **Any public `https` address is accepted.** There is no list of trusted
   clients: the owner decides on the consent page, which names the document's
   host and where access goes.
-- **A public address inside the owner's own network counts as public.** A
-  download from one stops at the certificate check.
+- **A public address inside the owner's own network counts as public.** The
+  certificate check still has to pass for the name the client gave.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
   works once. Each sign-in is stored on its own, so a replayed refresh token
   ends that sign-in and no other. A sign-in is stored only after the owner

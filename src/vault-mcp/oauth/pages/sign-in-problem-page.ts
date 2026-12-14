@@ -1,5 +1,5 @@
-/** The page a browser gets at /authorize when a sign-in can't go on. The text
- *  of each problem is in its own module beside this one. */
+/** The page a browser gets at /authorize when a sign-in can't go on.
+ *  unknown-client-page.ts and client-document-page.ts write its text. */
 
 const TITLE = "This sign-in can't continue"
 

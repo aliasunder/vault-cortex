@@ -171,18 +171,37 @@ describe("consent page for an app with a metadata document", () => {
       clientName: `App${String.fromCodePoint(0xa0).repeat(70)}Published by\n\nclaude.ai`,
       shownName: "App Published by claude.ai",
     },
-    { label: "101 characters", clientName: "a".repeat(101), shownName: "a".repeat(100) },
+    {
+      label: "blank Braille patterns",
+      clientName: `App${String.fromCodePoint(0x2800).repeat(60)}Published by claude.ai`,
+      shownName: "App Published by claude.ai",
+    },
     { label: "another script", clientName: "دستیار 助手", shownName: "دستیار 助手" },
-  ])("shows a name with $label as one short line", ({ clientName, shownName }) => {
+  ])("shows a name with $label as plain text", ({ clientName, shownName }) => {
     const html = renderConsentPage({ ...baseParams, clientName })
 
     expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: shownName })
   })
 
-  it("shows the client ID for a name that shows nothing", () => {
-    const html = renderConsentPage({ ...baseParams, clientName: String.fromCodePoint(0x200b) })
+  it.each([
+    { label: "a zero-width space", codePoint: 0x200b },
+    { label: "a blank Korean letter", codePoint: 0x3164 },
+    { label: "a blank Braille pattern", codePoint: 0x2800 },
+  ])("shows the client ID for a name that is only $label", ({ codePoint }) => {
+    const html = renderConsentPage({ ...baseParams, clientName: String.fromCodePoint(codePoint) })
 
     expect(readFieldRows(html)[0]).toEqual({ label: "Application", value: "client-123" })
+  })
+
+  it("keeps a name of any length on one line, so it can't look like other rows", () => {
+    const html = renderConsentPage({ ...baseParams, clientName: "a".repeat(4500) })
+
+    expect(html).toContain(
+      ".app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    )
+    expect(html).toContain(`<div class="field app-name">
+    <div class="label">Application</div>
+    <div class="value">${"a".repeat(4500)}</div>`)
   })
 
   it("escapes the document's host", () => {

@@ -18,7 +18,8 @@ const DOWNLOAD_DEADLINE_MS = 5000
 // time in the deadline to connect to an address the other lookup found.
 const NAME_LOOKUP_TIMEOUT_MS = 2000
 // A name can list thousands of addresses, and the request tries each one in
-// turn. A working site answers at one of its first few.
+// turn, so without a cap one sign-in could connect to thousands of strangers'
+// machines. A working site answers at one of its first few.
 const MAX_ADDRESSES_PER_TYPE = 4
 // The most the client metadata document draft recommends reading. The largest
 // document a known app publishes is under 1 KB.
@@ -196,7 +197,7 @@ export const fetchPublicJson = async (url: URL): Promise<DownloadResult> => {
   const { addresses } = lookup
   const refusedAddress = addresses.find(({ address }) => !isPublicAddress(address))
 
-  // One refused address refuses the name, so a public address listed beside a
+  // One refused address among these refuses the name, so a public address listed beside a
   // private one gains nothing.
   if (refusedAddress) return failure("private_address", refusedAddress.address)
   try {
