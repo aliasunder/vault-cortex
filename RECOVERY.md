@@ -233,15 +233,12 @@ another ~5 minutes and a brief downtime window.
 
 **Path 2 — Adopt the restored instance into state.**
 
-1. Run `npm run pulumi -- refresh`, which drops the lost instance from the
-   state.
+1. `npm run pulumi -- refresh` drops the lost instance from the state.
 2. In `infra/index.ts`, set the `name` of `VaultCortexVm` to the restored
-   name. Commit it before the next CI deploy, which would otherwise look for
-   the old name.
-3. Run `npm run pulumi -- import aws:lightsail/instance:Instance VaultCortexVm <restored-name>`.
-   Pulumi prints code for the instance, which you don't need.
-4. Run `npm run deploy`, which opens the ports on the restored instance, turns
-   its daily auto-snapshot on and protects it.
+   name, and commit it.
+3. `npm run pulumi -- import aws:lightsail/instance:Instance VaultCortexVm <restored-name>`
+   adopts the instance. Ignore the code it prints.
+4. `npm run deploy` restores its ports, auto-snapshot and protection.
 
 For a personal single-stage setup, Path 1 is usually cleanest. For
 production-style multi-stage, Path 2 is faster and avoids the second

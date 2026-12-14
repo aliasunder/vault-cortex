@@ -8,7 +8,7 @@ For simpler setups, see [`deploy/local/`](./deploy/local/) (Docker on your machi
 
 ---
 
-Pulumi manages the AWS infrastructure declared in `infra/`, with each deployment's resources isolated under a stage (a Pulumi stack). You choose the stage name in one-time setup step 3, and the commands below read it from `PULUMI_STACK` in your settings file, `~/.config/vault-cortex/.env`. `<stage>` in a command stands for that name.
+`infra/` declares the AWS resources, and each deployment of them is a stage (a Pulumi stack). You name yours in one-time setup step 3, and `<stage>` in a command stands for that name.
 
 Already running a stage that SST deployed? Follow [Moving an SST stage](#moving-an-sst-stage) instead of steps 3 and 4 of the one-time setup.
 
@@ -44,17 +44,18 @@ chmod 600 ~/.config/vault-cortex/.env
 
 `npm run deploy` and the other Pulumi commands load this file, and `lightsail:up` reads it directly, so a value like `CUSTOM_DOMAIN` or a pinned `PUBLIC_URL` reaches the Lambda authorizer and the instance identically.
 
-**3. Create the stage.** Pulumi keeps its record of the AWS resources (the state) in an S3 bucket of yours. Create a private one in the region you deploy to (`AWS_REGION` in your settings file, `us-east-1` if unset), with versioning on, so an earlier state can be restored:
+**3. Create the stage.** Pulumi records the AWS resources (the state) in a private S3 bucket of yours, with versioning on:
 
 ```bash
 aws s3 mb s3://<bucket> --region <region>
 aws s3api put-bucket-versioning --bucket <bucket> --versioning-configuration Status=Enabled
 ```
 
-Then set these three in `~/.config/vault-cortex/.env`:
+Then set these in `~/.config/vault-cortex/.env`:
 
 | Variable                   | Value                                                                                                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWS_REGION`               | The region to deploy to, and to create the bucket in. Leave it out for `us-east-1`                                                                                 |
 | `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It is part of the AWS resources' names, so changing it later creates a second deployment |
 | `PULUMI_BACKEND_URL`       | `s3://<bucket>`                                                                                                                                                    |
 | `PULUMI_CONFIG_PASSPHRASE` | Generate with `openssl rand -base64 32`. It encrypts the secrets in the state, so keep a copy outside this machine, such as in a password manager                  |
@@ -277,13 +278,13 @@ The stage's record stays in the state bucket. `npm run pulumi -- stack rm <stage
 
 ## Moving an SST stage
 
-Releases that have an `sst.config.ts` deploy with SST. These steps hand such a stage over to Pulumi. They create and replace nothing: the deploy in step 7 changes only the Lambda authorizer and its role, so the instance, its address and every client's URL stay as they are.
+These steps hand a stage that SST deployed over to Pulumi. Only the Lambda authorizer and its role change: the instance, its address and every client's URL stay as they are.
 
 Nobody else may deploy the stage until step 8 is done.
 
-**1. Deploy with SST once more,** from a checkout of v1.6.0 or a later release that still has `sst.config.ts`. Earlier releases keep the server token in a place that Pulumi doesn't take over. Keep this checkout for [going back](#going-back-to-sst).
+**1. Deploy with SST once more,** from v1.6.0 or a later release that still has `sst.config.ts`. Keep this checkout for [going back](#going-back-to-sst).
 
-**2. Lock SST,** so that no old checkout or workflow deploys the stage from a state that is out of date. Run this in the old checkout:
+**2. Lock SST,** so that no old checkout or workflow deploys the stage. Run this in the old checkout:
 
 ```bash
 STAGE=$(cat .sst/stage)
@@ -294,7 +295,7 @@ printf '{"created":"%s","updateID":"moved-to-pulumi","runID":"","command":"moved
   | aws s3 cp - "s3://$SST_BUCKET/lock/vault-cortex/$STAGE.json"
 ```
 
-An SST deploy of this stage now fails with a message that suggests `sst unlock`. Run that only to go back: otherwise two tools would change the same resources.
+An SST deploy of this stage now fails and suggests `sst unlock`. Run that only to go back.
 
 **3. Export SST's state** to a file that only you can read:
 
@@ -326,11 +327,10 @@ rm ~/sst-state.json
 npm run pulumi -- preview
 ```
 
-The preview must hold these changes and no other:
+The preview must hold only these changes:
 
-- **2 to update:** `VaultCortexApiAuthorizerBearerauthHandlerFunction` and `VaultCortexApiAuthorizerBearerauthHandlerRole`.
-- **To delete, from the state alone:** SST's own entries, which are every type that starts with `sst:` and `LambdaEncryptionKey`.
-- **To delete, in SST's S3 bucket:** the authorizer's old code, `VaultCortexApiAuthorizerBearerauthHandlerCode` and `VaultCortexApiAuthorizerBearerauthHandlerSourcemap0`.
+- **To update:** `VaultCortexApiAuthorizerBearerauthHandlerFunction` and `VaultCortexApiAuthorizerBearerauthHandlerRole`.
+- **To delete:** SST's own entries, which are every type that starts with `sst:`, `LambdaEncryptionKey`, and the authorizer's old code in SST's bucket (`VaultCortexApiAuthorizerBearerauthHandlerCode` and `VaultCortexApiAuthorizerBearerauthHandlerSourcemap0`).
 
 If it plans anything else, a setting in `~/.config/vault-cortex/.env` differs from the one SST deployed with. Correct it and preview again.
 
@@ -564,12 +564,12 @@ Changing the deploy keypair **triggers a VM replacement**. The public key (the `
 
 **Steps:**
 
-1. Take a manual snapshot (rollback point if the replacement goes wrong) and unprotect both resources (required — `protect: true` blocks replacement): follow [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1–3, and in step 3 also remove `protect: true` from the `VaultCortexKey` options
+1. Follow [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1–3. In step 3, also remove `protect: true` from the `VaultCortexKey` options
 2. Regenerate the key: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`
-3. Update both `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
-4. Deploy from the checkout with that edit (`npm run deploy`) — the VM is replaced with a fresh disk. A CI deploy would stop, because the committed program still protects both
-5. Install the server on the new VM: `npm run lightsail:up`
-6. Re-protect the new key pair and instance: RECOVERY.md Option B step 7, with the `VaultCortexKey` line too
+3. Update the `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
+4. Run `npm run deploy` from that checkout, which replaces the VM. A CI deploy would stop, because the committed program still protects both
+5. Run `npm run lightsail:up`, which installs the server on the new VM
+6. Follow Option B step 7, and restore the `VaultCortexKey` line too
 
 **Data implications:** vault re-syncs from Obsidian and the search index rebuilds automatically, so the MCP server recovers quickly. What you lose:
 
@@ -1029,17 +1029,25 @@ While the gateway requires the certificate:
 
 ## Troubleshooting
 
+### Requests get `403`
+
 - **Every request gets `403`, `<publicUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check both places that can refuse it:
   - **The tunnel:** look in Zero Trust for an expired service token. To replace it, create and store a new one (step 5 of [Port 8000 Hardening](#port-8000-hardening-optional)) and choose it in the existing application's policy. Then redeploy the gateway (`npm run deploy` or a CI deploy) so that it sends the new token.
   - **The custom domain, if it requires a client certificate:** let a running deploy finish, because turning the requirement on refuses every client for about three minutes. Otherwise make the checks in step 5 of [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).
 - **Every MCP request gets `403` while `<publicUrl>/healthz` answers** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <publicUrl>/mcp`.
   - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda gets its value at `npm run deploy` (the `PUBLIC_URL` setting, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
   - **`401` or `403` — the token is rejected too:** the authorizer's parameter and the instance `.env` hold different tokens. Give both copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value, then redeploy the gateway and the instance (`npm run deploy` and `npm run lightsail:up`, or a CI deploy). If a `403` remains, the `auth_failed` lines in the authorizer's CloudWatch log say why.
+
+### `npm run deploy` stops
+
+- **`env-var: "<name>" is a required variable`** — that setting is missing or empty in `~/.config/vault-cortex/.env`, or in the repo secrets for a CI deploy.
+- **`Please choose a stack, or create a new one`, or `no stack selected` in CI** — the bucket in `PULUMI_BACKEND_URL` holds no stage named in `PULUMI_STACK`. Press Ctrl+C and correct the wrong one, or create the stage ([One-time setup](#one-time-setup) step 3).
+- **`incorrect passphrase`** — correct `PULUMI_CONFIG_PASSPHRASE`. If the error stays, delete `infra/Pulumi.<stage>.yaml`, which the run with the wrong passphrase wrote. If the right one is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
+- **`the stack is currently locked`** — another deploy is running, or one was stopped halfway. Once none is running, clear the lock with `npm run pulumi -- cancel` and deploy again.
+
+### The instance
+
 - **The container stops with `First sync failed with N file(s) still waiting to download` in its logs** — files in your Obsidian Sync vault haven't downloaded to the server yet, and two-way sync without them would delete them from your other devices. This usually follows a change to `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or an update that adds a type to the `SYNC_FILE_TYPES` default. Follow the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) entry. On this deployment, set `SYNC_MODE` or `SYNC_FILE_TYPES` in `~/.config/vault-cortex/.env` (the repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy).
-- **`npm run deploy` errors with `env-var: "<name>" is a required variable`** — that setting is missing from `~/.config/vault-cortex/.env` or empty (for CI deploys, the repo secret). [One-time setup](#one-time-setup) says what each holds.
-- **`npm run deploy` asks `Please choose a stack, or create a new one`, or a CI deploy errors with `no stack selected`** — the bucket in `PULUMI_BACKEND_URL` holds no stage with the name in `PULUMI_STACK`. Press Ctrl+C and correct the one that is wrong, or create the stage ([One-time setup](#one-time-setup) step 3).
-- **`npm run deploy` errors with `incorrect passphrase`** — `PULUMI_CONFIG_PASSPHRASE` differs from the one the stage was created with. Correct it. If the error stays, delete `infra/Pulumi.<stage>.yaml`, which the run with the wrong passphrase wrote and the next run writes again. If the right passphrase is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
-- **`npm run deploy` errors with `the stack is currently locked`** — another deploy is running, or one was stopped halfway. Once no other deploy runs, clear the lock with `npm run pulumi -- cancel` and deploy again; the second run finishes the change.
 - **`curl <lightsailIp>` hangs** — use `:8000`. The firewall only allows ports 22 and 8000 by default (port 22 may be blocked if `SSH_CIDRS=none`, port 8000 may be blocked if `MCP_PORT_CIDRS=none`).
 - **`curl http://<lightsailIp>:8000/healthz` gets `Connection refused`** — `BIND_ADDRESS=127.0.0.1` publishes port 8000 on loopback only. Check the server over SSH with `curl http://localhost:8000/healthz`, or follow [Rollback](#rollback-1) under Port 8000 Hardening to publish the port on every address again.
 - **`scp` / `ssh` fails with `Permission denied (publickey)`** — your local SSH key doesn't match the one in the Lightsail KeyPair. Restore the matching `~/.ssh/vault-cortex` private key from your secure copy. Replacing the deployed key can replace the VM; follow [Rotating SSH keys](#rotating-ssh-keys) for a planned rotation. To also use your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.

@@ -1304,10 +1304,8 @@ keywords whatever the vectors do.
   itself. The wrapper loads the settings file, runs the pinned CLI and leaves
   out the commands that delete a stage.
 - **`infra/settings.ts` reads every deploy setting,** before `index.ts`
-  declares a resource, so a deploy that a setting stops has changed nothing. A
-  new setting also goes in the root `.env.example`, the "Pulumi deploy" step of
-  both deploy workflows and DEPLOY.md's tables. `instance-env.test.ts` pins
-  what the workflows pass.
+  declares a resource. A new setting also goes in the root `.env.example`, both
+  deploy workflows and DEPLOY.md's tables.
 - **Never rename a resource or move it under another parent without an alias.**
   Pulumi deletes the live one and creates another.
 - **Protect a resource that a redeploy can't bring back as it was,** such as
