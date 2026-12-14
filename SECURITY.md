@@ -435,7 +435,9 @@ error:
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
   `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
   and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
-  `CDN-Client-IP` is the only way to reach the server
+  `CDN-Client-IP` is the only way to reach the server. Someone on the owner's
+  IP who uses up the limit makes the owner's own sign-ins wait a minute;
+  `/mcp` is unaffected
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every member secret. The
@@ -496,6 +498,8 @@ By design:
 - **Any public `https` address is accepted.** There is no list of trusted
   clients: the owner decides on the consent page, which names the document's
   host and where access goes.
+- **A public address inside the owner's own network counts as public.** A
+  download from one stops at the certificate check.
 - **These clients have no secret.** PKCE protects the code, and a refresh token
   works once. Each sign-in is stored on its own, so a replayed refresh token
   ends that sign-in and no other. A sign-in is stored only after the owner
