@@ -734,9 +734,12 @@ export const createOAuthProvider = ({
       // OAuth 2.1 rotation replay: the server cannot tell which presenter
       // is the attacker, so the whole sign-in ends — its person approves the
       // app once more.
-      const ownerAppId = signIns.findTokenOwner(consumed.signInId)?.appId
       purgeExpiredRevocations()
       endSignIn(consumed.signInId)
+
+      // Only the log needs the owner. It is looked up last, because reading a
+      // damaged row can throw, and the sign-in has to end either way.
+      const ownerAppId = signIns.findTokenOwner(consumed.signInId)?.appId
       oauthLogger.warn("oauth_refresh_token_reuse", {
         clientId: ownerAppId,
         signInId: consumed.signInId,

@@ -71,7 +71,7 @@ const decodeJwtPayload = (token: string): Record<string, unknown> => {
 }
 
 /** The ID of the sign-in an access token was issued for. */
-const signInIdOf = (accessToken: string): string => {
+const decodeSignInId = (accessToken: string): string => {
   const { sub } = decodeJwtPayload(accessToken)
 
   if (typeof sub !== "string") throw new Error("token names no sign-in")
@@ -831,7 +831,7 @@ describe("OAuth audit logging", () => {
         data: {
           component: "oauth",
           clientId: client.client_id,
-          signInId: signInIdOf(tokens.access_token),
+          signInId: decodeSignInId(tokens.access_token),
           scopes: "vault ".repeat(42) + "vau…",
         },
       },
@@ -881,7 +881,7 @@ describe("OAuth audit logging", () => {
       data: {
         component: "oauth",
         clientId: client.client_id,
-        signInId: signInIdOf(tokens.access_token),
+        signInId: decodeSignInId(tokens.access_token),
         clientName: null,
         scopes: "vault",
       },
@@ -954,8 +954,8 @@ describe("OAuth audit logging", () => {
 
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     const { refresh_token: refreshToken } = tokens
-    // Deletes the row between the two writes of a save, as another process with
-    // the database open could.
+    // Deletes the row after the renewal has found it, which only another process
+    // with the database open could do.
     db.exec(`
       CREATE TRIGGER delete_sign_in AFTER INSERT ON refresh_tokens
       BEGIN DELETE FROM clients WHERE client_id = NEW.client_id; END;
@@ -974,7 +974,7 @@ describe("OAuth audit logging", () => {
         data: {
           component: "oauth",
           reason: "sign_in_removed",
-          signInId: signInIdOf(tokens.access_token),
+          signInId: decodeSignInId(tokens.access_token),
         },
       },
     ])
@@ -1002,7 +1002,7 @@ describe("OAuth audit logging", () => {
       data: {
         component: "oauth",
         clientId: client.client_id,
-        signInId: signInIdOf(tokens.access_token),
+        signInId: decodeSignInId(tokens.access_token),
         scopes: "vault",
       },
     })
@@ -1138,7 +1138,7 @@ describe("OAuth authorization code client binding", () => {
 
     expect(await oauth.verifyAccessToken(ownerTokens.access_token)).toEqual({
       token: ownerTokens.access_token,
-      clientId: signInIdOf(ownerTokens.access_token),
+      clientId: decodeSignInId(ownerTokens.access_token),
       scopes: ["vault"],
       expiresAt: expect.any(Number),
     })
@@ -1274,8 +1274,8 @@ describe("OAuth pending consent request storage", () => {
     expect(oauth.getPendingRequest(requestId, testLogger)?.app).toEqual(DOCUMENT_APP)
   })
 
-  it("counts the app's name and address toward the cap", async () => {
-    const { oauth } = await setupAuditTest()
+  it("counts every field of the app toward the cap", async () => {
+    const { logs, oauth } = await setupAuditTest()
     // Over the cap only together: each part alone is well under 8 KB.
     const app = { ...DOCUMENT_APP, name: "n".repeat(4500) }
     const request = { ...SIGN_IN_REQUEST, state: "s".repeat(3600) }
@@ -1283,6 +1283,11 @@ describe("OAuth pending consent request storage", () => {
     expect(() => oauth.startAuthorization({ app, request })).toThrow(
       new OAuthError("invalid_request", "Authorization request parameters are too large"),
     )
+
+    const heldRequest = { app, params: { ...request, scopes: ["vault"] } }
+    expect(logs.map((log) => log.data.requestBytes)).toEqual([
+      Buffer.byteLength(JSON.stringify(heldRequest)),
+    ])
     expect(oauth.startAuthorization({ app: DOCUMENT_APP, request })).toEqual(expect.any(String))
   })
 })
@@ -1515,7 +1520,7 @@ describe("OAuth token audience and issuer", () => {
 })
 
 describe("OAuth refresh token reuse revocation", () => {
-  const refreshTokenOf = (tokens: OAuthTokens): string => {
+  const requireRefreshToken = (tokens: OAuthTokens): string => {
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     return tokens.refresh_token
   }
@@ -1523,13 +1528,13 @@ describe("OAuth refresh token reuse revocation", () => {
   it("ends the whole sign-in when a rotated refresh token is presented again", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
     const original = issueTokens(oauth, client)
-    const rotated = exchangeRefreshToken(oauth, client, refreshTokenOf(original))
+    const rotated = exchangeRefreshToken(oauth, client, requireRefreshToken(original))
 
-    expect(() => exchangeRefreshToken(oauth, client, refreshTokenOf(original))).toThrow(
+    expect(() => exchangeRefreshToken(oauth, client, requireRefreshToken(original))).toThrow(
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
-    const signInId = signInIdOf(original.access_token)
+    const signInId = decodeSignInId(original.access_token)
     const reuseLogs = logs.filter((log) => log.message === "oauth_refresh_token_reuse")
     expect(reuseLogs).toEqual([
       {
@@ -1539,7 +1544,7 @@ describe("OAuth refresh token reuse revocation", () => {
       },
     ])
     expect(storedRefreshTokenKeys(db)).toEqual([])
-    expect(() => exchangeRefreshToken(oauth, client, refreshTokenOf(rotated))).toThrow(
+    expect(() => exchangeRefreshToken(oauth, client, requireRefreshToken(rotated))).toThrow(
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
     )
 
@@ -1559,7 +1564,7 @@ describe("OAuth refresh token reuse revocation", () => {
   it("records the consumed key with the parent row's expiry when a refresh token rotates", async () => {
     const { oauth, db, client } = await setupAuditTest()
     const original = issueTokens(oauth, client)
-    const originalRefreshToken = refreshTokenOf(original)
+    const originalRefreshToken = requireRefreshToken(original)
     const parentRow = db
       .prepare<[string], { expires_at: number }>(
         "SELECT expires_at FROM refresh_tokens WHERE token = ?",
@@ -1578,7 +1583,7 @@ describe("OAuth refresh token reuse revocation", () => {
     expect(consumedRows).toEqual([
       {
         token: refreshTokenKey(originalRefreshToken),
-        client_id: signInIdOf(original.access_token),
+        client_id: decodeSignInId(original.access_token),
         expires_at: parentRow.expires_at,
       },
     ])
@@ -1612,7 +1617,7 @@ describe("OAuth refresh token reuse revocation", () => {
   it("makes a second replay after re-consent a plain miss, not another revocation", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
     const original = issueTokens(oauth, client)
-    const originalRefreshToken = refreshTokenOf(original)
+    const originalRefreshToken = requireRefreshToken(original)
     exchangeRefreshToken(oauth, client, originalRefreshToken)
     expect(() => exchangeRefreshToken(oauth, client, originalRefreshToken)).toThrow(
       new OAuthError("invalid_grant", "Refresh token expired or invalid"),
@@ -1631,23 +1636,23 @@ describe("OAuth refresh token reuse revocation", () => {
         data: {
           component: "oauth",
           clientId: client.client_id,
-          signInId: signInIdOf(original.access_token),
+          signInId: decodeSignInId(original.access_token),
         },
       },
     ])
     expect(storedRevokedClients(db)).toEqual(revokedAfterReuse)
     // The new sign-in survives the second replay: its refresh token still
     // rotates.
-    const refreshedAfter = exchangeRefreshToken(oauth, client, refreshTokenOf(reissued))
-    expect(typeof refreshedAfter.access_token).toBe("string")
+    const refreshedAfter = exchangeRefreshToken(oauth, client, requireRefreshToken(reissued))
+    expect(decodeSignInId(refreshedAfter.access_token)).toBe(decodeSignInId(reissued.access_token))
   })
 
   it("ends the recorded owner's sign-in when another client replays its token", async () => {
     const { logs, oauth, db, client } = await setupAuditTest()
     const otherClient = seedClient(db, "other-client")
     const original = issueTokens(oauth, client)
-    const originalRefreshToken = refreshTokenOf(original)
-    const signInId = signInIdOf(original.access_token)
+    const originalRefreshToken = requireRefreshToken(original)
+    const signInId = decodeSignInId(original.access_token)
     exchangeRefreshToken(oauth, client, originalRefreshToken)
 
     expect(() => exchangeRefreshToken(oauth, otherClient, originalRefreshToken)).toThrow(
@@ -2262,7 +2267,7 @@ describe("OAuth refresh token storage keyed by the auth token", () => {
         component: "oauth",
         reason: "scope_exceeds_grant",
         clientId: client.client_id,
-        signInId: signInIdOf(tokens.access_token),
+        signInId: decodeSignInId(tokens.access_token),
       },
     })
   })
@@ -2374,7 +2379,7 @@ describe("OAuth client sign-in stamp", () => {
     expect(signInStates(db)).toEqual({
       [signingIn.client_id]: true,
       [bystander.client_id]: false,
-      [signInIdOf(tokens.access_token)]: true,
+      [decodeSignInId(tokens.access_token)]: true,
     })
   })
 
@@ -2604,7 +2609,7 @@ describe("OAuth never-signed-in client sweep", () => {
     })
 
     expect(storedClientIds(db)).toEqual(
-      ["old-signed-in", signInIdOf(tokens.access_token)].toSorted(),
+      ["old-signed-in", decodeSignInId(tokens.access_token)].toSorted(),
     )
   })
 
@@ -2913,17 +2918,17 @@ describe("OAuth registration stored-size cap", () => {
   })
 })
 
+// Fake fixtures, long enough to pass the length check.
+const ALICE = { name: "alice", secret: "alice".repeat(8) }
+const BOB = { name: "bob", secret: "bob".repeat(12) }
+
+// Mirrors the provider's fingerprint derivation, so tests read the stored value
+// without importing production as its own oracle.
+const memberApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
+  return createHmac("sha256", authToken).update(`member-secret:${secret}`).digest("hex")
+}
+
 describe("OAuth member secrets", () => {
-  // Fake fixtures, long enough to pass the length check.
-  const ALICE = { name: "alice", secret: "alice".repeat(8) }
-  const BOB = { name: "bob", secret: "bob".repeat(12) }
-
-  // Mirrors the provider's fingerprint derivation, so tests read the stored
-  // value without importing production as its own oracle.
-  const memberApprovalKey = (secret: string, authToken = AUTH_TOKEN): string => {
-    return createHmac("sha256", authToken).update(`member-secret:${secret}`).digest("hex")
-  }
-
   type StoredApproval = {
     app_id: string
     approved_by: string | null
@@ -3052,8 +3057,8 @@ describe("OAuth member secrets", () => {
     const ownerTokens = signInForTokens({ oauth, client, submittedToken: AUTH_TOKEN })
 
     expect({
-      alice: oauth.resolveApprovedBy(signInIdOf(aliceTokens.access_token)),
-      owner: oauth.resolveApprovedBy(signInIdOf(ownerTokens.access_token)),
+      alice: oauth.resolveApprovedBy(decodeSignInId(aliceTokens.access_token)),
+      owner: oauth.resolveApprovedBy(decodeSignInId(ownerTokens.access_token)),
       staticBearer: oauth.resolveApprovedBy("static"),
     }).toEqual({ alice: "alice", owner: undefined, staticBearer: undefined })
   })
@@ -3071,7 +3076,7 @@ describe("OAuth member secrets", () => {
       return {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token,
-        signInId: signInIdOf(tokens.access_token),
+        signInId: decodeSignInId(tokens.access_token),
       }
     }
     const alice = signInClient("alice-client", ALICE.secret)
@@ -3223,7 +3228,7 @@ describe("OAuth member secrets", () => {
         client: seedClient(db, clientId),
         submittedToken: ALICE.secret,
       })
-      return signInIdOf(tokens.access_token)
+      return decodeSignInId(tokens.access_token)
     })
     const logs: LogCall[] = []
 
@@ -3272,10 +3277,6 @@ describe("OAuth member secrets", () => {
 })
 
 describe("OAuth sign-ins", () => {
-  // Fake fixtures, long enough to pass the length check.
-  const ALICE = { name: "alice", secret: "alice".repeat(8) }
-  const BOB = { name: "bob", secret: "bob".repeat(12) }
-
   const OTHER_DOCUMENT_APP: SignInApp = {
     id: "https://other.example/client.json",
     name: "Other App",
@@ -3326,7 +3327,7 @@ describe("OAuth sign-ins", () => {
     if (!tokens.refresh_token) throw new Error("no refresh token issued")
     return {
       app,
-      signInId: signInIdOf(tokens.access_token),
+      signInId: decodeSignInId(tokens.access_token),
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
     }
@@ -3459,7 +3460,7 @@ describe("OAuth sign-ins", () => {
       expect(storedClientRows(db)).toEqual(rowsBefore)
     })
 
-    it("leaves no trace of a sign-in whose last write fails", async () => {
+    it("leaves no trace of a sign-in whose refresh token cannot be saved", async () => {
       const dbPath = await createOAuthDbPath()
       const oauth = bootProvider(dbPath)
       const app = createApp(oauth)
@@ -3500,16 +3501,15 @@ describe("OAuth sign-ins", () => {
       expect(storedClientIds(db)).toEqual(idsBefore)
     })
 
-    it("names the app and the sign-in in every log line about its tokens", async () => {
+    it("names the app and the sign-in when it issues tokens, renews them and refuses a wider scope", async () => {
       const logs: LogCall[] = []
       const oauth = bootProvider(await createOAuthDbPath(), {
         providerLogger: recordingLogger(logs),
       })
       const app = createApp(oauth)
-      logs.length = 0
-
       const code = approveSignIn(oauth, app)
       logs.length = 0
+
       const { signInId, refreshToken } = refreshSignIn(oauth, redeem(oauth, app, code))
       const askForMore = () => {
         return oauth.exchangeRefreshToken({
@@ -3688,6 +3688,38 @@ describe("OAuth sign-ins", () => {
     })
   })
 
+  it("keeps the whole sign-in when its cutoff cannot be written", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+    const db = openDb(dbPath)
+    const { refreshToken } = signIn(oauth, DOCUMENT_APP)
+    db.exec(`
+      CREATE TRIGGER block_cutoff BEFORE INSERT ON revoked_clients
+      BEGIN SELECT RAISE(ABORT, 'cutoff blocked'); END;
+    `)
+
+    expect(() => oauth.revokeToken({ appId: DOCUMENT_APP.id, token: refreshToken })).toThrow(
+      new Database.SqliteError("cutoff blocked", "SQLITE_CONSTRAINT_TRIGGER"),
+    )
+    expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey(refreshToken)])
+  })
+
+  it("purges old cutoffs when a replay ends a sign-in", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+    const db = openDb(dbPath)
+    const signedIn = signIn(oauth, DOCUMENT_APP)
+    refreshSignIn(oauth, signedIn)
+    db.prepare("INSERT INTO revoked_clients (client_id, revoked_at) VALUES (?, ?)").run(
+      "ended-seven-hours-ago",
+      DateTime.now().minus({ hours: 7 }).toUnixInteger(),
+    )
+
+    expect(() => refreshSignIn(oauth, signedIn)).toThrow(INVALID_REFRESH_TOKEN)
+
+    expect(storedRevokedClients(db).map((cutoff) => cutoff.client_id)).toEqual([signedIn.signInId])
+  })
+
   it("purges the records of sign-ins that ended over six hours ago", async () => {
     const firstSignedOutAt = freezeClock()
     const dbPath = await createOAuthDbPath()
@@ -3836,6 +3868,50 @@ describe("OAuth sign-ins", () => {
     expect(storedRefreshTokenKeys(db)).toEqual([refreshTokenKey("its-token")])
   })
 
+  it("ends a sign-in whose row names no app when its used refresh token is shown", async () => {
+    const logs: LogCall[] = []
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath, { providerLogger: recordingLogger(logs) })
+    const db = openDb(dbPath)
+    db.prepare("INSERT INTO clients (client_id, data, signed_in_at) VALUES (?, '{}', 1)").run(
+      "row-without-app",
+    )
+    seedConsumedToken(db, "used-token", "row-without-app", SIXTY_DAYS_AHEAD)
+    seedRefreshToken(db, "live-token", "row-without-app", ["vault"], SIXTY_DAYS_AHEAD)
+
+    expect(() => {
+      return refreshSignIn(oauth, { app: DOCUMENT_APP, refreshToken: "used-token" })
+    }).toThrow(INVALID_REFRESH_TOKEN)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+    expect(storedRevokedClients(db).map((cutoff) => cutoff.client_id)).toEqual(["row-without-app"])
+    expect(logs).toEqual([
+      {
+        level: "warn",
+        message: "oauth_refresh_token_reuse",
+        data: {
+          component: "oauth",
+          signInId: "row-without-app",
+          presenterClientId: DOCUMENT_APP.id,
+        },
+      },
+    ])
+  })
+
+  it("ends a sign-in whose row is damaged when its used refresh token is shown", async () => {
+    const dbPath = await createOAuthDbPath()
+    const oauth = bootProvider(dbPath)
+    const signedIn = signIn(oauth, DOCUMENT_APP)
+    const renewed = refreshSignIn(oauth, signedIn)
+    const db = openDb(dbPath)
+    db.prepare("UPDATE clients SET data = '{\"app_id\":'").run()
+
+    expect(() => refreshSignIn(oauth, signedIn)).toThrow(SyntaxError)
+
+    expect(storedRefreshTokenKeys(db)).toEqual([])
+    await expect(oauth.verifyAccessToken(renewed.accessToken)).rejects.toStrictEqual(TOKEN_REVOKED)
+  })
+
   // Earlier versions kept every sign-in of an app under its registration's ID.
   describe("from an earlier version's database", () => {
     const EARLIER_APP = { id: "test-client", name: undefined, publishedBy: undefined }
@@ -3851,12 +3927,9 @@ describe("OAuth sign-ins", () => {
       seedRefreshToken(db, "phone-token", EARLIER_APP.id, ["vault"], SIXTY_DAYS_AHEAD)
 
       if (approvedBy) {
-        const fingerprint = createHmac("sha256", AUTH_TOKEN)
-          .update(`member-secret:${approvedBy.secret}`)
-          .digest("hex")
         db.prepare("UPDATE clients SET approved_by = ?, approved_key = ?").run(
           approvedBy.name,
-          fingerprint,
+          memberApprovalKey(approvedBy.secret),
         )
       }
       const logs: LogCall[] = []
@@ -3869,17 +3942,24 @@ describe("OAuth sign-ins", () => {
     it.each([
       {
         label: "before clients were stamped as signed in",
-        createEarlierDb: (dbPath: string) => createDbWithoutSignedInAt(dbPath),
+        createEarlierDb: (dbPath: string) => {
+          const earlierDb = createDbWithoutSignedInAt(dbPath)
+          seedClientIssuedAt(earlierDb, EARLIER_APP.id, EIGHT_DAYS_AGO)
+          return earlierDb
+        },
       },
       {
         label: "before approvals were stored",
-        createEarlierDb: (dbPath: string) => createDbWithoutSweepIndex(dbPath),
+        createEarlierDb: (dbPath: string) => {
+          const earlierDb = createDbWithoutSweepIndex(dbPath)
+          seedClientIssuedAt(earlierDb, EARLIER_APP.id, EIGHT_DAYS_AGO)
+          stampSignedIn(earlierDb, EARLIER_APP.id, EIGHT_DAYS_AGO)
+          return earlierDb
+        },
       },
     ])("renews an app from $label, also after another boot", async ({ createEarlierDb }) => {
       const dbPath = await createOAuthDbPath()
-      const earlierDb = createEarlierDb(dbPath)
-      seedClientIssuedAt(earlierDb, EARLIER_APP.id, fiftyNineMinutesAgo())
-      earlierDb.close()
+      createEarlierDb(dbPath).close()
       const firstBoot = bootProvider(dbPath)
       const db = openDb(dbPath)
       seedRefreshToken(db, "laptop-token", EARLIER_APP.id, ["vault"], SIXTY_DAYS_AHEAD)
@@ -3897,24 +3977,80 @@ describe("OAuth sign-ins", () => {
       const oauth = bootProvider(dbPath)
 
       const newSignIn = signIn(oauth, EARLIER_APP)
-      const renewed = refreshSignIn(oauth, laptop)
+      const laptopNow = refreshSignIn(oauth, laptop)
+      const phoneNow = refreshSignIn(oauth, phone)
 
       expect(newSignIn.signInId).not.toBe(EARLIER_APP.id)
-      expect(renewed.signInId).toBe(EARLIER_APP.id)
-      expect(await probeAll(oauth, { newSignIn, renewed })).toEqual({
+      expect([laptopNow.signInId, phoneNow.signInId]).toEqual([EARLIER_APP.id, EARLIER_APP.id])
+      expect(await probeAll(oauth, { newSignIn, laptopNow, phoneNow })).toEqual({
         newSignIn: WORKS,
-        renewed: WORKS,
+        laptopNow: WORKS,
+        phoneNow: WORKS,
       })
+    })
+
+    it("keeps its approver when someone else signs in with the same registration", async () => {
+      const { dbPath } = await setUpEarlierSignIns({ approvedBy: ALICE })
+      const oauth = bootProvider(dbPath)
+      const earlierSignIn = refreshSignIn(oauth, laptop)
+      const ownerSignIn = signIn(oauth, EARLIER_APP)
+      expect(oauth.resolveApprovedBy(EARLIER_APP.id)).toBe("alice")
+
+      const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
+
+      expect(await probeAll(oauthWithoutAlice, { earlierSignIn, ownerSignIn })).toEqual({
+        earlierSignIn: ENDED,
+        ownerSignIn: WORKS,
+      })
+    })
+
+    it("renews an app whose registration SQLite cannot read", async () => {
+      const { dbPath, db } = await setUpEarlierSignIns()
+      const unreadable = { client_secret: "test-secret", jwks: nestedArrays(1000) }
+      db.prepare("UPDATE clients SET data = ?").run(JSON.stringify(unreadable))
+      const oauth = bootProvider(dbPath)
+
+      expect(await probeSignIn(oauth, refreshSignIn(oauth, laptop))).toEqual(WORKS)
+    })
+
+    it("keeps an unstamped registration that renewed out of the sweep", async () => {
+      const startedAt = freezeClock()
+      const dbPath = await createOAuthDbPath()
+      const oauth = bootProvider(dbPath)
+      const db = openDb(dbPath)
+      seedClientIssuedAt(db, EARLIER_APP.id, fiftyNineMinutesAgo())
+      seedClientIssuedAt(db, "never-signed-in", fiftyNineMinutesAgo())
+      seedRefreshToken(db, "laptop-token", EARLIER_APP.id, ["vault"], SIXTY_DAYS_AHEAD)
+
+      refreshSignIn(oauth, laptop)
+      vi.setSystemTime(startedAt + FIVE_MINUTES_MS)
+      bootProvider(dbPath)
+
+      expect(storedClientIds(db)).toEqual([EARLIER_APP.id])
+    })
+
+    it("revokes an access token by itself", async () => {
+      const { dbPath } = await setUpEarlierSignIns()
+      const oauth = bootProvider(dbPath)
+      const renewed = refreshSignIn(oauth, laptop)
+
+      oauth.revokeToken({ appId: EARLIER_APP.id, token: renewed.accessToken })
+
+      expect(await probeSignIn(oauth, renewed)).toEqual({ access: false, refresh: true })
     })
 
     it("signs out only the token shown, because the registration can hold others", async () => {
       const { dbPath, logs, providerLogger } = await setUpEarlierSignIns()
+      const startedAt = freezeClock()
       const oauth = bootProvider(dbPath, { providerLogger })
+      const phoneNow = refreshSignIn(oauth, phone)
+      // A cutoff for the registration would refuse the phone's access token too.
+      vi.setSystemTime(startedAt + 1000)
 
       oauth.revokeToken({ appId: EARLIER_APP.id, token: "laptop-token" })
 
       expect(() => refreshSignIn(oauth, laptop)).toThrow(INVALID_REFRESH_TOKEN)
-      expect(await probeSignIn(oauth, refreshSignIn(oauth, phone))).toEqual(WORKS)
+      expect(await probeSignIn(oauth, phoneNow)).toEqual(WORKS)
       const revokeLogs = logs.filter((log) => log.message === "oauth_token_revoked")
       expect(revokeLogs.map((log) => log.data)).toEqual([
         {
@@ -3951,15 +4087,15 @@ describe("OAuth sign-ins", () => {
       expect(() => refreshSignIn(oauth, phone)).toThrow(INVALID_REFRESH_TOKEN)
     })
 
-    it("ends with the member who approved it", async () => {
+    it("ends both earlier sign-ins when the member who approved them is removed", async () => {
       const { dbPath } = await setUpEarlierSignIns({ approvedBy: ALICE })
       const oauth = bootProvider(dbPath)
       const renewed = refreshSignIn(oauth, laptop)
-      expect(oauth.resolveApprovedBy(EARLIER_APP.id)).toBe("alice")
 
       const oauthWithoutAlice = bootProvider(dbPath, { memberSecrets: [BOB] })
 
       expect(await probeSignIn(oauthWithoutAlice, renewed)).toEqual(ENDED)
+      expect(() => refreshSignIn(oauthWithoutAlice, phone)).toThrow(INVALID_REFRESH_TOKEN)
     })
   })
 })

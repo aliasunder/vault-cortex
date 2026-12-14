@@ -19,7 +19,7 @@ export type JwtPayload = {
   /** The RFC 8707 resource identifier the token was minted for. */
   aud: string
   /** RFC 7519 issued-at (Unix seconds). Optional — when absent, the OAuth
-   *  provider rejects the token if a grant revocation exists for the client. */
+   *  provider rejects the token once its sign-in has ended. */
   iat?: number
 }
 

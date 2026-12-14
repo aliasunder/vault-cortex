@@ -1,12 +1,15 @@
-import { describe, expect, it, vi } from "vitest"
+import Database from "better-sqlite3"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { OAuthMetadataSchema } from "@modelcontextprotocol/core"
 import {
   authorizeParams,
   DOCUMENT_APP,
   DOCUMENT_URL,
+  readAnswer,
   REDIRECT_URI,
   serveAppDocument,
   startOAuthServer,
+  startPkce,
 } from "./helpers/oauth-test-server.js"
 
 vi.mock("../utils/fetch-public-json.js", { spy: true })
@@ -110,6 +113,40 @@ describe("the redirect after an approval", () => {
       }).toEqual({ redirect: issuer, document: issuer })
     },
   )
+})
+
+describe("an approval given after the app's registration was deleted", () => {
+  it("still sends the code, and /token then refuses the app", async () => {
+    const server = await startOAuthServer()
+    const client = await server.registerClient()
+    const { code_verifier: codeVerifier, ...signInRequest } = startPkce(client)
+    const consentPage = await server.send({ path: "/authorize", query: signInRequest })
+    const db = new Database(server.dbPath)
+    onTestFinished(() => {
+      db.close()
+    })
+    db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
+
+    const redirect = await server.approveConsent(consentPage)
+    const response = await server.send({
+      path: "/token",
+      form: {
+        ...client,
+        grant_type: "authorization_code",
+        code: redirect.searchParams.get("code") ?? "no code",
+        code_verifier: codeVerifier,
+      },
+    })
+
+    expect([...redirect.searchParams]).toEqual([
+      ["code", AUTHORIZATION_CODE],
+      ["iss", "http://localhost:8000/"],
+    ])
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: { error: "invalid_client", error_description: "Invalid client_id" },
+    })
+  })
 })
 
 describe("the approval page after a wrong token", () => {

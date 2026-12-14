@@ -3,8 +3,10 @@
  *  - a registration has a `client_secret` and no `app_id`
  *    (registrations-store.ts);
  *  - a sign-in has an `app_id` and no `client_secret` (sign-ins-store.ts).
- *    `approved_by` is the member who approved it, and `approved_key` the
- *    fingerprint of their secret.
+ *
+ *  `approved_by` is the member who approved a sign-in, and `approved_key` the
+ *  fingerprint of their secret. A registration has them too when that member
+ *  signed in with it on an earlier version.
  *
  *  Both are in one table because earlier versions of the server read a member's
  *  approval there. After a rollback they still end a removed member's
