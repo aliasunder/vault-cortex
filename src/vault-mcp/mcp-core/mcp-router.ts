@@ -132,6 +132,7 @@ export const createMcpRouter = ({
     verifier: { verifyAccessToken },
     resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL("/mcp", serverUrl)),
   })
+
   // Insertion order is recency order: admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the
   // end, so each entry's position matches its start time and the first entry
@@ -141,6 +142,7 @@ export const createMcpRouter = ({
   /** Takes the session out of the map, then closes it. */
   const removeSession = ({ sessionId, session }: SessionEntry): void => {
     sessions.delete(sessionId)
+
     // Not awaited, so admitSession stays synchronous: an await here would let
     // another initialize admit its session before admitSession's own insert,
     // and the map could pass MAX_MCP_SESSIONS. close() ends the session's open
@@ -212,7 +214,10 @@ export const createMcpRouter = ({
     const session = sessionId ? sessions.get(sessionId) : undefined
 
     if (!sessionId || !session) return { status: "missing", outcome: "session not found" }
-    if (session.signInId !== req.auth?.clientId) {
+
+    const requestSignInId = req.auth?.clientId
+
+    if (session.signInId !== requestSignInId) {
       return { status: "missing", outcome: "session started by another sign-in" }
     }
     return { status: "found", sessionId, session }
@@ -286,7 +291,9 @@ export const createMcpRouter = ({
    *  the SDK transport gives a non-JSON Content-Type. The transport would
    *  otherwise read that body itself, after both token checks. */
   const requireParsedJsonBody = (req: Request, res: Response, next: NextFunction): void => {
-    if (req.body) {
+    const bodyWasParsed = Boolean(req.body)
+
+    if (bodyWasParsed) {
       next()
       return
     }
@@ -340,6 +347,7 @@ export const createMcpRouter = ({
         admitSession({ sessionId: newSessionId, transport, signInId })
       },
     })
+
     const sessionLogger = logger.child({
       // Read on each emit, because the transport generates its session id
       // while handling the initialize request, after this child is created.
@@ -426,6 +434,7 @@ export const createMcpRouter = ({
 
       touchSession(sessionLookup.sessionId, existingSession)
       await existingSession.transport.handleRequest(req, res, req.body)
+
       // Logged after the transport answers, so a follow-up it rejects (406,
       // 400) is logged with that status, as a warn like the router's own
       // rejections.
@@ -509,9 +518,11 @@ export const createMcpRouter = ({
       res.status(404).json({ error: "session not found" })
       return
     }
+
     // A DELETE answers 200 whatever the session's idle time, so a client's
     // clean shutdown after a long idle succeeds.
     removeSession({ sessionId: sessionLookup.sessionId, session: sessionLookup.session })
+
     // Logged only here: a session the server removes is logged by
     // mcp_sessions_removed instead.
     logger.info("session_closed", { sessionId })

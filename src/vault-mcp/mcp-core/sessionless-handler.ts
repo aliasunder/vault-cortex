@@ -68,7 +68,9 @@ export const createSessionlessHandler = ({
       body: req.body,
     })
 
-    if (route.kind === "legacy") {
+    const is2025Request = route.kind === "legacy"
+
+    if (is2025Request) {
       next()
       return
     }
@@ -77,6 +79,7 @@ export const createSessionlessHandler = ({
     // who approved the token it carries.
     const signInId = req.auth?.clientId
     const approvedBy = signInId ? resolveApprovedBy(signInId) : undefined
+
     const { rpcMethod, protocolVersion, clientName, clientVersion } = describeMcpRequest({
       body: req.body,
       protocolVersionHeader,
@@ -117,6 +120,7 @@ export const createSessionlessHandler = ({
         onerror: collectError,
       },
     )
+
     // The adapter has a callback of its own, for a request it cannot convert.
     await toNodeHandler(mcpHandler, { onerror: collectError })(req, res, req.body)
 

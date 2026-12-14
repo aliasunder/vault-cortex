@@ -51,13 +51,13 @@ export const describeMcpRequest = ({
   protocolVersionHeader: string | undefined
 }): McpRequestDescription => {
   const { method, params } = mcpRequestSchema.parse(body)
-  const envelope = params?._meta
-  const clientInfo = envelope?.[CLIENT_INFO_META_KEY] ?? params?.clientInfo
+  const requestMeta = params?._meta
+  const clientInfo = requestMeta?.[CLIENT_INFO_META_KEY] ?? params?.clientInfo
 
   return {
     rpcMethod: method,
     protocolVersion:
-      envelope?.[PROTOCOL_VERSION_META_KEY] ?? params?.protocolVersion ?? protocolVersionHeader,
+      requestMeta?.[PROTOCOL_VERSION_META_KEY] ?? params?.protocolVersion ?? protocolVersionHeader,
     clientName: clientInfo?.name,
     clientVersion: clientInfo?.version,
   }
