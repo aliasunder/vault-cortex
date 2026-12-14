@@ -15,12 +15,16 @@ import { createSessionlessHandler } from "../sessionless-handler.js"
 const PROTOCOL_VERSION = "2026-07-28"
 const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
+/** The address the proxy in front of the handler reports. The requests
+ *  themselves come from 127.0.0.1. */
+const FORWARDED_IP = "192.0.2.10"
+
 /** The fields every log line of a request from alice's app carries, except its
  *  httpRequestId. */
 const ALICE_LOG_FIELDS = {
   signInId: "alice-sign-in",
   clientName: "test-app",
-  clientIp: "127.0.0.1",
+  clientIp: FORWARDED_IP,
   approvedBy: "alice",
 }
 
@@ -72,7 +76,7 @@ const startHandler = async (
       createMcpServer,
       resolveApprovedBy: (signInId) => MEMBER_NAMES[signInId],
       resolveClientIp: createClientIpResolver({
-        trustForwardedHops: 0,
+        trustForwardedHops: 1,
         trustCdnClientIpHeader: false,
       }),
     }),
@@ -106,6 +110,7 @@ const startHandler = async (
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "x-test-sign-in": signInId,
+          forwarded: `for=${FORWARDED_IP}`,
           ...headers,
         },
         body: JSON.stringify(body),
@@ -464,42 +469,65 @@ describe("a failure while a request is answered", () => {
     const payload = JSON.stringify(WHO_AM_I_REQUEST.body)
 
     // fetch refuses to send a malformed Host header.
-    const status = await new Promise<number | undefined>((resolveStatus, reject) => {
-      const clientRequest = httpRequest(
-        {
-          host: "127.0.0.1",
-          port,
-          path: "/mcp",
-          method: "POST",
-          headers: {
-            ...WHO_AM_I_REQUEST.headers,
-            host: "[",
-            "content-type": "application/json",
-            "content-length": Buffer.byteLength(payload),
+    const answer = await new Promise<{ status: number | undefined; body: string }>(
+      (resolveAnswer, reject) => {
+        const clientRequest = httpRequest(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              ...WHO_AM_I_REQUEST.headers,
+              host: "[",
+              "content-type": "application/json",
+              "content-length": Buffer.byteLength(payload),
+            },
           },
-        },
-        (response) => {
-          response.resume()
-          response.once("end", () => resolveStatus(response.statusCode))
-        },
-      )
-      clientRequest.once("error", reject)
-      clientRequest.end(payload)
-    })
-
-    expect(status).toBe(500)
-    expect(logCalls[1]).toEqual({
-      level: "error",
-      message: "unhandled_error",
-      data: {
-        httpRequestId: logCalls[0]?.data.httpRequestId,
-        clientName: "test-app",
-        clientIp: "127.0.0.1",
-        error: "[TypeError]: Failed to parse URL from http://[/mcp",
-        cause: "[TypeError]: Invalid URL",
-        // The rest of the stack names files and lines of the SDK.
-        stack: expect.stringMatching(/^TypeError: Failed to parse URL from http:\/\/\[\/mcp\n/),
+          (response) => {
+            const chunks: string[] = []
+            response.on("data", (chunk) => chunks.push(String(chunk)))
+            response.once("end", () => {
+              resolveAnswer({ status: response.statusCode, body: chunks.join("") })
+            })
+          },
+        )
+        clientRequest.once("error", reject)
+        clientRequest.end(payload)
       },
+    )
+
+    expect({ status: answer.status, body: JSON.parse(answer.body) }).toEqual({
+      status: 500,
+      body: { jsonrpc: "2.0", id: 1, error: INTERNAL_ERROR },
     })
+    const requestFields = {
+      httpRequestId: logCalls[0]?.data.httpRequestId,
+      clientName: "test-app",
+      clientIp: "127.0.0.1",
+    }
+    expect(logCalls.slice(1)).toEqual([
+      {
+        level: "error",
+        message: "unhandled_error",
+        data: {
+          ...requestFields,
+          error: "[TypeError]: Failed to parse URL from http://[/mcp",
+          cause: "[TypeError]: Invalid URL",
+          // The rest of the stack names files and lines of the SDK.
+          stack: expect.stringMatching(/^TypeError: Failed to parse URL from http:\/\/\[\/mcp\n/),
+        },
+      },
+      {
+        level: "warn",
+        message: "mcp_response",
+        data: {
+          ...requestFields,
+          status: 500,
+          outcome: "answered without a session",
+          reason: "Failed to parse URL from http://[/mcp",
+        },
+      },
+    ])
   })
 })

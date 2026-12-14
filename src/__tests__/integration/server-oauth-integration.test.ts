@@ -29,6 +29,7 @@ vi.setConfig({ testTimeout: 15_000 })
 const REDIRECT_URI = "http://127.0.0.1/callback"
 const TOKEN_A = "integration-token-before-rotation"
 const TOKEN_B = "integration-token-after-rotation"
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 const base64Url = (buffer: Buffer): string =>
   buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
@@ -1487,13 +1488,13 @@ describe("member secrets", () => {
       {
         protocolVersion: "2025-11-25",
         // The IDs are generated per run.
-        requestFields: { sessionId: expect.any(String) },
+        requestFields: { sessionId: expect.stringMatching(UUID_PATTERN) },
       },
       {
         protocolVersion: "2026-07-28",
         requestFields: {
-          httpRequestId: expect.any(String),
-          signInId: expect.any(String),
+          httpRequestId: expect.stringMatching(UUID_PATTERN),
+          signInId: expect.stringMatching(UUID_PATTERN),
           clientName: "integration-test",
         },
       },

@@ -3283,6 +3283,42 @@ describe("both protocols on one server", () => {
     })
   })
 
+  it("closes a subscriptions/listen stream at once, since no list it names can change", async () => {
+    const server = await startSharedServer()
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: "POST",
+      ...buildSessionlessRequest({
+        method: "subscriptions/listen",
+        params: { notifications: { toolsListChanged: true, promptsListChanged: true } },
+      }),
+    })
+    // text() returns only once the server has closed the stream.
+    const eventTexts = (await response.text()).split("\n\n").filter(Boolean)
+
+    expect(response.status).toBe(200)
+    expect(
+      eventTexts.map((eventText) => JSON.parse(eventText.replace("event: message\ndata: ", ""))),
+    ).toEqual([
+      {
+        jsonrpc: "2.0",
+        method: "notifications/subscriptions/acknowledged",
+        params: {
+          notifications: {},
+          _meta: { "io.modelcontextprotocol/subscriptionId": 1 },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          resultType: "complete",
+          _meta: { "io.modelcontextprotocol/subscriptionId": 1, ...SERVER_INFO_META._meta },
+        },
+      },
+    ])
+  })
+
   it("refuses a protocol version it does not know and names the one it offers", async () => {
     const server = await startSharedServer()
 

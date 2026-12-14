@@ -110,6 +110,32 @@ describe("describeMcpRequest", () => {
   })
 
   it.each([
+    {
+      label: "client info that is text",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": "opencode",
+        },
+      },
+      protocolVersion: "2026-07-28",
+    },
+    {
+      label: "a _meta that is text",
+      params: { protocolVersion: "2025-11-25", _meta: "2026-07-28" },
+      protocolVersion: "2025-11-25",
+    },
+    { label: "params that are a list", params: ["2026-07-28"], protocolVersion: undefined },
+  ])("reads the fields beside $label", ({ params, protocolVersion }) => {
+    const description = describeMcpRequest({
+      body: { method: "tools/list", params },
+      protocolVersionHeader: undefined,
+    })
+
+    expect(description).toEqual({ ...NOTHING_KNOWN, rpcMethod: "tools/list", protocolVersion })
+  })
+
+  it.each([
     { label: "a batch", body: [{ jsonrpc: "2.0", id: 1, method: "tools/list" }] },
     { label: "an empty object", body: {} },
     { label: "a method that is not text", body: { method: ["tools/list"] } },

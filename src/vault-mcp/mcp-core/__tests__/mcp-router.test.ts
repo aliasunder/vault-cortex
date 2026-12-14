@@ -1183,6 +1183,31 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     })
   })
 
+  it("logs a request on a session with its method and the version its header names", async () => {
+    const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+    const { sessionId } = await createSession(harness)
+    mockedLogger.info.mockClear()
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: {
+        ...baseHeaders,
+        "mcp-session-id": sessionId,
+        "mcp-protocol-version": "2025-11-25",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    })
+    await response.arrayBuffer()
+
+    expect(mockedLogger.info).toHaveBeenCalledWith("mcp_request", {
+      sessionId,
+      clientIp: FORWARDED_IP,
+      method: "POST",
+      rpcMethod: "tools/list",
+      protocolVersion: "2025-11-25",
+    })
+  })
+
   it("logs a routed request its transport rejects as a warn with the status it answered", async () => {
     const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
     const { sessionId, transport } = await createSession(harness)
