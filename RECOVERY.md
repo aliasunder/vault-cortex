@@ -48,7 +48,7 @@ The `npm run` commands in this guide load `~/.config/vault-cortex/.env` and
 stop if it is missing. On a machine without it, create it as in
 [DEPLOY.md one-time setup](./DEPLOY.md#one-time-setup) step 2 and fill in the
 values the stage already uses. Skip steps 3 and 4, which create a new stage
-and a new token.
+and token.
 
 ### Scenario A — VM alive, container crashed
 
@@ -125,7 +125,7 @@ Reconcile the Pulumi state so the next deploy uses the new instance — see
 ### Scenario C — VM gone AND the auto-snapshot has aged out
 
 Auto-snapshots expire after 7 days, and AWS deletes them with the instance.
-With none left and no manual snapshot, you're rebuilding from scratch:
+With no snapshot left, you're rebuilding from scratch:
 
 ```bash
 # Compare the state with AWS, which drops the VM that no longer exists
@@ -134,9 +134,9 @@ npm run pulumi -- refresh
 npm run deploy
 ```
 
-Then run `ssh-keygen -R <static-ip>`, because the new VM has another host key,
-and install the server with `npm run lightsail:up`. If you closed port 22 or
-port 8000, follow DEPLOY.md's steps for a new VM instead:
+Then run `ssh-keygen -R <static-ip>`, because the host key is new, and
+`npm run lightsail:up`, which installs the server. With port 22 or 8000
+closed, follow DEPLOY.md's steps for a new VM instead:
 [SSH](./DEPLOY.md#fresh-vm-bootstrap-chicken-and-egg) or
 [port 8000](./DEPLOY.md#fresh-vm-bootstrap). Vault content
 repopulates automatically via Obsidian Sync on first `vault-cortex`
@@ -244,11 +244,11 @@ another ~5 minutes and a brief downtime window.
 
 **Path 2 — Adopt the restored instance into state.**
 
-1. `npm run pulumi -- refresh` drops the lost instance from the state.
+1. `npm run pulumi -- refresh` drops the lost instance.
 2. In `infra/index.ts`, set the `name` of `VaultCortexVm` to the restored
    name, for this stage only, and commit it.
 3. `npm run pulumi -- import aws:lightsail/instance:Instance VaultCortexVm <restored-name>`
-   adopts the instance. Ignore the code it prints.
+   adopts it. Ignore the code it prints.
 4. `npm run deploy` restores its ports, auto-snapshot and protection.
 
 For a personal single-stage setup, Path 1 is usually cleanest. For

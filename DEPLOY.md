@@ -305,7 +305,7 @@ An SST deploy of this stage now fails and suggests `sst unlock`. Run that only t
   | jq '{version: 3, deployment: .latest}' > ~/sst-state.json)
 ```
 
-**4. Set up Pulumi** in a checkout of the new version, after [One-time setup](#one-time-setup) step 1. Create the bucket and set `PULUMI_BACKEND_URL` as in step 3 there. Keep `AWS_REGION` as it was, and give the other two the values SST used:
+**4. Set up Pulumi** in a checkout of the new version. Follow [One-time setup](#one-time-setup) step 1, then create the bucket and set `PULUMI_BACKEND_URL` as in step 3. Give these two the values SST used:
 
 | Variable                   | Value                                                                                                                                   |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -351,7 +351,9 @@ npm run sst -- refresh
 npm run deploy
 ```
 
-Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`. For CI deploys, run [Force Deploy](#workflows) with the tag of the release from step 1 selected, not `main`, whose workflows deploy with Pulumi.
+Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`.
+
+For CI deploys, run [Force Deploy](#workflows) with the tag of the release from step 1 selected, not `main`, whose workflows deploy with Pulumi.
 
 ---
 
@@ -570,8 +572,8 @@ Changing the deploy keypair **triggers a VM replacement**. The public key (the `
 1. Follow [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1–3. In step 3, also remove `protect: true` from the `VaultCortexKey` options
 2. Regenerate the key: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`
 3. Update the `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
-4. Run `npm run deploy` from the checkout you edited, which replaces the VM. A CI deploy would stop, because the committed program still protects both
-5. Run `ssh-keygen -R <lightsailIp>`, because the new VM has another host key, then `npm run lightsail:up`, which installs the server on it
+4. Run `npm run deploy` from the checkout you edited, which replaces the VM. A CI deploy would stop, because the committed program protects both
+5. Run `ssh-keygen -R <lightsailIp>`, because the host key is new, then `npm run lightsail:up`, which installs the server
 6. Follow Option B step 7, and restore the `VaultCortexKey` line too
 
 **Data implications:** vault re-syncs from Obsidian and the search index rebuilds automatically, so the MCP server recovers quickly. What you lose:
