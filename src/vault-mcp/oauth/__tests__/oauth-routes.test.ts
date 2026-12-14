@@ -771,6 +771,38 @@ describe("OAuth consent audit logging", () => {
     })
   })
 
+  it("logs why a request older than ten minutes was refused, with its client IP and request ID", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const startedAt = Date.UTC(2026, 0, 1)
+    vi.setSystemTime(startedAt)
+    const { requestId } = await startPendingRequest()
+    logs.length = 0
+
+    vi.setSystemTime(startedAt + 10 * 60_000 + 1)
+    const response = await fetch(`${baseUrl}/oauth/decide`, {
+      method: "POST",
+      body: new URLSearchParams({ request_id: requestId, token: AUTH_TOKEN, action: "approve" }),
+      redirect: "manual",
+    })
+
+    expect({ status: response.status, body: await response.text() }).toEqual({
+      status: 400,
+      body: "Authorization request expired or invalid.",
+    })
+    const requestLineData = {
+      component: "oauth-routes",
+      clientIp: expect.toBeOneOf(LOOPBACK_ADDRESSES),
+      requestId,
+    }
+    expect(logs).toEqual([
+      { level: "info", message: "oauth_request_expired", data: requestLineData },
+      { level: "warn", message: "oauth_consent_expired", data: requestLineData },
+    ])
+  })
+
   it("caps the submitted request ID in consent rejection logs", async () => {
     const response = await fetch(`${baseUrl}/oauth/decide`, {
       method: "POST",
@@ -2219,6 +2251,23 @@ describe("OAuth consent decision", () => {
       location: response.headers.get("location"),
       html: await response.text(),
     }).toEqual({ status: 200, location: null, html: renderAccessDeniedPage() })
+  })
+
+  it("refuses a submission without an action and leaves the request open", async () => {
+    const server = await startOAuthServer()
+    const form = { request_id: await openConsentPage(server), token: AUTH_TOKEN }
+
+    const withoutAction = await server.send({ path: "/oauth/decide", form })
+    const approved = await server.send({
+      path: "/oauth/decide",
+      form: { ...form, action: "approve" },
+    })
+
+    expect({ status: withoutAction.status, body: await withoutAction.text() }).toEqual({
+      status: 400,
+      body: "Invalid form submission.",
+    })
+    expect(approved.status).toBe(302)
   })
 
   it("lets no page on another origin read whether a token was right", async () => {
