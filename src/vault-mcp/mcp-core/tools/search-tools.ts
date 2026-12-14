@@ -36,7 +36,6 @@ export const registerSearchTools = ({
   whenToolEnabledText,
   search,
   vaultPath,
-  logger: sessionLogger,
   config,
 }: ToolRegistrationContext): void => {
   // Different tools edit the two tag fields, so every description that
@@ -224,11 +223,7 @@ Returns: JSON with results array (${searchResultFieldsText}), total (results ret
           .describe("If true, include each result's leading callout."),
       },
     },
-    async ({ query, filters, limit, snippet_tokens, include_leading_callout }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_SEARCH,
-      })
+    async ({ query, filters, limit, snippet_tokens, include_leading_callout }, reqLogger) => {
       reqLogger.info("tool_call", {
         query,
         filters,
@@ -294,11 +289,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Tags keep the note's lett
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ tag, exact, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_SEARCH_BY_TAG,
-      })
+    async ({ tag, exact, limit }, reqLogger) => {
       reqLogger.info("tool_call", { tag, exact, limit })
       return safeHandler(
         reqLogger,
@@ -343,11 +334,7 @@ ${INDEX_ERROR_ENTRY}
 Returns: JSON array of { tag, count }; tag omits the "#" prefix.`,
       inputSchema: {},
     },
-    async (_args, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_LIST_TAGS,
-      })
+    async (_args, reqLogger) => {
       reqLogger.info("tool_call")
       return safeHandler(
         reqLogger,
@@ -401,11 +388,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Newest first by the sort_
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ sort_by, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_RECENT_NOTES,
-      })
+    async ({ sort_by, limit }, reqLogger) => {
       reqLogger.info("tool_call", { sort_by, limit })
       return safeHandler(
         reqLogger,
@@ -468,11 +451,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ folder, recursive, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_SEARCH_BY_FOLDER,
-      })
+    async ({ folder, recursive, limit }, reqLogger) => {
       reqLogger.info("tool_call", { folder, recursive, limit })
       return safeHandler(
         reqLogger,
@@ -523,11 +502,7 @@ Returns: JSON array of { key, count, sample_values } sorted by count descending,
         folder: z.string().min(1).optional().describe('Restrict to a folder (e.g. "Projects")'),
       },
     },
-    async ({ folder }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_LIST_PROPERTY_KEYS,
-      })
+    async ({ folder }, reqLogger) => {
       reqLogger.info("tool_call", { folder })
       return safeHandler(
         reqLogger,
@@ -578,11 +553,7 @@ Returns: JSON array of { value, count } sorted by count descending, then by valu
           .describe("Max values to return (default 50)."),
       },
     },
-    async ({ key, folder, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_LIST_PROPERTY_VALUES,
-      })
+    async ({ key, folder, limit }, reqLogger) => {
       reqLogger.info("tool_call", { key, folder, limit })
       return safeHandler(
         reqLogger,
@@ -655,11 +626,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(20).describe("Max results (default 20)"),
       },
     },
-    async ({ key, value, folder, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_SEARCH_BY_PROPERTY,
-      })
+    async ({ key, value, folder, limit }, reqLogger) => {
       reqLogger.info("tool_call", { key, value, folder, limit })
       return safeHandler(
         reqLogger,
@@ -725,11 +692,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           ),
       },
     },
-    async ({ path }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_GET_BACKLINKS,
-      })
+    async ({ path }, reqLogger) => {
       reqLogger.info("tool_call", { path })
       return safeHandler(
         reqLogger,
@@ -784,11 +747,7 @@ ${INDEX_ENGINE_ERROR_ENTRY}`,
           ),
       },
     },
-    async ({ path }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_GET_OUTGOING_LINKS,
-      })
+    async ({ path }, reqLogger) => {
       reqLogger.info("tool_call", { path })
       return safeHandler(
         reqLogger,
@@ -882,11 +841,7 @@ Returns: ${describeNoteMetadataResult(tagsFieldsText)} Sorted by most recently m
         limit: z.number().int().min(1).optional().default(50).describe("Max results (default 50)"),
       },
     },
-    async ({ exclude_folders, limit }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_FIND_ORPHANS,
-      })
+    async ({ exclude_folders, limit }, reqLogger) => {
       reqLogger.info("tool_call", { exclude_folders, limit })
       return safeHandler(
         reqLogger,

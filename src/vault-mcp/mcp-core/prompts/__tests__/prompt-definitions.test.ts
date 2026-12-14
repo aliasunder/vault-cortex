@@ -56,8 +56,12 @@ describe("registerPrompts — registration", () => {
     const calls = captureRegistration()
     const [, memoryConfig] = findCall(calls, PROMPT_NAMES.MEMORY_REVIEW)
     const [, dailyConfig] = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)
-    expect(memoryConfig.argsSchema).toHaveProperty("max_chars")
-    expect(dailyConfig.argsSchema).toHaveProperty("max_chars")
+    expect(memoryConfig.argsSchema?.safeParse({ max_chars: "40" }).data).toEqual({
+      max_chars: "40",
+    })
+    expect(dailyConfig.argsSchema?.safeParse({ max_chars: "40" }).data).toEqual({
+      max_chars: "40",
+    })
   })
 })
 

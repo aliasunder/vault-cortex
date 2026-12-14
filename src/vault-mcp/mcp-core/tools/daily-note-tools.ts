@@ -11,7 +11,6 @@ export const registerDailyNoteTools = ({
   safeHandler,
   whenToolEnabledText,
   vaultPath,
-  logger: sessionLogger,
   config,
 }: ToolRegistrationContext): void => {
   registerTool(
@@ -45,11 +44,7 @@ Returns: JSON with path (string — resolved vault-relative path), content (stri
           ),
       },
     },
-    async ({ date }, extra) => {
-      const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
-        tool: TOOL_NAMES.VAULT_GET_DAILY_NOTE,
-      })
+    async ({ date }, reqLogger) => {
       reqLogger.info("tool_call", { date })
       return safeHandler(
         reqLogger,

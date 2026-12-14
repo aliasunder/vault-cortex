@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
+import { discoverAuthorizationServerMetadata } from "@modelcontextprotocol/client"
 import { signJwt, verifyJwt } from "../../jwt.js"
 import {
   startServer,
@@ -115,20 +116,21 @@ const buildAuthorizeUrl = ({
   return authorizeUrl
 }
 
-/** Consent page → approve with the auth token → PKCE code exchange. */
-const authorize = async ({
+/** Consent page → approve with the auth token → the address the browser is sent
+ *  to, which carries the code. */
+const approveConsent = async ({
   port,
   client,
   authToken,
-  scope = "vault",
+  challenge,
+  scope,
 }: {
   port: number
   client: RegisteredClient
   authToken: string
-  scope?: string
-}): Promise<IssuedTokens> => {
-  const verifier = base64Url(randomBytes(32))
-  const challenge = base64Url(createHash("sha256").update(verifier).digest())
+  challenge: string
+  scope: string
+}): Promise<URL> => {
   const authorizeUrl = buildAuthorizeUrl({ port, client, challenge, scope })
   const consentHtml = await (await fetch(authorizeUrl)).text()
   const requestId = /name="request_id"\s+value="([^"]+)"/.exec(consentHtml)?.[1]
@@ -146,11 +148,29 @@ const authorize = async ({
     redirect: "manual",
   })
   const location = decision.headers.get("location")
-  const code = location ? new URL(location).searchParams.get("code") : null
 
-  if (!code) {
-    throw new Error(`consent did not redirect with a code: ${decision.status}`)
-  }
+  if (!location) throw new Error(`consent did not redirect: ${decision.status}`)
+  return new URL(location)
+}
+
+/** Consent page → approve with the auth token → PKCE code exchange. */
+const authorize = async ({
+  port,
+  client,
+  authToken,
+  scope = "vault",
+}: {
+  port: number
+  client: RegisteredClient
+  authToken: string
+  scope?: string
+}): Promise<IssuedTokens> => {
+  const verifier = base64Url(randomBytes(32))
+  const challenge = base64Url(createHash("sha256").update(verifier).digest())
+  const redirect = await approveConsent({ port, client, authToken, challenge, scope })
+  const code = redirect.searchParams.get("code")
+
+  if (!code) throw new Error("the consent redirect carried no code")
 
   const tokenResponse = await fetch(`http://127.0.0.1:${port}/token`, {
     method: "POST",
@@ -660,9 +680,55 @@ describe("MCP endpoint failed sign-in limiter", () => {
   })
 })
 
-// ── Expired access token challenge ─────────────────────────────
+// ── Access token challenge ─────────────────────────────────────
 
-describe("expired access token challenge", () => {
+// A client refreshes or signs in again on a 401, and the header tells it where
+// the resource metadata is. Each test pins that whole header.
+describe("access token challenge", () => {
+  it("returns the OAuth resource challenge for a request without a token", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+
+    const response = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "POST" })
+
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(
+      `Bearer error="invalid_token", error_description="Missing Authorization header", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+    )
+  })
+
+  it("returns the OAuth resource challenge for an access token revoked through /revoke", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+    const registered = await registerClient(port)
+    const { access_token: accessToken } = await authorize({
+      port,
+      client: registered,
+      authToken: TOKEN_A,
+    })
+    const statusBeforeRevocation = await mcpStatusWithBearer(port, accessToken)
+
+    const revocation = await fetch(`http://127.0.0.1:${port}/revoke`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        token: accessToken,
+        client_id: registered.client_id,
+        client_secret: registered.client_secret,
+      }),
+    })
+    const response = await mcpResponseWithBearer(port, accessToken)
+
+    expect(statusBeforeRevocation).toBe(200)
+    expect(revocation.status).toBe(200)
+    expect(response.status).toBe(401)
+    expect(response.headers.get("www-authenticate")).toBe(
+      `Bearer error="invalid_token", error_description="Token has been revoked", resource_metadata="http://127.0.0.1:${port}/.well-known/oauth-protected-resource/mcp"`,
+    )
+  })
+
   it("returns the OAuth resource challenge for an expired bound JWT", async () => {
     const port = await freePort()
     const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
@@ -992,6 +1058,36 @@ describe("refresh-token reuse detection", () => {
     const reissued = await authorize({ port: rebootedPort, client, authToken: TOKEN_A })
     expect(await mcpStatusWithBearer(rebootedPort, reissued.access_token)).toBe(200)
   }, 60_000)
+})
+
+// ── Issuer on the sign-in redirect ────────────────────────────
+
+describe("issuer on the sign-in redirect", () => {
+  it("advertises iss and sends the advertised issuer with the code", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+    const client = await registerClient(port)
+
+    const metadata = await discoverAuthorizationServerMetadata(`http://127.0.0.1:${port}/`)
+    const redirect = await approveConsent({
+      port,
+      client,
+      authToken: TOKEN_A,
+      challenge: base64Url(randomBytes(32)),
+      scope: "vault",
+    })
+
+    expect({
+      advertised: metadata?.authorization_response_iss_parameter_supported,
+      issuer: metadata?.issuer,
+      iss: redirect.searchParams.get("iss"),
+    }).toEqual({
+      advertised: true,
+      issuer: `http://127.0.0.1:${port}/`,
+      iss: `http://127.0.0.1:${port}/`,
+    })
+  })
 })
 
 // ── Granted scope ─────────────────────────────────────────────

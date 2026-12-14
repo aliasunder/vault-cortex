@@ -33,6 +33,7 @@ describe("discovery documents", () => {
         revocation_endpoint: "http://localhost:8000/revoke",
         revocation_endpoint_auth_methods_supported: ["client_secret_post"],
         registration_endpoint: "http://localhost:8000/register",
+        authorization_response_iss_parameter_supported: true,
       },
     })
   })

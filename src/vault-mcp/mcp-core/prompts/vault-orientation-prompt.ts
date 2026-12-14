@@ -1,6 +1,5 @@
 /** vault-orientation prompt — zero-arg survey of vault structure and health. */
 
-import type { ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js"
 import { createMemoryStore, type MemoryFileOutline } from "../../vault-operations/memory-store.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { resolveEffectiveOrphanExcludeFolders } from "../../vault-operations/vault-folder-config.js"
@@ -136,11 +135,10 @@ export const registerVaultOrientationPrompt = ({
     ? createMemoryStore({ memoryDir: config.memoryDir })
     : undefined
 
-  // This prompt takes no arguments, so it omits argsSchema entirely and the SDK
-  // calls back as (extra) =>; an empty {} schema would count as a schema and
-  // break arg parsing. With no argsSchema to infer from, the explicit type
-  // argument keeps the callback passed to trackedPromptHandler typed.
-  server.registerPrompt<ZodRawShapeCompat>(
+  // This prompt takes no arguments, so it omits argsSchema and the SDK passes the
+  // callback only the request context. With an empty schema it would pass the
+  // parsed arguments first.
+  server.registerPrompt(
     PROMPT_NAMES.VAULT_ORIENTATION,
     {
       title: "Orient to this vault",
@@ -148,9 +146,9 @@ export const registerVaultOrientationPrompt = ({
         ? `Survey this vault's structure and health — stats, folders, tags, properties (with adoption rates), orphans, recent notes, and the ${config.memoryDir}/ memory layer.`
         : `Survey this vault's structure and health — stats, folders, tags, properties (with adoption rates), orphans, and recent notes.`,
     },
-    trackedPromptHandler(search, async (extra) => {
+    trackedPromptHandler(search, async (requestContext) => {
       const reqLogger = sessionLogger.child({
-        requestId: extra.requestId,
+        requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.VAULT_ORIENTATION,
       })
       reqLogger.info("prompt_call")
@@ -168,9 +166,8 @@ export const registerVaultOrientationPrompt = ({
         const memoryFiles = memoryStore
           ? await memoryStore.listMemoryFiles({ vaultPath }, reqLogger)
           : []
-        // Read the daily-notes settings here rather than through
-        // readEffectiveOrphanExcludeFolders, which reads them itself, because
-        // the broken-link count below needs the same settings.
+        // Read the daily-notes settings once here, because the orphan
+        // exclusions and the broken-link count below both need them.
         const dailyNotesConfig = await readDailyNotesConfig(
           {
             vaultPath,

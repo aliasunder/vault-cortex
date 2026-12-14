@@ -383,7 +383,7 @@ What each release's notes list:
   - commits that change only these files:
     - `AGENTS.md` and `CHANGELOG.md`
     - dotfiles at the repository root, such as `.gitignore` and
-      `.trivyignore`, except `.dockerignore` (it decides what the image
+      `.prettierignore`, except `.dockerignore` (it decides what the image
       build copies) and `.env.example` (DEPLOY.md has deployers copy it)
     - files under `.claude/`, `.devin/` or `.husky/`
 - **CLI releases** (`.github/scripts/generate-cli-notes.sh`): every commit

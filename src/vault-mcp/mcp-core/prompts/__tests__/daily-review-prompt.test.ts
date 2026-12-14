@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { DateTime } from "luxon"
 import { readDailyNotesConfig } from "../../../vault-operations/daily-notes.js"
 import {
-  fakeExtra,
+  fakeRequestContext,
   recordingLogger,
   type LogCall,
   JUNE_16_MIDDAY_MS,
@@ -34,7 +34,7 @@ describe("daily-review foreground tracking", () => {
     const trackForegroundWork = vi.spyOn(search, "trackForegroundWork")
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const result = await handler({ date: "2026-02-30" }, fakeExtra)
+    const result = await handler({ date: "2026-02-30" }, fakeRequestContext)
 
     expect(trackForegroundWork).toHaveBeenCalledTimes(1)
     expect(result).toEqual({
@@ -217,7 +217,7 @@ describe("daily-review handler", () => {
     vi.mocked(readDailyNotesConfig).mockClear()
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // A second read would answer the link classification from a settings
     // version the note path never saw. The handler builds its request
@@ -242,7 +242,7 @@ describe("daily-review handler", () => {
   it("offers to create a missing note and shows date-specific activity", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewLeadLine(text)).toBe(
       "No daily note found at `Daily Notes/2020-01-01.md`. If you'd like one, create it at that path with vault_write_note.",
@@ -259,7 +259,7 @@ describe("daily-review handler", () => {
       dailyContent: "  \n\n",
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Daily note")).toBe(
       "_The daily note at `Daily Notes/2026-06-16.md` is empty._",
@@ -281,7 +281,7 @@ describe("daily-review handler", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({}, fakeExtra))
+    const text = textOf(await handler({}, fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedReview({
@@ -301,7 +301,7 @@ describe("daily-review handler", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16", max_chars: "30" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16", max_chars: "30" }, fakeRequestContext))
 
     expect(reviewSection(text, "Daily note")).toBe(TRUNCATED_LONG_NOTE_BLOCK)
   })
@@ -316,7 +316,7 @@ describe("daily-review handler", () => {
     await writeFile(join(vault, "Daily Notes", "2026-06-16.md"), `${dailyBody}\n`, "utf8")
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-06-16", max_chars: "400" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16", max_chars: "400" }, fakeRequestContext))
     const result = logs.find((call) => call.message === "prompt_result")
     expect(reviewSection(text, "Daily note")).toBe(dailyNoteBlock(dailyBody))
     expect(result?.data.truncated).toBe(false)
@@ -337,7 +337,7 @@ describe("daily-review handler", () => {
 
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // The injected closing tag must be escaped
     expect(reviewSection(text, "Daily note")).toBe(
@@ -359,7 +359,7 @@ describe("daily-review handler", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // The whole text is known, so the wrapper's own tag is the only closing tag
     expect(text).toBe(
@@ -402,7 +402,7 @@ describe("daily-review handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe("- Projects/alpha.md — Alpha")
   })
@@ -430,7 +430,7 @@ describe("daily-review handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // An unresolved target keeps the link text as written, with no extension
     expect(reviewSection(text, "Outgoing links")).toBe(
@@ -444,7 +444,7 @@ describe("daily-review handler", () => {
       dailyContent: "# 2026-06-16\n\n[[missing-a]] [[missing-b]] [[Daily Notes/2026-06-17]]\n",
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe(
       [
@@ -463,7 +463,7 @@ describe("daily-review handler", () => {
       dailyContent: "# 2026-06-16\n\n[[2026-06-17]] [[missing]]\n",
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe(
       [
@@ -499,7 +499,7 @@ describe("daily-review handler", () => {
     )
     const handler = findCall(registerWithSearch(vault, search), PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe(
       [
@@ -537,7 +537,7 @@ describe("daily-review handler", () => {
     )
     const handler = findCall(registerWithSearch(vault, search), PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect({
       leadLine: reviewLeadLine(text),
@@ -580,7 +580,7 @@ describe("daily-review handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Backlinks")).toBe("- meeting.md — Meeting")
   })
@@ -599,7 +599,7 @@ describe("daily-review handler", () => {
       logger,
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe("No outgoing links in this daily note.")
     expect(reviewSection(text, "Backlinks")).toBe("No other notes link to this daily note.")
@@ -608,7 +608,7 @@ describe("daily-review handler", () => {
   it("degrades link sections when daily note does not exist", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewSection(text, "Outgoing links")).toBe(
       "_Daily note does not exist — no link analysis available._",
@@ -651,7 +651,7 @@ describe("daily-review handler", () => {
     )
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Notes modified on 2026-06-16")).toBe("- same-day.md — Same Day")
   })
@@ -676,7 +676,7 @@ describe("daily-review handler", () => {
       extraNotes: notesModifiedAfterDailyNote(10),
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Eleven notes changed that day; the daily note, the oldest, is cut
     expect(reviewSection(text, "Notes modified on 2026-06-16")).toBe(
@@ -703,7 +703,7 @@ describe("daily-review handler", () => {
       extraNotes: notesModifiedAfterDailyNote(9),
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Nine notes and the daily note changed that day, so the list holds all ten
     expect(reviewSection(text, "Notes modified on 2026-06-16")).toBe(
@@ -731,7 +731,7 @@ describe("daily-review handler", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(expectedSteps(STEPS_FOR_NOTE_WITHOUT_TASKS))
   })
@@ -746,7 +746,7 @@ describe("daily-review handler", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // The memory step is gone and the steps after it close the gap
     expect(reviewSection(text, "How to review")).toBe(
@@ -772,7 +772,7 @@ describe("daily-review handler", () => {
       ],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Earliest due date first; the completed task is excluded (status: "not_done" filter)
     expect(reviewSection(text, "Tasks due on 2026-06-16 or overdue")).toBe(
@@ -795,7 +795,7 @@ describe("daily-review handler", () => {
       ],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Task scheduled for a different date excluded
     expect(reviewSection(text, "Tasks scheduled for 2026-06-16")).toBe(
@@ -809,7 +809,7 @@ describe("daily-review handler", () => {
       dailyContent: "# 2026-06-16\n\n## Morning\n\n- [ ] Review PRs\n- [x] Standup ✅ 2026-06-16\n",
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "Tasks in the daily note")).toBe(
       "- [ ] Review PRs — Morning\n- [x] Standup — Morning",
@@ -819,7 +819,7 @@ describe("daily-review handler", () => {
   it("omits daily-note tasks section when no daily note exists", async () => {
     const { calls } = await setupVault()
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedReview({
@@ -846,7 +846,7 @@ describe("daily-review handler", () => {
       ],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Every task shares one due date, so they list in line order
     const shownTaskLines = Array.from({ length: 20 }, (_, index) => {
@@ -869,7 +869,7 @@ describe("daily-review handler", () => {
       ],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([
@@ -897,14 +897,14 @@ describe("daily-review date argument", () => {
     const calls = registerWithSearch(vault, search, recordingLogger(logCalls))
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-02-30" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-02-30" }, fakeRequestContext))
     expect(text).toBe('"2026-02-30" is not a calendar date. Pass a real date in YYYY-MM-DD format.')
     expect(logCalls.filter((logCall) => logCall.level === "warn")).toEqual([
       {
         level: "warn",
         message: "prompt_bad_argument",
         data: {
-          requestId: fakeExtra.requestId,
+          requestId: fakeRequestContext.mcpReq.id,
           prompt: PROMPT_NAMES.DAILY_REVIEW,
           argument: "date",
           value: "2026-02-30",
@@ -928,7 +928,7 @@ describe("daily-review error degradation", () => {
     const calls = registerWithSearch(vault, throwingSearch)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({}, fakeExtra))
+    const text = textOf(await handler({}, fakeRequestContext))
     expect(text).toBe(
       "Could not assemble the daily review ([Error]: task index unavailable). Try vault_get_daily_note to fetch the note directly.",
     )
@@ -949,7 +949,7 @@ describe("daily-review error degradation", () => {
     const calls = registerWithSearch(vault, throwingSearch)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({}, fakeExtra))
+    const text = textOf(await handler({}, fakeRequestContext))
     expect(text).toBe(
       "Could not assemble the daily review ([Error]: EACCES: permission denied, open 'Projects/plan.md'. Ask the vault's owner to fix the file's or folder's permissions). Try vault_get_daily_note to fetch the note directly.",
     )
@@ -968,13 +968,13 @@ describe("daily-review error degradation", () => {
     const calls = registerWithSearch(vault, throwingSearch, recordingLogger(logCalls))
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    await handler({}, fakeExtra)
+    await handler({}, fakeRequestContext)
     expect(logCalls.filter((logCall) => logCall.message === "prompt_error")).toEqual([
       {
         level: "error",
         message: "prompt_error",
         data: {
-          requestId: fakeExtra.requestId,
+          requestId: fakeRequestContext.mcpReq.id,
           prompt: PROMPT_NAMES.DAILY_REVIEW,
           error: "[Error]: task listing failed",
           cause: "[Error]: task index unavailable",
@@ -1020,7 +1020,7 @@ describe("daily-review full prompt output", () => {
     const calls = registerWithSearch(vault, search)
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
 
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
     expect(text).toBe(
       [
         "# Daily review",
@@ -1081,7 +1081,7 @@ describe("daily-review with MEMORY_ENABLED=false", () => {
   it("omits the memory surface step", async () => {
     const { calls } = await setupVault({ config: disabledConfig })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([STEP.reconcile, STEP.followUpsWithPatch]),
@@ -1104,7 +1104,7 @@ describe("daily-review with READONLY_MODE=true", () => {
       "utf8",
     )
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedReview({
@@ -1134,7 +1134,7 @@ describe("daily-review with READONLY_MODE=true", () => {
       ],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // The daily note and todo.md share a modified time, so path order applies
     expect(text).toBe(
@@ -1163,7 +1163,7 @@ describe("daily-review with READONLY_MODE=true", () => {
   it("missing-note message omits the create suggestion", async () => {
     const { calls } = await setupVault({ config: readOnlyConfig })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(text).toBe(
       buildExpectedReview({
@@ -1193,7 +1193,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       extraNotes: [taskNote],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     // Writes are still on, so the unrelated memory directive is untouched —
     // this is a per-tool narrowing, not the read-only variant.
@@ -1218,7 +1218,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       extraNotes: [taskNote],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([
@@ -1239,7 +1239,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       extraNotes: [taskNote],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([
@@ -1262,7 +1262,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       extraNotes: [taskNote],
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2026-06-16" }, fakeExtra))
+    const text = textOf(await handler({ date: "2026-06-16" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([
@@ -1281,7 +1281,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       config: loadConfig({ DISABLED_TOOLS: "vault_update_memory" }),
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewSection(text, "How to review")).toBe(
       expectedSteps([STEP.reconcile, STEP.followUpsWithPatch, STEP.memoryInConversation]),
@@ -1293,7 +1293,7 @@ describe("daily-review with DISABLED_TOOLS", () => {
       config: loadConfig({ DISABLED_TOOLS: "vault_write_note" }),
     })
     const handler = findCall(calls, PROMPT_NAMES.DAILY_REVIEW)[2]
-    const text = textOf(await handler({ date: "2020-01-01" }, fakeExtra))
+    const text = textOf(await handler({ date: "2020-01-01" }, fakeRequestContext))
 
     expect(reviewLeadLine(text)).toBe("No daily note found at `Daily Notes/2020-01-01.md`.")
   })

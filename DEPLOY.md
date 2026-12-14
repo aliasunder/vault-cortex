@@ -160,11 +160,12 @@ docker logs vault-cortex 2>&1 | grep -v '^{'
 MCP server logs are structured JSON with `timestamp`, `level`, `message`, `source` (file:line), plus contextual properties like `requestId`, `sessionId`, `tool`, `clientIp`.
 
 ```bash
-# Errors only (token mismatch, watcher failures — things that need fixing)
+# Errors only (watcher failures, unhandled exceptions — things that need fixing)
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.level == "error")'
 
-# Trace a single request across all layers
-docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.requestId == "1")'
+# Trace one request across all layers (request IDs repeat across sessions, so
+# filter on the session too)
+docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.sessionId == "<session ID>" and .requestId == 1)'
 
 # All activity from a specific client IP
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.113.42")'
@@ -172,20 +173,21 @@ docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.clientIp == "203.0.11
 # All tool calls
 docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "tool_call")'
 
-# Auth failures
-docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message | startswith("auth_failed"))'
+# Refused tokens, on /mcp and on the consent page (a token the Lambda authorizer
+# refuses never reaches the container; its auth_failed lines are in CloudWatch, below)
+docker logs vault-cortex 2>&1 | jq -R 'fromjson? | select(.message == "oauth_token_rejected" or .message == "oauth_consent_bad_token")'
 ```
 
 Note: `2>&1` is needed because error-level logs go to stderr — piping to jq requires combining both streams.
 
 ### Log levels
 
-| Level   | Meaning                           | Examples                                                  |
-| ------- | --------------------------------- | --------------------------------------------------------- |
-| `error` | Something is broken — investigate | Token mismatch, file watcher failure, unhandled exception |
-| `warn`  | Unexpected but not broken         | Malformed auth header, stale session ID, tool input error |
-| `info`  | Normal operations                 | Tool calls, reads, writes, searches, session lifecycle    |
-| `debug` | Verbose tracing (dev only)        | File watcher indexing individual files                    |
+| Level   | Meaning                           | Examples                                               |
+| ------- | --------------------------------- | ------------------------------------------------------ |
+| `error` | Something is broken — investigate | File watcher failure, unhandled exception              |
+| `warn`  | Unexpected but not broken         | Refused token, stale session ID, tool input error      |
+| `info`  | Normal operations                 | Tool calls, reads, writes, searches, session lifecycle |
+| `debug` | Verbose tracing (dev only)        | File watcher indexing individual files                 |
 
 Set `LOG_LEVEL` in `.env` to control the threshold (default: `info`).
 

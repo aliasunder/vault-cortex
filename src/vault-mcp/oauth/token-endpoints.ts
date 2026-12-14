@@ -31,7 +31,7 @@
 import type { RequestHandler } from "express"
 import { DateTime } from "luxon"
 import { z } from "zod"
-import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js"
+import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
 import { OAuthError, parseParameters } from "./oauth-error.js"
 import type { OAuthProvider, RegisteredClient } from "./oauth-provider.js"
@@ -118,8 +118,9 @@ const refreshTokens = (
 }
 
 /** Nothing here awaits between checking the client and saving its tokens, so
- *  the client's registration cannot be swept in between (see
- *  saveRefreshTokenAndMarkSignedIn in oauth-provider.ts). */
+ *  the cleanup that deletes registrations that never signed in cannot delete
+ *  this one in between (see saveRefreshTokenAndMarkSignedIn in
+ *  oauth-provider.ts). */
 export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler => {
   return (req, res) => {
     const client = authenticateClient(oauthProvider, req.body)
