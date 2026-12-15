@@ -28,9 +28,10 @@ describe("createMcpServerFactory", () => {
     ])
   })
 
-  // The SDK answers tools/list only once a tool is registered, so a server
-  // that advertised tools here would point clients at a method it lacks.
-  it("leaves out the tools capability when every tool is disabled", async () => {
+  // The server always advertises tools, so tools/list must answer even when no
+  // tool registers. client.listTools() returns an empty list either way, so the
+  // test sends the request itself.
+  it("answers tools/list with an empty list when every tool is disabled", async () => {
     const createMcpServer = createMcpServerFactory({
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
@@ -44,6 +45,8 @@ describe("createMcpServerFactory", () => {
 
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
 
-    expect(client.getServerCapabilities()).toEqual({ prompts: { listChanged: false } })
+    await expect(client.request({ method: "tools/list", params: {} })).resolves.toEqual({
+      tools: [],
+    })
   })
 })
