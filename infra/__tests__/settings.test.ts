@@ -157,7 +157,14 @@ describe("loadDeploymentSettings", () => {
           SSH_PUBKEY: "",
           SSH_PUBKEY_PATH: missingPath,
         })
-      }).toThrow(`ENOENT: no such file or directory, open '${missingPath}'`)
+      }).toThrow(
+        Object.assign(new Error(`ENOENT: no such file or directory, open '${missingPath}'`), {
+          errno: -2,
+          code: "ENOENT",
+          syscall: "open",
+          path: missingPath,
+        }),
+      )
     })
   })
 

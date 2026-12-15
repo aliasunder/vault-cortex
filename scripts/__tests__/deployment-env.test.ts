@@ -131,6 +131,12 @@ describe("loadDeploymentEnv", () => {
 
     expect(() =>
       loadDeploymentEnv({ envFilePath: envDirectory, parentEnv: {}, requireFile }),
-    ).toThrowError("EISDIR: illegal operation on a directory, read")
+    ).toThrowError(
+      Object.assign(new Error("EISDIR: illegal operation on a directory, read"), {
+        errno: -21,
+        code: "EISDIR",
+        syscall: "read",
+      }),
+    )
   })
 })
