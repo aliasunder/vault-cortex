@@ -279,6 +279,11 @@ describe("gatewayWouldCallClosedPort", () => {
     },
     { label: "another 127.0.0.0/8 address", bindAddress: "127.0.0.2", originUrl: undefined },
     { label: "the IPv6 loopback ::1", bindAddress: "::1", originUrl: undefined },
+    {
+      label: "the IPv6 loopback in the bracketed form Docker publishes on, [::1]",
+      bindAddress: "[::1]",
+      originUrl: undefined,
+    },
   ])("refuses $label", ({ bindAddress, originUrl }) => {
     expect(gatewayWouldCallClosedPort({ bindAddress, originUrl })).toBe(true)
   })

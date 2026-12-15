@@ -58,12 +58,13 @@ export const resolvePublicUrl = ({
 }
 
 /**
- * True when BIND_ADDRESS is a loopback address (127.0.0.0/8 or ::1) while
- * ORIGIN_URL is empty. API Gateway then calls the instance's public address,
- * where nothing answers, so every request would fail. Only loopback is
- * refused because only loopback is certain to close that path: the deploy
- * can't tell which interface the gateway's traffic arrives on, and a bind to
- * the instance's private address still answers through the public IP.
+ * True when BIND_ADDRESS is a loopback address while ORIGIN_URL is empty:
+ * 127.0.0.0/8, or ::1, which Docker publishes on only when written `[::1]`.
+ * API Gateway then calls the instance's public address, where nothing
+ * answers, so every request would fail. Only loopback is refused because
+ * only loopback is certain to close that path: the deploy can't tell which
+ * interface the gateway's traffic arrives on, and a bind to the instance's
+ * private address still answers through the public IP.
  */
 export const gatewayWouldCallClosedPort = ({
   bindAddress,
@@ -74,7 +75,7 @@ export const gatewayWouldCallClosedPort = ({
 }): boolean => {
   if (!bindAddress || originUrl) return false
 
-  return bindAddress.startsWith("127.") || bindAddress === "::1"
+  return bindAddress.startsWith("127.") || bindAddress === "::1" || bindAddress === "[::1]"
 }
 
 /**
