@@ -62,7 +62,12 @@ export const createMcpServerFactory = ({
   pdfExtractor,
   config,
 }: McpServerFactoryOptions): CreateMcpServer => {
-  const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
+  const enabledToolNames = computeEnabledToolNames(config)
+  const { instructions, description } = buildServerMetadata(config, enabledToolNames)
+  // With every tool disabled no tool registers, and the SDK answers tools/list
+  // only once one does, so the tools capability is left out.
+  const capabilities =
+    enabledToolNames.size > 0 ? SERVER_CAPABILITIES : { prompts: SERVER_CAPABILITIES.prompts }
 
   return ({ logger, approvedBy }) => {
     const server = new McpServer(
@@ -74,7 +79,7 @@ export const createMcpServerFactory = ({
         icons: SERVER_ICONS,
         websiteUrl: SERVER_WEBSITE_URL,
       },
-      { instructions, capabilities: SERVER_CAPABILITIES },
+      { instructions, capabilities },
     )
 
     registerTools({ server, vaultPath, search, pdfExtractor, logger, config, approvedBy })
