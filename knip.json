@@ -11,5 +11,5 @@
     "src/__tests__/docker/fixtures/load-sync-engine.ts"
   ],
   "project": ["src/**/*.ts", "cli/src/**/*.ts", "scripts/**/*.ts", "infra/**/*.ts"],
-  "ignoreBinaries": ["optipng", "perl", "setpriv"]
+  "ignoreBinaries": ["jq", "optipng", "perl", "setpriv"]
 }

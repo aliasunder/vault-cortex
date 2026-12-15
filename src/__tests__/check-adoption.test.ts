@@ -23,6 +23,10 @@ import { describe, expect, it, onTestFinished } from "vitest"
 
 const SCRIPT_PATH = resolve(import.meta.dirname, "../../.github/scripts/check-adoption.sh")
 
+// The jq filter is the code under test, so these tests skip on a machine
+// without jq rather than stand one in. CI's runners have jq.
+const jqInstalled = spawnSync("jq", ["--version"]).status === 0
+
 const ROLE = "VaultCortexApiAuthorizerBearerauthHandlerRole"
 const FUNCTION = "VaultCortexApiAuthorizerBearerauthHandlerFunction"
 const CODE_OBJECT_TYPE =
@@ -183,7 +187,7 @@ const refusedWith = (...refusedChanges: ReadonlyArray<string>): CheckRun => {
   return { status: 1, stdout: [header, ...refusedChanges, ""].join("\n"), stderr: "" }
 }
 
-describe("check-adoption.sh", () => {
+describe.skipIf(!jqInstalled)("check-adoption.sh", () => {
   it("runs the preview through npm with JSON output and no prompts", () => {
     const { npmArgs } = runCheck({ preview: JSON.stringify(ADOPTION_PREVIEW) })
 
