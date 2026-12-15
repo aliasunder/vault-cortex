@@ -56,8 +56,9 @@ type PreviewStep = {
 
 type Preview = { changeSummary: Record<string, number>; steps: ReadonlyArray<PreviewStep> }
 
-const urnFor = (type: string, name: string): string =>
-  `urn:pulumi:test::vault-cortex::${type}::${name}`
+const urnFor = (type: string, name: string): string => {
+  return `urn:pulumi:test::vault-cortex::${type}::${name}`
+}
 
 const diffOf = (properties: ReadonlyArray<string>): Record<string, { kind: string }> => {
   return Object.fromEntries(properties.map((property) => [property, { kind: "update" }]))
@@ -165,8 +166,9 @@ const runCheck = (standIn: StandIn): { run: CheckRun; npmArgs: string } => {
   }
 }
 
-const checkPreview = (preview: Preview): CheckRun =>
-  runCheck({ preview: JSON.stringify(preview) }).run
+const checkPreview = (preview: Preview): CheckRun => {
+  return runCheck({ preview: JSON.stringify(preview) }).run
+}
 
 const PASSED: CheckRun = {
   status: 0,
@@ -180,7 +182,7 @@ const refusedWith = (...refusedChanges: ReadonlyArray<string>): CheckRun => {
 }
 
 describe("check-adoption.sh", () => {
-  it("runs the preview through npm as JSON, without prompts", () => {
+  it("runs the preview through npm with JSON output and no prompts", () => {
     const { npmArgs } = runCheck({ preview: JSON.stringify(ADOPTION_PREVIEW) })
 
     expect(npmArgs).toBe("run --silent pulumi -- preview --json --non-interactive")
