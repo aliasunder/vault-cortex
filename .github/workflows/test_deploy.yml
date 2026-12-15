@@ -381,7 +381,7 @@ jobs:
           response="$RUNNER_TEMP/healthz.json"
           code=0
           status=$(curl -fs -o "$response" -w '%{http_code}' --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz") || code=$?
-          if [ "$code" -ne 0 ] || ! jq -e '.ok == true' "$response" > /dev/null 2>&1; then
+          if [ "$code" -ne 0 ] || [ "$status" != 200 ] || ! jq -e '.ok == true' "$response" > /dev/null 2>&1; then
             echo "::error::The health check got no healthy answer (curl exit code $code, HTTP status $status). curl's error text and the response stay out of the log, because they can name the server's host."
             exit 1
           fi
