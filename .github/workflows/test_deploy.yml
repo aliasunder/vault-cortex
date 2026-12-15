@@ -126,6 +126,9 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$url"
+          # A failed connection makes curl name the bare host, which the mask above misses.
+          host="${url#*://}"
+          echo "::add-mask::${host%%/*}"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Connect to Tailscale
