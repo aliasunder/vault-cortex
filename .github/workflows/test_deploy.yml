@@ -126,7 +126,7 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$url"
-          # A failed connection makes curl name the bare host, which the mask above misses.
+          # The host too, for a log line that names it without the scheme.
           host="${url#*://}"
           echo "::add-mask::${host%%/*}"
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -374,7 +374,13 @@ jobs:
       - name: Healthcheck
         env:
           PUBLIC_URL: ${{ steps.public-url.outputs.url }}
-        run: curl -fsS --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz"
+        # curl's error text can name the host in forms the masks miss (with a
+        # port, IPv6 brackets or punycode), so only its exit code is printed.
+        run: |
+          curl -fs --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz" || {
+            echo "::error::The health check failed with curl exit code $?. Its error text is not printed, because it can name the server's host."
+            exit 1
+          }
 
       # Non-blocking host hygiene report — same step as deploy.yml: apt broken
       # (e.g. bad /tmp permissions), a security-update backlog, or a staged
