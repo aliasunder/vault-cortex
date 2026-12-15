@@ -8,9 +8,10 @@ preview="$(mktemp)"
 trap 'rm -f "${preview}"' EXIT
 
 # - --silent: npm's own lines would break the JSON.
-# - A failed preview's output is not printed, because it can hold addresses and
-#   secrets. Run the preview on a laptop to read the error.
-if ! npm run --silent pulumi -- preview --json --non-interactive > "${preview}"; then
+# - A failed preview's output and errors are not printed, because they can hold
+#   addresses, account numbers and secrets. Run the preview on a laptop to read
+#   the error.
+if ! npm run --silent pulumi -- preview --json --non-interactive > "${preview}" 2> /dev/null; then
   echo "The preview failed. Nothing was deployed."
   exit 1
 fi
