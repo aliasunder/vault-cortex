@@ -81,6 +81,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # An error that names the caller prints its account number, and the log is public.
+          mask-aws-account-id: true
 
       - name: Pulumi deploy
         if: ${{ !inputs.skip_instance }}

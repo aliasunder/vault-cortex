@@ -190,6 +190,7 @@ const api = new aws.apigatewayv2.Api(
   {
     name: `vault-cortex-${stage}-VaultCortexApi`,
     protocolType: "HTTP",
+    // SST's default, which an adopted stage's gateway already has.
     corsConfiguration: { allowHeaders: ["*"], allowMethods: ["*"], allowOrigins: ["*"] },
     disableExecuteApiEndpoint: settings.gatewayDomain.disableExecuteApiEndpoint,
   },

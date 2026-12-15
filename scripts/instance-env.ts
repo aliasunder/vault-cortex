@@ -125,9 +125,10 @@ const DEPLOY_ONLY_SETTINGS = [
 ]
 
 /** Matches a line that sets one of them, in every one-line form parseEnv reads:
- *  with leading spaces, `export`, or spaces around the `=`. */
+ *  with leading spaces, `export`, or spaces around the `=`. A commented-out
+ *  line matches too, because it can still hold a secret. */
 const DEPLOY_ONLY_SETTING_LINE = new RegExp(
-  `^\\s*(?:export\\s+)?(?:${DEPLOY_ONLY_SETTINGS.join("|")})\\s*=`,
+  `^\\s*(?:#\\s*)?(?:export\\s+)?(?:${DEPLOY_ONLY_SETTINGS.join("|")})\\s*=`,
 )
 
 /** Returns the .env content without the settings the instance has no use for,

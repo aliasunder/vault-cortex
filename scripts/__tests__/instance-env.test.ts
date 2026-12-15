@@ -323,6 +323,14 @@ describe("removeDeployOnlySettings", () => {
     expect(parseEnv(line).PULUMI_CONFIG_PASSPHRASE).toBe("fake")
     expect(removeDeployOnlySettings(`${line}\nVAULT_NAME=My Vault\n`)).toBe("VAULT_NAME=My Vault\n")
   })
+
+  // An old value left in the file as a comment is still a secret.
+  it.each([
+    { label: "a hash", line: "#PULUMI_CONFIG_PASSPHRASE=old-fake" },
+    { label: "a hash and a space", line: "  # PULUMI_CONFIG_PASSPHRASE=old-fake" },
+  ])("drops a setting commented out with $label", ({ line }) => {
+    expect(removeDeployOnlySettings(`${line}\nVAULT_NAME=My Vault\n`)).toBe("VAULT_NAME=My Vault\n")
+  })
 })
 
 type WorkflowStep = { name?: string; env?: Record<string, string>; run?: string }
