@@ -374,13 +374,17 @@ jobs:
       - name: Healthcheck
         env:
           PUBLIC_URL: ${{ steps.public-url.outputs.url }}
-        # curl's error text can name the host in forms the masks miss (with a
-        # port, IPv6 brackets or punycode), so only its exit code is printed.
+        # Only the server's own {"ok":true} passes. Neither curl's error text
+        # nor the answer reaches the log: either can name the host in a form
+        # the masks miss (with a port, IPv6 brackets or punycode).
         run: |
-          curl -fs --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz" || {
-            echo "::error::The health check failed with curl exit code $?. Its error text is not printed, because it can name the server's host."
+          response="$RUNNER_TEMP/healthz.json"
+          code=0
+          status=$(curl -fs -o "$response" -w '%{http_code}' --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz") || code=$?
+          if [ "$code" -ne 0 ] || ! jq -e '.ok == true' "$response" > /dev/null 2>&1; then
+            echo "::error::The health check got no healthy answer (curl exit code $code, HTTP status $status). curl's error text and the response stay out of the log, because they can name the server's host."
             exit 1
-          }
+          fi
 
       # Non-blocking host hygiene report — same step as deploy.yml: apt broken
       # (e.g. bad /tmp permissions), a security-update backlog, or a staged
