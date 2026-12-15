@@ -477,8 +477,9 @@ error:
   started it. Another signed-in client that learns its ID, and the same client
   after a different member approves it, get the same 404, so neither can act
   under the session's member name
-- **A request without a session acts under its own token** — a request of MCP
-  2026-07-28 has no session, and acts only under the sign-in its token names
+- **A request without a session stays with its own sign-in** — a request of MCP
+  2026-07-28 has no session to share, so it acts only under the sign-in, and
+  the member name, that its own token names
 
 ### Client metadata documents
 
