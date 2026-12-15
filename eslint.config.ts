@@ -407,7 +407,7 @@ export default defineConfig(
   // owns tool identity and annotations, and gating is derived from the enabled
   // set — not re-decided downstream.
   {
-    // mcp-core outside the group modules: the router and prompt orchestrator
+    // mcp-core outside the group modules: the server factory and prompt orchestrator
     // consume the enabled set. tool-definitions.ts is the sanctioned home of
     // the READONLY_MODE predicate, so it is exempt.
     files: ["src/vault-mcp/mcp-core/**/*.ts"],

@@ -109,8 +109,8 @@ export const createSessionlessHandler = ({
       reportedErrors.push(error)
     }
 
-    // One handler per request, because its callbacks get neither the request
-    // nor this logger.
+    // One handler per request, because its error callback does not say which
+    // request failed.
     const mcpHandler = createMcpHandler(
       () => createMcpServer({ logger: requestLogger, approvedBy }),
       {

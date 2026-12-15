@@ -26,7 +26,8 @@ const mcpRequestSchema = z
         // The 2025 protocol names both once, in initialize.
         protocolVersion: optionalText,
         clientInfo: clientInfoSchema,
-        // From 2026-07-28 on, every request names them here.
+        // From 2026-07-28 on, every request names its version here, and most name
+        // the client too.
         _meta: z
           .object({
             [PROTOCOL_VERSION_META_KEY]: optionalText,
