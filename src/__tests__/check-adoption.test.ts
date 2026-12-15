@@ -64,8 +64,10 @@ const diffOf = (properties: ReadonlyArray<string>): Record<string, { kind: strin
   return Object.fromEntries(properties.map((property) => [property, { kind: "update" }]))
 }
 
-const roleUpdate = (statement: Readonly<Record<string, unknown>>): PreviewStep => {
-  const assumeRolePolicy = JSON.stringify({ Statement: [statement], Version: "2012-10-17" })
+type TrustStatement = Readonly<Record<string, unknown>>
+
+const roleUpdate = (...statements: ReadonlyArray<TrustStatement>): PreviewStep => {
+  const assumeRolePolicy = JSON.stringify({ Statement: statements, Version: "2012-10-17" })
   return {
     op: "update",
     urn: urnFor("aws:iam/role:Role", ROLE),
@@ -111,8 +113,8 @@ const withStepAdded = (step: PreviewStep): Preview => {
   return { ...ADOPTION_PREVIEW, steps: [...ADOPTION_PREVIEW.steps, step] }
 }
 
-const withTrust = (statement: Readonly<Record<string, unknown>>): Preview => {
-  return withStepChanged(ROLE, () => roleUpdate(statement))
+const withTrust = (...statements: ReadonlyArray<TrustStatement>): Preview => {
+  return withStepChanged(ROLE, () => roleUpdate(...statements))
 }
 
 const runnerPath = (): string => {
@@ -238,6 +240,14 @@ describe("check-adoption.sh", () => {
       )
     },
   )
+
+  it("stops a trust policy whose second statement lets any principal assume the role", () => {
+    const preview = withTrust(LAMBDA_TRUST_STATEMENT, { ...LAMBDA_TRUST_STATEMENT, Principal: "*" })
+
+    expect(checkPreview(preview)).toEqual(
+      refusedWith(`update aws:iam/role:Role ${ROLE} assumeRolePolicy`),
+    )
+  })
 
   it("stops a function update that changes a property outside the adoption's list", () => {
     const changedProperties = [...ADOPTED_FUNCTION_PROPERTIES, "memorySize"]
