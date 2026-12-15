@@ -79,6 +79,16 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
     return envVar.from(env).get(name).asString() || undefined
   }
 
+  // A value meant as on that isn't "true" would otherwise leave its protection
+  // off, so anything but true or false stops the deploy.
+  const readSwitch = (name: string): boolean => {
+    const value = readOptional(name)?.toLowerCase()
+
+    if (value === undefined || value === "false") return false
+    if (value === "true") return true
+    throw new Error(`${name} must be true or false`)
+  }
+
   const originUrl = readOptional("ORIGIN_URL")
   const bindAddress = readOptional("BIND_ADDRESS")
 
@@ -94,8 +104,15 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
   // Without ORIGIN_URL there is no host to present the service token to, and
   // a rollback clears ORIGIN_URL without having to unset this flag too.
   const presentsServiceToken =
-    Boolean(originUrl) &&
-    readOptional("ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED")?.toLowerCase() === "true"
+    Boolean(originUrl) && readSwitch("ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED")
+
+  // The gateway sends the service token in two headers, which plain http
+  // would carry across the network unencrypted.
+  if (presentsServiceToken && URL.parse(originUrl ?? "")?.protocol !== "https:") {
+    throw new Error(
+      "ORIGIN_URL must start with https:// while ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true, or the gateway sends the service token unencrypted.",
+    )
+  }
 
   const customDomain = readOptional("CUSTOM_DOMAIN")
   const sshPublicKeyPath = expandHome(readOptional("SSH_PUBKEY_PATH") ?? "~/.ssh/vault-cortex.pub")
@@ -118,7 +135,7 @@ export const loadDeploymentSettings = (env: Readonly<NodeJS.ProcessEnv>): Deploy
       customDomain,
       customDomainCertArn: readOptional("CUSTOM_DOMAIN_CERT_ARN"),
       customDomainTruststoreUri: readOptional("CUSTOM_DOMAIN_TRUSTSTORE_URI"),
-      disableExecuteApiEndpointSetting: readOptional("DISABLE_EXECUTE_API_ENDPOINT"),
+      closesDefaultHostname: readSwitch("DISABLE_EXECUTE_API_ENDPOINT"),
     }),
     publicUrl: findConfiguredPublicUrl({
       publicUrlSetting: readOptional("PUBLIC_URL"),

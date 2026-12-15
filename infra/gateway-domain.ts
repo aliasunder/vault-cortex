@@ -41,16 +41,14 @@ export const resolveGatewayDomain = ({
   customDomain,
   customDomainCertArn,
   customDomainTruststoreUri,
-  disableExecuteApiEndpointSetting,
+  closesDefaultHostname,
 }: {
   customDomain: string | undefined
   customDomainCertArn: string | undefined
   customDomainTruststoreUri: string | undefined
-  /** The DISABLE_EXECUTE_API_ENDPOINT value; only "true", in any letter case, turns it on. */
-  disableExecuteApiEndpointSetting: string | undefined
+  /** DISABLE_EXECUTE_API_ENDPOINT. */
+  closesDefaultHostname: boolean
 }): GatewayDomain => {
-  const closesDefaultHostname = disableExecuteApiEndpointSetting?.toLowerCase() === "true"
-
   if (customDomainTruststoreUri && !closesDefaultHostname) {
     throw new Error(
       "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — " +

@@ -186,6 +186,34 @@ describe("loadDeploymentSettings", () => {
     )
   })
 
+  describe("DISABLE_EXECUTE_API_ENDPOINT", () => {
+    const DOMAIN_SETTINGS = {
+      ...REQUIRED_SETTINGS,
+      CUSTOM_DOMAIN: "mcp.example.com",
+      CUSTOM_DOMAIN_CERT_ARN: "arn:aws:acm:eu-west-2:123456789012:certificate/example",
+    }
+
+    it.each([
+      { value: "true", closesDefaultHostname: true },
+      { value: "TRUE", closesDefaultHostname: true },
+      { value: "false", closesDefaultHostname: false },
+    ])("reads $value as $closesDefaultHostname", ({ value, closesDefaultHostname }) => {
+      const { gatewayDomain } = loadDeploymentSettings({
+        ...DOMAIN_SETTINGS,
+        DISABLE_EXECUTE_API_ENDPOINT: value,
+      })
+
+      expect(gatewayDomain.disableExecuteApiEndpoint).toBe(closesDefaultHostname)
+    })
+
+    // Read as off, either would leave the hostname open that the deployer meant to close.
+    it.each([{ value: "1" }, { value: "yes" }])("refuses $value", ({ value }) => {
+      expect(() => {
+        loadDeploymentSettings({ ...DOMAIN_SETTINGS, DISABLE_EXECUTE_API_ENDPOINT: value })
+      }).toThrow(new Error("DISABLE_EXECUTE_API_ENDPOINT must be true or false"))
+    })
+  })
+
   it("drops the whitespace a pasted PUBLIC_URL carries", () => {
     const { publicUrl } = loadDeploymentSettings({
       ...REQUIRED_SETTINGS,
@@ -231,6 +259,22 @@ describe("loadDeploymentSettings", () => {
       })
 
       expect(originAccess).toBeUndefined()
+    })
+
+    it("is refused with a plain http ORIGIN_URL", () => {
+      expect(() => {
+        loadDeploymentSettings({
+          ...REQUIRED_SETTINGS,
+          ORIGIN_URL: "http://origin.example.com",
+          ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: "true",
+          ORIGIN_ACCESS_CLIENT_ID: "fake-client-id",
+          ORIGIN_ACCESS_CLIENT_SECRET: "fake-client-secret",
+        })
+      }).toThrow(
+        new Error(
+          "ORIGIN_URL must start with https:// while ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true, or the gateway sends the service token unencrypted.",
+        ),
+      )
     })
 
     it("is presented when the flag is written TRUE", () => {
