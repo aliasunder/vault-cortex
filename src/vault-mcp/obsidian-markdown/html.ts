@@ -260,6 +260,7 @@ const extractVisibleText = (params: {
   // the tokenizer reports either a plain end or a self-closing slash; null
   // between tags
   let openingTag: OpeningTag | null = null
+
   // A positioned <tspan> starts its new line at its first visible character,
   // so an empty one moves no text; cleared by that character or a </tspan>
   let tspanLinePending = false
@@ -267,10 +268,13 @@ const extractVisibleText = (params: {
   const appendVisibleText = (text: string): void => {
     if (hiddenElementTracker.isInsideHiddenElement()) return
 
-    if (tspanLinePending && text.trim()) {
+    const hasVisibleCharacter = Boolean(text.trim())
+
+    if (tspanLinePending && hasVisibleCharacter) {
       writer.breakLine()
       tspanLinePending = false
     }
+
     writer.appendText(text)
   }
 
@@ -292,6 +296,7 @@ const extractVisibleText = (params: {
     if (hiddenElementTracker.openElement({ tagName, selfClosing }) === "hidden") return
 
     writeTagBoundary(tagName)
+
     // A self-closing <tspan> holds no characters, so it starts no line
     const startsTspanLine =
       !selfClosing &&
