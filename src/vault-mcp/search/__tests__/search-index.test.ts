@@ -13159,6 +13159,7 @@ describe("SVG files", () => {
     )
     await rebuilt.embedding
     await rebuilt.pdfPass
+    await rebuilt.deepPartPass
 
     const database = new Database(params.databasePath, { readonly: true })
     sqliteVec.load(database)
@@ -13206,7 +13207,7 @@ describe("SVG files", () => {
     ])
   })
 
-  it("finds a label past the first 100 KiB of an SVG's text through a deep part", async () => {
+  it("finds a label past the first 100 KiB of an SVG's text through a deep part, which holds no markup after the deep-part pass", async () => {
     // About 126 KB of label text before the last label
     const fillerLabels = Array.from({ length: 7_000 }, (_, index) => {
       return `<text>filler label ${index}</text>`
@@ -13215,15 +13216,14 @@ describe("SVG files", () => {
       { path: "labels.svg", content: `<svg>${fillerLabels}<text>deepamber</text></svg>` },
     ])
     const { fileIndex, database } = await rebuildIndexOf(vault)
+    const deepPartPathsMatching = database.prepare<[string], { path: string }>(
+      "SELECT DISTINCT path FROM file_content_deep_fts WHERE file_content_deep_fts MATCH ?",
+    )
 
     expect(fileKeywordPaths(database, "deepamber")).toEqual([])
-    expect(
-      database
-        .prepare<[string], { path: string }>(
-          "SELECT DISTINCT path FROM file_content_deep_fts WHERE file_content_deep_fts MATCH ?",
-        )
-        .all('"deepamber"'),
-    ).toEqual([{ path: "labels.svg" }])
+    expect(deepPartPathsMatching.all('"deepamber"')).toEqual([{ path: "labels.svg" }])
+    // The source's <text> tags hold the word "text", and no label does
+    expect(deepPartPathsMatching.all('"text"')).toEqual([])
     expect(await hybridSearchPaths(fileIndex, "deepamber")).toEqual(["labels.svg"])
   })
 
