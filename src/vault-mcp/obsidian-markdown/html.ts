@@ -87,7 +87,7 @@ type VisibleTextWriter = {
   appendText: (text: string) => void
   breakLine: () => void
   /** Separates the next word from the last one by a space. */
-  oweSpace: () => void
+  separateNextWord: () => void
   readText: () => string
 }
 
@@ -100,10 +100,10 @@ const createVisibleTextWriter = (params: {
   const textParts: string[] = []
 
   // Collapsing state threads through every call in document order, so these
-  // are lets: whether the output sits at a line start, whether a space is
-  // owed before the next word, and the UTF-8 bytes written so far.
+  // are lets: whether the output sits at a line start, whether a space goes
+  // before the next word, and the UTF-8 bytes written so far.
   let atLineStart = true
-  let spaceOwed = false
+  let spaceBeforeNextWord = false
   let textBytes = 0
 
   const emit = (text: string): void => {
@@ -121,31 +121,31 @@ const createVisibleTextWriter = (params: {
 
     if (!words) {
       // Text that is only whitespace still separates the words around it
-      if (hasLeadingGap) spaceOwed = true
+      if (collapsedText) spaceBeforeNextWord = true
       return
     }
 
-    const needsSpaceBefore = !atLineStart && (spaceOwed || hasLeadingGap)
+    const needsSpaceBefore = !atLineStart && (spaceBeforeNextWord || hasLeadingGap)
 
     if (needsSpaceBefore) emit(" ")
     emit(words)
     atLineStart = false
-    spaceOwed = hasTrailingGap
+    spaceBeforeNextWord = hasTrailingGap
   }
 
   const breakLine = (): void => {
     if (!atLineStart) emit("\n")
     atLineStart = true
-    spaceOwed = false
+    spaceBeforeNextWord = false
   }
 
-  const oweSpace = (): void => {
-    spaceOwed = true
+  const separateNextWord = (): void => {
+    spaceBeforeNextWord = true
   }
 
   const readText = (): string => textParts.join("").trimEnd()
 
-  return { appendText, breakLine, oweSpace, readText }
+  return { appendText, breakLine, separateNextWord, readText }
 }
 
 /** Whether an element's opening or closing tag shows on the page: "hidden"
@@ -270,7 +270,7 @@ const extractVisibleText = (params: {
   documentKind: DocumentKind
 }): string => {
   const { source, documentKind } = params
-  const hiddenElements = createHiddenElementTracker(documentKind)
+  const hiddenElementTracker = createHiddenElementTracker(documentKind)
   const writer = createVisibleTextWriter({
     maxBytes: params.maxBytes,
     // The writer reaches its budget only inside tokenizer.write below, so
@@ -284,17 +284,17 @@ const extractVisibleText = (params: {
   let openTspanAttributeNames: Set<string> | null = null
 
   const appendVisibleText = (text: string): void => {
-    if (!hiddenElements.isInsideHiddenElement()) writer.appendText(text)
+    if (!hiddenElementTracker.isInsideHiddenElement()) writer.appendText(text)
   }
 
   /** Lowercased, because HTML tag and attribute names ignore letter case. */
   const readName = (start: number, end: number): string => source.slice(start, end).toLowerCase()
 
   const writeTagBoundary = (tagName: string): void => {
-    const isSvgLineElement = hiddenElements.isInsideSvg() && SVG_LINE_ELEMENTS.has(tagName)
+    const isSvgLineElement = hiddenElementTracker.isInsideSvg() && SVG_LINE_ELEMENTS.has(tagName)
 
     if (LINE_BREAKING_ELEMENTS.has(tagName) || isSvgLineElement) writer.breakLine()
-    if (CELL_ELEMENTS.has(tagName)) writer.oweSpace()
+    if (CELL_ELEMENTS.has(tagName)) writer.separateNextWord()
   }
 
   const tokenizer = new Tokenizer(
@@ -304,9 +304,9 @@ const extractVisibleText = (params: {
       ontextentity: (codePoint) => appendVisibleText(String.fromCodePoint(codePoint)),
       onopentagname: (start, end) => {
         const tagName = readName(start, end)
-        const tagVisibility = hiddenElements.openElement(tagName)
+        const tagVisibility = hiddenElementTracker.openElement(tagName)
         const isShownSvgTspan =
-          tagVisibility === "shown" && tagName === "tspan" && hiddenElements.isInsideSvg()
+          tagVisibility === "shown" && tagName === "tspan" && hiddenElementTracker.isInsideSvg()
 
         if (tagVisibility === "shown") writeTagBoundary(tagName)
         openTspanAttributeNames = isShownSvgTspan ? new Set() : null
@@ -321,10 +321,10 @@ const extractVisibleText = (params: {
       onclosetag: (start, end) => {
         const tagName = readName(start, end)
 
-        if (hiddenElements.closeElement(tagName) === "shown") writeTagBoundary(tagName)
+        if (hiddenElementTracker.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
       onselfclosingtag: () => {
-        hiddenElements.closeSelfClosingElement()
+        hiddenElementTracker.closeSelfClosingElement()
         openTspanAttributeNames = null
       },
       // An SVG file is XML, where a CDATA section is text and its entities
