@@ -193,11 +193,11 @@ export const createMcpRouter = ({
     })
 
     switch (route.kind) {
-      // The version header and the body claim nothing newer than 2025.
+      // The SDK found no claim of a revision newer than 2025 in the request.
       case "legacy":
         await sessionHandler.handlePost(req, res)
         return
-      // The body or the version header claims revision 2026-07-28.
+      // A "modern" request's body or version header claims revision 2026-07-28.
       case "modern":
       case "reject":
         // A "reject" is a request neither protocol accepts, such as a body

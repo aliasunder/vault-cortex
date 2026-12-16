@@ -86,9 +86,9 @@ export const createSessionHandler = ({
   // start time.
   const sessions = new Map<string, McpSession>()
 
-  /** Takes the session out of the map, then closes it. The record keeps only
-   *  the transport, and closing it also closes the server that
-   *  server.connect() attached to it. */
+  /** Takes the session out of the map, then closes it. The record keeps the
+   *  transport but not the server, and closing the transport also closes the
+   *  server that server.connect() attached to it. */
   const removeSession = ({ sessionId, session }: SessionEntry): void => {
     sessions.delete(sessionId)
 
