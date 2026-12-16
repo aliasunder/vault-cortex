@@ -475,11 +475,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         // The caller sends only the file's name; MEMORY_DIR, the server's
         // setting, names the folders, so the walk starts at the memory folder
         // and lists no folder above it.
-        const { names } = await readStoredPath({
+        const { names: storedNames } = await readStoredPath({
           rootPath: join(params.vaultPath, memoryDir),
           fullPath: filePath,
         })
-        return names.at(-1)
+        return storedNames.at(-1)
       } catch (error) {
         logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
         throw memoryReadError({ filename, error })
@@ -531,7 +531,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     file: string
   }): ParsedSection => {
     const sections = parseSections(lines)
-    const match = findSection(sections, section, 2)
+    const match = findSection(sections, section)
 
     if (match) return match
     const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
@@ -546,7 +546,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   /** Builds a new memory file with frontmatter, H1 title, H2 section, and initial entry. */
   const buildNewMemoryFile = (params: {
     fileName: string
-    section: string
+    sectionHeading: string
     bullet: string
   }): string => {
     const created = DateTime.now().toISO()
@@ -573,7 +573,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       "> **Contains:** (describe what belongs in this file — and what doesn't)",
       "> **Convention:** append newest first; never overwrite dated entries; ISO dates only.",
       "",
-      `## ${params.section}`,
+      `## ${params.sectionHeading}`,
       params.bullet,
       "",
     ].join("\n")
@@ -681,7 +681,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     logger: Logger,
   ): Promise<"created-file"> => {
     const { filePath, bullet, date } = params
-    const newSection = headingWithNewestFirstSuffix(params.section)
+    const sectionHeading = headingWithNewestFirstSuffix(params.section)
 
     // The read reports a folder at the path as no file. The write below
     // renames over the path, which would replace a symlink that points
@@ -740,13 +740,13 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
 
     const content = buildNewMemoryFile({
       fileName: params.file,
-      section: newSection,
+      sectionHeading,
       bullet,
     })
     await atomicWriteFile({ filePath, content }, logger)
     logger.info("created memory file", {
       file: params.file,
-      section: newSection,
+      section: sectionHeading,
       date,
       outcome: "created-file",
       beforeBytes: 0,
@@ -798,13 +798,13 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         `section not created: "${params.section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
       )
     }
-    const newSection = headingWithNewestFirstSuffix(params.section)
+    const sectionHeading = headingWithNewestFirstSuffix(params.section)
 
     // The section goes above a trailing %% comment block. Below a comment
     // that never closes, it would be inside the comment, where neither the
     // memory tools nor Obsidian read it, and each retry would add another.
     const insertIndex = findEndBeforeTrailingComment(contentLines)
-    const sectionLines = [`## ${newSection}`, bullet]
+    const sectionLines = [`## ${sectionHeading}`, bullet]
 
     // - Above a comment block, the insert point is also above the block's
     //   blank lines, so the heading needs a blank line of its own.
@@ -825,7 +825,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     await atomicWriteFile({ filePath, content: serialized }, logger)
     logger.info("created memory section", {
       file: params.file,
-      section: newSection,
+      section: sectionHeading,
       date,
       outcome: "created-section",
       beforeBytes,
@@ -985,7 +985,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       const { textBeforeBody, body } = splitNoteKeepingBlock(existingContent)
       const contentLines = splitIntoLines(body)
       const sections = parseSections(contentLines)
-      const match = findSection(sections, params.section, 2)
+      const match = findSection(sections, params.section)
 
       if (!match) {
         return addMemorySection(
@@ -1169,8 +1169,8 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     try {
       await access(dirPath, constants.F_OK)
       return
-    } catch (err) {
-      if (!isErrnoException(err, "ENOENT")) throw err
+    } catch (error) {
+      if (!isErrnoException(error, "ENOENT")) throw error
     }
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)

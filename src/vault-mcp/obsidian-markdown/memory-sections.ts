@@ -17,13 +17,13 @@ const hasNewestFirstSuffix = (sectionName: string): boolean => {
 export const headingWithNewestFirstSuffix = (sectionName: string): string => {
   const trimmedName = sectionName.trimEnd()
 
-  return hasNewestFirstSuffix(trimmedName) ? trimmedName : `${trimmedName} (newest first)`
+  return hasNewestFirstSuffix(sectionName) ? trimmedName : `${trimmedName} (newest first)`
 }
 
 /** The form a caller's section name and a heading are compared in: suffixed,
  *  trimmed and lowercased. */
 const sectionLookupKey = (sectionName: string): string => {
-  return headingWithNewestFirstSuffix(sectionName).trim().toLowerCase()
+  return headingWithNewestFirstSuffix(sectionName).trimStart().toLowerCase()
 }
 
 export type ParsedSection = Readonly<{
@@ -68,11 +68,10 @@ export const parseSections = (lines: readonly string[]): ParsedSection[] => {
   return sections
 }
 
-/** Case-insensitive section lookup by heading text. */
+/** Case-insensitive H2 section lookup by heading text. */
 export const findSection = (
   sections: readonly ParsedSection[],
   sectionName: string,
-  level: 1 | 2,
 ): ParsedSection | undefined => {
   // Memory headings are canonically suffixed "(newest first)"; resolve the
   // caller's name to that form so a short name matches the stored heading
@@ -80,7 +79,7 @@ export const findSection = (
   // the suffix never matches, because it breaks the convention.
   const requestedKey = sectionLookupKey(sectionName)
   return sections.find((section) => {
-    return section.level === level && section.heading.toLowerCase() === requestedKey
+    return section.level === 2 && section.heading.toLowerCase() === requestedKey
   })
 }
 
