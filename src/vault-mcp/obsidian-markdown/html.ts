@@ -261,21 +261,8 @@ const extractVisibleText = (params: {
   // between tags
   let openingTag: OpeningTag | null = null
 
-  // A positioned <tspan> starts its new line at its first visible character,
-  // so an empty one moves no text; cleared by that character or a </tspan>
-  let tspanLinePending = false
-
   const appendVisibleText = (text: string): void => {
-    if (hiddenElementTracker.isInsideHiddenElement()) return
-
-    const hasVisibleCharacter = Boolean(text.trim())
-
-    if (tspanLinePending && hasVisibleCharacter) {
-      writer.breakLine()
-      tspanLinePending = false
-    }
-
-    writer.appendText(text)
+    if (!hiddenElementTracker.isInsideHiddenElement()) writer.appendText(text)
   }
 
   /** Lowercased, because HTML tag and attribute names ignore letter case. */
@@ -304,7 +291,7 @@ const extractVisibleText = (params: {
       hiddenElementTracker.isInsideSvg() &&
       startsNewTspanLine(tspanAttributeNames)
 
-    if (startsTspanLine) tspanLinePending = true
+    if (startsTspanLine) writer.breakLine()
   }
 
   const tokenizer = new Tokenizer(
@@ -325,7 +312,6 @@ const extractVisibleText = (params: {
       onclosetag: (start, end) => {
         const tagName = readName(start, end)
 
-        if (tagName === "tspan") tspanLinePending = false
         if (hiddenElementTracker.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
       // - An SVG file is XML, where a CDATA section is text and its entities

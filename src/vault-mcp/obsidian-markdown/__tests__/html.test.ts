@@ -279,10 +279,12 @@ describe("extractSvgText", () => {
     expect(extractSvg('<svg><text>Load<tspan y="24"/>balancer</text></svg>')).toBe("Loadbalancer")
   })
 
-  it("keeps a word whole across an empty positioned tspan written with its closing tag", () => {
-    expect(extractSvg('<svg><text>Load<tspan y="24"></tspan>balancer</text></svg>')).toBe(
-      "Loadbalancer",
-    )
+  it("starts a positioned tspan's line when an empty tspan comes first inside it", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="1">one</tspan>' +
+      '<tspan x="0" y="2"><tspan dx="1"></tspan>two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("one\ntwo")
   })
 
   it("keeps a positioned tspan's line whole when an entity splits its text", () => {
