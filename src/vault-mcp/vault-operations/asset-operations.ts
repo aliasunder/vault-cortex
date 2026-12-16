@@ -380,7 +380,8 @@ const readAssetContent = async (
         logger,
       )
     }
-    case "text": {
+    case "text":
+    case "svg": {
       // No NUL byte check here, so a NUL-padded log keeps reading
       const text = decodeUtf8AcceptingNul({ buffer: asset.buffer, path })
       return buildTextResult({ text, path, startLine, limit })

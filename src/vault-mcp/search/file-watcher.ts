@@ -341,9 +341,9 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
       return { status: "file-indexed" }
     }
 
-    /** Indexes a canvas, text file, HTML page or script by its text, which upsertFileContent
-     *  splits into the search row and deep parts, or by its name only when readFileSearchText
-     *  keeps none of its text. */
+    /** Indexes a canvas, text file, SVG, HTML page or script by its text, which
+     *  upsertFileContent splits into the search row and deep parts, or by its name only when
+     *  readFileSearchText keeps none of its text. */
     const indexChangedFileByText = async (
       searchRowReader: SearchRowTextReader,
     ): Promise<ChangeIndexResult> => {
@@ -378,6 +378,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
           return await indexChangedPdf()
         case "canvas":
         case "text":
+        case "svg":
         case "htmlOrScript":
           return await indexChangedFileByText(searchRowReader)
         // Nothing is awaited between the stat's token check and this write, so it cannot be

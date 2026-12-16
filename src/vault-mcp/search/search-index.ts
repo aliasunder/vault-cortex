@@ -80,7 +80,7 @@ export const INDEXING_FILE_READ_CONCURRENCY = 16
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
  *  "# comment" lines as headings and turns snake_case names into one word. */
-const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "html"])
+const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "svg", "html"])
 
 /** The full parent folder of a vault-relative path, or "" at the vault root,
  *  where posix.dirname returns ".". */
@@ -747,8 +747,8 @@ const readRebuildFileStat = async (
   }
 }
 
-/** Reads a canvas, text file, HTML page or script for the rebuild with readFileSearchText, with
- *  the size and modified time statted as it read. A file whose stat or read fails is skipped with
+/** Reads a canvas, text file, SVG, HTML page or script for the rebuild with readFileSearchText,
+ *  with the size and modified time statted as it read. A file whose stat or read fails is skipped with
  *  a warning and gets no search row. */
 const readRebuildFileText = async (
   fileToRead: RebuildFileToRead,
@@ -1836,6 +1836,8 @@ export const createSearchIndex = (
     switch (fileKind) {
       case "text":
         return "text"
+      case "svg":
+        return "svg"
       case "html":
       case "script":
         return "htmlOrScript"
@@ -2926,6 +2928,7 @@ export const createSearchIndex = (
       switch (searchRowReader) {
         case "canvas":
         case "text":
+        case "svg":
         case "htmlOrScript":
           return { file, searchRowReader }
         case "pdf":
@@ -3312,7 +3315,7 @@ export const createSearchIndex = (
           }
         }
 
-        // Canvas content is indexed with its links, and text, HTML and script content for
+        // Canvas content is indexed with its links, and text, SVG, HTML and script content for
         // search only. upsertFileContent deletes old canvas links before inserting, so canvas
         // links append cleanly after the note link pass.
         for (const file of fileContents) {

@@ -77,6 +77,7 @@ const fileKindLabel = (filePath: string): string => {
       return "Canvas file"
     case "image":
     case "text":
+    case "svg":
     case "html":
     case "script":
     case "other":

@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises"
 import { linearizeCanvas } from "../obsidian-markdown/canvas.js"
 import { getFileKind } from "../obsidian-markdown/file-kinds.js"
-import { extractHtmlVisibleText } from "../obsidian-markdown/html.js"
+import { extractHtmlVisibleText, extractSvgText } from "../obsidian-markdown/html.js"
 import { decodeTextBuffer } from "../../utils/decode-text-buffer.js"
 import { readFileTextPrefix } from "../../utils/fs.js"
 
@@ -27,6 +27,14 @@ export const MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES = 4 * 1024 * 1024
  *    request meanwhile, and attribute-heavy pages at 16 MiB took up to 1.7 s. */
 export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
 
+/** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
+ *  text file:
+ *  - the SVG's text is extracted at read time, so the rebuild holds only that text until its
+ *    write;
+ *  - one extraction blocks the main thread for at most a few hundred milliseconds;
+ *  - text after the first 4 MiB of source is not searched. */
+const MAX_SVG_SOURCE_BYTES = 4 * 1024 * 1024
+
 /** True for an HTML page or script over MAX_INDEXED_HTML_OR_SCRIPT_BYTES.
  *  Indexing never reads such a file, so search finds it by its name only. */
 export const isHtmlOrScriptTooLargeToRead = (params: {
@@ -40,13 +48,16 @@ export const isHtmlOrScriptTooLargeToRead = (params: {
 }
 
 /** Which reader fills a non-markdown file's search row:
- *  - canvas, text and htmlOrScript read the file's text with readFileSearchText;
+ *  - canvas, text, svg and htmlOrScript read the file's text with readFileSearchText;
  *  - pdf leaves the read to the PDF extractor;
  *  - nameOnly reads nothing, so the row holds the file's name only. */
-export type SearchRowReader = "canvas" | "text" | "htmlOrScript" | "pdf" | "nameOnly"
+export type SearchRowReader = "canvas" | "text" | "svg" | "htmlOrScript" | "pdf" | "nameOnly"
 
 /** A search-row reader that reads the file's text on the main thread. */
-export type SearchRowTextReader = Extract<SearchRowReader, "canvas" | "text" | "htmlOrScript">
+export type SearchRowTextReader = Extract<
+  SearchRowReader,
+  "canvas" | "text" | "svg" | "htmlOrScript"
+>
 
 /** A file's text for search, up to the read limit its caller sets, or why its search row keeps
  *  only the file's name. */
@@ -82,8 +93,9 @@ export const readFileSearchText = async (params: {
   absolutePath: string
   fileBytes: number
   searchRowReader: SearchRowTextReader
-  /** How much of a text file to read: the rebuild reads only the search row, and fills the
-   *  deep parts file by file after its write; the watcher reads the keyword limit. */
+  /** How much of a text file to read, the "text" reader only: the rebuild reads only the
+   *  search row, and fills the deep parts file by file after its write; the watcher reads the
+   *  keyword limit. */
   maxTextFileBytes: number
 }): Promise<FileSearchText> => {
   const { absolutePath } = params
@@ -103,6 +115,19 @@ export const readFileSearchText = async (params: {
 
       return { status: "text", text: textPrefix }
     }
+    // An SVG's text comes from its whole source, so the read takes MAX_SVG_SOURCE_BYTES whatever
+    // the caller's limit, and decodes leniently like a text file.
+    case "svg": {
+      const sourcePrefix = await readFileTextPrefix({
+        path: absolutePath,
+        maxBytes: MAX_SVG_SOURCE_BYTES,
+      })
+
+      return {
+        status: "text",
+        text: extractSvgText({ svg: sourcePrefix, maxBytes: MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES }),
+      }
+    }
     case "htmlOrScript":
       return await readHtmlOrScriptText({ absolutePath, fileBytes: params.fileBytes })
   }
@@ -112,7 +137,7 @@ export const readFileSearchText = async (params: {
  *  it, built from the text its reader supplies:
  *  - a canvas's JSON becomes its outline;
  *  - an HTML page's source becomes its visible text;
- *  - every other kind, a PDF's extracted text included, is indexed as supplied. */
+ *  - every other kind is indexed as supplied, a PDF's and an SVG's extracted text included. */
 export const fileTextToIndexedText = (params: {
   filePath: string
   fileText: string
@@ -132,6 +157,7 @@ export const fileTextToIndexedText = (params: {
     case "image":
     case "pdf":
     case "text":
+    case "svg":
     case "script":
     case "other":
       return params.fileText
