@@ -1,11 +1,13 @@
 /** /oauth/decide: answers one submission of the consent form. An approval sends
  *  the browser back to the client with an authorization code. A denial, a wrong
- *  token and an expired request are each answered here, for a person to read. */
+ *  token and a request that is no longer open are each answered here, for a
+ *  person to read. */
 
 import type { RequestHandler } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
+import { renderClosedRequestPage } from "./pages/closed-request-page.js"
 import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
@@ -39,7 +41,7 @@ export const createConsentDecisionHandler = ({
 
     if (!pendingRequest) {
       requestLogger.warn("oauth_consent_expired")
-      res.status(400).send("Authorization request expired or invalid.")
+      res.status(400).type("html").send(renderClosedRequestPage())
       return
     }
 

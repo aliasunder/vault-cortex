@@ -16,6 +16,7 @@ import type { OAuthProvider } from "../oauth-provider.js"
 import { createClientIpResolver } from "../../../client-ip.js"
 import { createErrorMiddleware } from "../../../http-error-middleware.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
+import { renderClosedRequestPage } from "../pages/closed-request-page.js"
 import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { renderAccessDeniedPage } from "../pages/consent-page.js"
 import { logger } from "../../../logger.js"
@@ -546,7 +547,7 @@ describe("OAuth consent body validation", () => {
     })
 
     expect(response.status).toBe(400)
-    await expect(response.text()).resolves.toBe("Authorization request expired or invalid.")
+    await expect(response.text()).resolves.toBe(renderClosedRequestPage())
   })
 
   it.each([
@@ -769,7 +770,7 @@ describe("OAuth consent audit logging", () => {
 
     expect({ status: response.status, body: await response.text() }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      body: renderClosedRequestPage(),
     })
     const requestLineData = {
       component: "oauth-routes",
@@ -795,7 +796,7 @@ describe("OAuth consent audit logging", () => {
 
     expect({ status: response.status, body: await response.text() }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      body: renderClosedRequestPage(),
     })
     expect(logs.filter((log) => log.message === "oauth_consent_expired")).toEqual([
       {
@@ -2215,9 +2216,14 @@ describe("OAuth consent decision", () => {
     })
 
     expect(decided.status).toBe(decidedStatus)
-    expect({ status: approvedAgain.status, body: await approvedAgain.text() }).toEqual({
+    expect({
+      status: approvedAgain.status,
+      contentType: approvedAgain.headers.get("content-type"),
+      body: await approvedAgain.text(),
+    }).toEqual({
       status: 400,
-      body: "Authorization request expired or invalid.",
+      contentType: "text/html; charset=utf-8",
+      body: renderClosedRequestPage(),
     })
   })
 
