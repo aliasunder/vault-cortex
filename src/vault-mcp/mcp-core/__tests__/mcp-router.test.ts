@@ -31,10 +31,10 @@ const mockedLogger = vi.mocked(logger)
 
 // We stub the MCP SDK so tests focus on the /mcp routes — the guards, the
 // choice of handler for each protocol and the 2025 sessions in
-// session-handler.ts — rather than the SDK's transport state machine. Each mocked module captures real
-// router-side calls; none short-circuits a code path the router would
-// otherwise execute, so a test cannot pass because of an impossible
-// mock condition.
+// session-handler.ts — rather than the SDK's transport state machine. Each
+// mocked module captures the calls the router and the session handler make;
+// none short-circuits a code path they would otherwise execute, so a test
+// cannot pass because of an impossible mock condition.
 vi.mock("@modelcontextprotocol/node", () => ({
   NodeStreamableHTTPServerTransport: vi.fn(),
 }))
