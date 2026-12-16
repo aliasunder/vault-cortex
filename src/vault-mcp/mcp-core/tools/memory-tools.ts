@@ -62,7 +62,7 @@ export const registerMemoryTools = ({
 
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add a missing "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  const addMissingSuffixRemedy = `add the H2's missing suffix${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
   const sectionNotFoundErrorEntry = `- "section not found: …" — check the listed H2s; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
@@ -137,7 +137,7 @@ Returns: Without on_or_after, raw markdown with the properties block stripped. W
           .min(1)
           .optional()
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively; the name may omit the "(newest first)" suffix.',
+            'H2 section heading (e.g. "Decision heuristics (newest first)"). Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
           ),
         on_or_after: z.string().min(1).optional().describe("Inclusive date filter (YYYY-MM-DD)."),
       },
@@ -375,7 +375,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .string()
           .min(1)
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively; the name may omit the "(newest first)" suffix.',
+            'H2 section heading (e.g. "Decision heuristics (newest first)"). Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
           ),
         entry: z
           .string()
@@ -486,7 +486,7 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
           .string()
           .min(1)
           .describe(
-            'H2 section heading containing the entry. Matched case-insensitively; the name may omit the "(newest first)" suffix.',
+            'H2 section heading containing the entry. Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
           ),
         date: z.string().min(1).describe('ISO YYYY-MM-DD date of the entry (e.g. "2026-05-01").'),
         entry: z

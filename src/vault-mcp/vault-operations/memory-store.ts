@@ -817,9 +817,9 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // A missing section is normally created — but a name that is merely
     // a mangled form of an existing heading (entity slip, typo, spacing)
     // would silently fragment the file into near-duplicate sections,
-    // with the new entry unreachable via the real heading. Explicit
-    // rejection over silent normalization: refuse and name both
-    // headings so the caller can self-correct.
+    // with the new entry unreachable via the real heading. The store refuses
+    // the name and lists both headings, so the caller can pick the existing
+    // one.
     const nearMiss = findNearMissSection(sections, section)
 
     if (nearMiss) {
@@ -1146,7 +1146,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     }
 
     // A plain mkdir is enough, because this runs at startup, before a tool call
-    // can create another spelling
+    // can create another spelling.
     await mkdir(dirPath, { recursive: true })
     const created = DateTime.now().toISO()
 
