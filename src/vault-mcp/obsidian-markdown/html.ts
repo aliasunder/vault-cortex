@@ -311,11 +311,14 @@ const extractVisibleText = (params: {
 
         if (hiddenElementTracker.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
-      // An SVG file is XML, where a CDATA section is text and its entities
-      // stay as written; an HTML page ignores one. endIndex sits on the
-      // section's closing >, and endOffset counts the ]] before it.
+      // Inside an <svg>, on a page or in a file, a CDATA section is text and
+      // its entities stay as written, as XML and a browser read it; elsewhere
+      // a page reads one as a comment. endIndex sits on the section's closing
+      // >, and endOffset counts the ]] before it.
       oncdata: (start, endIndex, endOffset) => {
-        if (documentKind === "svg") appendVisibleText(source.slice(start, endIndex - endOffset))
+        if (hiddenElementTracker.isInsideSvg()) {
+          appendVisibleText(source.slice(start, endIndex - endOffset))
+        }
       },
       // Every element of an SVG file is SVG, so its <title>, <style> and
       // <script> hold markup, not raw text, and a <title/> closes. An HTML
