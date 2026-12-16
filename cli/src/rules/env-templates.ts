@@ -54,6 +54,15 @@ PUBLIC_URL=http://localhost:8000
 # the note's tags.
 # AUTHOR_PROPERTY=author
 
+# Let an MCP client sign in with the details its maker publishes at an https
+# address (a Client ID Metadata Document) instead of registering with this
+# server (default: true). The server downloads those details at each new sign-in.
+# Clients already signed in stay connected whether this is true or false. Set to
+# false when the server can't reach the internet, or when a sign-in keeps ending
+# on a page that says the app's details couldn't be loaded. New sign-ins then
+# register the client.
+CIMD_ENABLED=true
+
 # Largest file vault_read_file will read, in bytes (default: 52428800 = 50 MiB).
 # Reading a larger file returns an error instead of content, and a larger PDF
 # is found in search by name only.
@@ -284,6 +293,15 @@ const REMOTE_OPTIONAL_BLOCK = `# Optional ────────────�
 # MCP_AUTH_TOKEN, are left as they are. Don't use tags, which Obsidian reads as
 # the note's tags.
 # AUTHOR_PROPERTY=author
+
+# Let an MCP client sign in with the details its maker publishes at an https
+# address (a Client ID Metadata Document) instead of registering with this
+# server (default: true). The server downloads those details at each new sign-in.
+# Clients already signed in stay connected whether this is true or false. Set to
+# false when the server can't reach the internet, or when a sign-in keeps ending
+# on a page that says the app's details couldn't be loaded. New sign-ins then
+# register the client.
+CIMD_ENABLED=true
 
 # Your IANA timezone — affects daily note resolution and memory timestamps.
 # TZ=America/New_York

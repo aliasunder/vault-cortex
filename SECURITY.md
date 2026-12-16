@@ -11,13 +11,16 @@ notes below describe what the maintainer uses.
 ### Server attack surface
 
 - **Authentication and authorization** — OAuth 2.1 (Authorization Code + PKCE),
-  per-client secrets (`client_secret_post`), JWT tokens (HS256), static bearer
-  token fallback, all checked by Express middleware on every protected
-  request. Only the maintainer's reference deployment adds a second check in
-  front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
+  per-client secrets for clients that register (`client_secret_post`), JWT
+  tokens (HS256), static bearer token fallback, all checked by Express
+  middleware on every protected request. Only the maintainer's reference
+  deployment adds a second check in front of it (see [Reference deployment](#reference-deployment-maintainers-iac--not-required-by-adopters))
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
   page in setup mode (see [Setup mode](#setup-mode-remote-image))
+- **Outbound download at sign-in** — a client can name an `https` address that
+  the server downloads its details from, before anyone has signed in (see
+  [Client metadata documents](#client-metadata-documents))
 - **SQLite** — FTS5 search index and OAuth token persistence. User-supplied
   search queries are parameterized, not interpolated
 - **File system access** — vault reads and writes. Path traversal is blocked
@@ -161,7 +164,7 @@ These effects are by design:
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
   never accepted as a bearer token. The member's name appears on the server's
-  log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
+  log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
   the agent can override, not verified authorship.
 
 ### Read-only mode
@@ -419,18 +422,21 @@ error:
 - **Disclosed before approval** — the page shows the scheme and host of the
   client's redirect address (the whole address when it has no host), which is
   where Approve sends access, and a fixed description of the grant, so the
-  owner approves a named destination, never a bare client ID
+  owner approves a named destination, never a bare client ID. For a client with
+  a metadata document it also names the document's host, and says when access
+  goes to an app on the owner's own computer
 - **Expire** — after 10 minutes; each new request first removes the
   expired ones
-- **Size-capped** — parameters over 8 KB of JSON are refused with
-  `invalid_request`, and a held request keeps its client's ID, not a copy
-  of the registration
+- **Size-capped** — a request that would take over 8 KB of JSON to hold is
+  refused with `invalid_request`
 - **Rate-limited** — 5 requests per minute per client IP (an IPv6 client
   by its /56). The rate limit is what bounds how many requests are held,
   so it is only as strong as the client IP: set `TRUST_PROXY_HOPS` and
   `TRUST_FORWARDED_HOPS` above 0 only for a proxy that writes those headers,
   and `TRUST_CDN_CLIENT_IP_HEADER` only where a CDN that overwrites
-  `CDN-Client-IP` is the only way to reach the server
+  `CDN-Client-IP` is the only way to reach the server. Someone who shares
+  the owner's IP or proxy can keep using up the limit, and the owner can't sign
+  in while they do; `/mcp` is unaffected
 - **Submission guessing is rate-limited** — `POST /oauth/decide` allows 5
   submissions per minute per client IP (an IPv6 client by its /56), bounding
   guesses of `MCP_AUTH_TOKEN` and of every member secret. The
@@ -440,9 +446,9 @@ error:
 - **Errors never redirect** — a malformed authorization request (a wrong
   `response_type`, a missing PKCE challenge, a `resource` naming another
   server, parameters over the cap) is answered with a 400 on the server,
-  and a denied consent with a page, never with a redirect to the client's
-  registered address, so a link or form on this server's domain cannot
-  send a visitor to a site a client registered
+  and a denied consent or an unusable metadata document with a page, never
+  with a redirect to the address the client gave, so a link or form on this
+  server's domain cannot send a visitor to a site a client chose
 - **Approvals name the server** — the redirect that returns the code carries the
   server's `issuer`, as its OAuth metadata states it, in `iss`
   ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)). A client that checks it
@@ -464,14 +470,45 @@ error:
   token (every install guide makes one of 256 random bits) cannot be guessed,
   so the limiter stays off and no one sharing the owner's IP or proxy can
   lock the owner's clients out
-- **Sessions expire and stay with their client** — an MCP session idle for
+- **Sessions expire and stay with their sign-in** — an MCP session idle for
   24 hours closes, and the server keeps at most 300 open, closing the least
   recently used one when a new session starts; a closed session's client gets
-  404 and starts a new session. A session answers only the client that
-  started it, and only while that client's approval is unchanged. Another
-  signed-in client that learns its ID, and the same client after a different
-  member approves it, get the same 404, so neither can act under the
-  session's member name
+  404 and starts a new session. A session answers only the sign-in that
+  started it. Another signed-in client that learns its ID, and the same client
+  after a different member approves it, get the same 404, so neither can act
+  under the session's member name
+- **A request without a session stays with its own sign-in** — a request of MCP
+  2026-07-28 has no session to share, so it acts only under the sign-in, and
+  the member name, that its own token names
+
+### Client metadata documents
+
+A client can sign in with a
+[Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03):
+its `client_id` is the `https` address of a JSON document with its name and
+redirect addresses. Anyone can name an address, so the download is limited:
+
+- **Public addresses only** (SSRF, DNS rebinding) — the server connects only to
+  public IP addresses it checked, follows no redirect, and refuses the host in
+  `PUBLIC_URL`
+- **Small** — at most 5 KB and 5 seconds each, and `/authorize`'s rate limit
+  bounds how many run
+- **Quiet failures** — the page names the host, never the reason
+
+By design:
+
+- **Any public `https` address is accepted.** The owner decides on the consent
+  page, which names the document's host and where access goes.
+- **A server on the owner's own network is reachable when its address is
+  public.** The certificate still has to match the name the client gave.
+- **These clients have no secret.** PKCE protects the code, and a refresh token
+  works once. Each sign-in is stored on its own, so a replayed refresh token
+  ends that sign-in and no other.
+- **Nothing is stored before approval.** A sign-in reaches `oauth.db` only after
+  the owner approves it.
+
+`CIMD_ENABLED=false` stops the download and new sign-ins of this kind. The server
+accepts a sign-in already made whether the setting is `true` or `false`.
 
 ### OAuth client registrations
 

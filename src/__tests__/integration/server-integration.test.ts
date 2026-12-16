@@ -15,6 +15,7 @@ import { DateTime } from "luxon"
 import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { request as httpRequest } from "node:http"
+import { connect as connectTcp } from "node:net"
 import Database from "better-sqlite3"
 import { statOrNull } from "../../utils/fs.js"
 import {
@@ -37,6 +38,7 @@ import {
   readSecurityHeaders,
   EXPECTED_SECURITY_HEADERS,
 } from "./test-harness.js"
+import type { TestProtocolVersion } from "./test-harness.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -178,9 +180,34 @@ const DEFAULT_TOOL_NAMES = [
   "vault_write_note",
 ]
 
-// ── Default config (36 tools, 3 prompts) ──────────────────────
+/** What the SDK adds to each result of a 2026-07-28 request, where no
+ *  handshake has told the client which server it talks to. */
+const SERVER_INFO_META = {
+  _meta: {
+    "io.modelcontextprotocol/serverInfo": {
+      name: "vault-cortex",
+      title: "Vault Cortex",
+      version: "1.0.0",
+      description:
+        "Read, write, and search an Obsidian vault. Provides full-text search, tag queries, and a structured memory layer (About Me/) for personalization across conversations.",
+      icons: [
+        {
+          src: "https://raw.githubusercontent.com/aliasunder/vault-cortex/main/assets/icon-400.png",
+          mimeType: "image/png",
+          sizes: ["400x400"],
+        },
+      ],
+      websiteUrl: "https://github.com/aliasunder/vault-cortex",
+    },
+  },
+}
 
-describe("default config", () => {
+// ── Default config (36 tools, 3 prompts), on both protocols ───
+
+describe.each([
+  { protocolVersion: "2025-11-25", resultMeta: {} },
+  { protocolVersion: "2026-07-28", resultMeta: SERVER_INFO_META },
+] as const)("default config on protocol $protocolVersion", ({ protocolVersion, resultMeta }) => {
   let client: Client
   let cleanup: (() => Promise<void>) | undefined
   let port: number
@@ -191,7 +218,7 @@ describe("default config", () => {
     const server = await startServer(port)
     cleanup = server.cleanup
     vaultPath = server.vaultPath
-    client = await createTestClient(server.port)
+    client = await createTestClient(server.port, { protocolVersion })
   }, 30_000)
 
   afterAll(async () => {
@@ -216,8 +243,8 @@ describe("default config", () => {
       })
     })
 
-    it("negotiates protocol 2025-11-25", () => {
-      expect(client.getNegotiatedProtocolVersion()).toBe("2025-11-25")
+    it("negotiates the protocol the client asks for", () => {
+      expect(client.getNegotiatedProtocolVersion()).toBe(protocolVersion)
     })
 
     it("lists 3 prompts", async () => {
@@ -1222,7 +1249,10 @@ describe("default config", () => {
       onTestFinished(() => rm(join(vaultPath, path), { force: true }))
       const result = await callTool({ client, name: "vault_write_note", args: { path, body } })
 
-      expect(result).toEqual({ content: [{ type: "text", text: `Wrote ${path}` }] })
+      expect(result).toEqual({
+        content: [{ type: "text", text: `Wrote ${path}` }],
+        ...resultMeta,
+      })
       expect(await readFile(join(vaultPath, path), "utf8")).toBe(body)
     })
 
@@ -1247,7 +1277,10 @@ describe("default config", () => {
       })
       const dateAfterWrite = DateTime.now().toISODate()
 
-      expect(merged).toEqual({ content: [{ type: "text", text: `Updated properties on ${path}` }] })
+      expect(merged).toEqual({
+        content: [{ type: "text", text: `Updated properties on ${path}` }],
+        ...resultMeta,
+      })
       expect(completed.isError).not.toBe(true)
 
       // The server stamps its own date, so the test may cross midnight around the call
@@ -1625,6 +1658,7 @@ describe("default config", () => {
       expect(readback).toEqual({
         content: [{ type: "text", text: `[Error]: file not found: "${canvasPath}"` }],
         isError: true,
+        ...resultMeta,
       })
       await expect(readFile(join(vaultPath, ".trash", canvasPath), "utf8")).resolves.toBe(
         '{"nodes":[],"edges":[]}',
@@ -1683,6 +1717,7 @@ describe("default config", () => {
       expect(oldPath).toEqual({
         content: [{ type: "text", text: `[Error]: file not found: "${folder}/board.canvas"` }],
         isError: true,
+        ...resultMeta,
       })
     })
 
@@ -3119,6 +3154,262 @@ describe("trash retention sweep gating", () => {
   )
 })
 
+// ── Both protocols on one server ──────────────────────────────
+
+describe("both protocols on one server", () => {
+  // The raw requests below send this token themselves. A generated token's
+  // length keeps the failed sign-in limiter off.
+  const TWO_PROTOCOLS_TOKEN = "two-protocols-integration-token".padEnd(64, "x")
+
+  const startSharedServer = async () => {
+    const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: TWO_PROTOCOLS_TOKEN })
+    onTestFinished(server.cleanup)
+    return server
+  }
+
+  const connect = async (port: number, protocolVersion: TestProtocolVersion): Promise<Client> => {
+    const client = await createTestClient(port, { bearer: TWO_PROTOCOLS_TOKEN, protocolVersion })
+    onTestFinished(() => client.close())
+    return client
+  }
+
+  /** The body and headers of a 2026-07-28 request, as a client without the SDK
+   *  would send them. */
+  const buildSessionlessRequest = ({
+    method,
+    params = {},
+    nameHeader,
+    protocolVersion = "2026-07-28",
+  }: {
+    method: string
+    params?: Record<string, unknown>
+    nameHeader?: string
+    protocolVersion?: string
+  }): { headers: Record<string, string>; body: string } => {
+    return {
+      headers: {
+        Authorization: `Bearer ${TWO_PROTOCOLS_TOKEN}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": protocolVersion,
+        "Mcp-Method": method,
+        ...(nameHeader ? { "Mcp-Name": nameHeader } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": protocolVersion,
+            "io.modelcontextprotocol/clientInfo": { name: "raw-client", version: "1.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }
+  }
+
+  it("serves a client of each the same tools, prompts, instructions and identity", async () => {
+    const server = await startSharedServer()
+    const sessionClient = await connect(server.port, "2025-11-25")
+    const sessionlessClient = await connect(server.port, "2026-07-28")
+
+    const { tools: sessionTools } = await sessionClient.listTools()
+    const { tools: sessionlessTools } = await sessionlessClient.listTools()
+    const { prompts: sessionPrompts } = await sessionClient.listPrompts()
+    const { prompts: sessionlessPrompts } = await sessionlessClient.listPrompts()
+
+    expect(sessionTools.map((tool) => tool.name).toSorted()).toEqual(DEFAULT_TOOL_NAMES)
+    expect(sessionlessTools).toEqual(sessionTools)
+    expect(sessionlessPrompts).toEqual(sessionPrompts)
+    expect(sessionlessClient.getInstructions()).toBe(sessionClient.getInstructions())
+    expect(sessionlessClient.getServerVersion()).toEqual(sessionClient.getServerVersion())
+  })
+
+  it("keeps serving a session while requests without one come in between", async () => {
+    const server = await startSharedServer()
+    const sessionClient = await connect(server.port, "2025-11-25")
+    const sessionlessClient = await connect(server.port, "2026-07-28")
+    const path = "Scratch/passed-between-protocols.md"
+
+    await callTool({
+      client: sessionClient,
+      name: "vault_write_note",
+      args: { path, body: "from the session\n" },
+    })
+    await callTool({
+      client: sessionlessClient,
+      name: "vault_patch_note",
+      args: { path, operation: "append", content: "from a request without one" },
+    })
+    const readback = await callTool({
+      client: sessionClient,
+      name: "vault_read_note",
+      args: { path },
+    })
+
+    expect(textContent(readback)).toBe("from the session\nfrom a request without one\n")
+  })
+
+  it("answers server/discover with the protocol, the capabilities and the instructions", async () => {
+    const server = await startSharedServer()
+    const sessionClient = await connect(server.port, "2025-11-25")
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: "POST",
+      ...buildSessionlessRequest({ method: "server/discover" }),
+    })
+    const eventText = await response.text()
+
+    expect(response.status).toBe(200)
+    expect(JSON.parse(eventText.replace("event: message\ndata: ", ""))).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        resultType: "complete",
+        supportedVersions: ["2026-07-28"],
+        capabilities: {
+          tools: { listChanged: false },
+          prompts: { listChanged: false },
+          completions: {},
+        },
+        instructions: sessionClient.getInstructions(),
+        ttlMs: 0,
+        cacheScope: "private",
+        ...SERVER_INFO_META,
+      },
+    })
+  })
+
+  it("closes a subscriptions/listen stream at once, since no list it names can change", async () => {
+    const server = await startSharedServer()
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: "POST",
+      ...buildSessionlessRequest({
+        method: "subscriptions/listen",
+        params: { notifications: { toolsListChanged: true, promptsListChanged: true } },
+      }),
+    })
+    // text() returns only once the server has closed the stream.
+    const eventTexts = (await response.text()).split("\n\n").filter(Boolean)
+
+    expect(response.status).toBe(200)
+    expect(
+      eventTexts.map((eventText) => JSON.parse(eventText.replace("event: message\ndata: ", ""))),
+    ).toEqual([
+      {
+        jsonrpc: "2.0",
+        method: "notifications/subscriptions/acknowledged",
+        params: {
+          notifications: {},
+          _meta: { "io.modelcontextprotocol/subscriptionId": 1 },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          resultType: "complete",
+          _meta: { "io.modelcontextprotocol/subscriptionId": 1, ...SERVER_INFO_META._meta },
+        },
+      },
+    ])
+  })
+
+  it("refuses a protocol version it does not know and names the one it offers", async () => {
+    const server = await startSharedServer()
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: "POST",
+      ...buildSessionlessRequest({ method: "server/discover", protocolVersion: "2027-03-30" }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32022,
+        message: "Unsupported protocol version: 2027-03-30",
+        data: { requested: "2027-03-30", supported: ["2026-07-28"] },
+      },
+    })
+  })
+
+  it("runs no tool when the Mcp-Name header names another one than the body", async () => {
+    const server = await startSharedServer()
+    const path = "Scratch/refused.md"
+
+    const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: "POST",
+      ...buildSessionlessRequest({
+        method: "tools/call",
+        params: { name: "vault_write_note", arguments: { path, body: "never written\n" } },
+        nameHeader: "vault_read_note",
+      }),
+    })
+    const { error } = JSON.parse(await response.text())
+
+    expect({ status: response.status, code: error.code }).toEqual({ status: 400, code: -32020 })
+    await expect(statOrNull(join(server.vaultPath, path))).resolves.toBeNull()
+  })
+
+  it.each([{ protocolVersion: "2025-11-25" }, { protocolVersion: "2026-07-28" }] as const)(
+    "writes a note larger than the SDK's own 4 MiB body limit on protocol $protocolVersion",
+    async ({ protocolVersion }) => {
+      const server = await startSharedServer()
+      const client = await connect(server.port, protocolVersion)
+      const path = "Scratch/over-four-mebibytes.md"
+      const body = "a".repeat(4.5 * 1024 * 1024) + "\n"
+
+      const written = await callTool({ client, name: "vault_write_note", args: { path, body } })
+
+      expect(textContent(written)).toBe(`Wrote ${path}`)
+      expect(await readFile(join(server.vaultPath, path), "utf8")).toBe(body)
+    },
+    30_000,
+  )
+
+  it("finishes a write whose client hangs up before the answer", async () => {
+    const server = await startSharedServer()
+    const path = "Scratch/abandoned.md"
+    const noteBody = "a line of the note\n".repeat(50_000)
+    const { headers, body } = buildSessionlessRequest({
+      method: "tools/call",
+      params: { name: "vault_write_note", arguments: { path, body: noteBody } },
+      nameHeader: "vault_write_note",
+    })
+
+    const headerLines = Object.entries({
+      Host: `127.0.0.1:${server.port}`,
+      ...headers,
+      "Content-Length": String(Buffer.byteLength(body)),
+    }).map(([name, value]) => `${name}: ${value}`)
+
+    // end() closes the client's side right after the request's last byte, so
+    // the whole request arrives and the client is gone before the write is done.
+    const receivedByClient = await new Promise<string>((resolveClosed, reject) => {
+      const chunks: string[] = []
+      const socket = connectTcp(server.port, "127.0.0.1")
+      socket.on("data", (chunk) => chunks.push(chunk.toString()))
+      socket.once("error", reject)
+      socket.once("close", () => resolveClosed(chunks.join("")))
+      socket.end(`POST /mcp HTTP/1.1\r\n${headerLines.join("\r\n")}\r\n\r\n${body}`)
+    })
+
+    expect(receivedByClient).toBe("")
+    await vi.waitFor(async () => {
+      expect(await statOrNull(join(server.vaultPath, path))).not.toBeNull()
+    }, SPAWNED_SERVER_WAIT)
+    expect(await readFile(join(server.vaultPath, path), "utf8")).toBe(noteBody)
+  })
+})
+
+// ── Session limit ─────────────────────────────────────────────
+
 describe("session limit", () => {
   // The raw initialize requests below send this token themselves, so the test
   // boots the server with one it knows. A generated token's length keeps the
@@ -3159,7 +3450,7 @@ describe("session limit", () => {
     const server = await startServer(await freePort(), { MCP_AUTH_TOKEN: SESSION_LIMIT_TOKEN })
     onTestFinished(server.cleanup)
     const connectClient = async (): Promise<Client> => {
-      const client = await createTestClient(server.port, SESSION_LIMIT_TOKEN)
+      const client = await createTestClient(server.port, { bearer: SESSION_LIMIT_TOKEN })
       onTestFinished(() => client.close())
       return client
     }

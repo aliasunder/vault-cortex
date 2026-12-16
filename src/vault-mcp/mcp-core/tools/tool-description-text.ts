@@ -6,7 +6,7 @@
  *  drifts. */
 
 import type { VaultConfig } from "../../config.js"
-import type { ToolAvailability } from "../tool-availability.js"
+import type { ToolAvailability } from "../utils/tool-availability.js"
 import { DEFAULT_DAILY_NOTES_FOLDER } from "../../vault-operations/daily-notes.js"
 import { MAX_LISTED_HEADINGS } from "../../obsidian-markdown/headings.js"
 import { getExtensionsOfKind, type FileKind } from "../../obsidian-markdown/file-kinds.js"

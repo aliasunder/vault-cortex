@@ -5,10 +5,10 @@ import { z } from "zod"
 import type { SearchIndex } from "../../search/search-index.js"
 import type { VaultConfig } from "../../config.js"
 import type { Logger } from "../../../logger.js"
-import type { ToolAvailability } from "../tool-availability.js"
+import type { ToolAvailability } from "../utils/tool-availability.js"
 import { truncateToCodePointLimit } from "../../../utils/truncate-to-code-point-limit.js"
 import { describeErrorRelativeTo } from "../../../utils/describe-error.js"
-import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
+import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
 
 export type PromptRegistrationContext = ToolAvailability & {
   server: McpServer

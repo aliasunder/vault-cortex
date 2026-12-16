@@ -1,0 +1,17 @@
+{
+  "client_id": "https://cursor.com/oauth/mcp-client.json",
+  "client_name": "Cursor",
+  "client_uri": "https://cursor.com",
+  "logo_uri": "https://ptht05hbb1ssoooe.public.blob.vercel-storage.com/assets/uploads/cursorlogomcpv3.svg",
+  "redirect_uris": [
+    "https://www.cursor.com/agents/mcp/oauth/callback",
+    "https://www.cursor.com/bot/mcp/oauth/callback",
+    "https://grok.com/connectors-oauth-exchange-code/",
+    "http://localhost:8787/callback",
+    "http://127.0.0.1:8787/callback"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "client_ip_ranges_uri": "https://cursor.com/oauth/mcp-client-ip-ranges.json"
+}
