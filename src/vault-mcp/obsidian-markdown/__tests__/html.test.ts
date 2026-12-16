@@ -98,6 +98,10 @@ describe("extractHtmlVisibleText", () => {
     expect(extractAll(page)).toBe("before\nlabel\nafter")
   })
 
+  it("drops a CDATA section outside an inline SVG, which a page reads as a comment", () => {
+    expect(extractAll("<p>kept<![CDATA[ dropped ]]> text</p>")).toBe("kept text")
+  })
+
   it("keeps a self-closing script inside an inline SVG open, as HTML does", () => {
     expect(extractAll("<svg><script/>hidden()</script><text>shown</text></svg>")).toBe("shown")
   })
@@ -229,11 +233,24 @@ describe("extractSvgText", () => {
     expect(extractSvg("<svg><metadata/><text>web</text></svg>")).toBe("web")
   })
 
-  it("drops metadata and puts each positioned tspan line on its own line", () => {
+  it("drops an SVG file's RDF metadata, the title it records included", () => {
     const svg =
       "<svg><metadata><rdf:RDF><cc:Work><dc:format>image/svg+xml</dc:format>" +
-      "<dc:title>My drawing</dc:title></cc:Work></rdf:RDF></metadata>" +
-      '<text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+      "<dc:title>My drawing</dc:title></cc:Work></rdf:RDF></metadata><text>label</text></svg>"
+
+    expect(extractSvg(svg)).toBe("label")
+  })
+
+  it("puts each tspan line positioned by x and y on its own line", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Line one\nLine two")
+  })
+
+  it("starts a new line at a tspan that sets its own y without an x", () => {
+    const svg =
+      '<svg><text><tspan y="10">Line one</tspan><tspan y="22">Line two</tspan></text></svg>'
 
     expect(extractSvg(svg)).toBe("Line one\nLine two")
   })
@@ -264,5 +281,12 @@ describe("extractSvgText", () => {
       "<div>Label A</div></div></foreignObject><text>Label A</text></switch></svg>"
 
     expect(extractSvg(svg)).toBe("Label A\nLabel A")
+  })
+
+  it("stops reading once the text reaches maxBytes", () => {
+    const labels = Array.from({ length: 50 }, (_, index) => `<text>label ${index}</text>`).join("")
+
+    // "label 0" is 7 bytes, and the next label adds a line break first
+    expect(extractSvgText({ svg: `<svg>${labels}</svg>`, maxBytes: 12 })).toBe("label 0\nlabel 1")
   })
 })

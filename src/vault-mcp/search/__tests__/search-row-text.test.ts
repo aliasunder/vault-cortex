@@ -9,6 +9,7 @@ import {
   TIMING_FLOOR_MS,
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
+import { svgPathData } from "./helpers/svg-path-data.js"
 import {
   isHtmlOrScriptTooLargeToRead,
   readFileSearchText,
@@ -19,14 +20,6 @@ describe("readFileSearchText on an SVG", () => {
   // Test-owned copies of the limits, so a changed constant fails these tests
   const rebuildReadBytes = 102_400
   const svgSourceBytes = 4 * 1024 * 1024
-
-  /** One path element with a coloured fill and no text. */
-  const PATH_ELEMENT = '<path d="M0 0 L10 10" fill="#f0f6fc"/>'
-
-  /** At least `bytes` of path data that adds no text to the SVG. */
-  const pathData = (bytes: number): string => {
-    return PATH_ELEMENT.repeat(Math.ceil(bytes / PATH_ELEMENT.length))
-  }
 
   /** Writes the SVG to a temporary file and reads it as the rebuild does, with its 100 KiB
    *  read limit for text files. */
@@ -45,7 +38,7 @@ describe("readFileSearchText on an SVG", () => {
   }
 
   it("returns a label that follows 3 MiB of path data, past the caller's read limit", async () => {
-    const svg = `<svg>${pathData(3 * 1024 * 1024)}<text>lateamber</text></svg>`
+    const svg = `<svg>${svgPathData(3 * 1024 * 1024)}<text>lateamber</text></svg>`
 
     expect(await readSvgSearchText(svg)).toEqual({ status: "text", text: "lateamber" })
   })
@@ -53,8 +46,8 @@ describe("readFileSearchText on an SVG", () => {
   it("reads an SVG's source only to its first 4 MiB", async () => {
     // The first label ends about 150 bytes before the cut and the second starts about 250
     // bytes after it
-    const beforeCut = `<svg>${pathData(svgSourceBytes - 200)}<text>beforecut</text>`
-    const upToSecondLabel = `${beforeCut}${pathData(400)}`
+    const beforeCut = `<svg>${svgPathData(svgSourceBytes - 200)}<text>beforecut</text>`
+    const upToSecondLabel = `${beforeCut}${svgPathData(400)}`
     const svg = `${upToSecondLabel}<text>aftercut</text></svg>`
 
     expect(Buffer.byteLength(beforeCut)).toBeLessThan(svgSourceBytes)

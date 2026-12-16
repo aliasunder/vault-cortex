@@ -33,6 +33,7 @@ import {
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
+import { svgPathData } from "./helpers/svg-path-data.js"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
@@ -13123,25 +13124,6 @@ describe("HTML pages", () => {
 })
 
 describe("SVG files", () => {
-  /** One path element with a coloured fill and no text. */
-  const PATH_ELEMENT = '<path d="M0 0 L10 10" fill="#f0f6fc"/>'
-
-  /** At least `bytes` of path data that adds no text to the SVG. */
-  const pathData = (bytes: number): string => {
-    return PATH_ELEMENT.repeat(Math.ceil(bytes / PATH_ELEMENT.length))
-  }
-
-  /** An embedder stub that gives every passage the same vector, so the index stores chunks. */
-  const createFixedVectorEmbedder = () => {
-    const vector = new Float32Array(384).fill(0.1)
-
-    return {
-      ...DEFAULT_MODEL_STUB,
-      embedPassage: vi.fn().mockResolvedValue(vector),
-      embedPassages: vi.fn(async (texts: readonly string[]) => texts.map(() => vector)),
-    }
-  }
-
   /** A new vault holding the files, and an index database path beside it. */
   const createVaultOf = async (
     files: ReadonlyArray<{ path: string; content: string | Buffer }>,
@@ -13190,10 +13172,10 @@ describe("SVG files", () => {
     const vault = await createVaultOf([
       {
         path: "diagram.svg",
-        content: `<svg>${pathData(150 * 1024)}<text x="1" y="2">fusionlabel</text></svg>`,
+        content: `<svg>${svgPathData(150 * 1024)}<text x="1" y="2">fusionlabel</text></svg>`,
       },
     ])
-    const { database } = await rebuildIndexOf({ ...vault, embedder: createFixedVectorEmbedder() })
+    const { database } = await rebuildIndexOf({ ...vault, embedder: createSameVectorEmbedder() })
 
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
       { path: "diagram.svg", content: "fusionlabel" },
@@ -13255,7 +13237,7 @@ describe("SVG files", () => {
     const vault = await createVaultOf(
       olderRows.map((row) => ({ path: row.filePath, content: row.source })),
     )
-    const embedder = createFixedVectorEmbedder()
+    const embedder = createSameVectorEmbedder()
 
     // An older version indexed each SVG's source as text, and embedded it
     const olderIndex = createSearchIndex(vault.databasePath, embedder, undefined, {
@@ -13276,11 +13258,9 @@ describe("SVG files", () => {
       .all()
     olderDatabase.close()
 
-    expect(
-      olderChunks.map((chunk) => [chunk.file_path, chunk.chunk_text.includes("<svg>")]),
-    ).toEqual([
-      ["labelled.svg", true],
-      ["textless.svg", true],
+    expect(olderChunks).toEqual([
+      { file_path: "labelled.svg", chunk_text: `labelled\n\n${labelledSource}` },
+      { file_path: "textless.svg", chunk_text: `textless\n\n${textlessSource}` },
     ])
 
     const { database } = await rebuildIndexOf({ ...vault, embedder })
