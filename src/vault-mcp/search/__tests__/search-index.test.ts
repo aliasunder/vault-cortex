@@ -14068,6 +14068,7 @@ describe("getSearchRowReader", () => {
   it.each([
     { label: "a canvas with file tools off", filePath: "board.canvas", expected: "canvas" },
     { label: "a text file with file tools off", filePath: "notes.txt", expected: null },
+    { label: "an SVG with file tools off", filePath: "diagram.svg", expected: null },
     { label: "a PDF with file tools off", filePath: "paper.pdf", expected: null },
     { label: "an image with file tools off", filePath: "photo.png", expected: null },
   ])("routes $label to $expected", ({ filePath, expected }) => {
@@ -14079,6 +14080,7 @@ describe("getSearchRowReader", () => {
   it.each([
     { label: "a canvas", filePath: "board.canvas", expected: "canvas" },
     { label: "a text file", filePath: "notes.txt", expected: "text" },
+    { label: "an SVG", filePath: "diagram.svg", expected: "svg" },
     { label: "an HTML page", filePath: "page.html", expected: "htmlOrScript" },
     { label: "a script", filePath: "tool.py", expected: "htmlOrScript" },
     { label: "a PDF", filePath: "paper.pdf", expected: "pdf" },

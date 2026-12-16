@@ -2331,9 +2331,10 @@ describe("file watcher — obsolete events and embedding queues", () => {
       nodes: [{ id: "f1", type: "file", x: 0, y: 0, width: 200, height: 100, file: "Plan.md" }],
       edges: [],
     })
-    // One file of every other kind: text, HTML, script, PDF, image and an unmapped extension
+    // One file of every other kind: text, SVG, HTML, script, PDF, image and an unmapped extension
     const otherFiles = {
       "notes.txt": "textword",
+      "diagram.svg": "<svg><text>labelword</text></svg>",
       "page.html": "<p>pageword</p>",
       "tool.py": "scriptword = 1\n",
       "doc.pdf": "controlled PDF bytes",
@@ -2351,6 +2352,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
 
     expect(database.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
       { path: "board.canvas" },
+      { path: "diagram.svg" },
       { path: "doc.pdf" },
       { path: "notes.txt" },
       { path: "page.html" },
