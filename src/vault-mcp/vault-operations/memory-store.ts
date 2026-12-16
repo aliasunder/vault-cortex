@@ -146,9 +146,43 @@ export type MemoryFileOutline = Readonly<{
  *  that an identical entry already existed and nothing was written). */
 type UpdateMemoryOutcome = "created-file" | "created-section" | "appended" | "unchanged"
 
+type MemoryStore = Readonly<{
+  getMemory: (
+    params: { vaultPath: string; file?: string | undefined; section?: string | undefined },
+    logger: Logger,
+  ) => Promise<string>
+  getMemoryEntries: (
+    params: {
+      vaultPath: string
+      file: string
+      section?: string | undefined
+      onOrAfter?: string | undefined
+    },
+    logger: Logger,
+  ) => Promise<readonly MemoryEntry[]>
+  updateMemory: (
+    params: {
+      vaultPath: string
+      file: string
+      section: string
+      entry: string
+      date?: string | undefined
+      position?: "top" | "bottom" | undefined
+    },
+    logger: Logger,
+  ) => Promise<UpdateMemoryOutcome>
+  listMemoryFiles: (params: { vaultPath: string }, logger: Logger) => Promise<MemoryFileOutline[]>
+  listMemoryFileNames: (params: { vaultPath: string }, logger: Logger) => Promise<string[]>
+  deleteMemory: (
+    params: { vaultPath: string; file: string; section: string; date: string; entry: string },
+    logger: Logger,
+  ) => Promise<void>
+  bootstrapMemoryDir: (params: { vaultPath: string }, logger: Logger) => Promise<void>
+}>
+
 // ── Factory ────────────────────────────────────────────────────
 
-export const createMemoryStore = (options: { memoryDir: string }) => {
+export const createMemoryStore = (options: { memoryDir: string }): MemoryStore => {
   const { memoryDir } = options
 
   /** Large memory folders must not exhaust file handles by reading every file at once. */
