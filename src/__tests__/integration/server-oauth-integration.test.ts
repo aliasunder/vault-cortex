@@ -3,10 +3,10 @@
 import { describe, it, expect, onTestFinished, vi } from "vitest"
 import { createHash, randomBytes } from "node:crypto"
 import { request as httpRequest } from "node:http"
+import { createServer } from "node:net"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { setTimeout as delay } from "node:timers/promises"
 import Database from "better-sqlite3"
 import { DateTime } from "luxon"
 import { discoverAuthorizationServerMetadata } from "@modelcontextprotocol/client"
@@ -44,6 +44,24 @@ const isIssuedTokens = (value: unknown): value is IssuedTokens =>
   "access_token" in value &&
   "refresh_token" in value &&
   "scope" in value
+
+/** Every structured line the server logged with this message, without the
+ *  fields every line carries. */
+const loggedLines = ({
+  stdout,
+  message,
+}: {
+  stdout: string
+  message: string
+}): Record<string, unknown>[] => {
+  return stdout
+    .split("\n")
+    .filter((line) => line.includes(`"message":"${message}"`))
+    .map((line) => {
+      const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
+      return fields
+    })
+}
 
 /** Initialize over /mcp with the transport's required Accept header, so
  *  a valid bearer is distinguishable (200) from a rejected one (401). */
@@ -953,7 +971,7 @@ describe("client registration sweep", () => {
 // ── Refresh-token reuse detection ─────────────────────────────
 
 describe("refresh-token reuse detection", () => {
-  it("revokes the grant when a rotated refresh token is replayed", async () => {
+  it("ends the sign-in when a rotated refresh token is replayed", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-reuse-"))
     onTestFinished(async () => {
       await rm(dataDir, { recursive: true, force: true })
@@ -992,8 +1010,8 @@ describe("refresh-token reuse detection", () => {
       error_description: "Refresh token expired or invalid",
     })
 
-    // The rotated refresh token is also dead — the whole grant was
-    // revoked, not just the replayed token.
+    // The rotated refresh token is refused too, because the whole sign-in
+    // ended, not only the replayed token.
     const rotatedRefresh = await refresh({
       port,
       client,
@@ -1001,12 +1019,12 @@ describe("refresh-token reuse detection", () => {
     })
     expect(rotatedRefresh.status).toBe(400)
 
-    // Re-consent produces a working grant
+    // Approving the app again makes a working sign-in.
     const reissued = await authorize({ port, client, authToken: TOKEN_A })
     expect(await mcpStatusWithBearer(port, reissued.access_token)).toBe(200)
   }, 60_000)
 
-  it("keeps a revoked client's registration through the sweep, so it signs in again under the same client_id", async () => {
+  it("keeps the registration of an app whose sign-in ended, so it signs in again under the same client_id", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-reuse-sweep-"))
     onTestFinished(async () => {
       await rm(dataDir, { recursive: true, force: true })
@@ -1027,8 +1045,8 @@ describe("refresh-token reuse detection", () => {
     await before.cleanup()
 
     // The state a week later: registered well past the sweep's one-hour age,
-    // no refresh token left after the revocation, and the revocation record
-    // purged after six hours.
+    // no refresh token left, and the record of the ended sign-in purged after six
+    // hours.
     const oauthDb = new Database(join(dataDir, "oauth.db"))
     onTestFinished(() => {
       oauthDb.close()
@@ -1039,11 +1057,8 @@ describe("refresh-token reuse detection", () => {
     )
     backdate.run(eightDaysAgo, client.client_id)
     backdate.run(eightDaysAgo, neverSignedIn.client_id)
-    oauthDb.prepare("DELETE FROM revoked_clients WHERE client_id = ?").run(client.client_id)
-    const remainingTokenRows = oauthDb
-      .prepare<[string], { token: string }>("SELECT token FROM refresh_tokens WHERE client_id = ?")
-      .all(client.client_id)
-    expect(remainingTokenRows).toEqual([])
+    oauthDb.prepare("DELETE FROM revoked_clients").run()
+    expect(oauthDb.prepare("SELECT token FROM refresh_tokens").all()).toEqual([])
 
     // The reboot's sweep runs before any request.
     const rebootedPort = await freePort()
@@ -1051,13 +1066,51 @@ describe("refresh-token reuse detection", () => {
     onTestFinished(() => after.cleanup())
 
     const registeredClientIds = oauthDb
-      .prepare<[], { client_id: string }>("SELECT client_id FROM clients")
+      .prepare<[], { client_id: string }>(
+        "SELECT client_id FROM clients WHERE json_extract(data, '$.client_secret') IS NOT NULL",
+      )
       .all()
       .map((clientRow) => clientRow.client_id)
     expect(registeredClientIds).toEqual([client.client_id])
     const reissued = await authorize({ port: rebootedPort, client, authToken: TOKEN_A })
     expect(await mcpStatusWithBearer(rebootedPort, reissued.access_token)).toBe(200)
   }, 60_000)
+})
+
+// ── Signing in again ──────────────────────────────────────────
+
+describe("an app that signs in again", () => {
+  it("needs a new MCP session, while its earlier sign-in keeps the one it opened", async () => {
+    const port = await freePort()
+    const server = await startServer(port, { MCP_AUTH_TOKEN: TOKEN_A })
+    onTestFinished(() => server.cleanup())
+    const client = await registerClient(port)
+    const earlier = await authorize({ port, client, authToken: TOKEN_A })
+    const later = await authorize({ port, client, authToken: TOKEN_A })
+    const initialized = await mcpResponseWithBearer(port, earlier.access_token)
+    const sessionId = initialized.headers.get("mcp-session-id")
+
+    if (!sessionId) throw new Error("initialize returned no session ID")
+    const listToolsWith = async (accessToken: string): Promise<number> => {
+      const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      })
+      return response.status
+    }
+
+    expect({
+      later: await listToolsWith(later.access_token),
+      earlier: await listToolsWith(earlier.access_token),
+      newSession: await mcpStatusWithBearer(port, later.access_token),
+    }).toEqual({ later: 404, earlier: 200, newSession: 200 })
+  })
 })
 
 // ── Issuer on the sign-in redirect ────────────────────────────
@@ -1088,6 +1141,94 @@ describe("issuer on the sign-in redirect", () => {
       iss: `http://127.0.0.1:${port}/`,
     })
   })
+})
+
+// ── Apps with a metadata document ─────────────────────────────
+
+describe("an app with a metadata document", () => {
+  /** Asks to sign in as the app whose document is at `documentUrl`. */
+  const askToSignIn = (port: number, documentUrl: string): Promise<Response> => {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: documentUrl,
+      redirect_uri: REDIRECT_URI,
+      code_challenge: base64Url(randomBytes(32)),
+      code_challenge_method: "S256",
+    })
+    return fetch(`http://127.0.0.1:${port}/authorize?${query}`, { redirect: "manual" })
+  }
+
+  it("never connects to a private address an app's host name leads to", async () => {
+    // Stands for a service on the owner's network. fetch-public-json.test.ts
+    // shows that such a server is reachable without the address rule.
+    let connectionCount = 0
+    const privateService = createServer((socket) => {
+      connectionCount += 1
+      socket.destroy()
+    })
+    await new Promise<void>((resolve) => privateService.listen(0, "127.0.0.1", resolve))
+    onTestFinished(() => new Promise<void>((resolve) => privateService.close(() => resolve())))
+    const serviceAddress = privateService.address()
+
+    if (!serviceAddress || typeof serviceAddress === "string") {
+      throw new Error("the private service did not bind a TCP address")
+    }
+    const documentUrl = `https://app.example:${serviceAddress.port}/client.json`
+    const preloadUrl = new URL("./helpers/resolve-names-to-loopback.ts", import.meta.url)
+    const port = await freePort()
+    const server = await startServer(port, {
+      NODE_OPTIONS: `--import=tsx --import=${preloadUrl.href}`,
+    })
+    onTestFinished(server.cleanup)
+
+    const response = await askToSignIn(port, documentUrl)
+
+    expect(response.status).toBe(503)
+    expect(await response.text()).toContain(
+      `The server couldn't load this app's details from <code>app.example:${serviceAddress.port}</code>.`,
+    )
+    expect(loggedLines({ stdout: server.stdout(), message: "oauth_authorize_rejected" })).toEqual([
+      {
+        level: "warn",
+        name: "vault-cortex",
+        component: "oauth-routes",
+        message: "oauth_authorize_rejected",
+        clientIp: "127.0.0.1",
+        clientId: documentUrl,
+        reason: "document_not_loaded",
+        detail: "private_address: 127.0.0.1",
+      },
+    ])
+    expect(connectionCount).toBe(0)
+  })
+
+  it("is advertised by default, and not with CIMD_ENABLED=false", async () => {
+    const port = await freePort()
+    const server = await startServer(port, {})
+    onTestFinished(server.cleanup)
+    const portWithoutDocuments = await freePort()
+    const serverWithoutDocuments = await startServer(portWithoutDocuments, {
+      CIMD_ENABLED: "false",
+    })
+    onTestFinished(serverWithoutDocuments.cleanup)
+
+    const metadata = await discoverAuthorizationServerMetadata(`http://127.0.0.1:${port}/`)
+    const metadataWithoutDocuments = await discoverAuthorizationServerMetadata(
+      `http://127.0.0.1:${portWithoutDocuments}/`,
+    )
+    const refusal = await askToSignIn(portWithoutDocuments, "https://app.example/client.json")
+
+    expect({
+      supported: metadata?.client_id_metadata_document_supported,
+      authMethods: metadata?.token_endpoint_auth_methods_supported,
+    }).toEqual({ supported: true, authMethods: ["client_secret_post", "none"] })
+    expect({
+      supported: metadataWithoutDocuments?.client_id_metadata_document_supported,
+      authMethods: metadataWithoutDocuments?.token_endpoint_auth_methods_supported,
+    }).toEqual({ supported: undefined, authMethods: ["client_secret_post"] })
+    expect(refusal.status).toBe(400)
+    expect(await refusal.text()).toContain("The server no longer has this client's registration.")
+  }, 60_000)
 })
 
 // ── Granted scope ─────────────────────────────────────────────
@@ -1168,24 +1309,6 @@ describe("member secrets", () => {
   // A fake fixture, long enough to pass the length check.
   const ALICE_SECRET = "alice".repeat(8)
 
-  /** Every structured line the server logged with this message, without the
-   *  fields every line carries. */
-  const loggedLines = ({
-    stdout,
-    message,
-  }: {
-    stdout: string
-    message: string
-  }): Record<string, unknown>[] => {
-    return stdout
-      .split("\n")
-      .filter((line) => line.includes(`"message":"${message}"`))
-      .map((line) => {
-        const { timestamp: _timestamp, source: _source, ...fields } = JSON.parse(line)
-        return fields
-      })
-  }
-
   it("signs a person in with their listed secret, and ends only their sign-ins when their entry is removed", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "vc-integ-named-"))
     onTestFinished(async () => {
@@ -1223,10 +1346,6 @@ describe("member secrets", () => {
     await aliceSession.close()
     await before.cleanup()
 
-    // An access token issued in the same second as the revocation stays valid,
-    // and a fast restart can fall in the second Alice signed in.
-    await delay(1_000)
-
     // A fresh port, with PUBLIC_URL kept on the first, so the old access
     // tokens' audience still matches and only the revocation can refuse them.
     const rebootedPort = await freePort()
@@ -1262,7 +1381,7 @@ describe("member secrets", () => {
           message: "oauth_member_grants_revoked",
           component: "oauth",
           names: ["alice"],
-          revokedClientCount: 1,
+          endedSignInCount: 1,
         },
       ],
     )

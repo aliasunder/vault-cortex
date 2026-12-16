@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import type { Server } from "node:http"
 import express from "express"
+import { Settings } from "luxon"
 import {
   OAuthProtectedResourceMetadataSchema,
   OAuthMetadataSchema,
@@ -15,37 +16,11 @@ import type { OAuthProvider } from "../oauth-provider.js"
 import { createClientIpResolver } from "../../../client-ip.js"
 import { createErrorMiddleware } from "../../../http-error-middleware.js"
 import { createOAuthRoutes } from "../oauth-routes.js"
-import { renderUnknownClientPage } from "../unknown-client-page.js"
-import { renderAccessDeniedPage } from "../consent-page.js"
-import { logger, type Logger } from "../../../logger.js"
+import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
+import { renderAccessDeniedPage } from "../pages/consent-page.js"
+import { logger } from "../../../logger.js"
 import { authorizeParams, readAnswer, startOAuthServer } from "./helpers/oauth-test-server.js"
-
-type LogCall = {
-  level: "debug" | "info" | "warn" | "error"
-  message: string
-  data: Record<string, unknown>
-}
-const recordingLogger = (sink: LogCall[]): Logger => {
-  const captureLine = (chunk: string | Uint8Array): boolean => {
-    const {
-      timestamp: _timestamp,
-      name: _name,
-      source: _source,
-      level,
-      message,
-      ...data
-    } = JSON.parse(String(chunk))
-    sink.push({ level, message, data })
-    return true
-  }
-  const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(captureLine)
-  const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(captureLine)
-  onTestFinished(() => {
-    stdoutSpy.mockRestore()
-    stderrSpy.mockRestore()
-  })
-  return logger
-}
+import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
 // README/CONTRIBUTING) — allowlisted by the secret scanner, never a real key.
@@ -131,6 +106,7 @@ describe("OAuth consent token submission", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -342,6 +318,7 @@ describe("OAuth member secret submission", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -498,6 +475,7 @@ describe("OAuth consent body validation", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -623,6 +601,7 @@ describe("OAuth consent audit logging", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -853,6 +832,7 @@ describe("OAuth endpoint rate limiting", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       // These tests simulate distinct clients through the Forwarded header,
       // which only works when the deployment trusts it.
       resolveClientIp: createClientIpResolver({
@@ -1186,6 +1166,7 @@ describe("OAuth rate limiting when the Forwarded header is not trusted (default)
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1302,6 +1283,7 @@ describe("OAuth registration body cap", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1399,6 +1381,7 @@ describe("OAuth protected resource metadata", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: 0,
         trustCdnClientIpHeader: false,
@@ -1429,7 +1412,7 @@ describe("OAuth protected resource metadata", () => {
   }
   const SUFFIXED_RESOURCE = "http://localhost:8000/mcp"
 
-  it("advertises only client_secret_post while retaining S256 PKCE", async () => {
+  it("advertises client_secret_post, then none, while retaining S256 PKCE", async () => {
     const response = await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)
     expect(response.status).toBe(200)
     const metadata = OAuthMetadataSchema.parse(await response.json())
@@ -1438,8 +1421,8 @@ describe("OAuth protected resource metadata", () => {
       revocationAuthMethods: metadata.revocation_endpoint_auth_methods_supported,
       codeChallengeMethods: metadata.code_challenge_methods_supported,
     }).toEqual({
-      tokenAuthMethods: ["client_secret_post"],
-      revocationAuthMethods: ["client_secret_post"],
+      tokenAuthMethods: ["client_secret_post", "none"],
+      revocationAuthMethods: ["client_secret_post", "none"],
       codeChallengeMethods: ["S256"],
     })
   })
@@ -1555,6 +1538,7 @@ describe("OAuth refresh over HTTP", () => {
       serverUrl: new URL("http://localhost:8000"),
       oauthProvider: oauth,
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled: true,
       resolveClientIp,
       logger,
     })
@@ -2094,7 +2078,7 @@ describe("OAuth refresh over HTTP", () => {
         client_id: client.client_id,
         client_secret: client.client_secret,
         code,
-        code_verifier: "incorrect-verifier",
+        code_verifier: "incorrect-verifier".padEnd(43, "-"),
         redirect_uri: REDIRECT_URI,
       }),
     })
@@ -2364,7 +2348,14 @@ describe("sign-in endpoint order", () => {
   it("answers a failure in the consent decision with the server's own 500", async () => {
     const server = await startOAuthServer()
     const requestId = await openConsentPage(server)
-    server.breakClientLookups()
+    // The request expires between the handler's lookup and the approval's own,
+    // the one failure this route can meet.
+    const lookupTimes = [Date.now()]
+    const realNow = Settings.now
+    onTestFinished(() => {
+      Settings.now = realNow
+    })
+    Settings.now = () => lookupTimes.shift() ?? Date.now() + 11 * 60 * 1000
 
     const response = await server.send({
       path: "/oauth/decide",

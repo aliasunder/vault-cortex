@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
 import express from "express"
-import { onTestFinished } from "vitest"
+import { onTestFinished, vi } from "vitest"
 import { OAuthClientInformationFullSchema, OAuthTokensSchema } from "@modelcontextprotocol/core"
 import { createClientIpResolver } from "../../../../client-ip.js"
 import { createErrorMiddleware } from "../../../../http-error-middleware.js"
@@ -17,6 +17,7 @@ import { logger } from "../../../../logger.js"
 import type { MemberSecret } from "../../../config.js"
 import { createOAuthProvider } from "../../oauth-provider.js"
 import { createOAuthRoutes } from "../../oauth-routes.js"
+import { fetchPublicJson } from "../../utils/fetch-public-json.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist), never a
 // real key.
@@ -47,8 +48,31 @@ type OAuthRequest = {
 
 export type RegisteredClient = { client_id: string; client_secret: string }
 
+/** What an app sends to say who it is: a registered one its ID and secret, one
+ *  with a metadata document only the document's address. */
+type AppCredentials = { client_id: string; client_secret?: string }
+
+export const DOCUMENT_URL = "https://app.example/oauth/client.json"
+export const DOCUMENT_APP: AppCredentials = { client_id: DOCUMENT_URL }
+
+/** Makes every document download return this app's document, with the given
+ *  fields changed. The test file must mock the download module first:
+ *  `vi.mock("../utils/fetch-public-json.js", { spy: true })`. */
+export const serveAppDocument = (changedFields: Record<string, unknown> = {}): void => {
+  vi.mocked(fetchPublicJson).mockResolvedValue({
+    status: "loaded",
+    json: {
+      client_id: DOCUMENT_URL,
+      client_name: "Example App",
+      redirect_uris: ["http://localhost/callback"],
+      token_endpoint_auth_method: "none",
+      ...changedFields,
+    },
+  })
+}
+
 /** The parameters of a request /authorize accepts. */
-export const authorizeParams = (client: RegisteredClient): Record<string, string> => ({
+export const authorizeParams = (client: AppCredentials): Record<string, string> => ({
   response_type: "code",
   client_id: client.client_id,
   redirect_uri: REDIRECT_URI,
@@ -59,7 +83,7 @@ export const authorizeParams = (client: RegisteredClient): Record<string, string
 /** The same parameters with a challenge whose verifier is known, so the code
  *  can be redeemed. */
 export const startPkce = (
-  client: RegisteredClient,
+  client: AppCredentials,
 ): Record<string, string> & { code_verifier: string } => {
   const verifier = randomBytes(32).toString("base64url")
   return {
@@ -103,12 +127,21 @@ export const parameterRefusal = (name: string): { status: number; body: unknown 
 export const startOAuthServer = async ({
   serverUrl = LOCAL_SERVER_URL,
   memberSecrets = [],
-}: { serverUrl?: URL; memberSecrets?: ReadonlyArray<MemberSecret> } = {}) => {
+  cimdEnabled = true,
+  dbPath: existingDbPath,
+}: {
+  serverUrl?: URL
+  memberSecrets?: ReadonlyArray<MemberSecret>
+  cimdEnabled?: boolean
+  /** The database of a server started earlier in the test, to start again on
+   *  what it stored. */
+  dbPath?: string
+} = {}) => {
   const dir = await mkdtemp(join(tmpdir(), "oauth-endpoint-test-"))
   // Vitest runs these callbacks newest first, so the server registered below
   // closes before its folder goes.
   onTestFinished(() => rm(dir, { recursive: true, force: true }))
-  const dbPath = join(dir, "oauth.db")
+  const dbPath = existingDbPath ?? join(dir, "oauth.db")
   const resolveClientIp = createClientIpResolver({
     trustForwardedHops: 1,
     trustCdnClientIpHeader: false,
@@ -125,6 +158,7 @@ export const startOAuthServer = async ({
         logger,
       }),
       serviceDocumentationUrl: "https://example.com",
+      cimdEnabled,
       resolveClientIp,
       logger,
     }),
@@ -210,7 +244,7 @@ export const startOAuthServer = async ({
   }
 
   /** The fields that redeem a fresh authorization code at /token. */
-  const obtainCodeGrant = async (client: RegisteredClient): Promise<Record<string, string>> => {
+  const obtainCodeGrant = async (client: AppCredentials): Promise<Record<string, string>> => {
     const { code_verifier, ...signIn } = startPkce(client)
     const consentPage = await send({ path: "/authorize", query: signIn })
     const code = (await approveConsent(consentPage)).searchParams.get("code")
@@ -221,7 +255,7 @@ export const startOAuthServer = async ({
 
   /** The fields that use a fresh refresh token at /token. */
   const obtainRefreshGrant = async (
-    client: RegisteredClient,
+    client: AppCredentials,
   ): Promise<Record<string, string> & { refresh_token: string }> => {
     const response = await send({ path: "/token", form: await obtainCodeGrant(client) })
     const { refresh_token } = OAuthTokensSchema.parse(await response.json())
@@ -251,6 +285,7 @@ export const startOAuthServer = async ({
   }
 
   return {
+    dbPath,
     send,
     registerClient,
     approveConsent,

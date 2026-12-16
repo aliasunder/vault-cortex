@@ -915,7 +915,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         ])
       })
 
-      it("serves a follow-up request while the client's row names the same member", async () => {
+      it("looks the name up once, when the session starts", async () => {
         const resolveApprovedBy = vi.fn(resolveAliceOnly)
         const harness = await setupHarness({
           config: TRUSTED_PROXY_CONFIG,
@@ -933,41 +933,10 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         await response.arrayBuffer()
 
         expect(response.status).toBe(202)
-        expect(resolveApprovedBy).toHaveBeenCalledTimes(2)
-        expect(resolveApprovedBy).toHaveBeenNthCalledWith(2, "alice-client")
+        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
       })
 
-      it("gets the 404 an unknown session gets once another member approved the client", async () => {
-        // The client's row names alice when the session starts, then bob.
-        const resolveApprovedBy = vi.fn<(clientId: string) => string | undefined>()
-        resolveApprovedBy.mockReturnValueOnce("alice").mockReturnValue("bob")
-        const harness = await setupHarness({
-          config: TRUSTED_PROXY_CONFIG,
-          authMiddleware: authenticateAs("alice-client"),
-          resolveApprovedBy,
-        })
-        const { sessionId } = await createSession(harness)
-        vi.mocked(isInitializeRequest).mockReturnValue(false)
-
-        const response = await fetch(harness.url(), {
-          method: "POST",
-          headers: { ...baseHeaders, "mcp-session-id": sessionId },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-        })
-
-        expect({ status: response.status, body: await response.text() }).toEqual({
-          status: 404,
-          body: '{"error":"session not found"}',
-        })
-        expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
-          sessionId,
-          clientIp: FORWARDED_IP,
-          status: 404,
-          outcome: "approval changed since the session started",
-        })
-      })
-
-      describe("a request on the session from another client", () => {
+      describe("a request on the session from another sign-in", () => {
         /** Sets req.auth from a test header, so one harness serves two
          *  clients' tokens. */
         const authenticateFromHeader: express.RequestHandler = (req, _res, next) => {
@@ -993,7 +962,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           return { status: response.status, body: await response.text() }
         }
 
-        it("gets the 404 an unknown session gets, and the session keeps serving its own client", async () => {
+        it("gets the 404 an unknown session gets, and the session keeps serving its own sign-in", async () => {
           const harness = await setupHarness({
             config: TRUSTED_PROXY_CONFIG,
             authMiddleware: authenticateFromHeader,
@@ -1020,7 +989,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             sessionId,
             clientIp: FORWARDED_IP,
             status: 404,
-            outcome: "session started by another client",
+            outcome: "session started by another sign-in",
           })
           expect(fromAlice.status).toBe(202)
         })
@@ -1052,7 +1021,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             sessionId,
             clientIp: FORWARDED_IP,
             status: 404,
-            outcome: "session started by another client",
+            outcome: "session started by another sign-in",
           })
           expect(fromAlice.status).toBe(202)
         })

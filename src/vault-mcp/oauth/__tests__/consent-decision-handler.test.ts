@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest"
+import Database from "better-sqlite3"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { OAuthMetadataSchema } from "@modelcontextprotocol/core"
-import { authorizeParams, REDIRECT_URI, startOAuthServer } from "./helpers/oauth-test-server.js"
+import {
+  authorizeParams,
+  DOCUMENT_APP,
+  DOCUMENT_URL,
+  readAnswer,
+  REDIRECT_URI,
+  serveAppDocument,
+  startOAuthServer,
+  startPkce,
+} from "./helpers/oauth-test-server.js"
+
+vi.mock("../utils/fetch-public-json.js", { spy: true })
 
 const AUTHORIZATION_CODE = expect.stringMatching(/^[a-f0-9]{64}$/)
 
@@ -101,4 +113,70 @@ describe("the redirect after an approval", () => {
       }).toEqual({ redirect: issuer, document: issuer })
     },
   )
+})
+
+describe("an approval given after the app's registration was deleted", () => {
+  it("still sends the code, and /token then refuses the app", async () => {
+    const server = await startOAuthServer()
+    const client = await server.registerClient()
+    const { code_verifier: codeVerifier, ...signInRequest } = startPkce(client)
+    const consentPage = await server.send({ path: "/authorize", query: signInRequest })
+    const db = new Database(server.dbPath)
+    onTestFinished(() => {
+      db.close()
+    })
+    db.prepare("DELETE FROM clients WHERE client_id = ?").run(client.client_id)
+
+    const redirect = await server.approveConsent(consentPage)
+    const response = await server.send({
+      path: "/token",
+      form: {
+        ...client,
+        grant_type: "authorization_code",
+        code: redirect.searchParams.get("code") ?? "no code",
+        code_verifier: codeVerifier,
+      },
+    })
+
+    expect([...redirect.searchParams]).toEqual([
+      ["code", AUTHORIZATION_CODE],
+      ["iss", "http://localhost:8000/"],
+    ])
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: { error: "invalid_client", error_description: "Invalid client_id" },
+    })
+  })
+})
+
+describe("the approval page after a wrong token", () => {
+  const REQUEST_ID_PATTERN = /name="request_id" value="([^"]+)"/
+
+  it("is the same page again, with an error, for an app with a metadata document", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+    const consentPage = await server.send({
+      path: "/authorize",
+      query: authorizeParams(DOCUMENT_APP),
+    })
+    const firstPage = await consentPage.text()
+
+    const response = await server.send({
+      path: "/oauth/decide",
+      form: {
+        request_id: REQUEST_ID_PATTERN.exec(firstPage)?.[1] ?? "no request",
+        token: "wrong-token",
+        action: "approve",
+      },
+    })
+
+    const ERROR_LINE = '<div class="error">Invalid token. Please try again.</div>'
+    const secondPage = await response.text()
+    expect(secondPage).toContain(ERROR_LINE)
+    expect(secondPage.replace(ERROR_LINE, "")).toBe(firstPage)
+    // The two parts only such an app's page has.
+    expect(firstPage).toContain('<div class="value">app.example</div>')
+    expect(firstPage).toContain('<div class="note">')
+    expect(firstPage).toContain(DOCUMENT_URL)
+  })
 })

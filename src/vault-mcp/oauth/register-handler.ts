@@ -3,7 +3,7 @@
 
 import type { RequestHandler } from "express"
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
-import { listRefusedFields, OAuthError } from "./oauth-error.js"
+import { listRefusedFields, OAuthError } from "./utils/oauth-error.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
 export const createRegisterHandler = (oauthProvider: OAuthProvider): RequestHandler => {

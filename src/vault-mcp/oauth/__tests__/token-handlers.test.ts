@@ -1,12 +1,18 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { DateTime } from "luxon"
+import { OAuthTokensSchema } from "@modelcontextprotocol/core"
 import {
+  DOCUMENT_APP,
+  DOCUMENT_URL,
   omitField,
   parameterRefusal,
   readAnswer,
   repeatField,
+  serveAppDocument,
   startOAuthServer,
 } from "./helpers/oauth-test-server.js"
+
+vi.mock("../utils/fetch-public-json.js", { spy: true })
 
 const WRONG_SECRET_REFUSAL = {
   status: 400,
@@ -24,6 +30,9 @@ const ISSUED_TOKENS = {
     scope: "vault",
   },
 }
+
+/** Has the right form and belongs to no challenge a test sends. */
+const WRONG_VERIFIER = "wrong-verifier".padEnd(43, "-")
 
 const ENDPOINTS = [
   { path: "/token", limitedRequests: "token requests" },
@@ -343,7 +352,7 @@ describe("/token grants", () => {
 
     const wrongVerifier = await server.send({
       path: "/token",
-      form: { ...grant, code_verifier: "wrong-verifier" },
+      form: { ...grant, code_verifier: WRONG_VERIFIER },
     })
     const redeemed = await server.send({ path: "/token", form: grant })
     const redeemedAgain = await server.send({ path: "/token", form: grant })
@@ -366,8 +375,49 @@ describe("/token grants", () => {
   })
 
   it.each([
+    { label: "42 characters", codeVerifier: "v".repeat(42) },
+    { label: "129 characters", codeVerifier: "v".repeat(129) },
+    { label: "a character no verifier may have", codeVerifier: `${"v".repeat(43)}+` },
+    { label: "a line break at the end", codeVerifier: `${"v".repeat(43)}\n` },
+  ])("refuses a verifier with $label, and keeps the code redeemable", async ({ codeVerifier }) => {
+    const server = await startOAuthServer()
+    const grant = await server.obtainCodeGrant(await server.registerClient())
+
+    const refused = await server.send({
+      path: "/token",
+      form: { ...grant, code_verifier: codeVerifier },
+    })
+    const redeemed = await server.send({ path: "/token", form: grant })
+
+    expect(await readAnswer(refused)).toEqual(parameterRefusal("code_verifier"))
+    expect(await readAnswer(redeemed)).toEqual(ISSUED_TOKENS)
+  })
+
+  it.each([
+    { label: "43 characters", codeVerifier: "v".repeat(43) },
+    { label: "128 characters", codeVerifier: "v".repeat(128) },
+    { label: "every kind of character", codeVerifier: `${"v".repeat(40)}Z0-._~` },
+  ])("compares a verifier with $label to the challenge", async ({ codeVerifier }) => {
+    const server = await startOAuthServer()
+    const grant = await server.obtainCodeGrant(await server.registerClient())
+
+    const compared = await server.send({
+      path: "/token",
+      form: { ...grant, code_verifier: codeVerifier },
+    })
+
+    expect(await readAnswer(compared)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_grant",
+        error_description: "code_verifier does not match the challenge",
+      },
+    })
+  })
+
+  it.each([
     { label: "the right verifier", changed: {} },
-    { label: "a wrong verifier", changed: { code_verifier: "wrong-verifier" } },
+    { label: "a wrong verifier", changed: { code_verifier: WRONG_VERIFIER } },
     { label: "another server's resource", changed: { resource: "https://other.example/mcp" } },
   ])(
     "tells a client that presents another client's code with $label only that the code is invalid",
@@ -570,5 +620,134 @@ describe("/revoke", () => {
 
     expect(subPath.status).toBe(404)
     expect(await readAnswer(refresh)).toEqual(ISSUED_TOKENS)
+  })
+})
+
+describe("/token after CIMD_ENABLED changes", () => {
+  it("keeps refreshing a registered app's sign-in once documents are turned on", async () => {
+    const firstServer = await startOAuthServer({ cimdEnabled: false })
+    const client = await firstServer.registerClient()
+    const refreshGrant = await firstServer.obtainRefreshGrant(client)
+    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: true })
+
+    const response = await server.send({ path: "/token", form: refreshGrant })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+
+  it("keeps refreshing a sign-in made with a document once documents are turned off", async () => {
+    serveAppDocument()
+    const firstServer = await startOAuthServer({ cimdEnabled: true })
+    const refreshGrant = await firstServer.obtainRefreshGrant(DOCUMENT_APP)
+    const server = await startOAuthServer({ dbPath: firstServer.dbPath, cimdEnabled: false })
+
+    const response = await server.send({ path: "/token", form: refreshGrant })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+})
+
+describe("/token and /revoke for an app with a metadata document", () => {
+  const INVALID_REFRESH_TOKEN = {
+    status: 400,
+    body: {
+      error: "invalid_grant",
+      error_description: "Refresh token expired or invalid",
+    },
+  }
+
+  it("redeems a code, refreshes and signs out without a secret", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+
+    const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+    const refreshed = await readAnswer(await server.send({ path: "/token", form: refreshGrant }))
+    const { refresh_token: newRefreshToken } = OAuthTokensSchema.parse(refreshed.body)
+
+    if (!newRefreshToken) throw new Error("the refresh returned no refresh token")
+    const signOut = await server.send({
+      path: "/revoke",
+      form: { ...DOCUMENT_APP, token: newRefreshToken },
+    })
+    const afterSignOut = await server.send({
+      path: "/token",
+      form: { ...refreshGrant, refresh_token: newRefreshToken },
+    })
+
+    expect(refreshed).toEqual(ISSUED_TOKENS)
+    expect(await readAnswer(signOut)).toEqual({ status: 200, body: {} })
+    expect(await readAnswer(afterSignOut)).toEqual(INVALID_REFRESH_TOKEN)
+  })
+
+  const AUTHENTICATION_CASES = [
+    { label: "a client_secret", fields: { client_secret: "secret" }, headers: {} },
+    {
+      label: "a client_assertion",
+      fields: {
+        client_assertion: "signed.client.assertion",
+        client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      },
+      headers: {},
+    },
+    {
+      label: "an Authorization header",
+      fields: {},
+      headers: { authorization: `Basic ${btoa(`${DOCUMENT_URL}:`)}` },
+    },
+  ]
+
+  it.each(AUTHENTICATION_CASES)(
+    "refuses $label at /token and /revoke, and the sign-in stays valid",
+    async ({ fields, headers }) => {
+      serveAppDocument()
+      const server = await startOAuthServer()
+      const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+      const refusal = {
+        status: 400,
+        body: {
+          error: "invalid_client",
+          error_description: "A client with a metadata document must not authenticate here",
+        },
+      }
+
+      const refresh = await server.send({
+        path: "/token",
+        form: { ...refreshGrant, ...fields },
+        headers,
+      })
+      const signOut = await server.send({
+        path: "/revoke",
+        form: { ...DOCUMENT_APP, ...fields, token: refreshGrant.refresh_token },
+        headers,
+      })
+
+      expect([await readAnswer(refresh), await readAnswer(signOut)]).toEqual([refusal, refusal])
+      const stillValid = await server.send({ path: "/token", form: refreshGrant })
+      expect(await readAnswer(stillValid)).toEqual(ISSUED_TOKENS)
+    },
+  )
+
+  it("accepts an empty client_secret, which is no authentication", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+    const refreshGrant = await server.obtainRefreshGrant(DOCUMENT_APP)
+
+    const response = await server.send({
+      path: "/token",
+      form: { ...refreshGrant, client_secret: "" },
+    })
+
+    expect(await readAnswer(response)).toEqual(ISSUED_TOKENS)
+  })
+
+  it("refuses an address no sign-in was made with", async () => {
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/token",
+      form: { ...DOCUMENT_APP, grant_type: "refresh_token", refresh_token: "a".repeat(64) },
+    })
+
+    expect(await readAnswer(response)).toEqual(INVALID_REFRESH_TOKEN)
   })
 })

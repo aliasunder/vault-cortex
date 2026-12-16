@@ -1,15 +1,27 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { MemberSecret } from "../../config.js"
 import {
+  renderDocumentNotLoadedPage,
+  renderDocumentNotValidPage,
+} from "../pages/unusable-document-page.js"
+import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
+import { fetchPublicJson } from "../utils/fetch-public-json.js"
+import {
   authorizeParams,
+  DOCUMENT_APP,
+  DOCUMENT_URL,
   omitField,
   parameterRefusal,
   readAnswer,
   REDIRECT_URI,
   repeatField,
+  serveAppDocument,
   startOAuthServer,
   startPkce,
 } from "./helpers/oauth-test-server.js"
+import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
+
+vi.mock("../utils/fetch-public-json.js", { spy: true })
 
 describe("/authorize methods and paths", () => {
   it.each([{ method: "PUT" }, { method: "DELETE" }, { method: "OPTIONS" }])(
@@ -375,5 +387,212 @@ describe("/authorize consent page", () => {
 
     expect(pageWithoutMembers).toContain('name="request_id" value=""')
     expect(pageWithMember).toBe(pageWithoutMembers)
+  })
+})
+
+describe("/authorize for an app with a metadata document", () => {
+  const LABELLED_VALUE_PATTERN =
+    /<div class="label">([^<]*)<\/div>\s*<div class="value">([^<]*)<\/div>/g
+
+  const readFieldRows = (html: string): string[][] => {
+    return [...html.matchAll(LABELLED_VALUE_PATTERN)].map((match) => [
+      match[1] ?? "",
+      match[2] ?? "",
+    ])
+  }
+
+  it("shows the approval page with what the document says", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+
+    const response = await server.send({ path: "/authorize", query: authorizeParams(DOCUMENT_APP) })
+
+    expect(response.status).toBe(200)
+    expect(readFieldRows(await response.text())).toEqual([
+      ["Application", "Example App"],
+      ["Published by", "app.example"],
+      ["Client ID", DOCUMENT_URL],
+      ["Sends access to", "http://localhost:9999"],
+      ["Access", "Everything this server's tools can do in your vault"],
+    ])
+    expect(fetchPublicJson).toHaveBeenLastCalledWith(new URL(DOCUMENT_URL))
+  })
+
+  it("shows the port of a document's address beside its host", async () => {
+    const documentUrl = "https://app.example:8443/client.json"
+    serveAppDocument({ client_id: documentUrl })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: authorizeParams({ client_id: documentUrl }),
+    })
+
+    expect(readFieldRows(await response.text())[1]).toEqual(["Published by", "app.example:8443"])
+  })
+
+  it("reads a POST's client_id from its body", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+
+    const response = await server.send({ path: "/authorize", form: authorizeParams(DOCUMENT_APP) })
+
+    expect(readFieldRows(await response.text())[0]).toEqual(["Application", "Example App"])
+  })
+
+  it.each([
+    {
+      label: "does not load with a 503 page",
+      download: { status: "failed", reason: "private_address", detail: "10.0.0.7" },
+      httpStatus: 503,
+      page: renderDocumentNotLoadedPage("app.example"),
+      logFields: { reason: "document_not_loaded", detail: "private_address: 10.0.0.7" },
+    },
+    {
+      label: "breaks a rule with a 400 page",
+      download: { status: "loaded", json: { client_id: DOCUMENT_URL } },
+      httpStatus: 400,
+      page: renderDocumentNotValidPage("app.example"),
+      logFields: {
+        reason: "document_not_valid",
+        detail: "refused fields: client_name, redirect_uris",
+      },
+    },
+  ] as const)(
+    "answers a document that $label, and logs why",
+    async ({ download, httpStatus, page, logFields }) => {
+      vi.mocked(fetchPublicJson).mockResolvedValue(download)
+      const server = await startOAuthServer()
+      const logs: LogCall[] = []
+      recordingLogger(logs)
+
+      const response = await server.send({
+        path: "/authorize",
+        query: authorizeParams(DOCUMENT_APP),
+        clientIp: "203.0.113.9",
+      })
+
+      expect({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        cacheControl: response.headers.get("cache-control"),
+        location: response.headers.get("location"),
+        page: await response.text(),
+      }).toEqual({
+        status: httpStatus,
+        contentType: "text/html; charset=utf-8",
+        cacheControl: "no-store",
+        location: null,
+        page,
+      })
+      expect(logs).toEqual([
+        {
+          level: "warn",
+          message: "oauth_authorize_rejected",
+          data: {
+            component: "oauth-routes",
+            clientIp: "203.0.113.9",
+            clientId: DOCUMENT_URL,
+            ...logFields,
+          },
+        },
+      ])
+    },
+  )
+
+  it("refuses an address that breaks a rule and downloads nothing", async () => {
+    vi.mocked(fetchPublicJson).mockClear()
+    const server = await startOAuthServer({ serverUrl: new URL("https://vault.example.com") })
+
+    const response = await server.send({
+      path: "/authorize",
+      query: authorizeParams({ client_id: "https://vault.example.com/client.json" }),
+    })
+
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: {
+        error: "invalid_request",
+        error_description:
+          "client_id can't be used as a metadata document address: it is on this server",
+      },
+    })
+    expect(fetchPublicJson).not.toHaveBeenCalled()
+  })
+
+  it("accepts another port for a listed loopback address that has no path", async () => {
+    serveAppDocument({ redirect_uris: ["http://localhost"] })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: { ...authorizeParams(DOCUMENT_APP), redirect_uri: "http://localhost:4100" },
+    })
+
+    expect(readFieldRows(await response.text())).toContainEqual([
+      "Sends access to",
+      "http://localhost:4100",
+    ])
+  })
+
+  it("shows the document's address for an app whose document gives it a blank name", async () => {
+    serveAppDocument({ client_name: " " })
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: authorizeParams(DOCUMENT_APP),
+    })
+
+    expect(readFieldRows(await response.text())[0]).toEqual(["Application", DOCUMENT_URL])
+  })
+
+  it("refuses a redirect address the document does not list, without redirecting to it", async () => {
+    serveAppDocument()
+    const server = await startOAuthServer()
+
+    const response = await server.send({
+      path: "/authorize",
+      query: { ...authorizeParams(DOCUMENT_APP), redirect_uri: "http://localhost:9999/other" },
+    })
+
+    expect(response.headers.get("location")).toBeNull()
+    expect(await readAnswer(response)).toEqual({
+      status: 400,
+      body: { error: "invalid_request", error_description: "Unregistered redirect_uri" },
+    })
+  })
+
+  it("stops downloading for an address past its request limit", async () => {
+    serveAppDocument()
+    vi.mocked(fetchPublicJson).mockClear()
+    const server = await startOAuthServer()
+    const askToSignIn = () => {
+      return server.send({
+        path: "/authorize",
+        query: authorizeParams(DOCUMENT_APP),
+        clientIp: "203.0.113.9",
+      })
+    }
+
+    const responses = await Promise.all([1, 2, 3, 4, 5, 6].map(askToSignIn))
+
+    expect(responses.map((response) => response.status).toSorted()).toEqual([
+      200, 200, 200, 200, 200, 429,
+    ])
+    expect(fetchPublicJson).toHaveBeenCalledTimes(5)
+  })
+
+  it("treats the address as an unknown client when documents are turned off", async () => {
+    vi.mocked(fetchPublicJson).mockClear()
+    const server = await startOAuthServer({ cimdEnabled: false })
+
+    const response = await server.send({ path: "/authorize", query: authorizeParams(DOCUMENT_APP) })
+
+    expect({ status: response.status, page: await response.text() }).toEqual({
+      status: 400,
+      page: renderUnknownClientPage(),
+    })
+    expect(fetchPublicJson).not.toHaveBeenCalled()
   })
 })

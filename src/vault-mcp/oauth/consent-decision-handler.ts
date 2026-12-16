@@ -6,7 +6,7 @@ import type { RequestHandler } from "express"
 import { removeTypedTokenWhitespace } from "../../auth.js"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
-import { renderAccessDeniedPage, renderConsentPage } from "./consent-page.js"
+import { renderAccessDeniedPage, renderConsentPage } from "./pages/consent-page.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 
 export const createConsentDecisionHandler = ({
@@ -43,7 +43,7 @@ export const createConsentDecisionHandler = ({
       return
     }
 
-    const clientId = pendingRequest.client.client_id
+    const clientId = pendingRequest.app.id
     const consentLogger = requestLogger.child({ clientId })
 
     // - Any action but an explicit Approve denies, so an unexpected form value
@@ -69,8 +69,9 @@ export const createConsentDecisionHandler = ({
       consentLogger.warn("oauth_consent_bad_token")
       res.type("html").send(
         renderConsentPage({
-          clientName: pendingRequest.client.client_name,
+          clientName: pendingRequest.app.name,
           clientId,
+          publishedBy: pendingRequest.app.publishedBy,
           redirectUri: pendingRequest.params.redirectUri,
           requestId,
           error: "Invalid token. Please try again.",

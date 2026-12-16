@@ -4,6 +4,7 @@ import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
 const baseParams = {
   clientName: "Test Client",
   clientId: "client-123",
+  publishedBy: undefined,
   redirectUri: "https://claude.ai/api/mcp/auth_callback",
   requestId: "req-abc",
 }
@@ -67,6 +68,11 @@ describe("consent page rows", () => {
       destination: "com.example.app:/oauth/callback",
     },
     {
+      label: "blank characters in an app link with no host as codes",
+      redirectUri: `web+x:${String.fromCodePoint(0xa0, 0x2800)}https://claude.ai`,
+      destination: "web+x:%C2%A0%E2%A0%80https://claude.ai",
+    },
+    {
       label: "the host after the userinfo, not the userinfo",
       redirectUri: "https://claude.ai@other.example/cb",
       destination: "https://other.example",
@@ -116,6 +122,132 @@ describe("consent page rows", () => {
       { label: "Application", value: "client-123" },
       ...expectedRows("https://claude.ai").slice(1),
     ])
+  })
+})
+
+describe("consent page for an app with a metadata document", () => {
+  const documentAppParams = {
+    ...baseParams,
+    clientId: "https://app.example/oauth/client.json",
+    publishedBy: "app.example",
+  }
+
+  /** The line below the address access is sent to. */
+  const NOTE_PATTERN = /<div class="note">([^<]*)<\/div>/
+  const LOOPBACK_NOTE =
+    "An app on the computer you're using. Approve only if you started this sign-in there."
+
+  it("names the document's host above the client ID", () => {
+    const html = renderConsentPage(documentAppParams)
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "Test Client" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/oauth/client.json" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
+  it("escapes the app's name and ID", () => {
+    const html = renderConsentPage({
+      ...documentAppParams,
+      clientName: "<b>App</b>",
+      clientId: "https://app.example/client.json?a=1&b=2",
+    })
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "&lt;b&gt;App&lt;/b&gt;" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/client.json?a=1&amp;b=2" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
+  it.each([
+    {
+      label: "text direction and zero-width characters",
+      clientName: `Cla${String.fromCodePoint(0x202e)}u${String.fromCodePoint(0x200b)}de`,
+      shownName: "Cla u de",
+    },
+    {
+      label: "runs of no-break spaces and line breaks",
+      clientName: `App${String.fromCodePoint(0xa0).repeat(70)}Published by\n\nclaude.ai`,
+      shownName: "App Published by claude.ai",
+    },
+    {
+      label: "blank Braille patterns",
+      clientName: `App${String.fromCodePoint(0x2800).repeat(60)}Published by claude.ai`,
+      shownName: "App Published by claude.ai",
+    },
+    { label: "another script", clientName: "دستیار 助手", shownName: "دستیار 助手" },
+  ])("shows a name with $label as plain text", ({ clientName, shownName }) => {
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
+
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: shownName },
+      { label: "Application", value: shownName },
+    ])
+  })
+
+  it.each([
+    { label: "a zero-width space", codePoint: 0x200b },
+    { label: "a blank Korean letter", codePoint: 0x3164 },
+    { label: "a blank Braille pattern", codePoint: 0x2800 },
+    { label: "the placeholder for an embedded object", codePoint: 0xfffc },
+  ])("shows the client ID for a name that is only $label", ({ codePoint }) => {
+    const clientName = String.fromCodePoint(codePoint)
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
+
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: "client-123" },
+      { label: "Application", value: "https://app.example/oauth/client.json" },
+    ])
+  })
+
+  it("keeps a name of any length on one line, so it can't look like other rows", () => {
+    const html = renderConsentPage({ ...baseParams, clientName: "a".repeat(4500) })
+
+    expect(html).toContain(
+      ".app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    )
+    expect(html).toContain(`<div class="field app-name">
+    <div class="label">Application</div>
+    <div class="value">${"a".repeat(4500)}</div>`)
+  })
+
+  it("escapes the document's host", () => {
+    const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
+
+    expect(readFieldRows(html)[1]).toEqual({
+      label: "Published by",
+      value: "a&amp;b.example",
+    })
+  })
+
+  it.each([
+    "http://localhost:4100/callback",
+    "http://127.0.0.1:4100/callback",
+    "http://[::1]:4100/callback",
+  ])("warns that %s is an app on the person's own computer", (redirectUri) => {
+    const html = renderConsentPage({ ...documentAppParams, redirectUri })
+
+    expect(NOTE_PATTERN.exec(html)?.[1]).toBe(LOOPBACK_NOTE)
+  })
+
+  it.each([
+    { label: "an app with a web address", params: documentAppParams },
+    {
+      label: "a registered app on the person's own computer",
+      params: { ...baseParams, redirectUri: "http://localhost:4100/callback" },
+    },
+  ])("shows no such warning for $label", ({ params }) => {
+    expect(NOTE_PATTERN.exec(renderConsentPage(params))).toBeNull()
   })
 })
 

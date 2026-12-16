@@ -6,19 +6,23 @@ import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { ClientIpResolver } from "../../client-ip.js"
 import { allowMethods } from "./allow-methods.js"
-import { createAuthorizeHandler } from "./authorize-endpoint.js"
-import { createConsentDecisionHandler } from "./consent-decision-endpoint.js"
-import { createOAuthErrorHandler } from "./oauth-error.js"
-import { createDiscoveryDocuments, createDocumentRoute } from "./oauth-metadata.js"
+import { createAuthorizeHandler } from "./authorize-handler.js"
+import { createConsentDecisionHandler } from "./consent-decision-handler.js"
+import { createOAuthErrorHandler } from "./utils/oauth-error.js"
+import { createDiscoveryDocuments, createDiscoveryRoute } from "./discovery-routes.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import { createRegisterHandler } from "./register-endpoint.js"
-import { createRevokeHandler, createTokenHandler } from "./token-endpoints.js"
+import { createRegisterHandler } from "./register-handler.js"
+import { createRevokeHandler, createTokenHandler } from "./token-handlers.js"
 import type { Logger } from "../../logger.js"
 
 type OAuthRoutesOptions = {
   serverUrl: URL
   oauthProvider: OAuthProvider
   serviceDocumentationUrl: string
+  /** Whether a new sign-in can use a metadata document. Sign-ins already made
+   *  keep working whether this is true or false, because /token and /revoke
+   *  never read it. */
+  cimdEnabled: boolean
   resolveClientIp: ClientIpResolver
   logger: Logger
 }
@@ -26,9 +30,9 @@ type OAuthRoutesOptions = {
 // /register needs no sign-in, so without a cap anyone could make the server
 // parse 100 KB, the parser's default, per registration.
 // - The largest registration a real client has stored is under 500 bytes.
-// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_PARAMS_BYTES),
-//   and what is stored has its own (MAX_STORED_CLIENT_BYTES). Both are in
-//   oauth-provider.ts.
+// - The cap matches the consent-request cap (MAX_PENDING_REQUEST_BYTES in
+//   oauth-provider.ts), and what is stored has its own (MAX_STORED_CLIENT_BYTES
+//   in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
 
 /** Keeps every answer of a sign-in path out of caches: it can hold an
@@ -42,6 +46,7 @@ export const createOAuthRoutes = ({
   serverUrl,
   oauthProvider,
   serviceDocumentationUrl,
+  cimdEnabled,
   resolveClientIp,
   logger,
 }: OAuthRoutesOptions): Router => {
@@ -86,16 +91,23 @@ export const createOAuthRoutes = ({
     },
   }
 
-  const documents = createDiscoveryDocuments({ serverUrl, serviceDocumentationUrl })
+  const discoveryDocuments = createDiscoveryDocuments({
+    serverUrl,
+    serviceDocumentationUrl,
+    cimdEnabled,
+  })
   router.use(
     "/.well-known/oauth-authorization-server",
-    createDocumentRoute(documents.authorizationServer),
+    createDiscoveryRoute(discoveryDocuments.authorizationServer),
   )
   router.use(
     "/.well-known/oauth-protected-resource/mcp",
-    createDocumentRoute(documents.mcpResource),
+    createDiscoveryRoute(discoveryDocuments.mcpResource),
   )
-  router.use("/.well-known/oauth-protected-resource", createDocumentRoute(documents.rootResource))
+  router.use(
+    "/.well-known/oauth-protected-resource",
+    createDiscoveryRoute(discoveryDocuments.rootResource),
+  )
 
   /** Mounts one sign-in endpoint. The order is part of its protection: the
    *  limiter runs before the body parser, so an address past its limit costs
@@ -149,7 +161,13 @@ export const createOAuthRoutes = ({
     methods: ["GET", "POST"],
     limitedRequests: "authorization requests",
     parseBody: express.urlencoded({ extended: false }),
-    handle: createAuthorizeHandler({ oauthProvider, resolveClientIp, logger: routeLogger }),
+    handle: createAuthorizeHandler({
+      serverUrl,
+      cimdEnabled,
+      oauthProvider,
+      resolveClientIp,
+      logger: routeLogger,
+    }),
   })
   mountEndpoint({
     path: "/token",
@@ -188,7 +206,7 @@ export const createOAuthRoutes = ({
     rateLimit(oauthRateLimitOptions),
     express.urlencoded({ extended: false }),
     createConsentDecisionHandler({
-      issuer: documents.authorizationServer.issuer,
+      issuer: discoveryDocuments.authorizationServer.issuer,
       oauthProvider,
       resolveClientIp,
       logger: routeLogger,
