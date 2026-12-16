@@ -98,14 +98,12 @@ describe("extractHtmlVisibleText", () => {
     expect(extractAll(page)).toBe("before\nlabel\nafter")
   })
 
-  it("drops a CDATA section outside an inline SVG, which a page reads as a comment", () => {
-    expect(extractAll("<p>kept<![CDATA[ dropped ]]> text</p>")).toBe("kept text")
-  })
-
-  it("shows a CDATA section inside an inline SVG as text, as a browser does", () => {
-    expect(extractAll("<p>Chart</p><svg><text><![CDATA[Q3 & Q4]]></text></svg>")).toBe(
-      "Chart\nQ3 & Q4",
-    )
+  it("drops every CDATA section on a page, an inline SVG's included", () => {
+    expect(
+      extractAll(
+        "<p>kept<![CDATA[ dropped ]]> text</p><svg><text><![CDATA[gone]]>label</text></svg>",
+      ),
+    ).toBe("kept text\nlabel")
   })
 
   it("keeps a self-closing script inside an inline SVG open, as HTML does", () => {
