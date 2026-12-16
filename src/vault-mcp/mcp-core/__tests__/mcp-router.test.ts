@@ -1456,15 +1456,21 @@ describe("createMcpRouter — the handler for each protocol", () => {
           },
         },
       },
+      headers: {},
     },
-    { label: "a body neither protocol accepts", body: {} },
-  ])("hands $label to the sessionless handler and starts no session", async ({ body }) => {
+    {
+      label: "a request whose version header alone names the 2026-07-28 protocol",
+      body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      headers: { "mcp-protocol-version": "2026-07-28" },
+    },
+    { label: "a body neither protocol accepts", body: {}, headers: {} },
+  ])("hands $label to the sessionless handler and starts no session", async ({ body, headers }) => {
     const sessionlessHandler = stubSessionlessHandlerOnce()
     const harness = await setupHarness()
 
     const response = await fetch(harness.url(), {
       method: "POST",
-      headers: baseHeaders,
+      headers: { ...baseHeaders, ...headers },
       body: JSON.stringify(body),
     })
 
