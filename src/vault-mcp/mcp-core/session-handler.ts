@@ -176,6 +176,55 @@ export const createSessionHandler = ({
     sessions.set(sessionId, session)
   }
 
+  /** Routes a request to its session, or answers 404 when the session has idled out. */
+  const routeToSession = async ({
+    req,
+    res,
+    clientIp,
+    sessionId,
+    session,
+  }: {
+    req: Request
+    res: Response
+    clientIp: string
+  } & SessionEntry): Promise<void> => {
+    // An expired session gets the same 404 an unknown session gets, so its
+    // client starts a new session.
+    if (hasIdledOut(session, DateTime.now())) {
+      const removal: SessionRemoval = { sessionId, session, reason: "idle" }
+      removeSession(removal)
+      logRemovedSessions([removal])
+      logger.warn("mcp_response", {
+        sessionId,
+        clientIp,
+        status: 404,
+        outcome: "session expired",
+      })
+      res.status(404).json({ error: "session not found" })
+      return
+    }
+
+    touchSession(sessionId, session)
+    await session.transport.handleRequest(req, res, req.body)
+
+    // Logged after the transport answers, so a follow-up it rejects (406,
+    // 400) is logged with that status, as a warn like this handler's own
+    // rejections.
+    const routedResponse = {
+      sessionId,
+      clientIp,
+      status: res.statusCode,
+      outcome: "routed to existing session",
+    }
+    const transportRejected = res.statusCode >= 400
+
+    if (transportRejected) {
+      logger.warn("mcp_response", routedResponse)
+      return
+    }
+    logger.info("mcp_response", routedResponse)
+  }
+
   /** Starts a session for an initialize request with no session ID, and answers it. */
   const startSession = async ({
     req,
@@ -259,47 +308,13 @@ export const createSessionHandler = ({
     const sessionLookup = lookUpSession(sessionId, req)
 
     if (sessionLookup.status === "found") {
-      const { session: existingSession } = sessionLookup
-
-      // An expired session gets the same 404 an unknown session gets, so its
-      // client starts a new session.
-      if (hasIdledOut(existingSession, DateTime.now())) {
-        const removal: SessionRemoval = {
-          sessionId: sessionLookup.sessionId,
-          session: existingSession,
-          reason: "idle",
-        }
-        removeSession(removal)
-        logRemovedSessions([removal])
-        logger.warn("mcp_response", {
-          sessionId,
-          clientIp,
-          status: 404,
-          outcome: "session expired",
-        })
-        res.status(404).json({ error: "session not found" })
-        return
-      }
-
-      touchSession(sessionLookup.sessionId, existingSession)
-      await existingSession.transport.handleRequest(req, res, req.body)
-
-      // Logged after the transport answers, so a follow-up it rejects (406,
-      // 400) is logged with that status, as a warn like this handler's own
-      // rejections.
-      const routedResponse = {
-        sessionId,
+      await routeToSession({
+        req,
+        res,
         clientIp,
-        status: res.statusCode,
-        outcome: "routed to existing session",
-      }
-      const transportRejected = res.statusCode >= 400
-
-      if (transportRejected) {
-        logger.warn("mcp_response", routedResponse)
-        return
-      }
-      logger.info("mcp_response", routedResponse)
+        sessionId: sessionLookup.sessionId,
+        session: sessionLookup.session,
+      })
       return
     }
 

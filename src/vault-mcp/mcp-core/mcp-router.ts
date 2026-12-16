@@ -183,6 +183,7 @@ export const createMcpRouter = ({
 
   const routePostToProtocolHandler = async (req: Request, res: Response): Promise<void> => {
     const protocolVersionHeader = headerAsString(req.headers["mcp-protocol-version"])
+
     // The SDK's own handler tells the two protocols apart with this function,
     // from the body and the version header.
     const route = classifyInboundRequest({
