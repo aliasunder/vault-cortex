@@ -633,14 +633,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
   // ── Exported functions ──────────────────────────────────────────
 
-  const getMemory = async (
-    params: {
-      vaultPath: string
-      file?: string | undefined
-      section?: string | undefined
-    },
-    logger: Logger,
-  ): Promise<string> => {
+  const getMemory: MemoryStore["getMemory"] = async (params, logger) => {
     if (!params.file) {
       const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
       const contents = await mapWithConcurrency({
@@ -676,15 +669,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     return body
   }
 
-  const getMemoryEntries = async (
-    params: {
-      vaultPath: string
-      file: string
-      section?: string | undefined
-      onOrAfter?: string | undefined
-    },
-    logger: Logger,
-  ): Promise<readonly MemoryEntry[]> => {
+  const getMemoryEntries: MemoryStore["getMemoryEntries"] = async (params, logger) => {
     const { onOrAfter } = params
 
     if (onOrAfter && !isValidMemoryEntryDate(onOrAfter)) {
@@ -944,17 +929,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  - "created-section": the file had no such section, so one was added;
    *  - "appended": the entry was added to the existing section;
    *  - "unchanged": the section already held the same dated entry. */
-  const updateMemory = async (
-    params: {
-      vaultPath: string
-      file: string
-      section: string
-      entry: string
-      date?: string | undefined
-      position?: "top" | "bottom" | undefined
-    },
-    logger: Logger,
-  ): Promise<UpdateMemoryOutcome> => {
+  const updateMemory: MemoryStore["updateMemory"] = async (params, logger) => {
     // updateMemory writes an entry as one dated bullet line. A multiline entry
     // would write a block that neither the duplicate guard below nor deleteMemory's
     // exact line match can ever see — reject loudly at the boundary instead
@@ -1017,10 +992,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     })
   }
 
-  const listMemoryFiles = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<MemoryFileOutline[]> => {
+  const listMemoryFiles: MemoryStore["listMemoryFiles"] = async (params, logger) => {
     const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
     const outlines = await mapWithConcurrency({
       items: mdFiles,
@@ -1064,26 +1036,14 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  readdir, filter, and symlink check with no file-content reads or parsing
    *  — so it's safe to call on a hot path like prompt-arg autocomplete, which
    *  fires per keystroke. */
-  const listMemoryFileNames = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<string[]> => {
+  const listMemoryFileNames: MemoryStore["listMemoryFileNames"] = async (params, logger) => {
     const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
     const names = mdFiles.map((filename) => basename(filename, ".md"))
     logger.debug("listed memory file names", { count: names.length })
     return names
   }
 
-  const deleteMemory = async (
-    params: {
-      vaultPath: string
-      file: string
-      section: string
-      date: string
-      entry: string
-    },
-    logger: Logger,
-  ): Promise<void> => {
+  const deleteMemory: MemoryStore["deleteMemory"] = async (params, logger) => {
     const targetBullet = `- **${params.date}**: ${params.entry}`
 
     // The entry parser decides which lines a delete can match, so the bullet
@@ -1157,10 +1117,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
   }
 
   /** Idempotent — seeds the memory directory with template files on first boot. */
-  const bootstrapMemoryDir = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<void> => {
+  const bootstrapMemoryDir: MemoryStore["bootstrapMemoryDir"] = async (params, logger) => {
     const dirPath = join(params.vaultPath, memoryDir)
     try {
       await access(dirPath, constants.F_OK)
