@@ -815,12 +815,12 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       )
     }
 
-    // A missing section is normally created — but a name that is merely
-    // a mangled form of an existing heading (entity slip, typo, spacing)
-    // would silently fragment the file into near-duplicate sections,
-    // with the new entry unreachable via the real heading. The store refuses
-    // the name and lists both headings, so the caller can pick the existing
-    // one.
+    // A name that is a mangled form of an existing heading (an HTML entity
+    // such as "&amp;", a typo, extra spacing) is the section the caller means.
+    // - Creating it would split the file into near-duplicate sections, and
+    //   the new entry would be unreachable through the real heading.
+    // - The store refuses the name and lists both headings, so the caller can
+    //   pick the existing one.
     const nearMiss = findNearMissSection(sections, section)
 
     if (nearMiss) {
