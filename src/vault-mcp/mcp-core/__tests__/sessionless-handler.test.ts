@@ -4,6 +4,7 @@ import express from "express"
 import { McpServer } from "@modelcontextprotocol/server"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createClientIpResolver } from "../../../client-ip.js"
+import { UUID_PATTERN } from "../../../__tests__/helpers/uuid-pattern.js"
 import { recordingLogger } from "../../oauth/__tests__/helpers/recording-logger.js"
 import type { LogCall } from "../../oauth/__tests__/helpers/recording-logger.js"
 import type { CreateMcpServer } from "../mcp-server-factory.js"
@@ -13,7 +14,6 @@ import { createSessionlessHandler } from "../sessionless-handler.js"
 // callbacks and statuses put in order. Only the vault's tools are left out.
 
 const PROTOCOL_VERSION = "2026-07-28"
-const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 /** The address the proxy in front of the handler reports. The requests
  *  themselves come from 127.0.0.1. */

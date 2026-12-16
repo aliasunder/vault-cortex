@@ -21,6 +21,7 @@ import {
   textContent,
 } from "./test-harness.js"
 import type { TestProtocolVersion } from "./test-harness.js"
+import { UUID_PATTERN } from "../helpers/uuid-pattern.js"
 
 // Each test boots its own server, which can take longer than Vitest's
 // 5-second default on a loaded machine. Tests that boot twice set their own.
@@ -29,7 +30,6 @@ vi.setConfig({ testTimeout: 15_000 })
 const REDIRECT_URI = "http://127.0.0.1/callback"
 const TOKEN_A = "integration-token-before-rotation"
 const TOKEN_B = "integration-token-after-rotation"
-const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 const base64Url = (buffer: Buffer): string =>
   buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
