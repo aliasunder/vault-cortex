@@ -363,7 +363,8 @@ Errors:
 - "date must be a real ISO calendar date" — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - "entry contains a control character" / "section contains a control character" — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "section not created: …" — pass the listed heading the name is close to, or choose a clearly different name; ${addMissingSuffixRemedy}.
+- "names an existing section" — ${addMissingSuffixRemedy}.
+- "is nearly identical" — use the existing heading or a clearly different name.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
