@@ -203,32 +203,18 @@ export const createMcpRouter = ({
         // SDK's error.
         await sessionlessHandler(req, res)
         return
+      // A kind a newer SDK adds fails to compile here until it has a handler.
+      default: {
+        const unhandledRoute: never = route
+        throw new Error(`unhandled MCP request kind: ${JSON.stringify(unhandledRoute)}`)
+      }
     }
   }
 
   router.post("/mcp", ...guards, ...checkedJsonRequest, routePostToProtocolHandler)
 
-  // The Streamable HTTP spec lets a client open a standalone SSE stream via
-  // GET for server-initiated messages — and explicitly allows servers that
-  // don't offer one to reject the request with 405. vault-cortex never sends
-  // server-initiated messages, so a held stream would only ever sit idle
-  // until an upstream proxy timeout kills it (surfacing as gateway 5xx).
-  router.get("/mcp", ...guards, bearerAuth, (req: Request, res: Response) => {
-    const sessionId = headerAsString(req.headers["mcp-session-id"])
-    const clientIp = resolveClientIp(req)
-    logger.info("mcp_request", { sessionId, clientIp, method: "GET" })
-    logger.info("mcp_response", {
-      sessionId,
-      clientIp,
-      status: 405,
-      outcome: "standalone SSE stream not offered",
-    })
-    res.status(405).set("Allow", "POST, DELETE").json({
-      error: "method not allowed: this server does not offer a standalone SSE stream",
-    })
-  })
-
-  // Only the 2025 protocol has sessions to close.
+  // Only the 2025 protocol uses GET and DELETE on /mcp.
+  router.get("/mcp", ...guards, bearerAuth, sessionHandler.handleGet)
   router.delete("/mcp", ...guards, bearerAuth, sessionHandler.handleDelete)
 
   return router

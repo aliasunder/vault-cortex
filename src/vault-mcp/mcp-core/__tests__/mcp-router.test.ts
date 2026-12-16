@@ -354,7 +354,7 @@ it.each([
     bodyFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
     sourcePattern: /^session-handler\.ts:\d+$/,
   },
-  { method: "GET", status: 405, bodyFields: {}, sourcePattern: /^mcp-router\.ts:\d+$/ },
+  { method: "GET", status: 405, bodyFields: {}, sourcePattern: /^session-handler\.ts:\d+$/ },
   { method: "DELETE", status: 404, bodyFields: {}, sourcePattern: /^session-handler\.ts:\d+$/ },
 ])(
   "caps session IDs and client IPs in $method request and response logs",

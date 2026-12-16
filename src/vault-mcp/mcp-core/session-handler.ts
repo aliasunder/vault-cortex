@@ -1,6 +1,7 @@
 /** Answers requests of the 2025 protocol, which opens a session with
  *  `initialize`. Each session keeps its own server until its client deletes
- *  it, it sits idle for 24 hours, or the session limit closes it. */
+ *  it, the session limit closes it, or a request or a new session finds it
+ *  idle for 24 hours. */
 
 import type { Request, Response } from "express"
 import { randomUUID } from "node:crypto"
@@ -23,6 +24,8 @@ type SessionHandlerOptions = {
 type SessionHandler = {
   /** Routes a POST to its session, or starts one for an initialize. */
   handlePost: (req: Request, res: Response) => Promise<void>
+  /** Refuses a GET, because this server offers no standalone stream. */
+  handleGet: (req: Request, res: Response) => void
   /** Closes the session a DELETE names. */
   handleDelete: (req: Request, res: Response) => void
 }
@@ -326,6 +329,26 @@ export const createSessionHandler = ({
     await startSession({ req, res, clientIp, clientName, clientVersion })
   }
 
+  // The Streamable HTTP spec lets a client open a standalone SSE stream via
+  // GET for server-initiated messages — and explicitly allows servers that
+  // don't offer one to reject the request with 405. vault-cortex never sends
+  // server-initiated messages, so a held stream would only ever sit idle
+  // until an upstream proxy timeout kills it (surfacing as gateway 5xx).
+  const handleGet = (req: Request, res: Response): void => {
+    const sessionId = headerAsString(req.headers["mcp-session-id"])
+    const clientIp = resolveClientIp(req)
+    logger.info("mcp_request", { sessionId, clientIp, method: "GET" })
+    logger.info("mcp_response", {
+      sessionId,
+      clientIp,
+      status: 405,
+      outcome: "standalone SSE stream not offered",
+    })
+    res.status(405).set("Allow", "POST, DELETE").json({
+      error: "method not allowed: this server does not offer a standalone SSE stream",
+    })
+  }
+
   const handleDelete = (req: Request, res: Response): void => {
     const sessionId = headerAsString(req.headers["mcp-session-id"])
     const clientIp = resolveClientIp(req)
@@ -359,5 +382,5 @@ export const createSessionHandler = ({
     res.status(200).json({ ok: true })
   }
 
-  return { handlePost, handleDelete }
+  return { handlePost, handleGet, handleDelete }
 }
