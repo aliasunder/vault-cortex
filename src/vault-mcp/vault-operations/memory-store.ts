@@ -1,4 +1,5 @@
-/** Memory store factory — heading-aware parser/writer for semantic memory files. */
+/** The memory store reads, appends to and deletes from the dated-entry files
+ *  in the memory folder, and seeds the folder's templates on first boot. */
 
 import { readFile, readdir, mkdir, access } from "node:fs/promises"
 import { constants, type Dirent } from "node:fs"
@@ -32,9 +33,16 @@ import {
 } from "../obsidian-markdown/memory-entries.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
-import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
+import {
+  findNearMissSection,
+  findSection,
+  headingWithNewestFirstSuffix,
+  listSectionHeadings,
+  parseSections,
+  type ParsedSection,
+} from "../obsidian-markdown/memory-sections.js"
+import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
 import { splitIntoLines } from "../obsidian-markdown/lines.js"
-import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -83,16 +91,6 @@ const INVALID_MEMORY_ENTRY_DATE_MESSAGE =
   "date must be a real ISO calendar date (YYYY-MM-DD, e.g. 2026-07-02)"
 
 const isString = (value: unknown): value is string => typeof value === "string"
-
-/** Appends "(newest first)" when absent (case-insensitive match). Trailing
- *  spaces are dropped, so "Notes " writes the heading a later "Notes" finds. */
-const headingWithNewestFirstSuffix = (sectionName: string): string => {
-  const trimmedName = sectionName.trimEnd()
-
-  return trimmedName.toLowerCase().endsWith("(newest first)")
-    ? trimmedName
-    : `${trimmedName} (newest first)`
-}
 
 /** Matches runs of non-alphanumeric characters (replaced with hyphens in kebab-case). */
 const NON_ALPHANUMERIC_RUN_PATTERN = /[^a-z0-9]+/g
@@ -146,191 +144,6 @@ export type MemoryFileOutline = Readonly<{
  *  (e.g. nudge the caller to fill in a new file's scope callout, or report
  *  that an identical entry already existed and nothing was written). */
 type UpdateMemoryOutcome = "created-file" | "created-section" | "appended" | "unchanged"
-
-type ParsedSection = Readonly<{
-  heading: string
-  level: 1 | 2
-  bodyStartLine: number
-  bodyEndLine: number
-  /** The section's dated entries, from parseMemoryEntries. Every count,
-   *  duplicate check, top insert point and delete span reads these, so the store
-   *  and the memory reads agree on where each entry starts and ends. Empty
-   *  for the H1, which holds no entries. */
-  entries: readonly MemoryEntry[]
-}>
-
-// ── Internal helpers ────────────────────────────────────────────
-
-/**
- * Parses a memory file's H1/H2 sections, each with its dated entries.
- *
- * Section spans come from the shared heading parser (headings.ts), so memory
- * files resolve sections exactly the way vault_read_note and vault_patch_note do
- * — including its fence-awareness, so a "## ..."-looking line inside a code block
- * is not mistaken for a section. Memory headings are only ever H1 (title) or H2,
- * so deeper headings are filtered out. Entries are matched to their H2 by its
- * line, so two H2s with the same text keep their own entries.
- */
-const parseSections = (lines: readonly string[]): ParsedSection[] => {
-  // One lookup per heading; filtering every entry for each heading would
-  // take time proportional to headings times entries.
-  const entriesBySectionLine = Map.groupBy(parseMemoryEntries(lines), (entry) => {
-    return entry.sectionStartLine
-  })
-  const sections: ParsedSection[] = []
-  for (const heading of parseHeadings(lines)) {
-    if (heading.level !== 1 && heading.level !== 2) continue
-    sections.push({
-      heading: heading.text,
-      level: heading.level,
-      bodyStartLine: heading.bodyStartLine,
-      bodyEndLine: heading.bodyEndLine,
-      entries: entriesBySectionLine.get(heading.startLine) ?? [],
-    })
-  }
-  return sections
-}
-
-/** Case-insensitive section lookup by heading text. */
-const findSection = (
-  sections: readonly ParsedSection[],
-  sectionName: string,
-  level: 1 | 2,
-): ParsedSection | undefined => {
-  // Memory headings are canonically suffixed "(newest first)"; resolve the
-  // caller's name to that form so a short name matches the stored heading
-  // (and update_memory doesn't append a duplicate section).
-  const normalizedSectionName = headingWithNewestFirstSuffix(sectionName).trim().toLowerCase()
-  return sections.find((section) => {
-    return section.level === level && section.heading.toLowerCase() === normalizedSectionName
-  })
-}
-
-/** Matches the HTML character entities the decoder understands — decimal
- *  ("&#38;"), hex ("&#x26;"), and the common named forms — capturing the
- *  entity body between "&" and ";". */
-const HTML_ENTITY_PATTERN = /&(#\d+|#x[0-9a-f]+|amp|lt|gt|quot|apos|nbsp);/gi
-
-/** Replacement values for the named entities in HTML_ENTITY_PATTERN. */
-const NAMED_ENTITY_VALUES: Readonly<Record<string, string>> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-}
-
-/** Decodes the common HTML character entities (named, decimal, and hex) that
- *  agents occasionally introduce into section names (e.g. "&amp;" for "&").
- *  Used only to *detect* near-duplicate section names — stored headings are
- *  never rewritten. Decoding is a single pass over the input, so produced
- *  text is never re-scanned ("&amp;lt;" yields the literal "&lt;", not "<" —
- *  double-unescaping would misread deliberately double-encoded names). An
- *  out-of-range numeric entity is left as-is rather than thrown on: this
- *  feeds a similarity comparison, not a renderer. */
-const decodeBasicHtmlEntities = (text: string): string => {
-  return text.replace(HTML_ENTITY_PATTERN, (entity, entityBody: string) => {
-    const loweredEntityBody = entityBody.toLowerCase()
-
-    if (loweredEntityBody.startsWith("#x")) {
-      const codePoint = Number.parseInt(loweredEntityBody.slice(2), 16)
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
-    }
-    if (loweredEntityBody.startsWith("#")) {
-      const codePoint = Number(loweredEntityBody.slice(1))
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
-    }
-    return NAMED_ENTITY_VALUES[loweredEntityBody] ?? entity
-  })
-}
-
-/** Matches the canonical "(newest first)" suffix, and any whitespace after
- *  it, at the end of a section name. Whitespace before the suffix is left to
- *  sectionComparisonForm's trim: matching it here would let a match start at
- *  every character of a long whitespace run, which takes time quadratic in
- *  the run's length. */
-const NEWEST_FIRST_SUFFIX_PATTERN = /\(newest first\)\s*$/i
-
-/** Canonical comparison form for near-duplicate detection: entity decoding,
- *  case folding, whitespace collapsing, and the "(newest first)" suffix
- *  stripped — so an entity-encoded or lightly mangled name lands next to the
- *  heading it was meant to be, and edit distances measure the meaningful part
- *  of the name rather than the shared suffix. Deliberately broader than
- *  findSection's own normalization — the matcher stays strict; only the
- *  create-guard uses this looser fold. */
-const sectionComparisonForm = (sectionName: string): string => {
-  return decodeBasicHtmlEntities(sectionName)
-    .toLowerCase()
-    .replace(NEWEST_FIRST_SUFFIX_PATTERN, "")
-    .trim()
-    .replace(/\s+/g, " ")
-}
-
-/** Matches every digit run so the near-miss guard can exempt sections that
- *  differ only in their numbers ("2025" vs "2026"). */
-const DIGIT_RUN_PATTERN = /\d+/g
-
-/** Edit-distance budget for fuzzy near-miss detection, scaled to the shorter
- *  of the two names (canonical suffix excluded).
- *  - Very short names get no fuzzy budget, because "A" and "B" are distinct
- *    sections, not typos of each other.
- *  - Long prose headings tolerate the common slips (dropped letter, stray
- *    plural, transposed pair).
- *  - One edit is allowed from 4 characters and two from 8, so the budget
- *    never exceeds a quarter of the name. */
-const nearMissEditBudget = (shorterNameLength: number): number => {
-  if (shorterNameLength <= 3) return 0
-  if (shorterNameLength <= 7) return 1
-  return 2
-}
-
-/** Finds an existing H2 section whose heading the requested name is likely a
- *  mangled form of — an HTML-entity slip, a case/whitespace/suffix variation,
- *  or a typo within the length-scaled edit budget. Names that differ only in
- *  digits are deliberately NOT near misses: numeric pairs ("2025" / "2026")
- *  are how distinct year- or version-named sections legitimately coexist. */
-const findNearMissSection = (
-  sections: readonly ParsedSection[],
-  sectionName: string,
-): ParsedSection | undefined => {
-  const requestedForm = sectionComparisonForm(sectionName)
-  const requestedFormWithoutDigits = requestedForm.replace(DIGIT_RUN_PATTERN, "")
-  const isNearMissOfRequested = (section: ParsedSection): boolean => {
-    if (section.level !== 2) return false
-    const existingForm = sectionComparisonForm(section.heading)
-
-    // Catches what findSection's stricter normalization misses — e.g.
-    // "&amp;" decoded to "&", or extra whitespace collapsed.
-    if (existingForm === requestedForm) return true
-    const differsOnlyInDigits =
-      existingForm.replace(DIGIT_RUN_PATTERN, "") === requestedFormWithoutDigits
-
-    if (differsOnlyInDigits) return false
-    const shorterNameLength = Math.min(existingForm.length, requestedForm.length)
-    const editBudget = nearMissEditBudget(shorterNameLength)
-
-    if (editBudget === 0) return false
-    return isWithinEditDistance({
-      first: existingForm,
-      second: requestedForm,
-      maxDistance: editBudget,
-    })
-  }
-  return sections.find(isNearMissOfRequested)
-}
-
-/** Comma-joined H2 headings for error messages, so a caller can self-correct
- *  without a second lookup call. Unlike `formatHeadingList` in headings.ts,
- *  it lists every section, since a memory file typically holds only a few H2
- *  sections. */
-const listSectionHeadings = (sections: readonly ParsedSection[]): string => {
-  const sectionHeadings = sections
-    .filter((section) => section.level === 2)
-    .map((section) => section.heading)
-    .join(", ")
-  return sectionHeadings || "(none)"
-}
 
 // ── Factory ────────────────────────────────────────────────────
 
