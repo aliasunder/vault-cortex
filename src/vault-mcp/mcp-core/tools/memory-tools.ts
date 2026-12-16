@@ -28,7 +28,7 @@ const MEMORY_FOLDER_ERROR_ENTRY =
   '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 
 const SECTION_NOT_FOUND_ERROR_ENTRY =
-  '- "section not found: …" — no H2 heading matches; the message lists the file\'s sections'
+  '- "section not found: …" — check the listed H2s. Fix a missing "(newest first)" in the file.'
 
 /** A memory write keeps the file's properties block, so it refuses only a
  *  file with no block whose opening lines would become one once saved:
