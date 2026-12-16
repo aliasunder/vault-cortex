@@ -29,8 +29,9 @@ export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
 
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
- *  - the SVG's text is extracted at read time, so the rebuild holds only that text until its
- *    write;
+ *  - the SVG's text is extracted as the file is read, so the rebuild, which holds every file's
+ *    read text until its write (readNonMarkdownFilesForRebuild in search-index.ts), holds an
+ *    SVG's text and never its source;
  *  - one extraction blocks the main thread for at most a few hundred milliseconds;
  *  - text after the first 4 MiB of source is not searched. */
 const MAX_SVG_SOURCE_BYTES = 4 * 1024 * 1024

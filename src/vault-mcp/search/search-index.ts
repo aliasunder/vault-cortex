@@ -762,7 +762,8 @@ const readRebuildFileText = async (
     const { mtimeMs, size } = await stat(file.absolutePath)
     // A text file is read only to its search row here, and the deep-part pass reads the rest after
     // the rebuild's write, one file at a time, so the rebuild never holds 4 MiB of each large text
-    // file at once
+    // file at once. The other readers ignore this limit, so an SVG's extracted text, from up to
+    // 4 MiB of source, is held whole
     const searchRowText = await readFileSearchText({
       absolutePath: file.absolutePath,
       fileBytes: size,
@@ -1874,14 +1875,14 @@ export const createSearchIndex = (
    *  - Canvas JSON is linearized for FTS, and its graph links are parsed regardless of
    *    fileToolsEnabled.
    *  - An HTML page arrives as its source and is indexed as its visible text.
-   *  - Other files supply rendered text.
+   *  - Other files arrive as the text to index, an SVG's and a PDF's already extracted.
    *  - FTS storage requires fileToolsEnabled. The search row keeps the text's first
    *    MAX_SEARCH_ROW_TEXT_BYTES, the text embeddings come from; file_content_deep_fts keeps
    *    the rest, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, in parts. */
   const upsertFileContent = (
     params: {
       filePath: string
-      /** The file's own text, or a PDF's extracted text. */
+      /** The file's own text, or a PDF's or an SVG's extracted text. */
       rawContent: string
       fileStat: { mtimeMs: number; size: number }
     },
@@ -2885,7 +2886,7 @@ export const createSearchIndex = (
    *  transaction so that no file read runs inside it. A file that fails to stat is left out, and
    *  one that fails to read gets no search row; both failures are logged. Returns:
    *  - nonMarkdownFileStats: every file's size and modified time, for the asset table;
-   *  - fileContents: the text search keeps for each canvas, text file, HTML page and script;
+   *  - fileContents: the text search keeps for each canvas, text file, SVG, HTML page and script;
    *  - pdfsAwaitingText: each PDF the PDF pass extracts once the server listens;
    *  - nameOnlyFiles: every file search finds by its name only. */
   const readNonMarkdownFilesForRebuild = async (

@@ -396,8 +396,8 @@ const readAssetContent = async (
 // ── Writing ─────────────────────────────────────────────────────
 
 /** The kinds readAssetContent refuses as binary data when a NUL byte sits in
- *  the first NUL_SEARCH_WINDOW_BYTES (its html, script and other cases). Text
- *  and canvas kinds read past NUL bytes, so a NUL-padded log stays text. */
+ *  the first NUL_SEARCH_WINDOW_BYTES (its html, script and other cases). Text,
+ *  SVG and canvas kinds read past NUL bytes, so a NUL-padded log stays text. */
 const NUL_REFUSING_KINDS: ReadonlySet<FileKind> = new Set(["html", "script", "other"])
 
 /** Throws when the file at fullPath is one readAssetContent would refuse as

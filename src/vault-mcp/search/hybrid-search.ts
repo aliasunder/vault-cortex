@@ -307,7 +307,8 @@ const tryRerank = async (params: {
     const readDeepMatchText = (path: string): string | null => {
       const fileKeywordRow = params.fileKeywordRowsByPath.get(path)
 
-      // A part's rowid is never 0, so a falsy one means a search-row match
+      // SQLite rowids start at 1 and a part's rowid lies in its file's range
+      // (getDeepPartRowidRange), so it is never 0 and a falsy one means a search-row match
       if (!fileKeywordRow?.deep_part_rowid) return null
 
       const partSnippet = params.fileContentFts?.deepRerankSnippetStmt.get(

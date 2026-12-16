@@ -6,8 +6,8 @@ import { posix } from "node:path"
 export type FileKind = "image" | "canvas" | "pdf" | "text" | "svg" | "html" | "script" | "other"
 
 /** Keys are lowercase, and lookups lowercase the extension first, so a
- *  scanner's ".PDF" is a PDF. .svg is an image that reads as its XML source;
- *  .base is Obsidian Bases YAML. */
+ *  scanner's ".PDF" is a PDF. .svg is its own kind, an image that reads as its
+ *  XML source and is searched by its text; .base is Obsidian Bases YAML. */
 const FILE_KINDS_BY_EXTENSION: ReadonlyMap<string, FileKind> = new Map([
   [".png", "image"],
   [".jpg", "image"],

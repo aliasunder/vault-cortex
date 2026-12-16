@@ -214,7 +214,7 @@ const startHoldingWatcher = (params: WatchVaultParams, logger: Logger): HoldingW
 
   /** Indexes an added or modified non-md file: its asset-table row, plus a search row
    *  for a canvas, and for every file while file content indexing is on.
-   *  - The row of a canvas, PDF, text file, HTML page or script holds its content.
+   *  - The row of a canvas, PDF, text file, SVG, HTML page or script holds its content.
    *  - The row of any other file, or of a PDF, page or script whose text is not
    *    indexed, holds its name only. */
   const indexChangedNonMdFile = async (params: {
