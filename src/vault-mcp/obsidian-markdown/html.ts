@@ -283,7 +283,9 @@ const extractVisibleText = (params: {
     if (hiddenElementTracker.openElement({ tagName, selfClosing }) === "hidden") return
 
     writeTagBoundary(tagName)
+    // A self-closing <tspan> holds no characters, so its position moves no text
     const startsTspanLine =
+      !selfClosing &&
       tspanAttributeNames !== null &&
       hiddenElementTracker.isInsideSvg() &&
       startsNewTspanLine(tspanAttributeNames)
