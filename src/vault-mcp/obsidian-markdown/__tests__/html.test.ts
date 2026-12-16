@@ -279,6 +279,12 @@ describe("extractSvgText", () => {
     expect(extractSvg('<svg><text>Load<tspan y="24"/>balancer</text></svg>')).toBe("Loadbalancer")
   })
 
+  it("keeps a word whole across an empty positioned tspan written with its closing tag", () => {
+    expect(extractSvg('<svg><text>Load<tspan y="24"></tspan>balancer</text></svg>')).toBe(
+      "Loadbalancer",
+    )
+  })
+
   it("decodes HTML entities", () => {
     expect(extractSvg("<svg><text>A&nbsp;B &amp; C &#169;</text></svg>")).toBe("A B & C ©")
   })

@@ -260,9 +260,18 @@ const extractVisibleText = (params: {
   // the tokenizer reports either a plain end or a self-closing slash; null
   // between tags
   let openingTag: OpeningTag | null = null
+  // A positioned <tspan> starts its new line at its first visible character,
+  // so an empty one moves no text; cleared by that character or a </tspan>
+  let tspanLinePending = false
 
   const appendVisibleText = (text: string): void => {
-    if (!hiddenElementTracker.isInsideHiddenElement()) writer.appendText(text)
+    if (hiddenElementTracker.isInsideHiddenElement()) return
+
+    if (tspanLinePending && text.trim()) {
+      writer.breakLine()
+      tspanLinePending = false
+    }
+    writer.appendText(text)
   }
 
   /** Lowercased, because HTML tag and attribute names ignore letter case. */
@@ -283,14 +292,14 @@ const extractVisibleText = (params: {
     if (hiddenElementTracker.openElement({ tagName, selfClosing }) === "hidden") return
 
     writeTagBoundary(tagName)
-    // A self-closing <tspan> holds no characters, so its position moves no text
+    // A self-closing <tspan> holds no characters, so it starts no line
     const startsTspanLine =
       !selfClosing &&
       tspanAttributeNames !== null &&
       hiddenElementTracker.isInsideSvg() &&
       startsNewTspanLine(tspanAttributeNames)
 
-    if (startsTspanLine) writer.breakLine()
+    if (startsTspanLine) tspanLinePending = true
   }
 
   const tokenizer = new Tokenizer(
@@ -311,11 +320,16 @@ const extractVisibleText = (params: {
       onclosetag: (start, end) => {
         const tagName = readName(start, end)
 
+        if (tagName === "tspan") tspanLinePending = false
         if (hiddenElementTracker.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
-      // An SVG file is XML, where a CDATA section is text and its entities
-      // stay as written; an HTML page ignores one. endIndex sits on the
-      // section's closing >, and endOffset counts the ]] before it.
+      // - An SVG file is XML, where a CDATA section is text and its entities
+      //   stay as written.
+      // - A page drops every CDATA section. A browser shows one inside an inline
+      //   <svg> but not in the HTML a <foreignObject> holds, and the open-<svg>
+      //   count cannot tell the two apart.
+      // - endIndex sits on the section's closing >, and endOffset counts the ]]
+      //   before it.
       oncdata: (start, endIndex, endOffset) => {
         if (documentKind === "svg") appendVisibleText(source.slice(start, endIndex - endOffset))
       },
