@@ -146,6 +146,23 @@ export type MemoryFileOutline = Readonly<{
  *  that an identical entry already existed and nothing was written). */
 type UpdateMemoryOutcome = "created-file" | "created-section" | "appended" | "unchanged"
 
+/** What one updateMemory call writes: the memory file it names and the dated
+ *  bullet for the section name the caller sent. */
+type MemoryEntryWrite = Readonly<{
+  file: string
+  filePath: string
+  section: string
+  bullet: string
+  date: string
+}>
+
+/** A memory file's text as updateMemory read it under the file's write lock. */
+type ExistingMemoryFile = Readonly<{
+  content: string
+  textBeforeBody: string
+  contentLines: readonly string[]
+}>
+
 type MemoryStore = Readonly<{
   getMemory: (
     params: { vaultPath: string; file?: string | undefined; section?: string | undefined },
@@ -704,18 +721,11 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
   /** Runs under the file's write lock, after the read found no file there. */
   const createMemoryFile = async (
-    params: {
-      vaultPath: string
-      file: string
-      section: string
-      filePath: string
-      bullet: string
-      date: string
-    },
+    params: { vaultPath: string; entryWrite: MemoryEntryWrite },
     logger: Logger,
   ): Promise<"created-file"> => {
-    const { filePath, bullet, date } = params
-    const sectionHeading = headingWithNewestFirstSuffix(params.section)
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const sectionHeading = headingWithNewestFirstSuffix(section)
 
     // The read reports a folder at the path as no file. The write below
     // renames over the path, which would replace a symlink that points
@@ -724,9 +734,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const occupant = await statOrNull(filePath)
 
     if (occupant && !occupant.isFile()) {
-      throw new Error(
-        `cannot write memory file "${memoryDir}/${params.file}.md": that path is not a file`,
-      )
+      throw new Error(`cannot write memory file "${memoryDir}/${file}.md": that path is not a file`)
     }
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)
@@ -773,13 +781,13 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     }
 
     const content = buildNewMemoryFile({
-      fileName: params.file,
+      fileName: file,
       sectionHeading,
       bullet,
     })
     await atomicWriteFile({ filePath, content }, logger)
     logger.info("created memory file", {
-      file: params.file,
+      file,
       section: sectionHeading,
       date,
       outcome: "created-file",
@@ -795,20 +803,15 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  the section goes at the end of the file. */
   const addMemorySection = async (
     params: {
-      file: string
-      section: string
-      filePath: string
-      bullet: string
-      date: string
-      existingContent: string
-      textBeforeBody: string
-      contentLines: readonly string[]
+      entryWrite: MemoryEntryWrite
+      existingFile: ExistingMemoryFile
       sections: readonly ParsedSection[]
     },
     logger: Logger,
   ): Promise<"created-section"> => {
-    const { filePath, bullet, date, existingContent, textBeforeBody, contentLines, sections } =
-      params
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
+    const { sections } = params
 
     // A heading that differs from the name only by the missing suffix is the
     // section the caller means.
@@ -816,11 +819,11 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     //   two, so the caller adds the suffix first.
     // - The near-miss check below also catches this heading but does not name
     //   the suffix, so this check runs first.
-    const missingSuffixSentence = describeHeadingMissingSuffix(sections, params.section)
+    const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
 
     if (missingSuffixSentence) {
       throw new Error(
-        `section not created: "${params.section}" names an existing section. ${missingSuffixSentence} Existing sections: ${listSectionHeadings(sections)}`,
+        `section not created: "${section}" names an existing section. ${missingSuffixSentence} Existing sections: ${listSectionHeadings(sections)}`,
       )
     }
 
@@ -830,14 +833,14 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // with the new entry unreachable via the real heading. Explicit
     // rejection over silent normalization: refuse and name both
     // headings so the caller can self-correct.
-    const nearMiss = findNearMissSection(sections, params.section)
+    const nearMiss = findNearMissSection(sections, section)
 
     if (nearMiss) {
       throw new Error(
-        `section not created: "${params.section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
+        `section not created: "${section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
       )
     }
-    const sectionHeading = headingWithNewestFirstSuffix(params.section)
+    const sectionHeading = headingWithNewestFirstSuffix(section)
 
     // The section goes above a trailing %% comment block. Below a comment
     // that never closes, it would be inside the comment, where neither the
@@ -856,14 +859,14 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const serialized = joinMemoryFile({
       body: newContent,
       textBeforeBody,
-      filename: `${params.file}.md`,
+      filename: `${file}.md`,
     })
     const beforeBytes = Buffer.byteLength(existingContent, "utf8")
     const afterBytes = Buffer.byteLength(serialized, "utf8")
     guardAgainstShrink({ beforeBytes, afterBytes, operation: "creating memory section" })
     await atomicWriteFile({ filePath, content: serialized }, logger)
     logger.info("created memory section", {
-      file: params.file,
+      file,
       section: sectionHeading,
       date,
       outcome: "created-section",
@@ -877,29 +880,16 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
    *  the section means nothing is written. */
   const appendMemoryEntry = async (
     params: {
-      file: string
-      section: string
-      filePath: string
-      bullet: string
-      date: string
-      position: "top" | "bottom"
-      existingContent: string
-      textBeforeBody: string
-      contentLines: readonly string[]
+      entryWrite: MemoryEntryWrite
+      existingFile: ExistingMemoryFile
       match: ParsedSection
+      position: "top" | "bottom"
     },
     logger: Logger,
   ): Promise<"appended" | "unchanged"> => {
-    const {
-      filePath,
-      bullet,
-      date,
-      position,
-      existingContent,
-      textBeforeBody,
-      contentLines,
-      match,
-    } = params
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
+    const { match, position } = params
 
     // An exact duplicate means the entry already landed, typically from an
     // MCP client retrying after a gateway timeout. The same bullet under a
@@ -908,8 +898,8 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
 
     if (isDuplicate) {
       logger.info("memory entry unchanged", {
-        file: params.file,
-        section: params.section,
+        file,
+        section,
         date,
         outcome: "unchanged",
       })
@@ -931,15 +921,15 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const serialized = joinMemoryFile({
       body: newContent,
       textBeforeBody,
-      filename: `${params.file}.md`,
+      filename: `${file}.md`,
     })
     const beforeBytes = Buffer.byteLength(existingContent, "utf8")
     const afterBytes = Buffer.byteLength(serialized, "utf8")
     guardAgainstShrink({ beforeBytes, afterBytes, operation: "updating memory entry" })
     await atomicWriteFile({ filePath, content: serialized }, logger)
     logger.info("updated memory", {
-      file: params.file,
-      section: params.section,
+      file,
+      section,
       date,
       outcome: "appended",
       beforeBytes,
@@ -1007,56 +997,23 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         logger,
       )
 
+      const entryWrite = { file: params.file, filePath, section: params.section, bullet, date }
+
       if (existingContent === null) {
-        return createMemoryFile(
-          {
-            vaultPath: params.vaultPath,
-            file: params.file,
-            section: params.section,
-            filePath,
-            bullet,
-            date,
-          },
-          logger,
-        )
+        return createMemoryFile({ vaultPath: params.vaultPath, entryWrite }, logger)
       }
 
       const { textBeforeBody, body } = splitNoteKeepingBlock(existingContent)
-      const contentLines = splitIntoLines(body)
-      const sections = parseSections(contentLines)
+      const existingFile = {
+        content: existingContent,
+        textBeforeBody,
+        contentLines: splitIntoLines(body),
+      }
+      const sections = parseSections(existingFile.contentLines)
       const match = findSection(sections, params.section)
 
-      if (!match) {
-        return addMemorySection(
-          {
-            file: params.file,
-            section: params.section,
-            filePath,
-            bullet,
-            date,
-            existingContent,
-            textBeforeBody,
-            contentLines,
-            sections,
-          },
-          logger,
-        )
-      }
-      return appendMemoryEntry(
-        {
-          file: params.file,
-          section: params.section,
-          filePath,
-          bullet,
-          date,
-          position,
-          existingContent,
-          textBeforeBody,
-          contentLines,
-          match,
-        },
-        logger,
-      )
+      if (!match) return addMemorySection({ entryWrite, existingFile, sections }, logger)
+      return appendMemoryEntry({ entryWrite, existingFile, match, position }, logger)
     })
   }
 
