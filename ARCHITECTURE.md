@@ -1664,7 +1664,7 @@ Docker hardening, and durability seatbelts above.
   section, `updateMemory` no-ops — prevents duplicate entries from MCP
   client retries after gateway timeouts.
 - **Near-duplicate section guard** (`findNearMissSection` in
-  `memory-store.ts`): `updateMemory` refuses to create a section whose name
+  `obsidian-markdown/memory-sections.ts`): `updateMemory` refuses to create a section whose name
   differs from an existing H2 heading only by an HTML-entity slip, a typo
   within a length-scaled edit budget, or spacing ("section not created"),
   so entries do not split across near-identical headings. Names
