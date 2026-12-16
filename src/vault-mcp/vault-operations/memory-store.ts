@@ -34,6 +34,7 @@ import {
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
 import {
+  describeHeadingMissingSuffix,
   findNearMissSection,
   findSection,
   headingWithNewestFirstSuffix,
@@ -516,9 +517,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     return content
   }
 
-  /** Resolves a named H2 section, throwing with the file's available headings
-   *  when none matches. Shared so the section, entries, and delete reads
-   *  resolve a section name by the same rules. */
+  /** Resolves a named H2 section. When none matches, it throws with the
+   *  file's headings and names a heading that lacks only the "(newest first)"
+   *  suffix. Shared so the section, entries, and delete reads resolve a
+   *  section name by the same rules. */
   const resolveSection = ({
     lines,
     section,
@@ -531,12 +533,14 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     const sections = parseSections(lines)
     const match = findSection(sections, section, 2)
 
-    if (!match) {
-      throw new Error(
-        `section not found: "${section}" in ${memoryDir}/${file}.md. Available sections: ${listSectionHeadings(sections)}`,
-      )
-    }
-    return match
+    if (match) return match
+    const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
+    const notFoundSentences = [
+      `section not found: "${section}" in ${memoryDir}/${file}.md.`,
+      missingSuffixSentence,
+      `Available sections: ${listSectionHeadings(sections)}`,
+    ]
+    throw new Error(notFoundSentences.filter(Boolean).join(" "))
   }
 
   /** Builds a new memory file with frontmatter, H1 title, H2 section, and initial entry. */
@@ -769,6 +773,17 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   ): Promise<"created-section"> => {
     const { filePath, bullet, date, existingContent, textBeforeBody, contentLines, sections } =
       params
+
+    // A heading that differs from the name only by the missing suffix is the
+    // section the caller means. Creating "<name> (newest first)" beside it
+    // would split one section in two, so the caller adds the suffix first.
+    const missingSuffixSentence = describeHeadingMissingSuffix(sections, params.section)
+
+    if (missingSuffixSentence) {
+      throw new Error(
+        `section not created: "${params.section}" names an existing section. ${missingSuffixSentence} Existing sections: ${listSectionHeadings(sections)}`,
+      )
+    }
 
     // A missing section is normally created — but a name that is merely
     // a mangled form of an existing heading (entity slip, typo, spacing)

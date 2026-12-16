@@ -2421,6 +2421,59 @@ describe("memory errors", () => {
     )
   })
 
+  const plantHeadingWithoutSuffix = async (fileName: string): Promise<void> => {
+    const memoryFile = join(serverVaultPath, "About Me", `${fileName}.md`)
+    await writeFile(memoryFile, `# ${fileName}\n\n## Tax\n- **2026-01-01**: Hand-written\n`)
+    onTestFinished(() => rm(memoryFile, { force: true }))
+  }
+
+  it("vault_get_memory names a section heading that lacks the suffix", async () => {
+    await plantHeadingWithoutSuffix("Unsuffixed read")
+
+    const result = await callTool({
+      client,
+      name: "vault_get_memory",
+      args: { file: "Unsuffixed read", section: "Tax" },
+    })
+    expectToolError(
+      result,
+      '[Error]: section not found: "Tax" in About Me/Unsuffixed read.md. The heading "Tax" has no "(newest first)" suffix',
+    )
+  })
+
+  it("vault_delete_memory names a section heading that lacks the suffix", async () => {
+    await plantHeadingWithoutSuffix("Unsuffixed delete")
+
+    const result = await callTool({
+      client,
+      name: "vault_delete_memory",
+      args: {
+        file: "Unsuffixed delete",
+        section: "Tax",
+        date: "2026-01-01",
+        entry: "Hand-written",
+      },
+    })
+    expectToolError(
+      result,
+      '[Error]: section not found: "Tax" in About Me/Unsuffixed delete.md. The heading "Tax" has no "(newest first)" suffix',
+    )
+  })
+
+  it("vault_update_memory names a section heading that lacks the suffix", async () => {
+    await plantHeadingWithoutSuffix("Unsuffixed update")
+
+    const result = await callTool({
+      client,
+      name: "vault_update_memory",
+      args: { file: "Unsuffixed update", section: "Tax", entry: "never written" },
+    })
+    expectToolError(
+      result,
+      '[Error]: section not created: "Tax" names an existing section. The heading "Tax" has no "(newest first)" suffix',
+    )
+  })
+
   it("vault_update_memory when a folder sits at the memory file's path", async () => {
     const folderAtFilePath = join(serverVaultPath, "About Me", "Folderish.md")
     await mkdir(folderAtFilePath)

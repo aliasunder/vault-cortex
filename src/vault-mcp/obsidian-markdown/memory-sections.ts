@@ -1,20 +1,29 @@
 /** The H2 sections of an About Me/ memory file, each headed "<name> (newest first)":
  *  - parses them with their dated entries;
  *  - finds one by a caller's name, with or without the suffix;
+ *  - says why a hand-written heading without the suffix matches no name;
  *  - finds an existing section that a new name nearly matches. */
 
 import { parseHeadings } from "./headings.js"
 import { parseMemoryEntries, type MemoryEntry } from "./memory-entries.js"
 import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 
+const hasNewestFirstSuffix = (sectionName: string): boolean => {
+  return sectionName.trimEnd().toLowerCase().endsWith("(newest first)")
+}
+
 /** Appends "(newest first)" when absent (case-insensitive match). Trailing
  *  spaces are dropped, so "Notes " writes the heading a later "Notes" finds. */
 export const headingWithNewestFirstSuffix = (sectionName: string): string => {
   const trimmedName = sectionName.trimEnd()
 
-  return trimmedName.toLowerCase().endsWith("(newest first)")
-    ? trimmedName
-    : `${trimmedName} (newest first)`
+  return hasNewestFirstSuffix(trimmedName) ? trimmedName : `${trimmedName} (newest first)`
+}
+
+/** The form a caller's section name and a heading are compared in: suffixed,
+ *  trimmed and lowercased. */
+const sectionLookupKey = (sectionName: string): string => {
+  return headingWithNewestFirstSuffix(sectionName).trim().toLowerCase()
 }
 
 export type ParsedSection = Readonly<{
@@ -67,11 +76,32 @@ export const findSection = (
 ): ParsedSection | undefined => {
   // Memory headings are canonically suffixed "(newest first)"; resolve the
   // caller's name to that form so a short name matches the stored heading
-  // (and update_memory doesn't append a duplicate section).
-  const normalizedSectionName = headingWithNewestFirstSuffix(sectionName).trim().toLowerCase()
+  // (and update_memory doesn't append a duplicate section). A heading without
+  // the suffix never matches, because it breaks the convention.
+  const requestedKey = sectionLookupKey(sectionName)
   return sections.find((section) => {
-    return section.level === level && section.heading.toLowerCase() === normalizedSectionName
+    return section.level === level && section.heading.toLowerCase() === requestedKey
   })
+}
+
+/** The sentence a refusal adds when findSection skips an H2 heading only
+ *  because it has no "(newest first)" suffix, so the caller learns why a
+ *  listed heading does not match. Undefined when no such heading exists. */
+export const describeHeadingMissingSuffix = (
+  sections: readonly ParsedSection[],
+  sectionName: string,
+): string | undefined => {
+  const requestedKey = sectionLookupKey(sectionName)
+  const headingMissingSuffix = sections.find((section) => {
+    return (
+      section.level === 2 &&
+      !hasNewestFirstSuffix(section.heading) &&
+      sectionLookupKey(section.heading) === requestedKey
+    )
+  })
+
+  if (!headingMissingSuffix) return undefined
+  return `The heading "${headingMissingSuffix.heading}" has no "(newest first)" suffix, which every memory section heading needs.`
 }
 
 /** Matches the HTML character entities the decoder understands — decimal

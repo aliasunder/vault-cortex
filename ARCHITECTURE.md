@@ -369,6 +369,8 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 - **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
+**Section names:** every section heading ends in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name: the get, update and delete tools refuse and name that heading, so files keep one heading form rather than a lookup that accepts both.
+
 **Listing:** `vault_list_memory_files` lists only the files a memory tool can name, so it skips hidden files and a file whose name ends in `.md` twice (`Opinions.md.md`), whether or not a file has frontmatter or a scope callout; [Memory file name rejection](#path-traversal--boundary-enforcement) has the name rules.
 
 **Opt-out:** `MEMORY_ENABLED=false` removes the memory tools (**Tool gating** under [MCP Tools](#mcp-tools)) and the `memory-review` prompt, skips auto-initialization, and stops memory-entry indexing. Every reference to a memory tool disappears with it, and vault CRUD and search work as before.

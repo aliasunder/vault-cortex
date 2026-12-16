@@ -101,7 +101,7 @@
             "minLength": 1
           },
           "section": {
-            "description": "H2 section heading (e.g. \"Decision heuristics (newest first)\"). Matched case-insensitively, with or without the \"(newest first)\" suffix.",
+            "description": "H2 section heading (e.g. \"Decision heuristics (newest first)\"). Matched case-insensitively; the name may omit the \"(newest first)\" suffix.",
             "type": "string",
             "minLength": 1
           },

@@ -135,7 +135,7 @@ Returns: Without on_or_after, raw markdown with the properties block stripped. W
           .min(1)
           .optional()
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively, with or without the "(newest first)" suffix.',
+            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively; the name may omit the "(newest first)" suffix.',
           ),
         on_or_after: z.string().min(1).optional().describe("Inclusive date filter (YYYY-MM-DD)."),
       },
@@ -356,7 +356,7 @@ Errors:
 - "date must be a real ISO calendar date" — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - "entry contains a control character" / "section contains a control character" — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "section not created: … is nearly identical to existing section …" — pass the exact existing heading (listed in the error) to append there, or choose a clearly different name for a new section.
+- "section not created: …" — pass the listed heading the name is close to, or choose a clearly different name; a heading without "(newest first)" needs the suffix added first.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -373,7 +373,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .string()
           .min(1)
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively, with or without the "(newest first)" suffix.',
+            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively; the name may omit the "(newest first)" suffix.',
           ),
         entry: z
           .string()
@@ -484,7 +484,7 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
           .string()
           .min(1)
           .describe(
-            'H2 section heading containing the entry. Matched case-insensitively, with or without the "(newest first)" suffix.',
+            'H2 section heading containing the entry. Matched case-insensitively; the name may omit the "(newest first)" suffix.',
           ),
         date: z.string().min(1).describe('ISO YYYY-MM-DD date of the entry (e.g. "2026-05-01").'),
         entry: z
