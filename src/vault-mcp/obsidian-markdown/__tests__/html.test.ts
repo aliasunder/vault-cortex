@@ -285,6 +285,14 @@ describe("extractSvgText", () => {
     )
   })
 
+  it("keeps a positioned tspan's line whole when an entity splits its text", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="10">Budget</tspan>' +
+      '<tspan x="0" y="22">R&amp;D costs</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Budget\nR&D costs")
+  })
+
   it("decodes HTML entities", () => {
     expect(extractSvg("<svg><text>A&nbsp;B &amp; C &#169;</text></svg>")).toBe("A B & C ©")
   })
