@@ -80,9 +80,6 @@ const startHandler = async (
         trustCdnClientIpHeader: false,
       }),
     }),
-    (_req, res) => {
-      res.json({ answeredBy: "the next handler" })
-    },
   )
 
   const httpServer = await new Promise<Server>((resolveListening) => {
@@ -166,9 +163,12 @@ const whoAmIResult = (memberName: string) => ({
 })
 
 describe("a request of the 2025 protocol", () => {
-  it.each([
-    {
-      label: "an initialize",
+  // The router sends these to the session handler. This one must never answer
+  // one without a session, as the SDK does by default.
+  it("is refused with the versions this handler supports", async () => {
+    const { send } = await startHandler()
+
+    const response = await send({
       body: {
         jsonrpc: "2.0",
         id: 1,
@@ -179,30 +179,25 @@ describe("a request of the 2025 protocol", () => {
           clientInfo: { name: "old-app", version: "1" },
         },
       },
-      headers: {},
-    },
-    {
-      label: "a call on a session",
-      body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
-      headers: { "mcp-protocol-version": "2025-11-25", "mcp-session-id": "a-session" },
-    },
-    {
-      label: "a notification",
-      body: { jsonrpc: "2.0", method: "notifications/initialized" },
-      headers: {},
-    },
-    {
-      label: "a batch",
-      body: [{ jsonrpc: "2.0", id: 3, method: "tools/list" }],
-      headers: {},
-    },
-  ])("passes $label on to the next handler", async ({ body, headers }) => {
-    const { send, logCalls } = await startHandler()
+    })
 
-    const response = await send({ body, headers })
-
-    expect(await response.json()).toEqual({ answeredBy: "the next handler" })
-    expect(logCalls).toEqual([])
+    expect({
+      status: response.status,
+      sessionId: response.headers.get("mcp-session-id"),
+      body: await response.json(),
+    }).toEqual({
+      status: 400,
+      sessionId: null,
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        error: {
+          code: -32022,
+          message: "Unsupported protocol version: 2025-11-25",
+          data: { requested: "2025-11-25", supported: [PROTOCOL_VERSION] },
+        },
+      },
+    })
   })
 })
 

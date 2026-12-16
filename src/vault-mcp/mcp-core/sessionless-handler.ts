@@ -1,10 +1,10 @@
-/** Answers requests of MCP revision 2026-07-28, which has no sessions: each
+/** Answers requests of MCP revision 2026-07-28, which has no sessions. Each
  *  request gets a server of its own, which the SDK closes after the answer. */
 
 import { randomUUID } from "node:crypto"
-import type { RequestHandler } from "express"
+import type { Request, Response } from "express"
 import { toNodeHandler } from "@modelcontextprotocol/node"
-import { classifyInboundRequest, createMcpHandler } from "@modelcontextprotocol/server"
+import { createMcpHandler } from "@modelcontextprotocol/server"
 import type { ClientIpResolver } from "../../client-ip.js"
 import { headerAsString } from "../../auth.js"
 import { logger } from "../../logger.js"
@@ -18,6 +18,8 @@ type SessionlessHandlerOptions = {
   resolveApprovedBy: (signInId: string) => string | undefined
   resolveClientIp: ClientIpResolver
 }
+
+type SessionlessHandler = (req: Request, res: Response) => Promise<void>
 
 const logMcpResponse = ({
   requestLogger,
@@ -50,32 +52,15 @@ const logMcpResponse = ({
   requestLogger.info("mcp_response", response)
 }
 
-/** Passes a 2025 request on to the next handler and answers every other one,
- *  a malformed or unsupported one included. It must sit behind the token check
- *  and the JSON body parser. */
+/** Must sit behind the token check and the JSON body parser, which set
+ *  req.auth and req.body. A malformed request gets the SDK's error. */
 export const createSessionlessHandler = ({
   createMcpServer,
   resolveApprovedBy,
   resolveClientIp,
-}: SessionlessHandlerOptions): RequestHandler => {
-  return async (req, res, next) => {
+}: SessionlessHandlerOptions): SessionlessHandler => {
+  return async (req, res) => {
     const protocolVersionHeader = headerAsString(req.headers["mcp-protocol-version"])
-    // createMcpHandler tells the two protocols apart with this same function.
-    // "legacy" is a well-formed request whose version header and body claim
-    // nothing newer than the 2025 protocol. createMcpHandler checks the
-    // request's other headers.
-    const route = classifyInboundRequest({
-      httpMethod: req.method,
-      ...(protocolVersionHeader ? { protocolVersionHeader } : {}),
-      body: req.body,
-    })
-
-    const is2025Request = route.kind === "legacy"
-
-    if (is2025Request) {
-      next()
-      return
-    }
 
     // The sign-in is read on each request, so a request acts under the member
     // who approved the token it carries.
@@ -114,8 +99,8 @@ export const createSessionlessHandler = ({
     const mcpHandler = createMcpHandler(
       () => createMcpServer({ logger: requestLogger, approvedBy }),
       {
-        // No 2025 request gets this far. By default the SDK would answer one
-        // without a session.
+        // A 2025 request belongs to the session handler. By default the SDK
+        // would answer one here, without a session.
         legacy: "reject",
         // The SDK adds a comment to a streamed answer every 15 seconds while
         // a tool runs, which keeps a proxy from closing the connection. The

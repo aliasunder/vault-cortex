@@ -6,6 +6,7 @@ import { DateTime } from "luxon"
 import type { Server } from "node:http"
 import { createClientIpResolver } from "../../../client-ip.js"
 import { createMcpRouter } from "../mcp-router.js"
+import { createSessionlessHandler } from "../sessionless-handler.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
@@ -28,9 +29,9 @@ import { logger } from "../../../logger.js"
 // typed access to the spy state — at runtime, mockedLogger === logger.
 const mockedLogger = vi.mocked(logger)
 
-// We stub the MCP SDK so tests focus on the router's own logic — the
-// session map and the route dispatch — rather than the SDK's transport
-// state machine. Each mocked module captures real
+// We stub the MCP SDK so tests focus on the /mcp routes — the guards, the
+// choice of handler for each protocol and the 2025 sessions in
+// session-handler.ts — rather than the SDK's transport state machine. Each mocked module captures real
 // router-side calls; none short-circuits a code path the router would
 // otherwise execute, so a test cannot pass because of an impossible
 // mock condition.
@@ -53,6 +54,8 @@ vi.mock("../tool-definitions.js", async (importOriginal) => {
   return { ...actual, registerTools: vi.fn() }
 })
 vi.mock("../prompt-definitions.js", () => ({ registerPrompts: vi.fn() }))
+// Real unless a test stubs it, to see which handler a POST reaches.
+vi.mock("../sessionless-handler.js", { spy: true })
 
 const FORWARDED_IP = "192.0.2.10"
 const VAULT_PATH = "/test-vault"
@@ -349,12 +352,13 @@ it.each([
     method: "POST",
     status: 404,
     bodyFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
+    sourcePattern: /^session-handler\.ts:\d+$/,
   },
-  { method: "GET", status: 405, bodyFields: {} },
-  { method: "DELETE", status: 404, bodyFields: {} },
+  { method: "GET", status: 405, bodyFields: {}, sourcePattern: /^mcp-router\.ts:\d+$/ },
+  { method: "DELETE", status: 404, bodyFields: {}, sourcePattern: /^session-handler\.ts:\d+$/ },
 ])(
   "caps session IDs and client IPs in $method request and response logs",
-  async ({ method, status, bodyFields }) => {
+  async ({ method, status, bodyFields, sourcePattern }) => {
     mockedLogger.info.mockRestore()
     mockedLogger.warn.mockRestore()
     const records: Record<string, unknown>[] = []
@@ -384,7 +388,7 @@ it.each([
         level: "info",
         name: "vault-cortex",
         message: "mcp_request",
-        source: expect.stringMatching(/^mcp-router\.ts:\d+$/),
+        source: expect.stringMatching(sourcePattern),
         sessionId: "s".repeat(255) + "…",
         clientIp: "x".repeat(255) + "…",
         method,
@@ -395,7 +399,7 @@ it.each([
         level: method === "GET" ? "info" : "warn",
         name: "vault-cortex",
         message: "mcp_response",
-        source: expect.stringMatching(/^mcp-router\.ts:\d+$/),
+        source: expect.stringMatching(sourcePattern),
         sessionId: "s".repeat(255) + "…",
         clientIp: "x".repeat(255) + "…",
         status,
@@ -1370,6 +1374,107 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       expect(mockedLogger.info).not.toHaveBeenCalled()
     },
   )
+})
+
+describe("createMcpRouter — the handler for each protocol", () => {
+  /** Makes the next router's sessionless handler a stub that answers 299, so a
+   *  test can tell which handler answered. */
+  const stubSessionlessHandlerOnce = () => {
+    const sessionlessHandler = vi.fn(async (_req: express.Request, res: express.Response) => {
+      res.status(299).json({ answeredBy: "the sessionless handler" })
+    })
+    vi.mocked(createSessionlessHandler).mockReturnValueOnce(sessionlessHandler)
+    return sessionlessHandler
+  }
+
+  it.each([
+    {
+      label: "an initialize",
+      body: initializeBody,
+      headers: {},
+      requestLogFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
+    },
+    {
+      label: "a call on a session",
+      body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      headers: { "mcp-protocol-version": "2025-11-25", "mcp-session-id": "a-session" },
+      requestLogFields: {
+        sessionId: "a-session",
+        rpcMethod: "tools/list",
+        protocolVersion: "2025-11-25",
+      },
+    },
+    {
+      label: "a notification",
+      body: { jsonrpc: "2.0", method: "notifications/initialized" },
+      headers: {},
+      requestLogFields: { rpcMethod: "notifications/initialized" },
+    },
+    {
+      label: "a batch",
+      body: [{ jsonrpc: "2.0", id: 3, method: "tools/list" }],
+      headers: {},
+      requestLogFields: {},
+    },
+  ])(
+    "hands $label of the 2025 protocol to the session handler",
+    async ({ body, headers, requestLogFields }) => {
+      const sessionlessHandler = stubSessionlessHandlerOnce()
+      const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders, ...headers },
+        body: JSON.stringify(body),
+      })
+      await response.arrayBuffer()
+
+      expect(sessionlessHandler).not.toHaveBeenCalled()
+      // Only the session handler writes this line through the root logger.
+      expect(mockedLogger.info).toHaveBeenCalledWith("mcp_request", {
+        sessionId: undefined,
+        clientIp: FORWARDED_IP,
+        method: "POST",
+        rpcMethod: undefined,
+        protocolVersion: undefined,
+        ...requestLogFields,
+      })
+    },
+  )
+
+  it.each([
+    {
+      label: "a request of the 2026-07-28 protocol",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+    },
+    { label: "a body neither protocol accepts", body: {} },
+  ])("hands $label to the sessionless handler and starts no session", async ({ body }) => {
+    const sessionlessHandler = stubSessionlessHandlerOnce()
+    const harness = await setupHarness()
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: baseHeaders,
+      body: JSON.stringify(body),
+    })
+
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 299,
+      body: { answeredBy: "the sessionless handler" },
+    })
+    expect(sessionlessHandler).toHaveBeenCalledTimes(1)
+    expect(harness.transportInstances).toEqual([])
+  })
 })
 
 describe("createMcpRouter — Origin check", () => {
