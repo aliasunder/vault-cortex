@@ -62,7 +62,7 @@ export const registerMemoryTools = ({
 
   // A heading without "(newest first)" is fixed in the note itself, so the
   // remedy names the note editor while it is served.
-  const addMissingSuffixRemedy = `add the H2's missing suffix${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
   const sectionNotFoundErrorEntry = `- "section not found: …" — check the listed H2s; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
