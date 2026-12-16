@@ -30,7 +30,7 @@
     },
     {
       "title": "Server and Transport",
-      "purpose": "How the Express server bootstraps (server.ts), the two MCP protocols served at /mcp (mcp-core/mcp-router.ts for the sessions of the 2025 protocol, mcp-core/sessionless-handler.ts for 2026-07-28, and mcp-core/mcp-server-factory.ts for the server both build), and the logger chain that flows context (sessionId or httpRequestId, clientIp, requestId, tool) through child loggers.",
+      "purpose": "How the Express server bootstraps (server.ts), the two MCP protocols served at /mcp (mcp-core/mcp-router.ts for the guards and the choice of handler, mcp-core/session-handler.ts for the sessions of the 2025 protocol, mcp-core/sessionless-handler.ts for 2026-07-28, and mcp-core/mcp-server-factory.ts for the server both build), and the logger chain that flows context (sessionId or httpRequestId, clientIp, requestId, tool) through child loggers.",
       "parent": "Architecture"
     },
     {

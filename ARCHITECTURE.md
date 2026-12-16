@@ -156,10 +156,10 @@ graph TB
 
 ### MCP requests and sessions
 
-`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. The protocol version a request names decides how it is answered:
+`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-router.ts` reads the protocol version a request names and hands it to that protocol's handler:
 
-- **2026-07-28** has no sessions. `mcp-core/sessionless-handler.ts` gives each request its own server instance and drops it once the answer is sent, so a client has nothing to reopen after a restart. The request acts under the sign-in its token names.
-- **2025-11-25 and earlier** open with `initialize`, which gets a server instance and a session in `mcp-core/mcp-router.ts`.
+- **2026-07-28** has no sessions. `mcp-core/sessionless-handler.ts` gives each request its own server instance and drops it once the answer is sent, so a client has nothing to reopen after a restart. The request acts under the sign-in its token names. A request neither protocol accepts, such as a body that is not JSON-RPC, gets the SDK's error from this handler.
+- **2025-11-25 and earlier** open with `initialize`, which gets a server instance and a session in `mcp-core/session-handler.ts`.
 
 A session ends when:
 
