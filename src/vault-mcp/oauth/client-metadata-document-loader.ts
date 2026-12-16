@@ -1,5 +1,5 @@
-/** Tells the `client_id` of an app that signs in without registering from a
- *  registered app's, and loads its document. Such an app's `client_id` is the
+/** Tells whether a `client_id` belongs to an app that signs in without
+ *  registering, and loads that app's document. Such an app's `client_id` is the
  *  `https` address of a JSON document that describes it, a Client ID Metadata
  *  Document (CIMD). Loading one takes three steps:
  *  1. check the address;

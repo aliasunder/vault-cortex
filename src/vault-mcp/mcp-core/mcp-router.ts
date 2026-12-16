@@ -197,6 +197,7 @@ export const createMcpRouter = ({
       case "legacy":
         await sessionHandler.handlePost(req, res)
         return
+      // The body or the version header claims revision 2026-07-28.
       case "modern":
       case "reject":
         // A "reject" is a request neither protocol accepts, such as a body

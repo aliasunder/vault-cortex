@@ -49,9 +49,9 @@ type SessionRemovalReason = "idle" | "capacity"
 type McpSession = {
   transport: NodeStreamableHTTPServerTransport
   lastRequestStartedAt: DateTime
-  /** The sign-in whose token initialized the session ("static" when
-   *  MCP_AUTH_TOKEN itself is the bearer token). Only that sign-in's requests
-   *  reach the session. */
+  /** The sign-in whose token initialized the session. The token check sets
+   *  req.auth.clientId to its ID, or to "static" when MCP_AUTH_TOKEN itself is
+   *  the bearer token. Only that sign-in's requests reach the session. */
   signInId: string | undefined
 }
 
@@ -72,20 +72,23 @@ const hasIdledOut = (session: Readonly<McpSession>, now: DateTime): boolean => {
   return session.lastRequestStartedAt.plus(MCP_SESSION_IDLE_TIMEOUT) < now
 }
 
-/** Must sit behind the token check and the JSON body parser, which set
- *  req.auth and req.body. */
+/** Every handler must sit behind the token check, which sets req.auth, and
+ *  handlePost also behind the JSON body parser, which sets req.body. */
 export const createSessionHandler = ({
   createMcpServer,
   resolveApprovedBy,
   resolveClientIp,
 }: SessionHandlerOptions): SessionHandler => {
-  // Insertion order is recency order: admitSession stamps a new session and
+  // Insertion order is recency order. admitSession stamps a new session and
   // inserts it last, and touchSession stamps a routed one and moves it to the
-  // end, so each entry's position matches its start time and the first entry
-  // is the session whose last request started earliest.
+  // end. The first entry is therefore the least recently used session, and
+  // while the wall clock runs forward, each entry's position also matches its
+  // start time.
   const sessions = new Map<string, McpSession>()
 
-  /** Takes the session out of the map, then closes it. */
+  /** Takes the session out of the map, then closes it. The record keeps only
+   *  the transport, and closing it also closes the server that
+   *  server.connect() attached to it. */
   const removeSession = ({ sessionId, session }: SessionEntry): void => {
     sessions.delete(sessionId)
 
@@ -270,7 +273,9 @@ export const createSessionHandler = ({
     if (!transport.sessionId) {
       // The transport rejected the initialize request before generating a
       // session id (e.g. missing Accept header → 406) — no session exists,
-      // so don't log "session created".
+      // so don't log "session created". The transport opened no stream before
+      // rejecting, and nothing keeps it or the server, so both are dropped
+      // without a close.
       logger.warn("mcp_response", {
         clientIp,
         status: res.statusCode,
