@@ -5,7 +5,6 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { OAuthClientInformationFull, OAuthClientMetadata } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../logger.js"
-import type { RegisteredClient } from "../client-kinds.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { CLIENT_ISSUED_AT_EXPRESSION, NEVER_SIGNED_IN_CONDITION } from "./clients-table.js"
 
@@ -27,6 +26,10 @@ const MAX_STORED_CLIENT_BYTES = 9 * 1024
 //   off reached /authorize more than 40 minutes after registering. Consent
 //   follows registration within two minutes in practice.
 const NEVER_SIGNED_IN_CLIENT_MAX_AGE_S = 60 * 60
+
+/** An app that registered. It always has a secret to check, because getClient
+ *  reads a row without one as missing. */
+export type RegisteredClient = OAuthClientInformationFull & { client_secret: string }
 
 type RegistrationsStore = {
   sweepNeverSignedInClients: () => void

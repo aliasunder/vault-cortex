@@ -1,6 +1,7 @@
-/** Loads the document of an app that signs in without registering. Such an app's
- *  `client_id` is the `https` address of a JSON document that describes it, a
- *  Client ID Metadata Document (CIMD). Loading one takes three steps:
+/** Tells the `client_id` of an app that signs in without registering from a
+ *  registered app's, and loads its document. Such an app's `client_id` is the
+ *  `https` address of a JSON document that describes it, a Client ID Metadata
+ *  Document (CIMD). Loading one takes three steps:
  *  1. check the address;
  *  2. download the document (utils/fetch-public-json.ts);
  *  3. check what the document says.
@@ -27,6 +28,10 @@ export type DocumentLoadResult =
 
 type DocumentUrlCheck =
   { status: "accepted"; url: URL } | Extract<DocumentLoadResult, { status: "url_refused" }>
+
+/** Whether a `client_id` names a metadata document. The IDs /register hands out
+ *  are UUIDs, so no ID is both. */
+export const isDocumentUrl = (clientId: string): boolean => clientId.startsWith("https://")
 
 /** A host name ending in a dot reaches the same server as one without. */
 const hostnameWithoutFinalDot = (url: URL): string => url.hostname.replace(/\.$/, "")

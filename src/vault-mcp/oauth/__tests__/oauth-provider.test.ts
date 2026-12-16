@@ -9,7 +9,7 @@ import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotoc
 import { signJwt } from "../../../jwt.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { createOAuthProvider } from "../oauth-provider.js"
-import type { RegisteredClient } from "../client-kinds.js"
+import type { RegisteredClient } from "../db/registrations-store.js"
 import type { OAuthProvider, SignInApp } from "../oauth-provider.js"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../logger.js"

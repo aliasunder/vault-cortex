@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it, vi } from "vitest"
-import { loadClientMetadataDocument } from "../client-metadata-document-loader.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "../client-metadata-document-loader.js"
 import { fetchPublicJson } from "../utils/fetch-public-json.js"
 
 vi.mock("../utils/fetch-public-json.js", { spy: true })
@@ -43,6 +43,19 @@ const ACCEPTED = {
 }
 
 const notValid = (detail: string) => ({ status: "not_valid", host: "app.example", detail })
+
+describe("isDocumentUrl", () => {
+  it.each([
+    { clientId: "https://app.example/oauth/client.json", isUrl: true },
+    { clientId: "https://", isUrl: true },
+    { clientId: "http://app.example/client.json", isUrl: false },
+    { clientId: "HTTPS://app.example/client.json", isUrl: false },
+    { clientId: "0b9a3f5e-58b5-4b62-9d52-5d0a0a6c7a11", isUrl: false },
+    { clientId: "", isUrl: false },
+  ])("answers $isUrl for $clientId", ({ clientId, isUrl }) => {
+    expect(isDocumentUrl(clientId)).toBe(isUrl)
+  })
+})
 
 describe("published documents", () => {
   // Copies of the documents these apps publish.
