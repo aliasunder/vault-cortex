@@ -605,6 +605,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     if (!created) {
       throw new Error("DateTime.now().toISO() returned null")
     }
+
     const frontmatter = {
       title: params.fileName,
       type: "profile",
@@ -614,6 +615,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
       tags: ["memory", toKebabCase(params.fileName)],
       created,
     }
+
     // New file names have no known scope, so seed a placeholder for the caller.
     // Known bootstrap files use the scopes in MEMORY_TEMPLATE_SPECS.
     const body = [
@@ -825,6 +827,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         `section not created: "${section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
       )
     }
+
     const sectionHeading = headingWithNewestFirstSuffix(section)
 
     // The section goes above a trailing %% comment block. Below a comment
@@ -939,6 +942,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         "entry must be a single line: memory entries are single dated bullets — collapse newlines or append multiple entries",
       )
     }
+
     // An omitted date is fine (it defaults to today below); anything supplied
     // that isn't a real bare YYYY-MM-DD date (a line break, a timestamp, free
     // text, an impossible calendar value) would corrupt the bullet the same
@@ -947,6 +951,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     if (params.date !== undefined && !isValidMemoryEntryDate(params.date)) {
       throw new Error(INVALID_MEMORY_ENTRY_DATE_MESSAGE)
     }
+
     // A section name with a line break would write a corrupted multi-line
     // "## heading" that findSection can never match again — every subsequent
     // call would append yet another broken section instead of reaching the
@@ -956,8 +961,10 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         "section must be a single line: section names become H2 headings — remove line breaks",
       )
     }
+
     assertNoControlCharacters(params.entry, "entry")
     assertNoControlCharacters(params.section, "section")
+
     const filePath = memoryWritePath(params.vaultPath, params.file)
 
     // Serialize the read-modify-write so concurrent appends to the same file
@@ -1146,6 +1153,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     if (!created) {
       throw new Error("DateTime.now().toISO() returned null")
     }
+
     const templates = MEMORY_TEMPLATE_SPECS.map((spec) => {
       return renderMemoryTemplate(spec, created)
     })
