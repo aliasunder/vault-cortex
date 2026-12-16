@@ -267,6 +267,18 @@ describe("extractSvgText", () => {
     expect(extractSvg(svg)).toBe("First line\nsecond line")
   })
 
+  it("starts a positioned tspan's line where it opens, after the label text before it", () => {
+    const svg = '<svg><text>Revenue<tspan x="0" dy="1.2em">by quarter</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Revenue\nby quarter")
+  })
+
+  it("keeps a tspan that sets only x on the line it continues", () => {
+    expect(extractSvg('<svg><text>Name <tspan x="80">Value</tspan></text></svg>')).toBe(
+      "Name Value",
+    )
+  })
+
   it("keeps a subscript or superscript tspan inside its word", () => {
     const svg =
       '<svg><text>H<tspan baseline-shift="sub">2</tspan>O and ' +
