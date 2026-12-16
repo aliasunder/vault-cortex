@@ -2179,6 +2179,25 @@ describe("a section heading without the (newest first) suffix", () => {
     )
   })
 
+  it("an update named after the file's unsuffixed H1 title creates the section", async () => {
+    const notesPath = await writeNotesWithUnsuffixedHeading()
+
+    const outcome = await updateMemory(
+      {
+        vaultPath: vault,
+        file: "Notes",
+        section: "Notes",
+        entry: "Weekly review",
+        date: "2026-08-01",
+      },
+      logger,
+    )
+    expect(outcome).toBe("created-section")
+    expect(await readFile(notesPath, "utf8")).toBe(
+      `${NOTES_WITH_UNSUFFIXED_HEADING}\n## Notes (newest first)\n- **2026-08-01**: Weekly review\n`,
+    )
+  })
+
   it("a suffixed heading in the same file stays reachable by its short name", async () => {
     await writeNotesWithUnsuffixedHeading()
 
