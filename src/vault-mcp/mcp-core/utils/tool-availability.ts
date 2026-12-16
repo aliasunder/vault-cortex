@@ -6,7 +6,7 @@
  *  makes "is this tool served?" a question three surfaces ask, so the answer
  *  lives here rather than being rebuilt beside each of them. */
 
-import type { ToolName } from "./tool-registry.js"
+import type { ToolName } from "../tool-registry.js"
 
 // Renders alternatives the way the surrounding prose reads them: "A",
 // "A or B", "A, B, or C". Stateless, so it is built once.

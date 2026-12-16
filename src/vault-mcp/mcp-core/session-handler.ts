@@ -13,7 +13,7 @@ import { headerAsString } from "../../auth.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
 import type { CreateMcpServer } from "./mcp-server-factory.js"
-import { describeMcpRequest } from "./describe-mcp-request.js"
+import { describeMcpRequest } from "./utils/describe-mcp-request.js"
 
 type SessionHandlerOptions = {
   createMcpServer: CreateMcpServer

@@ -5,7 +5,7 @@ import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { computeEnabledToolNames } from "./tool-definitions.js"
-import { createToolAvailability } from "./tool-availability.js"
+import { createToolAvailability } from "./utils/tool-availability.js"
 import type { PromptRegistrationContext } from "./prompts/prompt-helpers.js"
 import {
   VAULT_ORIENTATION_PROMPT_NAMES,

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
-import { IndexIntegrityError } from "../../search/search-helpers.js"
-import { PathTooLongError } from "../../../utils/assert-path-within-max-length.js"
+import { IndexIntegrityError } from "../../../search/search-helpers.js"
+import { PathTooLongError } from "../../../../utils/assert-path-within-max-length.js"
 
 /** A Node system error as fs produces it: the message, plus the structured
  *  code, syscall and path fields the remedy table keys on. */
