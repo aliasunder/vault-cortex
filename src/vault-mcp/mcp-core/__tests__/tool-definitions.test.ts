@@ -744,7 +744,7 @@ describe("sentences shared across sibling tools", () => {
     {
       label: "the file kinds search indexes by content",
       sentence:
-        "canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG labels, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
+        "canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
       tools: [TOOL_NAMES.VAULT_SEARCH, TOOL_NAMES.VAULT_READ_FILE, TOOL_NAMES.VAULT_LIST_FILES],
     },
   ] as const
@@ -1534,7 +1534,7 @@ describe("vault_search description reflects EMBEDDING_ENABLED", () => {
     const description = findSearchDescription(registerWithConfig({}))
     const openingSentence = description.slice(0, description.indexOf(". ") + 1)
     expect(openingSentence).toBe(
-      "Hybrid search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG labels, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files, ranked by combined keyword and semantic relevance.",
+      "Hybrid search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files, ranked by combined keyword and semantic relevance.",
     )
     expect(description).toContain("career aspirations")
     expect(description).toContain("search_mode")
@@ -1562,7 +1562,7 @@ describe("vault_search description reflects FILE_TOOLS_ENABLED", () => {
   // line tests below pin where they differ.
   const FILE_RESULT_WORDING = {
     searchedScope:
-      "search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG labels, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
+      "search across vault notes, file names, and the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files",
     filtersLeadIn:
       "Filters — all conditions AND-combine with each other and the text query; any filter but folder returns notes only:",
     resultFields: `results array (path, title, snippet, score, ${TAG_FIELDS_WORDING}, folder (a note's top-level folder; a file's full parent folder), type, kind, extension, created, modified, bytes`,
@@ -4038,7 +4038,7 @@ describe("DISABLED_TOOLS", () => {
 
   it("vault_list_files contrasts itself with the note discovery tools while all three are served", () => {
     expect(listFilesWhenToUse("")).toBe(
-      "When to use: discovering what files exist before reading them with vault_read_file. vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG labels, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files. List files here by folder, extension or glob. For the files one specific note links to, prefer vault_get_outgoing_links.",
+      "When to use: discovering what files exist before reading them with vault_read_file. vault_list_notes and vault_search_by_folder cover only markdown notes; vault_search finds files by the words in their names and reads the content of canvases, PDFs, HTML pages (.html/.htm, visible text only), SVG text, scripts (.py/.sh/.ps1), and .txt/.csv/.json/.xml/.log/.yaml/.yml/.base files. List files here by folder, extension or glob. For the files one specific note links to, prefer vault_get_outgoing_links.",
     )
   })
 

@@ -31,7 +31,7 @@ export const formatExtensionsOfKind = (kind: FileKind): string =>
  *  kinds. The text kind is named by its extensions alone, because the file
  *  tools call any UTF-8 file a text file, and search reads the content of only
  *  these extensions. */
-export const SEARCHED_FILE_KINDS_TEXT = `canvases, PDFs, HTML pages (${formatExtensionsOfKind("html")}, visible text only), SVG labels, scripts (${formatExtensionsOfKind("script")}), and ${formatExtensionsOfKind("text")} files`
+export const SEARCHED_FILE_KINDS_TEXT = `canvases, PDFs, HTML pages (${formatExtensionsOfKind("html")}, visible text only), SVG text, scripts (${formatExtensionsOfKind("script")}), and ${formatExtensionsOfKind("text")} files`
 
 /** The save rules every body-editing tool opens with. A properties-block
  *  CRLF that follows a raw CR is kept as it is, so the sentence covers the
