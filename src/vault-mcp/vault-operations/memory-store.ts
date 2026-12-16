@@ -585,6 +585,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     const match = findSection(sections, section)
 
     if (match) return match
+
     const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
     const notFoundSentences = [
       `section not found: "${section}" in ${memoryDir}/${file}.md.`,
@@ -1148,6 +1149,7 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
     // A plain mkdir is enough, because this runs at startup, before a tool call
     // can create another spelling.
     await mkdir(dirPath, { recursive: true })
+
     const created = DateTime.now().toISO()
 
     if (!created) {
