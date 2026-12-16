@@ -1,7 +1,7 @@
 /** Reads the lines src/logger.ts writes while a test runs. */
 
 import { onTestFinished, vi } from "vitest"
-import { logger, type Logger } from "../../../../logger.js"
+import { logger, type Logger } from "../../logger.js"
 
 export type LogCall = {
   level: "debug" | "info" | "warn" | "error"

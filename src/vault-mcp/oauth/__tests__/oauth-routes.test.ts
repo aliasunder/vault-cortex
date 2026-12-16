@@ -21,7 +21,7 @@ import { renderUnknownClientPage } from "../pages/unknown-client-page.js"
 import { renderAccessDeniedPage } from "../pages/consent-page.js"
 import { logger } from "../../../logger.js"
 import { authorizeParams, readAnswer, startOAuthServer } from "./helpers/oauth-test-server.js"
-import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
+import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 
 // The documented local-dev placeholder (.gitleaks.toml allowlist, also used in
 // README/CONTRIBUTING) — allowlisted by the secret scanner, never a real key.

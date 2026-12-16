@@ -13,7 +13,7 @@ import type { RegisteredClient } from "../db/registrations-store.js"
 import type { OAuthProvider, SignInApp } from "../oauth-provider.js"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { logger, type Logger } from "../../../logger.js"
-import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
+import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 
 const AUTH_TOKEN = "test-static-token"
 const OTHER_AUTH_TOKEN = "rotated-static-token"
