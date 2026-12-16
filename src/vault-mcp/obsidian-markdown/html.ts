@@ -15,9 +15,19 @@ const HIDDEN_ELEMENTS: ReadonlySet<string> = new Set([
   "noframes",
 ])
 
-/** Inside an inline <svg>, the tooltip and the description a browser never
- *  shows on the page. Outside one, <title> is the page's own title. */
-const SVG_TOOLTIP_ELEMENTS: ReadonlySet<string> = new Set(["title", "desc"])
+/** Inside an inline <svg> on an HTML page, what a browser never shows on the
+ *  page: the tooltip, the description and the RDF metadata tools write.
+ *  Outside one, <title> is the page's own title. */
+const HIDDEN_INSIDE_INLINE_SVG: ReadonlySet<string> = new Set(["title", "desc", "metadata"])
+
+/** Inside an SVG file, only the RDF metadata tools write (format, type URIs,
+ *  license). Its titles and descriptions are the names its author gave the
+ *  image and its shapes, the words a search for it uses. */
+const HIDDEN_INSIDE_SVG_FILE: ReadonlySet<string> = new Set(["metadata"])
+
+/** Inside an <svg>, each label, title and description sits apart from the
+ *  rest, so each starts and ends a line of its own. */
+const SVG_LINE_ELEMENTS: ReadonlySet<string> = new Set(["text", "title", "desc"])
 
 /** Elements that start and end on a line of their own when a page renders. */
 const LINE_BREAKING_ELEMENTS: ReadonlySet<string> = new Set([
@@ -142,35 +152,47 @@ const createVisibleTextWriter = (params: {
  *  when the tag opens a hidden element or sits inside one. */
 type TagVisibility = "shown" | "hidden"
 
-/** Tracks the hidden elements a page has open and how many inline <svg>
+/** What the text comes from, which decides how SVG elements read:
+ *  - "html": an HTML page, where an inline <svg> follows HTML's parsing;
+ *  - "svg": an SVG file, which is XML, so every element reads as SVG. */
+type DocumentKind = "html" | "svg"
+
+/** Tracks the hidden elements a document has open and how many <svg>
  *  elements are open, tag by tag in document order. */
 type HiddenElementTracker = {
   openElement: (tagName: string) => TagVisibility
   closeElement: (tagName: string) => TagVisibility
-  /** Undoes the tag that opened just before, when SVG honours its slash. */
+  /** Undoes the tag that opened just before, when its slash closes it. */
   closeSelfClosingElement: () => void
   isInsideHiddenElement: () => boolean
+  isInsideSvg: () => boolean
 }
 
-const createHiddenElementTracker = (): HiddenElementTracker => {
+const createHiddenElementTracker = (documentKind: DocumentKind): HiddenElementTracker => {
   const hiddenElementStack: string[] = []
+  const hiddenInsideSvg = documentKind === "svg" ? HIDDEN_INSIDE_SVG_FILE : HIDDEN_INSIDE_INLINE_SVG
 
-  // Threaded in document order: how many inline <svg> elements are open, and
-  // what opening the last tag did, so a self-closing slash can undo it
+  // The open-<svg> count and the last tag's effect thread through the tags in
+  // document order, so a self-closing slash can undo the tag it ends
   let openSvgCount = 0
-  let lastOpenEffect: "pushed-svg-tooltip" | "counted-svg" | "none" = "none"
+  let lastOpenEffect: "pushed-closable-hidden" | "counted-svg" | "none" = "none"
 
   const isInsideHiddenElement = (): boolean => hiddenElementStack.length > 0
 
-  // A self-closing <script/> still opens it, because HTML ignores the slash on
-  // an element that is not void, so the name alone decides.
+  const isInsideSvg = (): boolean => openSvgCount > 0
+
   const openElement = (tagName: string): TagVisibility => {
-    const isSvgTooltip = openSvgCount > 0 && SVG_TOOLTIP_ELEMENTS.has(tagName)
-    const opensHiddenElement = HIDDEN_ELEMENTS.has(tagName) || isSvgTooltip
+    const isHiddenInsideSvg = isInsideSvg() && hiddenInsideSvg.has(tagName)
+    const opensHiddenElement = HIDDEN_ELEMENTS.has(tagName) || isHiddenInsideSvg
 
     if (opensHiddenElement) {
       hiddenElementStack.push(tagName)
-      lastOpenEffect = isSvgTooltip ? "pushed-svg-tooltip" : "none"
+      // A slash closes every element of an SVG file, which is XML. An HTML
+      // page honours it only on an SVG element, so a self-closing <script/>
+      // there stays open, and the name alone decides.
+      const slashCloses = documentKind === "svg" || isHiddenInsideSvg
+
+      lastOpenEffect = slashCloses ? "pushed-closable-hidden" : "none"
       return "hidden"
     }
 
@@ -194,18 +216,14 @@ const createHiddenElementTracker = (): HiddenElementTracker => {
     return "shown"
   }
 
-  // SVG honours a self-closing slash, so <svg/>, and a <desc/> or <title/>
-  // inside one, hold nothing; a tooltip left open would hide the rest of the
-  // page. The tokenizer still reads text after a <title/> raw until </title>,
-  // as it does after a self-closing <script/>, which stays open. The
-  // tokenizer reports the slash right after its tag opens, so this undoes that
-  // tag alone.
+  // A self-closing <svg/>, <desc/> or <metadata/> holds nothing, and a hidden
+  // element left open would hide the rest of the document. The tokenizer
+  // reports the slash right after its tag opens, so this undoes that tag alone.
+  // On an HTML page the tokenizer still reads the text after a <title/> raw
+  // until </title>, as it does after a self-closing <script/>.
   const closeSelfClosingElement = (): void => {
-    const insideSvg = openSvgCount > 0
-
-    if (!insideSvg) return
     switch (lastOpenEffect) {
-      case "pushed-svg-tooltip":
+      case "pushed-closable-hidden":
         hiddenElementStack.pop()
         break
       case "counted-svg":
@@ -217,23 +235,42 @@ const createHiddenElementTracker = (): HiddenElementTracker => {
     lastOpenEffect = "none"
   }
 
-  return { openElement, closeElement, closeSelfClosingElement, isInsideHiddenElement }
+  return {
+    openElement,
+    closeElement,
+    closeSelfClosingElement,
+    isInsideHiddenElement,
+    isInsideSvg,
+  }
+}
+
+/** A <tspan> with its own y, or with a dy beside an x that moves it back to
+ *  the line's start, begins a new line of its label, as Inkscape, Figma, D3
+ *  and Mermaid write one. A tspan with neither styles part of a line, such as
+ *  a subscript, so it joins the text around it. */
+const startsNewTspanLine = (attributeNames: ReadonlySet<string>): boolean => {
+  return attributeNames.has("y") || (attributeNames.has("dy") && attributeNames.has("x"))
 }
 
 /**
- * The text a browser would show for an HTML page: hidden elements, tags and
- * comments dropped, entities decoded, one line per block element, and every
- * other run of whitespace collapsed to one space.
+ * The text a document shows, with its tags, comments and hidden elements
+ * dropped, its entities decoded, one line per block element, and every other
+ * run of whitespace collapsed to one space. Inside an <svg>, each label, title
+ * and description gets a line of its own.
  * - Reading stops once the text reaches `maxBytes` of UTF-8, so the result can
  *   run past it by up to the text between two tags; the caller cuts it to size.
  * - The tokenizer keeps no element stack, so unclosed tags cost no more than
- *   closed ones and the time stays linear in the page's size.
+ *   closed ones and the time stays linear in the document's size.
  * - A hidden element ends only at a closing tag with its own name, so a stray
  *   or mismatched closing tag never shows the text inside it.
  */
-export const extractHtmlVisibleText = (params: { html: string; maxBytes: number }): string => {
-  const { html } = params
-  const hiddenElements = createHiddenElementTracker()
+const extractVisibleText = (params: {
+  source: string
+  maxBytes: number
+  documentKind: DocumentKind
+}): string => {
+  const { source, documentKind } = params
+  const hiddenElements = createHiddenElementTracker(documentKind)
   const writer = createVisibleTextWriter({
     maxBytes: params.maxBytes,
     // The writer reaches its budget only inside tokenizer.write below, so
@@ -241,51 +278,97 @@ export const extractHtmlVisibleText = (params: { html: string; maxBytes: number 
     onBudgetReached: () => tokenizer.pause(),
   })
 
+  // The attribute names of an open <tspan> inside an <svg>, gathered until
+  // its opening tag ends, because only they say whether it starts a new line.
+  // Null while any other tag opens.
+  let openTspanAttributeNames: Set<string> | null = null
+
   const appendVisibleText = (text: string): void => {
     if (!hiddenElements.isInsideHiddenElement()) writer.appendText(text)
   }
 
-  /** Lowercased, because HTML tag names ignore letter case. */
-  const readTagName = (start: number, end: number): string => html.slice(start, end).toLowerCase()
+  /** Lowercased, because HTML tag and attribute names ignore letter case. */
+  const readName = (start: number, end: number): string => source.slice(start, end).toLowerCase()
 
   const writeTagBoundary = (tagName: string): void => {
-    if (LINE_BREAKING_ELEMENTS.has(tagName)) writer.breakLine()
+    const isSvgLineElement = hiddenElements.isInsideSvg() && SVG_LINE_ELEMENTS.has(tagName)
+
+    if (LINE_BREAKING_ELEMENTS.has(tagName) || isSvgLineElement) writer.breakLine()
     if (CELL_ELEMENTS.has(tagName)) writer.oweSpace()
   }
 
   const tokenizer = new Tokenizer(
     {},
     {
-      ontext: (start, end) => appendVisibleText(html.slice(start, end)),
+      ontext: (start, end) => appendVisibleText(source.slice(start, end)),
       ontextentity: (codePoint) => appendVisibleText(String.fromCodePoint(codePoint)),
       onopentagname: (start, end) => {
-        const tagName = readTagName(start, end)
+        const tagName = readName(start, end)
+        const tagVisibility = hiddenElements.openElement(tagName)
+        const isShownSvgTspan =
+          tagVisibility === "shown" && tagName === "tspan" && hiddenElements.isInsideSvg()
 
-        if (hiddenElements.openElement(tagName) === "shown") writeTagBoundary(tagName)
+        if (tagVisibility === "shown") writeTagBoundary(tagName)
+        openTspanAttributeNames = isShownSvgTspan ? new Set() : null
+      },
+      onattribname: (start, end) => openTspanAttributeNames?.add(readName(start, end)),
+      onopentagend: () => {
+        if (openTspanAttributeNames && startsNewTspanLine(openTspanAttributeNames)) {
+          writer.breakLine()
+        }
+        openTspanAttributeNames = null
       },
       onclosetag: (start, end) => {
-        const tagName = readTagName(start, end)
+        const tagName = readName(start, end)
 
         if (hiddenElements.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
-      onselfclosingtag: () => hiddenElements.closeSelfClosingElement(),
+      onselfclosingtag: () => {
+        hiddenElements.closeSelfClosingElement()
+        openTspanAttributeNames = null
+      },
+      // An SVG file is XML, where a CDATA section is text and its entities
+      // stay as written. An HTML page keeps ignoring one.
+      oncdata: (start, endIndex, endOffset) => {
+        if (documentKind === "svg") appendVisibleText(source.slice(start, endIndex - endOffset))
+      },
+      // Every element of an SVG file is SVG, so its <title>, <style> and
+      // <script> hold markup, not raw text, and a <title/> closes. An HTML
+      // page reads them as HTML does outside an inline <svg>.
+      isInForeignContext: () => documentKind === "svg",
       onattribdata: ignoreToken,
       onattribentity: ignoreToken,
       onattribend: ignoreToken,
-      onattribname: ignoreToken,
-      oncdata: ignoreToken,
       oncomment: ignoreToken,
       ondeclaration: ignoreToken,
       onend: ignoreToken,
-      onopentagend: ignoreToken,
       onprocessinginstruction: ignoreToken,
     },
   )
 
-  tokenizer.write(html)
+  tokenizer.write(source)
 
-  // pause() clears `running`, so only a page read to its end is ended. Ending
-  // emits the text the tokenizer still holds there, such as an unfinished entity.
+  // pause() clears `running`, so only a document read to its end is ended.
+  // Ending emits the text the tokenizer still holds there, such as an
+  // unfinished entity.
   if (tokenizer.running) tokenizer.end()
   return writer.readText()
+}
+
+/** The text a browser would show for an HTML page. An inline <svg>'s labels
+ *  show, each on its own line, and its titles, descriptions and metadata,
+ *  which a browser never shows on the page, are dropped. */
+export const extractHtmlVisibleText = (params: { html: string; maxBytes: number }): string => {
+  return extractVisibleText({
+    source: params.html,
+    maxBytes: params.maxBytes,
+    documentKind: "html",
+  })
+}
+
+/** The text of an SVG file: its labels, titles and descriptions, each on its
+ *  own line, and the text of any HTML it embeds. Its RDF metadata, styles and
+ *  scripts are dropped. */
+export const extractSvgText = (params: { svg: string; maxBytes: number }): string => {
+  return extractVisibleText({ source: params.svg, maxBytes: params.maxBytes, documentKind: "svg" })
 }

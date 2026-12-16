@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { extractHtmlVisibleText } from "../html.js"
+import { extractHtmlVisibleText, extractSvgText } from "../html.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 const LARGE_CAP = 1_000_000
@@ -78,6 +78,28 @@ describe("extractHtmlVisibleText", () => {
 
   it("shows a title after a self-closing svg", () => {
     expect(extractAll("<svg/><title>Page title</title>")).toBe("Page title")
+  })
+
+  it("puts each label of an inline SVG on its own line", () => {
+    expect(extractAll("<p>Chart</p><svg><text>web</text><text>db</text></svg><p>After</p>")).toBe(
+      "Chart\nweb\ndb\nAfter",
+    )
+  })
+
+  it("keeps text and tspan elements outside any SVG inline", () => {
+    expect(extractAll('<p>a<text>b</text><tspan y="1">c</tspan>d</p>')).toBe("abcd")
+  })
+
+  it("drops an inline SVG's metadata", () => {
+    const page =
+      "<p>before</p><svg><metadata><dc:format>image/svg+xml</dc:format></metadata>" +
+      "<text>label</text></svg><p>after</p>"
+
+    expect(extractAll(page)).toBe("before\nlabel\nafter")
+  })
+
+  it("keeps a self-closing script inside an inline SVG open, as HTML does", () => {
+    expect(extractAll("<svg><script/>hidden()</script><text>shown</text></svg>")).toBe("shown")
   })
 
   it("breaks no line for a block element inside a hidden element", () => {
@@ -162,4 +184,85 @@ describe("extractHtmlVisibleText", () => {
     })
     assertLinearGrowth({ label: "unclosed nested tags", sizes, medians, floorMs: TIMING_FLOOR_MS })
   }, 35_000)
+})
+
+const extractSvg = (svg: string): string => extractSvgText({ svg, maxBytes: LARGE_CAP })
+
+describe("extractSvgText", () => {
+  it("returns an SVG file's titles, descriptions and labels, each on its own line", () => {
+    const svg =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' +
+      '<svg xmlns="http://www.w3.org/2000/svg"><title>Network topology</title>' +
+      '<desc>Web tier and database</desc><text x="1" y="2">web</text><text x="3" y="4">db</text>' +
+      '<g><title>hover tip</title><rect width="5"/></g></svg>'
+
+    expect(extractSvg(svg)).toBe("Network topology\nWeb tier and database\nweb\ndb\nhover tip")
+  })
+
+  it("reads the label after a self-closing title as text, not markup", () => {
+    expect(extractSvg('<svg><title/><text>Next label</text><rect fill="red"/></svg>')).toBe(
+      "Next label",
+    )
+  })
+
+  it("reads CDATA in a label and a description as text, leaving its entities as written", () => {
+    const svg =
+      "<svg><desc><![CDATA[About & more]]></desc><text><![CDATA[a < b &amp; c]]></text></svg>"
+
+    expect(extractSvg(svg)).toBe("About & more\na < b &amp; c")
+  })
+
+  it("drops style and script content", () => {
+    const svg =
+      "<svg><style>text > tspan { fill: red }</style>" +
+      "<script><![CDATA[if (a < b) run()]]></script><text>label</text></svg>"
+
+    expect(extractSvg(svg)).toBe("label")
+  })
+
+  it("shows the rest of the file after a self-closing script", () => {
+    expect(extractSvg('<svg><script xlink:href="app.js"/><text>label</text></svg>')).toBe("label")
+  })
+
+  it("shows the rest of the file after a self-closing metadata", () => {
+    expect(extractSvg("<svg><metadata/><text>web</text></svg>")).toBe("web")
+  })
+
+  it("drops metadata and puts each positioned tspan line on its own line", () => {
+    const svg =
+      "<svg><metadata><rdf:RDF><cc:Work><dc:format>image/svg+xml</dc:format>" +
+      "<dc:title>My drawing</dc:title></cc:Work></rdf:RDF></metadata>" +
+      '<text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Line one\nLine two")
+  })
+
+  it("starts a new line at a wrapped tspan that sets x and dy", () => {
+    const svg =
+      '<svg><text><tspan x="0" dy="0">First line</tspan>' +
+      '<tspan x="0" dy="1.1em">second line</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("First line\nsecond line")
+  })
+
+  it("keeps a subscript or superscript tspan inside its word", () => {
+    const svg =
+      '<svg><text>H<tspan baseline-shift="sub">2</tspan>O and ' +
+      'm<tspan dy="-5">2</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("H2O and m2")
+  })
+
+  it("decodes HTML entities", () => {
+    expect(extractSvg("<svg><text>A&nbsp;B &amp; C &#169;</text></svg>")).toBe("A B & C ©")
+  })
+
+  it("shows the text of HTML embedded in a foreignObject", () => {
+    const svg =
+      '<svg><switch><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">' +
+      "<div>Label A</div></div></foreignObject><text>Label A</text></switch></svg>"
+
+    expect(extractSvg(svg)).toBe("Label A\nLabel A")
+  })
 })
