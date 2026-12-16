@@ -27,9 +27,6 @@ const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
 const MEMORY_FOLDER_ERROR_ENTRY =
   '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 
-const SECTION_NOT_FOUND_ERROR_ENTRY =
-  '- "section not found: …" — check the listed H2s. Fix a missing "(newest first)" in the file.'
-
 /** A memory write keeps the file's properties block, so it refuses only a
  *  file with no block whose opening lines would become one once saved:
  *  - two leading BOMs before `---`, of which the save drops one;
@@ -62,6 +59,11 @@ export const registerMemoryTools = ({
   // The memory store wraps a failed read without the Node error's code, so the
   // filesystem-error entry's code names never match this message.
   const memoryFileReadErrorEntry = `- "cannot read memory file …" — the file can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
+
+  // A heading without "(newest first)" is fixed in the note itself, so the
+  // remedy names the note editor while it is served.
+  const addMissingSuffixRemedy = `add a missing "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  const sectionNotFoundErrorEntry = `- "section not found: …" — check the listed H2s; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -104,7 +106,7 @@ export const registerMemoryTools = ({
 Example: vault_get_memory({ file: "Principles" }) — the whole file
 Example: vault_get_memory({ file: "Principles", section: "Decision heuristics (newest first)" })
 Example: vault_get_memory({ file: "Opinions", section: "Code patterns", on_or_after: "2026-09-01" })
-Example: vault_get_memory({ file: "Opinions", on_or_after: "2026-09-01" }) — every section's entries since the date
+Example: vault_get_memory({ file: "Opinions", on_or_after: "2026-09-01" })
 
 When to use: Reading user preferences, principles, opinions, or other persistent context stored in ${config.memoryDir}/ files.${whenToolEnabledText("vault_list_memory_files", " Call vault_list_memory_files first to discover valid file and section names.")}${memoryReadAlternativesLine}
 
@@ -117,7 +119,7 @@ Errors:
 - "section requires a file" / "on_or_after requires a file" — add file
 - "memory file not found" — ${memoryFileNotFoundRemedy}
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-${SECTION_NOT_FOUND_ERROR_ENTRY}
+${sectionNotFoundErrorEntry}
 - "date must be a real ISO calendar date" — on_or_after must be a valid YYYY-MM-DD date
 - "cannot read memory file …" / "cannot list memory folder …" — a memory file, or the ${config.memoryDir}/ folder itself on a call without file, can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 
@@ -356,7 +358,7 @@ Errors:
 - "date must be a real ISO calendar date" — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - "entry contains a control character" / "section contains a control character" — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "section not created: …" — pass the listed heading the name is close to, or choose a clearly different name; a heading without "(newest first)" needs the suffix added first.
+- "section not created: …" — pass the listed heading the name is close to, or choose a clearly different name; ${addMissingSuffixRemedy}.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -466,7 +468,7 @@ Errors:
 - "memory file not found" — ${memoryFileNotFoundRemedy}.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
 - "date must be YYYY-MM-DD" — pass the entry's date exactly as the file shows it, zero-padded.
-${SECTION_NOT_FOUND_ERROR_ENTRY}
+${sectionNotFoundErrorEntry}
 - "no entry matching …" — ${entryNotFoundRemedy}.
 - "ambiguous: N entries match …" — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
 - "refusing memory write: … would shrink content" — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
