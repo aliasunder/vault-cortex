@@ -486,9 +486,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       }
     }
 
-    // memoryFilePath refuses a hidden name as sent, and a mount can also open
-    // a hidden file under a visible name, so the name the file is stored under
-    // is checked too.
+    // memoryFilePath refuses a hidden name as sent. Some mounts open one entry
+    // under several spellings (stored-path.ts), so a visible name can open a
+    // hidden file, and the name the file is stored under is checked too.
     const storedFileName = await readStoredFileName()
 
     if (storedFileName && isHiddenName(storedFileName)) {
@@ -756,7 +756,9 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   }
 
   /** Runs under the file's write lock when no section in the file has the
-   *  caller's name. The section goes at the end of the file. */
+   *  caller's name. It refuses a name that matches a heading lacking
+   *  "(newest first)", or that nearly matches an existing heading; otherwise
+   *  the section goes at the end of the file. */
   const addMemorySection = async (
     params: {
       file: string
@@ -775,8 +777,11 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       params
 
     // A heading that differs from the name only by the missing suffix is the
-    // section the caller means. Creating "<name> (newest first)" beside it
-    // would split one section in two, so the caller adds the suffix first.
+    // section the caller means.
+    // - Creating "<name> (newest first)" beside it would split one section in
+    //   two, so the caller adds the suffix first.
+    // - The near-miss check below also catches this heading but does not name
+    //   the suffix, so this check runs first.
     const missingSuffixSentence = describeHeadingMissingSuffix(sections, params.section)
 
     if (missingSuffixSentence) {

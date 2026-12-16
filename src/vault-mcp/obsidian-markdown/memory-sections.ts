@@ -27,6 +27,7 @@ const sectionLookupKey = (sectionName: string): string => {
 }
 
 export type ParsedSection = Readonly<{
+  /** The heading text parseHeadings returns, trimmed and without its # marks. */
   heading: string
   level: 1 | 2
   bodyStartLine: number
@@ -68,24 +69,25 @@ export const parseSections = (lines: readonly string[]): ParsedSection[] => {
   return sections
 }
 
-/** Case-insensitive H2 section lookup by heading text. */
+/** Finds the H2 section a caller's name refers to. The name may omit the
+ *  "(newest first)" suffix and differ in letter case; a heading without the
+ *  suffix never matches. */
 export const findSection = (
   sections: readonly ParsedSection[],
   sectionName: string,
 ): ParsedSection | undefined => {
-  // Memory headings are canonically suffixed "(newest first)"; resolve the
-  // caller's name to that form so a short name matches the stored heading
-  // (and update_memory doesn't append a duplicate section). A heading without
-  // the suffix never matches, because it breaks the convention.
+  // Without the suffix added, an update by a short name such as "Code
+  // patterns" would miss its heading and add a second section.
   const requestedKey = sectionLookupKey(sectionName)
   return sections.find((section) => {
     return section.level === 2 && section.heading.toLowerCase() === requestedKey
   })
 }
 
-/** The sentence a refusal adds when findSection skips an H2 heading only
- *  because it has no "(newest first)" suffix, so the caller learns why a
- *  listed heading does not match. Undefined when no such heading exists. */
+/** The sentence a refusal adds for an H2 heading that would match the name if
+ *  it carried "(newest first)", such as "## Tax" for the name "Tax" or
+ *  "Tax (newest first)", so the caller learns why a listed heading does not
+ *  match. It returns undefined when no such heading exists. */
 export const describeHeadingMissingSuffix = (
   sections: readonly ParsedSection[],
   sectionName: string,
@@ -153,9 +155,10 @@ const NEWEST_FIRST_SUFFIX_PATTERN = /\(newest first\)\s*$/i
  *  case folding, whitespace collapsing, and the "(newest first)" suffix
  *  stripped — so an entity-encoded or lightly mangled name lands next to the
  *  heading it was meant to be, and edit distances measure the meaningful part
- *  of the name rather than the shared suffix. Deliberately broader than
- *  findSection's own normalization — the matcher stays strict; only the
- *  create-guard uses this looser fold. */
+ *  of the name rather than the shared suffix. It is looser than
+ *  sectionLookupKey, which only trims, lowercases and adds the suffix.
+ *  findSection keeps that strict form, and only findNearMissSection uses this
+ *  one. */
 const sectionComparisonForm = (sectionName: string): string => {
   return decodeBasicHtmlEntities(sectionName)
     .toLowerCase()
