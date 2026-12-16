@@ -2079,8 +2079,8 @@ describe("updateMemory near-duplicate section guard", () => {
 })
 
 // Every memory section heading carries "(newest first)". A hand-written
-// heading without it is unreachable by name, so each section lookup names
-// that heading as the reason instead of listing it as available.
+// heading without it is unreachable by name, so each section lookup that
+// refuses names that heading as the reason, beside the list of sections.
 describe("a section heading without the (newest first) suffix", () => {
   const NOTES_WITH_UNSUFFIXED_HEADING =
     "# Notes\n\n## Tax\n- **2026-07-30**: Hand-written section\n\n## Travel (newest first)\n- **2026-07-29**: Window seat\n"
