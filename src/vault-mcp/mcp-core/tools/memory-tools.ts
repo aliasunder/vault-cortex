@@ -27,6 +27,11 @@ const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
 const MEMORY_FOLDER_ERROR_ENTRY =
   '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 
+/** How every memory tool's section name matches a heading. One string keeps
+ *  the three tools' parameter text in step. */
+const SECTION_NAME_MATCHING_TEXT =
+  'Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.'
+
 /** A memory write keeps the file's properties block, so it refuses only a
  *  file with no block whose opening lines would become one once saved:
  *  - two leading BOMs before `---`, of which the save drops one;
@@ -137,7 +142,7 @@ Returns: Without on_or_after, raw markdown with the properties block stripped. W
           .min(1)
           .optional()
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
+            `H2 section heading (e.g. "Decision heuristics (newest first)"). ${SECTION_NAME_MATCHING_TEXT}`,
           ),
         on_or_after: z.string().min(1).optional().describe("Inclusive date filter (YYYY-MM-DD)."),
       },
@@ -375,7 +380,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .string()
           .min(1)
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
+            `H2 section heading (e.g. "Decision heuristics (newest first)"). ${SECTION_NAME_MATCHING_TEXT}`,
           ),
         entry: z
           .string()
@@ -485,9 +490,7 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
         section: z
           .string()
           .min(1)
-          .describe(
-            'H2 section heading containing the entry. Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.',
-          ),
+          .describe(`H2 section heading containing the entry. ${SECTION_NAME_MATCHING_TEXT}`),
         date: z.string().min(1).describe('ISO YYYY-MM-DD date of the entry (e.g. "2026-05-01").'),
         entry: z
           .string()
