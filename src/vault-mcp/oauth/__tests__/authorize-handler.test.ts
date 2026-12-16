@@ -19,7 +19,7 @@ import {
   startOAuthServer,
   startPkce,
 } from "./helpers/oauth-test-server.js"
-import { recordingLogger, type LogCall } from "./helpers/recording-logger.js"
+import { recordingLogger, type LogCall } from "../../../__tests__/helpers/recording-logger.js"
 
 vi.mock("../utils/fetch-public-json.js", { spy: true })
 
