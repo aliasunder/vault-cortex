@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { extractHtmlVisibleText } from "../html.js"
+import { extractHtmlVisibleText, extractSvgText } from "../html.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 const LARGE_CAP = 1_000_000
@@ -76,8 +76,49 @@ describe("extractHtmlVisibleText", () => {
     expect(extractAll("<svg><desc/></svg><p>shown</p>")).toBe("shown")
   })
 
+  it("shows the rest of the page, as raw text, after a self-closing title inside an SVG", () => {
+    expect(extractAll("<svg><title/></svg><p>shown</p>")).toBe("</svg><p>shown</p>")
+  })
+
   it("shows a title after a self-closing svg", () => {
     expect(extractAll("<svg/><title>Page title</title>")).toBe("Page title")
+  })
+
+  it("puts each label of an inline SVG on its own line", () => {
+    expect(extractAll("<p>Chart</p><svg><text>web</text><text>db</text></svg><p>After</p>")).toBe(
+      "Chart\nweb\ndb\nAfter",
+    )
+  })
+
+  it("puts each positioned tspan line of an inline SVG on its own line", () => {
+    const page =
+      '<svg><text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+
+    expect(extractAll(page)).toBe("Line one\nLine two")
+  })
+
+  it("keeps text and tspan elements outside any SVG inline", () => {
+    expect(extractAll('<p>a<text>b</text><tspan y="1">c</tspan>d</p>')).toBe("abcd")
+  })
+
+  it("drops an inline SVG's metadata", () => {
+    const page =
+      "<p>before</p><svg><metadata><dc:format>image/svg+xml</dc:format></metadata>" +
+      "<text>label</text></svg><p>after</p>"
+
+    expect(extractAll(page)).toBe("before\nlabel\nafter")
+  })
+
+  it("drops every CDATA section on a page, an inline SVG's included", () => {
+    expect(
+      extractAll(
+        "<p>kept<![CDATA[ dropped ]]> text</p><svg><text><![CDATA[gone]]>label</text></svg>",
+      ),
+    ).toBe("kept text\nlabel")
+  })
+
+  it("keeps a self-closing script inside an inline SVG open, so its code stays hidden", () => {
+    expect(extractAll("<svg><script/>hidden()</script><text>shown</text></svg>")).toBe("shown")
   })
 
   it("breaks no line for a block element inside a hidden element", () => {
@@ -161,5 +202,248 @@ describe("extractHtmlVisibleText", () => {
       },
     })
     assertLinearGrowth({ label: "unclosed nested tags", sizes, medians, floorMs: TIMING_FLOOR_MS })
+  }, 35_000)
+})
+
+const extractSvg = (svg: string): string => extractSvgText({ svg, maxBytes: LARGE_CAP })
+
+describe("extractSvgText", () => {
+  it("returns an SVG file's titles, descriptions and labels, each on its own line", () => {
+    const svg =
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">' +
+      '<svg xmlns="http://www.w3.org/2000/svg"><title>Network topology</title>' +
+      '<desc>Web tier and database</desc><text x="1" y="2">web</text><text x="3" y="4">db</text>' +
+      '<g><title>hover tip</title><rect width="5"/></g></svg>'
+
+    expect(extractSvg(svg)).toBe("Network topology\nWeb tier and database\nweb\ndb\nhover tip")
+  })
+
+  it("reads the label after a self-closing title as text, not markup", () => {
+    expect(extractSvg('<svg><title/><text>Next label</text><rect fill="red"/></svg>')).toBe(
+      "Next label",
+    )
+  })
+
+  it("reads CDATA in a label and a description as text, leaving its entities as written", () => {
+    const svg =
+      "<svg><desc><![CDATA[About & more]]></desc><text><![CDATA[a < b &amp; c]]></text></svg>"
+
+    expect(extractSvg(svg)).toBe("About & more\na < b &amp; c")
+  })
+
+  it("drops style and script content", () => {
+    const svg =
+      "<svg><style>text > tspan { fill: red }</style>" +
+      "<script><![CDATA[if (a < b) run()]]></script><text>label</text></svg>"
+
+    expect(extractSvg(svg)).toBe("label")
+  })
+
+  it("shows the rest of the file after a self-closing script", () => {
+    expect(extractSvg('<svg><script xlink:href="app.js"/><text>label</text></svg>')).toBe("label")
+  })
+
+  it("shows the rest of the file after a self-closing metadata", () => {
+    expect(extractSvg("<svg><metadata/><text>web</text></svg>")).toBe("web")
+  })
+
+  it("drops an SVG file's RDF metadata, the title it records included", () => {
+    const svg =
+      "<svg><metadata><rdf:RDF><cc:Work><dc:format>image/svg+xml</dc:format>" +
+      "<dc:title>My drawing</dc:title></cc:Work></rdf:RDF></metadata><text>label</text></svg>"
+
+    expect(extractSvg(svg)).toBe("label")
+  })
+
+  it("puts each tspan line positioned by x and y on its own line", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Line one\nLine two")
+  })
+
+  it("starts a new line at a tspan that sets its own y without an x", () => {
+    const svg =
+      '<svg><text><tspan y="10">Line one</tspan><tspan y="22">Line two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Line one\nLine two")
+  })
+
+  it("starts a new line at a wrapped tspan that sets x and dy", () => {
+    const svg =
+      '<svg><text><tspan x="0" dy="0">First line</tspan>' +
+      '<tspan x="0" dy="1.1em">second line</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("First line\nsecond line")
+  })
+
+  it("starts a positioned tspan's line where it opens, after the label text before it", () => {
+    const svg = '<svg><text>Revenue<tspan x="0" dy="1.2em">by quarter</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Revenue\nby quarter")
+  })
+
+  it("keeps a word whole when tspans on one y split it, as Illustrator writes kerning", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="0">Haz</tspan><tspan x="31.2" y="0">a</tspan>' +
+      '<tspan x="39.8" y="0">rd</tspan><tspan x="0" y="19.2">map</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Hazard\nmap")
+  })
+
+  it("starts a new line at a y the label already used on an earlier line", () => {
+    const svg =
+      '<svg><text><tspan y="10">Left</tspan><tspan y="22">lower</tspan>' +
+      '<tspan y="10">right</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Left\nlower\nright")
+  })
+
+  it("starts a new line at a tspan whose y matches only the label before its own", () => {
+    const svg =
+      '<svg><text><tspan y="10">web</tspan></text>' +
+      '<text>Revenue<tspan y="10">2024</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("web\nRevenue\n2024")
+  })
+
+  it("starts a new line at a y after a line that dy placed", () => {
+    const svg =
+      '<svg><text><tspan y="0">one</tspan><tspan x="0" dy="12">two</tspan>' +
+      '<tspan y="0">three</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("one\ntwo\nthree")
+  })
+
+  it("starts a new line at each dy when wrapped tspans repeat one y, as D3 and Plotly write them", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="9" dy="0.71em">First line</tspan>' +
+      '<tspan x="0" y="9" dy="1.81em">second line</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("First line\nsecond line")
+  })
+
+  it("keeps a word whole when a tspan with no y sits between two on one y", () => {
+    const svg =
+      '<svg><text><tspan y="10">Haz</tspan><tspan font-weight="bold">a</tspan>' +
+      '<tspan y="10">rd</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Hazard")
+  })
+
+  it("starts a new line at a y that only a self-closing tspan before it set", () => {
+    const svg =
+      '<svg><text><tspan y="10">Load</tspan><tspan y="24"/>' +
+      '<tspan y="24">balancer</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Load\nbalancer")
+  })
+
+  it("keeps a tspan that sets only x on the line it continues", () => {
+    expect(extractSvg('<svg><text>Name <tspan x="80">Value</tspan></text></svg>')).toBe(
+      "Name Value",
+    )
+  })
+
+  it("keeps a subscript or superscript tspan inside its word", () => {
+    const svg =
+      '<svg><text>H<tspan baseline-shift="sub">2</tspan>O and ' +
+      'm<tspan dy="-5">2</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("H2O and m2")
+  })
+
+  it("keeps a word whole across a self-closing positioned tspan, which holds no text", () => {
+    expect(extractSvg('<svg><text>Load<tspan y="24"/>balancer</text></svg>')).toBe("Loadbalancer")
+  })
+
+  it("starts a positioned tspan's line when an empty tspan comes first inside it", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="1">one</tspan>' +
+      '<tspan x="0" y="2"><tspan dx="1"></tspan>two</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("one\ntwo")
+  })
+
+  it("keeps a positioned tspan's line whole when an entity splits its text", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="10">Budget</tspan>' +
+      '<tspan x="0" y="22">R&amp;D costs</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Budget\nR&D costs")
+  })
+
+  it("reads elements that carry a namespace prefix as SVG elements", () => {
+    const svg =
+      '<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg"><ns0:metadata>image/svg+xml</ns0:metadata>' +
+      "<ns0:text>Revenue</ns0:text><ns0:text>Costs</ns0:text></ns0:svg>"
+
+    expect(extractSvg(svg)).toBe("Revenue\nCosts")
+  })
+
+  it("drops the base64 copy of the drawing that Illustrator stores in the file", () => {
+    const svg =
+      '<svg><i:pgf id="adobe_illustrator_pgf">eJzsvWmTHMeRIPq9</i:pgf>' +
+      "<i:aipgf>H4sIAAAAAAAAA</i:aipgf><text>Harbour map</text></svg>"
+
+    expect(extractSvg(svg)).toBe("Harbour map")
+  })
+
+  it("drops what a doctype's entity list leaves before the svg element", () => {
+    const svg =
+      '<!DOCTYPE svg [ <!ENTITY ns_svg "http://www.w3.org/2000/svg"> ]>' +
+      "<svg><text>Harbour map</text></svg>"
+
+    expect(extractSvg(svg)).toBe("Harbour map")
+  })
+
+  it("decodes HTML entities", () => {
+    expect(extractSvg("<svg><text>A&nbsp;B &amp; C &#169;</text></svg>")).toBe("A B & C ©")
+  })
+
+  it("shows the text of HTML embedded in a foreignObject", () => {
+    const svg =
+      '<svg><switch><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">' +
+      "<div>Label A</div></div></foreignObject><text>Label A</text></switch></svg>"
+
+    expect(extractSvg(svg)).toBe("Label A\nLabel A")
+  })
+
+  it("stops reading once the text reaches maxBytes", () => {
+    const labels = Array.from({ length: 50 }, (_, index) => `<text>label ${index}</text>`).join("")
+
+    // "label 0" is 7 bytes, and the next label adds a line break first
+    expect(extractSvgText({ svg: `<svg>${labels}</svg>`, maxBytes: 12 })).toBe("label 0\nlabel 1")
+  })
+
+  it("extracts unclosed positioned tspans holding CDATA in time linear in their size, up to 1 MB", () => {
+    const sizes = [250_000, 500_000, 1_000_000]
+    // Two y values in turn, so each tspan starts a line by its own y
+    const unclosedLinePair =
+      '<tspan x="0" y="1">x<![CDATA[y]]>' + '<tspan x="0" y="2">x<![CDATA[y]]>'
+    const buildUnclosedLines = (bytes: number): string => {
+      return `<svg><text>${unclosedLinePair.repeat(Math.ceil(bytes / unclosedLinePair.length))}`
+    }
+    const pairCount = Math.ceil(1_000_000 / unclosedLinePair.length)
+
+    expect(extractSvg(buildUnclosedLines(1_000_000))).toBe(
+      Array.from({ length: pairCount }, () => "xy\nxy").join("\n"),
+    )
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (bytes) => {
+        const svg = buildUnclosedLines(bytes)
+        return () => {
+          extractSvg(svg)
+        }
+      },
+    })
+    assertLinearGrowth({
+      label: "unclosed positioned tspans",
+      sizes,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
   }, 35_000)
 })

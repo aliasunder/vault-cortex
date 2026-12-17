@@ -3,11 +3,11 @@ import { posix } from "node:path"
 /** What a non-markdown vault file holds, which decides how it is read and
  *  indexed. "other" covers every extension the map below does not list, and
  *  files with no extension. */
-export type FileKind = "image" | "canvas" | "pdf" | "text" | "html" | "script" | "other"
+export type FileKind = "image" | "canvas" | "pdf" | "text" | "svg" | "html" | "script" | "other"
 
 /** Keys are lowercase, and lookups lowercase the extension first, so a
- *  scanner's ".PDF" is a PDF. .svg is XML source; .base is Obsidian Bases
- *  YAML. */
+ *  scanner's ".PDF" is a PDF. .svg is its own kind, an image that reads as its
+ *  XML source and is searched by its text; .base is Obsidian Bases YAML. */
 const FILE_KINDS_BY_EXTENSION: ReadonlyMap<string, FileKind> = new Map([
   [".png", "image"],
   [".jpg", "image"],
@@ -20,11 +20,11 @@ const FILE_KINDS_BY_EXTENSION: ReadonlyMap<string, FileKind> = new Map([
   [".csv", "text"],
   [".json", "text"],
   [".xml", "text"],
-  [".svg", "text"],
   [".log", "text"],
   [".yaml", "text"],
   [".yml", "text"],
   [".base", "text"],
+  [".svg", "svg"],
   [".html", "html"],
   [".htm", "html"],
   [".py", "script"],
