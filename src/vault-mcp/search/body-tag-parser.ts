@@ -172,8 +172,6 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
       workerReady ??= startWorker()
       return await workerReady
     } catch (error) {
-      await discardWorker()
-
       // close() terminates a starting worker, which is not a failure to log
       if (closed) return null
       job.logger.error("body-tag worker failed to start; note keeps its stored body tags", {
