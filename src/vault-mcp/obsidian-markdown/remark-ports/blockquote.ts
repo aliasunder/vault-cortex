@@ -32,6 +32,7 @@
  *   HTML block or indented code, and the type is never read), so a plain
  *   blockquote cannot stand in.
  * - `String.prototype.trim` replaces the `trim` package.
+ * - The `inBlock` flag is not set, because nothing reads it.
  */
 
 import { interrupt } from "./interrupt.js"
@@ -138,9 +139,7 @@ export const blockquote = function (
     offsets[line] = (offsets[line] ?? 0) + quoteLine.indent
   })
 
-  const exit = this.enterBlock()
   const content = tokenizeQuoteContent(this, quoteLines, now)
-  exit()
 
   return add({ type: content.kind, children: content.nodes })
 }

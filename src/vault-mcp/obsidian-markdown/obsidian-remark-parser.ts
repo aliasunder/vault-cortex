@@ -793,12 +793,10 @@ const footnoteDefinitionTokenizer: Tokenizer = function (eat, value, silent): To
     this.offset[line] = (this.offset[line] ?? 0) + definitionLine.indent
   })
 
-  const exit = this.enterBlock()
   const children = this.tokenizeBlock(
     definitionLines.map((definitionLine) => definitionLine.content).join("\n") + lineFeedAfter,
     now,
   )
-  exit()
 
   return eat(linesText + lineFeedAfter)({ type: "footnoteDefinition", value: label, children })
 }

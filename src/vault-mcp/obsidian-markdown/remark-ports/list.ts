@@ -37,6 +37,7 @@
  * - A list and its items are kept as positions in `value`, where upstream
  *   collects their lines in arrays it copies for every line. The lines a list
  *   keeps are never interrupted by one it drops, so each text is one slice.
+ * - The `inList` and `inBlock` flags are not set, because nothing reads them.
  */
 
 import { getIndentation } from "./get-indentation.js"
@@ -243,8 +244,6 @@ export const list = function (
     spread,
     children: [],
   })
-  const exitList = this.enterList()
-  const exitBlock = this.enterBlock()
 
   items.forEach((listItem, itemIndex) => {
     const itemText = value.slice(listItem.textStart, listItem.textEnd)
@@ -259,9 +258,6 @@ export const list = function (
 
     eat(value.slice(listItem.textEnd, nextItemStart))
   })
-
-  exitList()
-  exitBlock()
 
   return node
 }

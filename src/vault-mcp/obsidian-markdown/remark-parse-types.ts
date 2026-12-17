@@ -107,8 +107,6 @@ export type RemarkParserMembers = {
   parse: () => ParsedNode
   /** Where the last tokenizer run ended, which `parse` reads as the root's end. */
   eof?: SourcePoint
-  enterBlock: () => () => void
-  enterList: () => () => void
   enterLink: () => () => void
   unescape: (value: string) => string
   toOffset: (point: { line: number; column: number }) => number
