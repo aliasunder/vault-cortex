@@ -695,10 +695,9 @@ describe("equal-score tie-breaking in retrieval legs", () => {
     const tieIndex = createSearchIndex(":memory:", createUniformEmbedder())
     // In-folder insertion order (mmm, zzz, aaa) differs from both path order
     // and its reverse, so the asserted order can come only from the secondary
-    // sort keys — whichever way a vec0 build returns tied distances. The
-    // equally-tied note outside the folder is dropped by hybrid-search's
-    // post-SQL note filter under either KNN statement — this pins the
-    // in-folder statement's ordering keys, not which statement ran.
+    // sort keys — whichever way a vec0 build returns tied distances. Only the
+    // in-folder statement leaves out the equally-tied note outside the folder,
+    // so this also shows that statement ran.
     for (const notePath of ["docs/mmm.md", "docs/zzz.md", "other/out.md", "docs/aaa.md"]) {
       const sourceVersion = tieIndex.upsertNote(
         withBodyTags({
@@ -842,10 +841,10 @@ describe("equal-score tie-breaking in retrieval legs", () => {
       fileToolsEnabled: true,
     })
     const identicalFileContent = "walrus habitat survey notes"
-    // Same construction as the folder-scoped note test above. File legs scope to the folder in SQL alone, and assets/out.txt
-    // sorts before every docs/ path — with folder scoping intact the window
-    // never contains it, while the plain KNN statement would rank it first
-    // and fail the assertion.
+    // Same construction as the folder-scoped note test above. File legs scope
+    // to the folder in SQL alone, and assets/out.txt sorts before every docs/
+    // path — with folder scoping intact the window never contains it, while
+    // the plain KNN statement would rank it first and fail the assertion.
     const filePaths = TIES_PAST_THE_POOL.map((tieName) => `docs/${tieName}.txt`)
     for (const filePath of filePaths.toSpliced(3, 0, "assets/out.txt")) {
       tieIndex.upsertNonMdFile(filePath, 100)

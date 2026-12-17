@@ -1817,7 +1817,7 @@ This is a note with many words that should be truncated when using a small snipp
         paths: ["a.md"],
         reranked: false,
       })
-      // The reranker should not have been called — mergedResults.length <= 1
+      // One candidate has no order to change, so the reranker is not called
       expect(mockReranker.rerankPairs).not.toHaveBeenCalled()
     })
   })

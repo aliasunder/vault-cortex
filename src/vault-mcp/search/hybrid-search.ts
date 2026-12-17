@@ -350,8 +350,8 @@ const fuseLegResults = (
     if (vectorHit) {
       const noteRow = context.vector.selectNoteMetadataStmt.get(path)
 
-      // After a rebuild, a deleted note's or file's vectors can still match until the embedding
-      // pass removes them. That hit has no metadata and is dropped.
+      // A hit can have vectors and no metadata: a note the last rebuild failed to index, or a
+      // deleted file until the embedding pass removes its vectors. It is dropped.
       if (!noteRow) return null
       return noteRowToSearchResult({
         row: noteRow,

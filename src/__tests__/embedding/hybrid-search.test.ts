@@ -56,10 +56,6 @@ const LIMITS = [20, 5, 3] as const
 
 const WARM_UP_QUERY = "embedding tier warm-up probe"
 
-// Two fixture notes are the only ones holding every word of this query. One
-// ranks first by keywords and second by vectors, the other the reverse, so
-// their fusion scores tie exactly and the path order puts the jam log first.
-// The reranker breaks the tie for the procedure.
 // The CSV's first 100 KiB, its search row and the text its vectors come from, holds none of
 // these words but "the"; five unrelated tickets past it hold the others, more than 30 words apart. So keyword
 // search must not match the file, and the file-weight precision query must keep it out of its
@@ -68,6 +64,10 @@ const LARGE_CSV = "Observatory/mount-tickets.csv"
 const DEEP_DECOY_FOLDER = "Observatory"
 const DEEP_DECOY_QUERY = "battery charging rota for the night shift"
 
+// Two fixture notes are the only ones holding every word of this query. One
+// ranks first by keywords and second by vectors, the other the reverse, so
+// their fusion scores tie exactly and the path order puts the jam log first.
+// The reranker breaks the tie for the procedure.
 const RERANK_QUERY = "reset the badge printer after a paper jam"
 const JAM_LOG_NOTE = "Guides/Badge printer jam log.md"
 const RESET_PROCEDURE_NOTE = "Guides/Resetting the badge printer.md"
