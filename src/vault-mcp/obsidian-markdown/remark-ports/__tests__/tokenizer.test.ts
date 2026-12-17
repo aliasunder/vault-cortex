@@ -104,6 +104,19 @@ describe.each(parserModes)("createTokenizer, $modeLabel", ({ mode }) => {
   )
 })
 
+describe("createTokenizer, one of the two modes", () => {
+  it.each([
+    { modeLabel: "CommonMark", mode: { commonmark: true, gfm: false } },
+    { modeLabel: "GFM", mode: { commonmark: false, gfm: true } },
+  ])("keeps neighbouring quotes apart with only $modeLabel on, as upstream does", ({ mode }) => {
+    const document = "> a\n\n> b"
+    const tree = createPortedParser(document, mode).parse()
+
+    expect(tree.children?.map((block) => block.type)).toEqual(["blockquote", "blockquote"])
+    expect(tree).toEqual(createUpstreamParser(document, mode).parse())
+  })
+})
+
 describe.each([
   { source: "upstream", createParser: createUpstreamParser },
   { source: "the port", createParser: createPortedParser },

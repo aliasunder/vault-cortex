@@ -121,7 +121,9 @@ describe("createBodyTagParser", () => {
 
     const slowResult = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, requestLogger)
 
-    expect(postedRequestIds).toHaveLength(1)
+    // The warm-up was request 0
+    expect(postedRequestIds).toEqual([1])
+    expect(vi.mocked(slowWorker.terminate)).toHaveBeenCalled()
     expect(slowResult).toEqual({ outcome: "over-limit" })
   })
 
@@ -178,6 +180,24 @@ describe("createBodyTagParser", () => {
       { outcome: "parsed", tags: ["first"] },
       { outcome: "parsed", tags: ["second"] },
     ])
+  })
+
+  it("starts no fresh worker for a queued note until the one that passed the limit has stopped", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    await warmUp(parser)
+    const slowWorker = latestWorker()
+    const { promise: latestWorkerAtExit, resolve: recordLatestWorker } =
+      Promise.withResolvers<Worker>()
+    slowWorker.once("exit", () => recordLatestWorker(latestWorker()))
+
+    const results = await Promise.all([
+      parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger()),
+      parser.parse({ notePath: "queued.md", body: "#queued" }, logger),
+    ])
+
+    expect(results).toEqual([{ outcome: "over-limit" }, { outcome: "parsed", tags: ["queued"] }])
+    expect(await latestWorkerAtExit).toBe(slowWorker)
+    expect(latestWorker()).not.toBe(slowWorker)
   })
 
   it("reports a parser throw inside the worker as a failed note and keeps going", async () => {
@@ -268,6 +288,30 @@ describe("createBodyTagParser", () => {
 
     expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
     expect(latestWorker()).not.toBe(idleWorker)
+  })
+
+  it("keeps its fresh worker when the crashed one it replaced exits late", async () => {
+    const parser = createTestParser(10_000)
+    await warmUp(parser)
+    const crashedWorker = latestWorker()
+    onTestFinished(async () => {
+      await crashedWorker.terminate()
+    })
+
+    crashedWorker.emit("error", new RangeError("out of memory"))
+    const firstResult = await parser.parse({ notePath: "first.md", body: "#first" }, logger)
+    const freshWorker = latestWorker()
+    // Emits the crashed worker's "exit" once the fresh worker is in place
+    const exitCode = await crashedWorker.terminate()
+    const secondResult = await parser.parse({ notePath: "second.md", body: "#second" }, logger)
+
+    expect(exitCode).toBe(1)
+    expect([firstResult, secondResult]).toEqual([
+      { outcome: "parsed", tags: ["first"] },
+      { outcome: "parsed", tags: ["second"] },
+    ])
+    expect(freshWorker).not.toBe(crashedWorker)
+    expect(latestWorker()).toBe(freshWorker)
   })
 
   it("settles a note unavailable and logs it when its worker fails to start, then starts a fresh worker for the next note", async () => {

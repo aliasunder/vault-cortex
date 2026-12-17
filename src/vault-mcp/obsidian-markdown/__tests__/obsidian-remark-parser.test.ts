@@ -20,12 +20,52 @@ describe("parseObsidianMarkdown positions", () => {
     { label: "an inline footnote", body: "ab ^[x #t] c", start: { line: 1, column: 8, offset: 7 } },
     { label: "an inline comment", body: "ab %%x #t%% c", start: { line: 1, column: 8, offset: 7 } },
     { label: "a comment block", body: "%%\nx #t\n%%", start: { line: 2, column: 3, offset: 5 } },
+    {
+      label: "a comment block's opening line",
+      body: "%%x #t\n%%",
+      start: { line: 1, column: 5, offset: 4 },
+    },
   ])("gives a tag inside $label its place in the note", ({ body, start }) => {
     const tags = findTags(parseObsidianMarkdown(body))
 
     expect(tags.map((tag) => ({ value: tag.value, start: tag.position?.start }))).toEqual([
       { value: "t", start },
     ])
+  })
+})
+
+describe("parseObsidianMarkdown tables", () => {
+  it.each([
+    {
+      label: "a row without the header's leading pipe",
+      body: "| h | i |\n|---|---|\n| a | b |\nc | d",
+    },
+    {
+      label: "a row with a leading pipe the header lacks",
+      body: "h | i\n---|---\na | b\n| c | d |",
+    },
+    {
+      label: "a row whose only pipe is its first character",
+      body: "| h | i |\n|---|---|\n| a | b |\n|c",
+    },
+  ])("ends a table at $label", ({ body }) => {
+    const blocks = parseObsidianMarkdown(body).children ?? []
+
+    expect(
+      blocks.map((block) => ({ type: block.type, startLine: block.position?.start.line })),
+    ).toEqual([
+      { type: "table", startLine: 1 },
+      { type: "paragraph", startLine: 4 },
+    ])
+  })
+
+  it.each([
+    { label: "only the alignment row starts with a pipe", body: "h | i\n|---|---|\n| a | b |" },
+    { label: "only the header row starts with a pipe", body: "| h | i |\n---|---\na | b" },
+  ])("reads no table when $label", ({ body }) => {
+    const blocks = parseObsidianMarkdown(body).children ?? []
+
+    expect(blocks.map((block) => block.type)).toEqual(["paragraph"])
   })
 })
 

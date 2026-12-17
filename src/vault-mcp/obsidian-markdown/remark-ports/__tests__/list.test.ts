@@ -208,6 +208,11 @@ describe("list tokenizer", () => {
     { label: "tight paragraphs", document: "- a\n- b" },
     { label: "loose item", document: "- a\n\n  b\n- c" },
     { label: "trailing indented blank lines", document: "- a\n  \n  \n- b" },
+    { label: "blank lines between items", document: "- a\n\n\n- b\n\n- c" },
+    {
+      label: "five spaces after a bullet, whose content starts one space in",
+      document: "-     a\n\n  b\n- c",
+    },
     { label: "CRLF lines", document: "- a\r\n\r\n  b\r\n- c" },
     { label: "a single CRLF line break", document: "- a\r\n- b" },
     { label: "task and nested items", document: "- [x] a\n\n  b\n  - c" },
