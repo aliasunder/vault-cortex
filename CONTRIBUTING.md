@@ -620,6 +620,52 @@ the pinned version:
    sync and continuous sync in the logs, and check that `local_files`, the
    table the guard counts, lists the synced files.
 
+## Environment variables
+
+When adding, removing, or changing an env var that the server reads (defined
+in `config.ts`, `server.ts`, `setup/setup-server.ts`, or `logger.ts`), update
+every downstream surface. Not every var goes in every file: container-internal
+vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example`
+and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
+`PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
+
+1. **Server source** — authoritative definition via the `env-var` package
+   (`logger.ts` reads `LOG_*` from `node:process` `env` directly)
+2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
+   `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
+   in `environment:`
+3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
+   `deploy/remote/`):
+   - `.env.example`: the var with a comment and its default; these files
+     are the source of truth for optional var documentation
+   - the guide's `README.md`: a Configuration table row, which no drift
+     test checks
+   - the root `README.md`: a Configuration table row, only for a required
+     var or a switch most installs change
+4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
+   step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
+   `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
+5. **Root .env.example** — Lightsail reference deployment (if applicable)
+6. **Root compose files** (`docker-compose.yml`, `docker-compose.local.yml`)
+   — maintainer/contributor surfaces (if applicable)
+7. **Deploy workflows** (`.github/workflows/deploy.yml`,
+   `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
+   repo Variables. A var the workflows never write can never reach the
+   instance. Required vars go in the always-written block; optional vars
+   go in the conditional block (unset Variable = no line written).
+8. **Hosted templates** (`render.yaml` and the [Railway template](#railway-template)
+   table below) — only for a var the image needs at boot or that has no
+   derivation; optional vars are documented in both guides' Configuration
+   sections by reference to the remote guide's table.
+9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
+   for a setting the `:latest` image reads, container-internal vars excepted.
+   No drift test checks it.
+
+CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
+the compose files, `.env.example` files and CLI templates (steps 2–4) after the
+fact and pin the committed hosted templates (step 8);
+following the checklist avoids the omissions in the first place.
+
 ## Railway template
 
 The Railway one-click template (`railway.com/deploy/vault-cortex`) lives in

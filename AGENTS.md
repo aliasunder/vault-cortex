@@ -1519,7 +1519,7 @@ By file:
 - `server.json`: Description changes. `description` has a 100-character limit per the MCP registry schema — counted in code points, not bytes, so em dashes are safe here (CI guards it).
 - `Dockerfile`: OCI `image.description` label — keep in sync with `server.json` and `deploy.yml` descriptions
 - `assets/social-preview.svg` + `.png`: Feature category changes (rendered in the image); regenerate PNG after SVG edits (run `npm run render:social-preview`)
-- `.devin/wiki.json`: New architectural area (new page), new prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values; DeepWiki derives capability narratives from the README and tuning values from ARCHITECTURE.md at index time.
+- `.devin/wiki.json`: New architectural area (new page), new prompt, module renamed/moved (update `repo_notes` or `purpose` references). Purposes stay structural — what the page covers and which modules — never capability narratives, counts, or tuning values.
 - `src/vault-mcp/mcp-core/__tests__/__snapshots__/tool-surface/`: Any change to tool schemas, descriptions, annotations, prompts, or server instructions — regenerate as "Adding a new tool" step 6 says, in the same PR. A dependency bump that changes the MCP SDK's schema serialization needs the same regen commit: that CI failure is the gate working, not flake.
 - `deploy/local/` + `deploy/remote/`: New env var, changed default, new deployment step, or Docker Compose service change — update `.env.example` and `README.md` in the affected directory
 - `render.yaml` + `deploy/render/` + `deploy/railway/`: A variable the image needs at boot is added or renamed, a shipped default changes (plan, disk size, hop count, health path, port), or the image tag changes. `templates.test.ts` pins `render.yaml`. No test checks the live Railway template, so a PR that edits either of its tables in [CONTRIBUTING.md → Railway template](./CONTRIBUTING.md#railway-template) (a variable description included) says so in its description and lists the re-publish as the maintainer's merge-time step
@@ -1531,53 +1531,14 @@ By file:
 - `DEPLOY.md`: Infrastructure, env vars, or deployment procedure changes
 - `GOVERNANCE.md`: Access to a sensitive resource changes — a registry, bot, or workflow credential is added or dropped, or a collaborator gains rights. The Access list and Continuity paragraph name concrete credentials, so they must track the workflows' secrets
 - `SECURITY.md`: The attack surface or its protections change — a new endpoint, auth layer, guard, scanner, or credential kind. The scope, hardening, setup-mode, and Secrets Management sections state what the code and CI actually do, and a stale claim here misleads vulnerability reporters
-- `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed. Reviewers judge a snapshot diff against its Covered and Not covered lists, so a surface missing from them is a surface nobody guards
+- `VERSIONING.md`: A covered surface changes shape — a route, image tag, volume path or vault convention the server reads is added or removed — a covered part is deprecated, the breaking-change flags change, or an enforcement check is added or removed.
 - `DOCKERHUB.md`: Auto-generated — regenerate via `npm run generate:dockerhub-readme` when README.md changes tool/prompt tables, feature descriptions, env var table, or deployment options. Do not edit manually.
 - `.github/workflows/dockerhub-description.yml`: Description changes. Reads from `DOCKERHUB.md`. Docker Hub limits short descriptions to 100 UTF-8 **bytes**, not characters — an em dash costs 3 (CI guards the byte length).
 - `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
 
-**Env var update checklist** — when adding, removing, or changing an
-env var that the server reads (defined in `config.ts`, `server.ts`,
-`setup/setup-server.ts`, or `logger.ts`), update every downstream surface.
-Not every var goes in every file — container-internal vars (HOST, INDEX_DB_PATH) are hardcoded
-in compose and skip .env.example and the guides' Configuration tables; remote-only vars (OBSIDIAN_AUTH_TOKEN,
-PUID, etc.) only go in the remote surfaces. Use existing entries as a
-pattern:
-
-1. **Server source** — authoritative definition via the `env-var` package
-   (`logger.ts` reads `LOG_*` from `node:process` `env` directly)
-2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
-   `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
-   in `environment:`
-3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
-   `deploy/remote/`):
-   - `.env.example`: the var with a comment and its default; these files
-     are the source of truth for optional var documentation
-   - the guide's `README.md`: a Configuration table row, which no drift
-     test checks
-   - the root `README.md`: a Configuration table row, only for a required
-     var or a switch most installs change
-4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
-   step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
-   `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
-5. **Root .env.example** — Lightsail reference deployment (if applicable)
-6. **Root compose files** (`docker-compose.yml`, `docker-compose.local.yml`)
-   — maintainer/contributor surfaces (if applicable)
-7. **Deploy workflows** (`.github/workflows/deploy.yml`,
-   `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
-   repo Variables. A var the workflows never write can never reach the
-   instance. Required vars go in the always-written block; optional vars
-   go in the conditional block (unset Variable = no line written).
-8. **Hosted templates** (`render.yaml` and the Railway definition table in
-   `CONTRIBUTING.md`) — only for a var the
-   image needs at boot or that has no derivation; optional vars are
-   documented in both guides' Configuration sections by reference to
-   the remote guide's table.
-9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
-   for a setting the `:latest` image reads, container-internal vars excepted.
-   No drift test checks it.
-
-CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
-the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact and pin the committed hosted templates (step 8);
-following the checklist avoids the omissions in the first place.
+**Env var update checklist.** When adding, removing, or changing an env var
+that the server reads (`config.ts`, `server.ts`, `setup/setup-server.ts`, or
+`logger.ts`), follow
+[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables):
+nine downstream surfaces, from the deploy compose files to `server.json`, only
+some of which a drift test checks.
