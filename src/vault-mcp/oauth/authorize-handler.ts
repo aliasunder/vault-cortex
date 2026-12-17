@@ -38,13 +38,14 @@ import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document-loader.js"
-import type { OAuthProvider, SignInApp } from "./oauth-provider.js"
+import type { OAuthProvider } from "./oauth-provider.js"
 import {
   renderDocumentNotLoadedPage,
   renderDocumentNotValidPage,
 } from "./pages/unusable-document-page.js"
 import { renderConsentPage } from "./pages/consent-page.js"
 import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
+import type { SignInApp } from "./sign-ins/pending-sign-ins.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
 /** The app that asks to sign in, or the page that says why it can't. */

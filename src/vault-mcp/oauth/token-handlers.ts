@@ -39,7 +39,7 @@ import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
 // A repeated parameter reaches these schemas as an array, and an array is
 // refused. So every parameter is listed, even the two the server ignores:
-// - `redirect_uri` (exchangeAuthorizationCode in oauth-provider.ts says why);
+// - `redirect_uri` (redeemCode in sign-ins/pending-sign-ins.ts says why);
 // - `token_type_hint`.
 
 const ClientCredentialsSchema = z.object({

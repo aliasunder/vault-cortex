@@ -14,8 +14,8 @@ import { OAuthError } from "../utils/oauth-error.js"
 // 6 hours
 export const ACCESS_TOKEN_TTL_S = 6 * 60 * 60
 // The server has only this scope. Every new sign-in is granted it (see
-// startAuthorization), the static token carries it (see verifyAccessToken), and the
-// metadata advertises it as scopes_supported.
+// startAuthorization in pending-sign-ins.ts), the static token carries it (see
+// verifyAccessToken), and the metadata advertises it as scopes_supported.
 export const VAULT_SCOPE = "vault" as const
 
 export type AccessTokens = {
