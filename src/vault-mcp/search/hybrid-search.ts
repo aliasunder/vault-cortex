@@ -280,6 +280,88 @@ const runFileContentFts = (
   })
 }
 
+// ── Fusion (internal) ─────────────────────────────────────────
+
+/** Fuses the four legs' ranks with RRF and builds one search result per path, best first. A leg
+ *  that found nothing adds no scores. Each map holds its leg's hits in rank order.
+ *  - A keyword hit keeps its metadata and snippet, with the fused score in place of its own
+ *  - A path only vectors found takes its metadata from the index and its snippet from its closest
+ *    chunk */
+const fuseLegResults = (
+  context: SearchQueryContext,
+  params: {
+    ftsResults: readonly SearchResult[]
+    vectorHitsByPath: ReadonlyMap<string, VectorHit>
+    fileKeywordRowsByPath: ReadonlyMap<string, FileKeywordRow>
+    fileContentVectorHitsByPath: ReadonlyMap<string, VectorHit>
+    fileLegWeight: number
+    snippetTokens: number
+    includeLeadingCallout: boolean
+  },
+): SearchResult[] => {
+  const ftsResultsByPath = new Map(params.ftsResults.map((result) => [result.path, result]))
+
+  // The file-content legs are down-weighted so a large file matching scattered common words
+  // across its chunks cannot out-rank topical notes on leg rank alone.
+  const rrfScores = computeRrfScores({
+    rankedLists: [
+      { items: toRankedList(params.ftsResults) }, // note FTS
+      { items: toRankedList([...params.vectorHitsByPath.values()]) }, // note KNN
+      {
+        items: toRankedList([...params.fileKeywordRowsByPath.values()]),
+        weight: params.fileLegWeight,
+      },
+      {
+        items: toRankedList([...params.fileContentVectorHitsByPath.values()]),
+        weight: params.fileLegWeight,
+      },
+    ],
+  })
+
+  const buildResult = (path: string, score: number): SearchResult | null => {
+    const ftsResult = ftsResultsByPath.get(path)
+
+    if (ftsResult) return { ...ftsResult, score }
+
+    const fileKeywordRow = params.fileKeywordRowsByPath.get(path)
+
+    if (fileKeywordRow) return fileContentRowToSearchResult(fileKeywordRow, score)
+
+    // vectorSearch applied every note filter in SQL, so a note only vectors found needs no
+    // filter check here
+    const vectorHit = params.vectorHitsByPath.get(path)
+
+    if (vectorHit) {
+      const noteRow = context.vector.selectNoteMetadataStmt.get(path)
+
+      if (!noteRow) return null
+      return noteRowToSearchResult({
+        row: noteRow,
+        snippet: buildSnippetFromChunkText(vectorHit.chunkText, params.snippetTokens),
+        score,
+        includeLeadingCallout: params.includeLeadingCallout,
+      })
+    }
+
+    // The file legs filter by folder in SQL too
+    const fileVectorHit = params.fileContentVectorHitsByPath.get(path)
+    const fileMetadata = context.selectFileContentMetadataStmt?.get(path)
+
+    if (!fileVectorHit || !fileMetadata) return null
+    return fileContentRowToSearchResult(
+      {
+        ...fileMetadata,
+        snippet: buildSnippetFromChunkText(fileVectorHit.chunkText, params.snippetTokens),
+      },
+      score,
+    )
+  }
+
+  return rrfScores
+    .map(({ identifier, score }) => buildResult(identifier, score))
+    .filter((result) => result !== null)
+}
+
 // ── Reranking helper ──────────────────────────────────────────
 
 /** Attempts cross-encoder reranking with position-aware blending.
@@ -507,136 +589,48 @@ export const hybridSearch = async (
 
   const hasAnyVectorHits = vectorHits.length > 0 || fileContentVectorHits.length > 0
 
-  // FTS-only fallback when no vectors are available from either source
-  if (!hasAnyVectorHits) {
-    if (fileContentResults.length === 0) {
-      const fallbackResults = ftsResults.slice(0, userLimit)
-      logger.info("hybrid search", {
-        query: params.query,
-        searchMode: "fts",
-        resultCount: fallbackResults.length,
-      })
-      return { results: fallbackResults, search_mode: "fts", reranked: false }
-    }
-    // Merge note FTS + file content FTS via 2-list RRF. The file leg keeps
-    // its weight here too — with no reranker on this path, fusion is the
-    // only place a thin file match can be demoted at all.
-    const fallbackRrf = computeRrfScores({
-      rankedLists: [
-        { items: toRankedList(ftsResults) }, // note FTS
-        { items: toRankedList(fileContentResults), weight: fileLegWeight },
-      ],
-    })
-    const ftsResultsByPath = new Map(ftsResults.map((result) => [result.path, result]))
-    const fileKeywordRowsByPath = new Map(fileContentResults.map((result) => [result.path, result]))
-    const fallbackMerged: SearchResult[] = []
-    for (const { identifier: path, score } of fallbackRrf) {
-      const noteFts = ftsResultsByPath.get(path)
-
-      if (noteFts) {
-        fallbackMerged.push({ ...noteFts, score })
-        continue
-      }
-      const fileResult = fileKeywordRowsByPath.get(path)
-
-      if (fileResult) {
-        fallbackMerged.push(fileContentRowToSearchResult(fileResult, score))
-      }
-    }
-    const fallbackSliced = fallbackMerged.slice(0, userLimit)
+  // Note keyword results alone have nothing to fuse with, so they keep their own scores
+  if (!hasAnyVectorHits && fileContentResults.length === 0) {
+    const results = ftsResults.slice(0, userLimit)
     logger.info("hybrid search", {
       query: params.query,
       searchMode: "fts",
-      resultCount: fallbackSliced.length,
-      fileContentResults: fileContentResults.length,
+      resultCount: results.length,
     })
-    return { results: fallbackSliced, search_mode: "fts", reranked: false }
+    return { results, search_mode: "fts", reranked: false }
   }
 
-  // An empty list contributes no scores, so each leg is passed
-  // unconditionally. The file-content legs are down-weighted so a large
-  // file matching scattered common words across its chunks cannot out-rank
-  // topical notes on leg rank alone.
-  const rrfScores = computeRrfScores({
-    rankedLists: [
-      { items: toRankedList(ftsResults) }, // note FTS
-      { items: toRankedList(vectorHits) }, // note KNN
-      { items: toRankedList(fileContentResults), weight: fileLegWeight },
-      { items: toRankedList(fileContentVectorHits), weight: fileLegWeight },
-    ],
-  })
-
-  // Index all result sources by path for O(1) lookup
-  const ftsResultsByPath = new Map(ftsResults.map((result) => [result.path, result]))
-  const vectorHitsByPath = new Map(vectorHits.map((hit) => [hit.path, hit]))
   const fileKeywordRowsByPath = new Map(fileContentResults.map((result) => [result.path, result]))
+  const vectorHitsByPath = new Map(vectorHits.map((hit) => [hit.path, hit]))
   const fileContentVectorHitsByPath = new Map(fileContentVectorHits.map((hit) => [hit.path, hit]))
 
-  // Build the merged result set, ordered by RRF score
-  const mergedResults: SearchResult[] = []
-  for (const { identifier: path, score } of rrfScores) {
-    // Path found via note FTS — use its metadata and snippet, replace score
-    const ftsResult = ftsResultsByPath.get(path)
+  const fusedResults = fuseLegResults(context, {
+    ftsResults,
+    vectorHitsByPath,
+    fileKeywordRowsByPath,
+    fileContentVectorHitsByPath,
+    fileLegWeight,
+    snippetTokens,
+    includeLeadingCallout,
+  })
 
-    if (ftsResult) {
-      mergedResults.push({ ...ftsResult, score })
-      continue
-    }
-
-    // Check file content FTS results
-    const fileResult = fileKeywordRowsByPath.get(path)
-
-    if (fileResult) {
-      mergedResults.push(fileContentRowToSearchResult(fileResult, score))
-      continue
-    }
-
-    // Note vector-only result. vectorSearch already applied every note filter in SQL, so this
-    // hit needs no filter check before its metadata lookup.
-    const noteRow = context.vector.selectNoteMetadataStmt.get(path)
-
-    if (noteRow) {
-      const vectorHit = vectorHitsByPath.get(path)
-      const snippet = vectorHit ? buildSnippetFromChunkText(vectorHit.chunkText, snippetTokens) : ""
-
-      mergedResults.push(
-        noteRowToSearchResult({
-          row: noteRow,
-          snippet,
-          score,
-          includeLeadingCallout,
-        }),
-      )
-      continue
-    }
-
-    // File content vector-only result — look up metadata from file_content
-    const fileVectorHit = fileContentVectorHitsByPath.get(path)
-
-    if (fileVectorHit && context.selectFileContentMetadataStmt) {
-      const fileMetadata = context.selectFileContentMetadataStmt.get(path)
-
-      if (!fileMetadata) continue
-
-      // No folder check here: every file-content leg (FTS and KNN) already
-      // scoped to the folder in SQL, so a file-only hit is in-folder by
-      // construction.
-      mergedResults.push(
-        fileContentRowToSearchResult(
-          {
-            ...fileMetadata,
-            snippet: buildSnippetFromChunkText(fileVectorHit.chunkText, snippetTokens),
-          },
-          score,
-        ),
-      )
-    }
+  // Without vectors the reranker does not run, so the file legs' weight in fusion is the only
+  // thing that demotes a thin file match
+  if (!hasAnyVectorHits) {
+    const results = fusedResults.slice(0, userLimit)
+    logger.info("hybrid search", {
+      query: params.query,
+      searchMode: "fts",
+      resultCount: results.length,
+      fileContentResults: fileContentResults.length,
+    })
+    return { results, search_mode: "fts", reranked: false }
   }
 
   // Apply cross-encoder reranking with position-aware score blending.
   // The slice applies the caller's limit before reranking, because the
   // cross-encoder scores sequentially (~10ms/pair).
-  const rerankCandidates = mergedResults.slice(0, userLimit)
+  const rerankCandidates = fusedResults.slice(0, userLimit)
   const rerankedResults =
     context.reranker && rerankCandidates.length > 1
       ? await tryRerank({
@@ -665,7 +659,7 @@ export const hybridSearch = async (
     vectorHits: vectorHits.length,
     fileContentVectorHits: fileContentVectorHits.length,
     fileContentResults: fileContentResults.length,
-    mergedResults: mergedResults.length,
+    mergedResults: fusedResults.length,
     returnedResults: finalResults.length,
   })
   return {
