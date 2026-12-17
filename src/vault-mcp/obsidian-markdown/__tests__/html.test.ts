@@ -302,8 +302,8 @@ describe("extractSvgText", () => {
 
   it("starts a new line at a tspan whose y matches only the label before its own", () => {
     const svg =
-      '<svg><text><tspan y="0">web</tspan></text>' +
-      '<text>Revenue<tspan y="0">2024</tspan></text></svg>'
+      '<svg><text><tspan y="10">web</tspan></text>' +
+      '<text>Revenue<tspan y="10">2024</tspan></text></svg>'
 
     expect(extractSvg(svg)).toBe("web\nRevenue\n2024")
   })
@@ -314,6 +314,30 @@ describe("extractSvgText", () => {
       '<tspan y="0">three</tspan></text></svg>'
 
     expect(extractSvg(svg)).toBe("one\ntwo\nthree")
+  })
+
+  it("starts a new line at each dy when wrapped tspans repeat one y, as D3 and Plotly write them", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="9" dy="0.71em">First line</tspan>' +
+      '<tspan x="0" y="9" dy="1.81em">second line</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("First line\nsecond line")
+  })
+
+  it("keeps a word whole when a tspan with no y sits between two on one y", () => {
+    const svg =
+      '<svg><text><tspan y="10">Haz</tspan><tspan font-weight="bold">a</tspan>' +
+      '<tspan y="10">rd</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Hazard")
+  })
+
+  it("starts a new line at a y that only a self-closing tspan before it set", () => {
+    const svg =
+      '<svg><text><tspan y="10">Load</tspan><tspan y="24"/>' +
+      '<tspan y="24">balancer</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Load\nbalancer")
   })
 
   it("keeps a tspan that sets only x on the line it continues", () => {
@@ -348,6 +372,14 @@ describe("extractSvgText", () => {
       '<tspan x="0" y="22">R&amp;D costs</tspan></text></svg>'
 
     expect(extractSvg(svg)).toBe("Budget\nR&D costs")
+  })
+
+  it("reads elements that carry a namespace prefix as SVG elements", () => {
+    const svg =
+      '<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg"><ns0:metadata>image/svg+xml</ns0:metadata>' +
+      "<ns0:text>Revenue</ns0:text><ns0:text>Costs</ns0:text></ns0:svg>"
+
+    expect(extractSvg(svg)).toBe("Revenue\nCosts")
   })
 
   it("decodes HTML entities", () => {

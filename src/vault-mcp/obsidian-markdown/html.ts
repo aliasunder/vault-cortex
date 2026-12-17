@@ -221,13 +221,13 @@ const createHiddenElementTracker = (documentKind: DocumentKind): HiddenElementTr
   return { openElement, closeElement, isInsideHiddenElement, isInsideSvg }
 }
 
-/** Whether a <tspan> begins a new line of its label. `lineY` is the y that
- *  placed the current line, or null when no y did.
+/** Whether a <tspan> begins a new line of its label. `lineY` is the y of the
+ *  <tspan> that began the current line, or null when no <tspan> with a y did.
  *  - A y other than the line's begins one, as Inkscape and Figma write each
- *    line. The same y continues the line: Illustrator splits a word into one
- *    tspan per kerning change, all on one y.
- *  - A dy beside an x that moves back to the line's start begins one, as D3 and
- *    Mermaid write a wrapped line.
+ *    line. The same y alone continues the line: Illustrator splits a word into
+ *    one tspan per kerning change, all on one y.
+ *  - A dy beside an x that moves back to the line's start begins one, as Mermaid
+ *    writes a wrapped line. D3 and Plotly repeat the label's y on each of them.
  *  - Any other tspan styles part of a line, such as a subscript. */
 const startsNewTspanLine = (params: {
   attributes: ReadonlyMap<string, string>
@@ -236,7 +236,7 @@ const startsNewTspanLine = (params: {
   const { attributes, lineY } = params
   const tspanY = attributes.get("y")
 
-  if (tspanY) return tspanY !== lineY
+  if (tspanY && tspanY !== lineY) return true
   return attributes.has("dy") && attributes.has("x")
 }
 
@@ -246,7 +246,8 @@ type OpeningTag = {
   /** A <tspan>'s attribute values by name, which decide whether it starts a
    *  line; null on every other tag. */
   tspanAttributes: Map<string, string> | null
-  /** The attribute whose value the tokenizer reports next. */
+  /** The <tspan> attribute whose value the tokenizer reports next; empty on
+   *  every other tag. */
   attributeName: string
 }
 
@@ -281,8 +282,8 @@ const extractVisibleText = (params: {
   // between tags
   let openingTag: OpeningTag | null = null
 
-  // The y that placed the current line of an SVG label, carried from one
-  // <tspan> to the next; null at the start of each <text>
+  // The y of the <tspan> that began the current line of an SVG label, carried
+  // from one <tspan> to the next; null at the start of each <text>
   let labelLineY: string | null = null
 
   const appendVisibleText = (text: string): void => {
@@ -291,6 +292,14 @@ const extractVisibleText = (params: {
 
   /** Lowercased, because HTML tag and attribute names ignore letter case. */
   const readName = (start: number, end: number): string => source.slice(start, end).toLowerCase()
+
+  /** Without the namespace prefix an SVG file can put on every element, as in
+   *  <svg:text>; an HTML page has no prefixes. */
+  const readTagName = (start: number, end: number): string => {
+    const tagName = readName(start, end)
+
+    return documentKind === "svg" ? tagName.slice(tagName.indexOf(":") + 1) : tagName
+  }
 
   const writeTagBoundary = (tagName: string): void => {
     const isSvgLineElement = hiddenElementTracker.isInsideSvg() && SVG_LINE_ELEMENTS.has(tagName)
@@ -330,7 +339,7 @@ const extractVisibleText = (params: {
       ontext: (start, end) => appendVisibleText(source.slice(start, end)),
       ontextentity: (codePoint) => appendVisibleText(String.fromCodePoint(codePoint)),
       onopentagname: (start, end) => {
-        const tagName = readName(start, end)
+        const tagName = readTagName(start, end)
 
         openingTag = {
           tagName,
@@ -339,10 +348,7 @@ const extractVisibleText = (params: {
         }
       },
       onattribname: (start, end) => {
-        if (!openingTag?.tspanAttributes) return
-
-        openingTag.attributeName = readName(start, end)
-        openingTag.tspanAttributes.set(openingTag.attributeName, "")
+        if (openingTag?.tspanAttributes) openingTag.attributeName = readName(start, end)
       },
       onattribdata: (start, end) => {
         openingTag?.tspanAttributes?.set(openingTag.attributeName, source.slice(start, end))
@@ -350,7 +356,7 @@ const extractVisibleText = (params: {
       onopentagend: () => finishOpeningTag(false),
       onselfclosingtag: () => finishOpeningTag(true),
       onclosetag: (start, end) => {
-        const tagName = readName(start, end)
+        const tagName = readTagName(start, end)
 
         if (hiddenElementTracker.closeElement(tagName) === "shown") writeTagBoundary(tagName)
       },
