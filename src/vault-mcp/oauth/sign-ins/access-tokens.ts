@@ -28,6 +28,7 @@ export type AccessTokens = {
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   purgeExpiredRevocations: () => void
   revokeAccessToken: (token: string) => void
+  revokeAccessTokensOfSignIn: (signInId: string) => void
 }
 
 export const createAccessTokens = ({
@@ -190,6 +191,18 @@ export const createAccessTokens = ({
     revocations.addRevokedToken(token, DateTime.now().toUnixInteger())
   }
 
+  /** Sets a cutoff that refuses every access token issued for a sign-in that is
+   *  ending.
+   *  - A token records only the second it was minted in, and verifyAccessToken
+   *    refuses one minted before the cutoff, so the cutoff is the next second. No
+   *    later token meets it: an ended sign-in gets no more, and signing in again
+   *    makes a new one.
+   *  - Expired revocations are purged before endSignIn's transaction starts, so
+   *    this does not purge them as revokeAccessToken does. */
+  const revokeAccessTokensOfSignIn = (signInId: string): void => {
+    revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
+  }
+
   return {
     assertResourceIsThisServer,
     issueAccessToken,
@@ -197,5 +210,6 @@ export const createAccessTokens = ({
     verifyAccessToken,
     purgeExpiredRevocations,
     revokeAccessToken,
+    revokeAccessTokensOfSignIn,
   }
 }

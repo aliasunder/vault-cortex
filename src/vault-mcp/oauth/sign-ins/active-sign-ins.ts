@@ -7,7 +7,6 @@ import { DateTime } from "luxon"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../logger.js"
 import { REFRESH_TOKEN_KEY_PREFIX, type RefreshTokensStore } from "../db/refresh-tokens-store.js"
-import type { RevocationsStore } from "../db/revocations-store.js"
 import type { MemberApproval, SignInsStore } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
@@ -82,17 +81,15 @@ export const createActiveSignIns = ({
   db,
   signIns,
   refreshTokens,
-  revocations,
   accessTokens,
   oauthLogger,
 }: {
   authToken: string
-  /** The connection the three stores were built on, so a transaction here covers
-   *  what all of them write. */
+  /** The connection every store was built on, so a transaction here also covers
+   *  what accessTokens writes. */
   db: Database.Database
   signIns: SignInsStore
   refreshTokens: RefreshTokensStore
-  revocations: RevocationsStore
   accessTokens: AccessTokens
   oauthLogger: Logger
 }): ActiveSignIns => {
@@ -180,13 +177,9 @@ export const createActiveSignIns = ({
   }
 
   /** Ends a sign-in: deletes its refresh tokens, the consumed ones included, and
-   *  sets a cutoff that refuses every access token issued for it.
+   *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - A token records only the second it was minted in, and verifyAccessToken
-   *    refuses one minted before the cutoff, so the cutoff is the next second. No
-   *    later token meets it: an ended sign-in gets no more, and signing in again
-   *    makes a new one.
    *  - The row stays, so its approval is cleared. A start after its member is
    *    removed would otherwise end the sign-in again.
    *  - Given the ID of a registration from an earlier version, it ends every
@@ -194,7 +187,7 @@ export const createActiveSignIns = ({
   const endSignIn = db.transaction((signInId: string): void => {
     refreshTokens.deleteTokensBySignIn(signInId)
     refreshTokens.deleteConsumedTokensBySignIn(signInId)
-    revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
+    accessTokens.revokeAccessTokensOfSignIn(signInId)
     signIns.clearApproval(signInId)
   })
 

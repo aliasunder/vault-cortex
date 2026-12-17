@@ -88,7 +88,6 @@ export const createOAuthProvider = ({
     db,
     signIns,
     refreshTokens,
-    revocations,
     accessTokens,
     oauthLogger,
   })
