@@ -34,6 +34,8 @@
  * - The bullet rule is written once: the per-line scan reads a line's bullet
  *   through the same `readBulletMarker` as the list's opening check, where
  *   upstream repeats the rule inline.
+ * - A kept line is appended to its item's and the list's lines in place,
+ *   where upstream copies both arrays for every line.
  */
 
 import { getIndentation } from "./get-indentation.js"
@@ -160,7 +162,7 @@ export const list = function (
   // mutable parser state, as in the upstream file.
   let index = 0
   const items: ListItemLines[] = []
-  let listLines: string[] = []
+  const listLines: string[] = []
 
   // Blank lines join the list only when a continuation or another item follows.
   let pendingBlankLines: string[] = []
@@ -193,8 +195,8 @@ export const list = function (
     index = lineEnd + 1
 
     if (indented && item) {
-      item.value = item.value.concat(pendingBlankLines, line)
-      listLines = listLines.concat(pendingBlankLines, line)
+      appendLines(item.value, pendingBlankLines, line)
+      appendLines(listLines, pendingBlankLines, line)
       pendingBlankLines = []
       continue
     }
@@ -210,7 +212,7 @@ export const list = function (
 
       item = { value: [line], contentColumn: scan.size, trail: [] }
       items.push(item)
-      listLines = listLines.concat(pendingBlankLines, line)
+      appendLines(listLines, pendingBlankLines, line)
       pendingBlankLines = []
       continue
     }
@@ -226,8 +228,8 @@ export const list = function (
     if (interrupt(interruptors, tokenizers, this, [eat, line, true])) break
     if (!item) break
 
-    item.value = item.value.concat(pendingBlankLines, line)
-    listLines = listLines.concat(pendingBlankLines, line)
+    appendLines(item.value, pendingBlankLines, line)
+    appendLines(listLines, pendingBlankLines, line)
     pendingBlankLines = []
   }
 
@@ -261,6 +263,15 @@ export const list = function (
   exitBlock()
 
   return node
+}
+
+/** Appends a line to `lines`, after the blank lines that waited for it. One
+ *  `push` per line, because spreading a very long run of blank lines into a
+ *  single `push` overflows the stack. */
+const appendLines = (lines: string[], blankLines: ReadonlyArray<string>, line: string): void => {
+  for (const blankLine of blankLines) lines.push(blankLine)
+
+  lines.push(line)
 }
 
 type BulletMarker = {

@@ -553,10 +553,14 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
 
 // ── Tables ─────────────────────────────────────────────────────────────────
 
-/** The lines of `value` that a table may hold: the first two whatever they
- *  are (header and alignment rows), then every line that starts with `|`
- *  exactly when the header does, up to the first that does not. Lines are
- *  read one at a time, so a long document is not split on every attempt. */
+/** The lines of `value` that a table may hold, up to the first that cannot
+ *  be a row:
+ *  - a line with no `|` after its first character, where remark's own table
+ *    tokenizer ends a table too;
+ *  - after the header and alignment rows, a line that starts with `|` when
+ *    the header does not, or the other way round.
+ *  Every block of a note is offered as a table, so the scan stops there
+ *  rather than reading the rest of the note each time. */
 const collectTableLines = (value: string): string[] => {
   const lines: string[] = []
   // The scan walks line starts and learns the header's framing from the
@@ -571,6 +575,7 @@ const collectTableLines = (value: string): string[] => {
     const isBodyRow = lines.length >= 2
 
     if (lines.length === 0) headerLeadsWithPipe = line.startsWith("|")
+    if (!line.includes("|", 1)) break
     if (isBodyRow && line.startsWith("|") !== headerLeadsWithPipe) break
 
     lines.push(line)

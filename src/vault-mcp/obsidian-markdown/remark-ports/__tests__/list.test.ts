@@ -215,4 +215,10 @@ describe("list tokenizer", () => {
   ])("preserves the upstream AST for $label", ({ document }) => {
     expect(parseList(document, list)).toEqual(parseList(document))
   })
+
+  it("keeps an item's line that follows more blank lines than one call can take as arguments", () => {
+    const document = `- a${"\n".repeat(200_000)}  b`
+
+    expect(parseList(document, list)).toEqual(parseList(document))
+  })
 })
