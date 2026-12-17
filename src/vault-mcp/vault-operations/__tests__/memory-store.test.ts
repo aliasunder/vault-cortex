@@ -2930,6 +2930,21 @@ describe("listMemoryFiles", () => {
     ])
   })
 
+  it("lists an H1 that sits below an H2 in file order", async () => {
+    await writeFile(
+      join(vault, "About Me/Reordered.md"),
+      "## S (newest first)\n- **2026-01-02**: in the section\n\n# Reordered\n",
+      "utf8",
+    )
+
+    const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
+
+    expect(outlines.find((outline) => outline.file === "Reordered")?.headings).toEqual([
+      { level: 2, text: "S (newest first)", entry_count: 1 },
+      { level: 1, text: "Reordered" },
+    ])
+  })
+
   it("counts the entries of two H2s with the same text separately", async () => {
     await writeFile(
       join(vault, "About Me/Twice.md"),
