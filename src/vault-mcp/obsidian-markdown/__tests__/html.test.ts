@@ -336,4 +336,32 @@ describe("extractSvgText", () => {
     // "label 0" is 7 bytes, and the next label adds a line break first
     expect(extractSvgText({ svg: `<svg>${labels}</svg>`, maxBytes: 12 })).toBe("label 0\nlabel 1")
   })
+
+  it("extracts unclosed positioned tspans and CDATA in time linear in their size, up to 1 MB", () => {
+    const sizes = [250_000, 500_000, 1_000_000]
+    const unclosedLabel = '<text><tspan x="0" y="1">x<![CDATA[y]]>'
+    const buildUnclosedLabels = (bytes: number): string => {
+      return `<svg>${unclosedLabel.repeat(Math.ceil(bytes / unclosedLabel.length))}`
+    }
+    const labelCount = Math.ceil(1_000_000 / unclosedLabel.length)
+
+    expect(extractSvg(buildUnclosedLabels(1_000_000))).toBe(
+      Array.from({ length: labelCount }, () => "xy").join("\n"),
+    )
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (bytes) => {
+        const svg = buildUnclosedLabels(bytes)
+        return () => {
+          extractSvg(svg)
+        }
+      },
+    })
+    assertLinearGrowth({
+      label: "unclosed positioned tspans",
+      sizes,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
+  }, 35_000)
 })

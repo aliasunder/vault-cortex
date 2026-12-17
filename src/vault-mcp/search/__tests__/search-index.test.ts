@@ -13125,7 +13125,7 @@ describe("HTML pages", () => {
 
 describe("SVG files", () => {
   /** A new vault holding the files, and an index database path beside it. */
-  const createVaultOf = async (
+  const createVaultWithFiles = async (
     files: ReadonlyArray<{ path: string; content: string | Buffer }>,
   ): Promise<{ vaultPath: string; databasePath: string }> => {
     const dir = await mkdtemp(join(tmpdir(), "svg-index-"))
@@ -13140,7 +13140,7 @@ describe("SVG files", () => {
 
   /** Rebuilds the index at the database path over the vault, waits for its background passes,
    *  and opens the database read-only. */
-  const rebuildIndexOf = async (params: {
+  const rebuildSettledIndex = async (params: {
     vaultPath: string
     databasePath: string
     embedder?: Parameters<typeof createSearchIndex>[1]
@@ -13170,13 +13170,16 @@ describe("SVG files", () => {
   }
 
   it("indexes and embeds an SVG's label, not its markup, when the label follows 150 KiB of path data", async () => {
-    const vault = await createVaultOf([
+    const vault = await createVaultWithFiles([
       {
         path: "diagram.svg",
         content: `<svg>${svgPathData(150 * 1024)}<text x="1" y="2">fusionlabel</text></svg>`,
       },
     ])
-    const { database } = await rebuildIndexOf({ ...vault, embedder: createSameVectorEmbedder() })
+    const { database } = await rebuildSettledIndex({
+      ...vault,
+      embedder: createSameVectorEmbedder(),
+    })
 
     expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
       { path: "diagram.svg", content: "fusionlabel" },
@@ -13190,7 +13193,7 @@ describe("SVG files", () => {
   })
 
   it("shows an SVG's label in its search snippet, with none of its markup", async () => {
-    const vault = await createVaultOf([
+    const vault = await createVaultWithFiles([
       {
         path: "pipeline.svg",
         content:
@@ -13198,7 +13201,7 @@ describe("SVG files", () => {
           '<text x="48" y="72" font-family="Menlo">One search, four ranked lists</text></svg>',
       },
     ])
-    const { fileIndex } = await rebuildIndexOf(vault)
+    const { fileIndex } = await rebuildSettledIndex(vault)
 
     const { results } = await fileIndex.hybridSearch({ query: "four ranked lists" }, logger)
 
@@ -13212,10 +13215,10 @@ describe("SVG files", () => {
     const fillerLabels = Array.from({ length: 7_000 }, (_, index) => {
       return `<text>filler label ${index}</text>`
     }).join("")
-    const vault = await createVaultOf([
+    const vault = await createVaultWithFiles([
       { path: "labels.svg", content: `<svg>${fillerLabels}<text>deepamber</text></svg>` },
     ])
-    const { fileIndex, database } = await rebuildIndexOf(vault)
+    const { fileIndex, database } = await rebuildSettledIndex(vault)
     const deepPartPathsMatching = database.prepare<[string], { path: string }>(
       "SELECT DISTINCT path FROM file_content_deep_fts WHERE file_content_deep_fts MATCH ?",
     )
@@ -13234,7 +13237,7 @@ describe("SVG files", () => {
       { filePath: "labelled.svg", source: labelledSource },
       { filePath: "textless.svg", source: textlessSource },
     ]
-    const vault = await createVaultOf(
+    const vault = await createVaultWithFiles(
       olderRows.map((row) => ({ path: row.filePath, content: row.source })),
     )
     const embedder = createSameVectorEmbedder()
@@ -13263,7 +13266,7 @@ describe("SVG files", () => {
       { file_path: "textless.svg", chunk_text: `textless\n\n${textlessSource}` },
     ])
 
-    const { database } = await rebuildIndexOf({ ...vault, embedder })
+    const { database } = await rebuildSettledIndex({ ...vault, embedder })
 
     expect(
       database
@@ -13279,7 +13282,7 @@ describe("SVG files", () => {
   })
 
   it("finds an SVG holding a byte that is not UTF-8 by its labels", async () => {
-    const vault = await createVaultOf([
+    const vault = await createVaultWithFiles([
       {
         path: "latin1.svg",
         // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
@@ -13290,7 +13293,7 @@ describe("SVG files", () => {
         ]),
       },
     ])
-    const { database } = await rebuildIndexOf(vault)
+    const { database } = await rebuildSettledIndex(vault)
 
     expect(fileKeywordPaths(database, "latinlabel")).toEqual(["latin1.svg"])
   })
