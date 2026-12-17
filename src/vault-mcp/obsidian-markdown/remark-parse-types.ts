@@ -8,7 +8,7 @@
 /** A point in the source, as `eat.now()` reports it. */
 export type SourcePoint = { line: number; column: number; offset: number }
 
-type SourcePosition = { start: SourcePoint; end: SourcePoint; indent?: number[] }
+export type SourcePosition = { start: SourcePoint; end: SourcePoint; indent?: number[] }
 
 /** A node of the parsed tree. Only `type`, `value` and `children` are read
  *  back; the index signature admits the fields remark's own tokenizers set
@@ -23,7 +23,7 @@ export type ParsedNode = {
 
 /** What `eat(subvalue)` returns: a function that attaches the node, plus
  *  `reset` (attach and give the text back) and `test` (position only). */
-type EatenNodeAdder = {
+export type EatenNodeAdder = {
   (node: ParsedNode, parent?: ParsedNode): ParsedNode
   reset: (node: ParsedNode, parent?: ParsedNode) => ParsedNode
   test: () => SourcePosition
@@ -39,19 +39,22 @@ export type Eat = {
  *  match, or nothing when it does not match. */
 export type TokenizerResult = ParsedNode | true | undefined
 
-export type Tokenizer = (
-  this: RemarkParserMembers,
-  eat: Eat,
-  value: string,
-  silent?: boolean,
-) => TokenizerResult
+/** The parser states a tokenizer may refuse to run in. */
+type TokenizerConditions = {
+  onlyAtStart?: boolean
+  notInList?: boolean
+  notInBlock?: boolean
+  notInLink?: boolean
+}
+
+export type Tokenizer = TokenizerConditions &
+  ((this: RemarkParserMembers, eat: Eat, value: string, silent?: boolean) => TokenizerResult)
 
 /** Finds where an inline tokenizer could next match, or -1. */
 export type Locator = (this: RemarkParserMembers, value: string, fromIndex: number) => number
 
 export type InlineTokenizer = Tokenizer & {
   locator?: Locator
-  notInLink?: boolean
 }
 
 /** A block tokenizer's name, with the option values under which it may cut
@@ -65,6 +68,13 @@ type ParserOptions = {
   pedantic: boolean
   blocks: string[]
 }
+
+/** Reads `value`, which starts at `location` in the source, into nodes. */
+export type TokenizeText = (
+  this: RemarkParserMembers,
+  value: string,
+  location: SourcePoint,
+) => ParsedNode[]
 
 /** The file the parser reads: `String(file)` is the text, and the two
  *  methods receive remark's diagnostics. */
@@ -92,10 +102,13 @@ export type RemarkParserMembers = {
   interruptParagraph: InterruptRule[]
   interruptList: InterruptRule[]
   interruptBlockquote: InterruptRule[]
-  tokenizeBlock: (value: string, location: SourcePoint) => ParsedNode[]
-  tokenizeInline: (value: string, location: SourcePoint) => ParsedNode[]
+  tokenizeBlock: TokenizeText
+  tokenizeInline: TokenizeText
   setOptions: (options: Partial<ParserOptions>) => RemarkParserMembers
   parse: () => ParsedNode
+  /** Where the last tokenizer run ended, which `parse` reads as the root's end. */
+  eof?: SourcePoint
+  exitStart: () => () => void
   enterBlock: () => () => void
   enterList: () => () => void
   enterLink: () => () => void

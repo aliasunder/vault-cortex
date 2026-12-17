@@ -18,6 +18,7 @@ import { blockquote } from "./remark-ports/blockquote.js"
 import { getIndentation } from "./remark-ports/get-indentation.js"
 import { interrupt } from "./remark-ports/interrupt.js"
 import { isAsciiDigit, list } from "./remark-ports/list.js"
+import { createTokenizer } from "./remark-ports/tokenizer.js"
 import {
   isRemarkParseModule,
   type Eat,
@@ -832,6 +833,8 @@ class ObsidianParser extends RemarkParser {
     super(doc, file)
 
     this.setOptions({ commonmark: true, gfm: true })
+    this.tokenizeBlock = createTokenizer("block")
+    this.tokenizeInline = createTokenizer("inline")
 
     const remarkDefinition = requireTokenizer(this.blockTokenizers, "definition")
     const remarkTable = requireTokenizer(this.blockTokenizers, "table")
