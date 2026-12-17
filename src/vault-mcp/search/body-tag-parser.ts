@@ -95,8 +95,9 @@ const WORKER_ENTRY = siblingModuleUrl({ name: "body-tag-worker", besideModule: i
  * - A worker that fails to start resolves the note "unavailable" and logs an
  *   error; the next note tries a fresh worker.
  * - A queued note whose signal aborted resolves "dropped" without parsing.
- * - `close()` resolves every pending note "closed" and starts no new worker. A
- *   later parse resolves "closed" too, even for a body with no tag candidate.
+ * - `close()` resolves every pending note "closed", stops the current worker
+ *   and resolves once it has exited, and starts no new worker. A later parse
+ *   resolves "closed" too, even for a body with no tag candidate.
  */
 export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParser => {
   const { timeoutMs } = params
