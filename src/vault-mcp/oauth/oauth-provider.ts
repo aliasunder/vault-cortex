@@ -25,23 +25,18 @@
 
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
-// SdkOAuthError is for the bearer check on /mcp (see verifyAccessToken). Every
-// sign-in endpoint refuses with the project's own OAuthError.
-import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotocol/server"
 import type { AuthInfo, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
-import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
-import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
+import { safeEqual } from "../../auth.js"
 import { openOAuthDatabase } from "./db/oauth-database.js"
 import { createRefreshTokensStore, REFRESH_TOKEN_KEY_PREFIX } from "./db/refresh-tokens-store.js"
 import { createRegistrationsStore, type RegisteredClient } from "./db/registrations-store.js"
 import { createRevocationsStore } from "./db/revocations-store.js"
 import { createSignInsStore, type MemberApproval } from "./db/sign-ins-store.js"
+import { ACCESS_TOKEN_TTL_S, createAccessTokens, VAULT_SCOPE } from "./sign-ins/access-tokens.js"
 import { OAuthError } from "./utils/oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
 
-// 6 hours
-const ACCESS_TOKEN_TTL_S = 6 * 60 * 60
 // 60 days. Sliding (inactivity) expiry — each use rotates the token
 // AND resets the countdown, so a daily user never sees it and a
 // dormant client re-auths after 60 days. Bounds the blast radius of
@@ -63,11 +58,6 @@ const INVALID_AUTH_CODE_MESSAGE = "Authorization code expired or invalid"
 // A consumed refresh token shown again gets the same message as an unknown one,
 // because a different one would tell an attacker the replay was noticed.
 const INVALID_REFRESH_TOKEN_MESSAGE = "Refresh token expired or invalid"
-// The server has only this scope. Every new sign-in is granted it (see
-// startAuthorization), the static token carries it (see verifyAccessToken), and the
-// metadata advertises it as scopes_supported.
-export const VAULT_SCOPE = "vault" as const
-
 /** The app a person is asked to approve. */
 export type SignInApp = {
   /** The ID the app registered with, or its metadata document's address. */
@@ -198,6 +188,7 @@ export const createOAuthProvider = ({
   const signIns = createSignInsStore(db)
   const refreshTokens = createRefreshTokensStore(db)
   const revocations = createRevocationsStore(db)
+  const accessTokens = createAccessTokens({ authToken, serverUrl, revocations, oauthLogger })
   const pendingRequests = new Map<string, PendingAuthRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
@@ -205,42 +196,6 @@ export const createOAuthProvider = ({
   // holding one of them. Unlike pendingRequests, it needs no purge of
   // expired entries.
   const authCodes = new Map<string, StoredAuthCode>()
-  const { issuer, audience } = tokenBindingForServer(serverUrl)
-
-  // The root discovery document (rootResource in discovery-routes.ts) advertises
-  // the server URL itself, so a client that discovers there sends that as its
-  // `resource`. It is kept here in canonical form, without the trailing slash.
-  const rootResourceUri = canonicalResourceUri(serverUrl)
-
-  /** RFC 8707: a `resource` the client names must be this server — either
-   *  identifier the server advertises, the MCP endpoint or the root. An
-   *  absent `resource` is accepted — clients that predate the parameter
-   *  still connect, and the token is bound to this server regardless.
-   *  https://www.rfc-editor.org/rfc/rfc8707#section-2 */
-  const assertResourceIsThisServer = (resource: URL | undefined, appId: string): void => {
-    if (!resource) return
-    const requestedResource = canonicalResourceUri(resource)
-
-    // tokenBindingForServer builds audience with canonicalResourceUri too,
-    // so both identifiers compare in canonical form.
-    if (requestedResource === audience) return
-    if (requestedResource === rootResourceUri) return
-    oauthLogger.warn("oauth_resource_rejected", {
-      clientId: appId,
-      resource: resource.href,
-    })
-    throw new OAuthError("invalid_target", "The resource parameter is not this server")
-  }
-
-  const verifyAccessJwt = (token: string): JwtPayload | null => {
-    return verifyJwt({
-      token,
-      secret: authToken,
-      expectedIssuer: issuer,
-      expectedAudience: audience,
-    })
-  }
-
   /** Storage key for a refresh token: an HMAC of the token under the
    *  auth token. Rows are only reachable under the secret that wrote
    *  them, so rotating MCP_AUTH_TOKEN ends every sign-in, and a copied
@@ -261,32 +216,6 @@ export const createOAuthProvider = ({
       .update(MEMBER_SECRET_FINGERPRINT_LABEL + secret)
       .digest("hex")
     return { name, secretFingerprint: digest }
-  }
-
-  /** - A revoked access JWT outlives its revocation by at most its own
-   *    lifetime, so rows older than that can never be presented again.
-   *  - The same bound holds for an ended sign-in's cutoff: every token minted
-   *    before it has expired by then.
-   *  - Runs at boot and before each new revocation, the only times these
-   *    tables grow, so no timer is needed. */
-  const purgeExpiredRevocations = (): void => {
-    const revocationCutoff = DateTime.now().toUnixInteger() - ACCESS_TOKEN_TTL_S
-    const purgedTokenCount = revocations.deleteTokensRevokedBefore(revocationCutoff)
-
-    if (purgedTokenCount > 0) {
-      oauthLogger.info("oauth_revoked_tokens_purged", {
-        purgedTokenCount,
-        maxAgeSeconds: ACCESS_TOKEN_TTL_S,
-      })
-    }
-    const purgedClientCount = revocations.deleteSignInCutoffsBefore(revocationCutoff)
-
-    if (purgedClientCount > 0) {
-      oauthLogger.info("oauth_revoked_clients_purged", {
-        purgedClientCount,
-        maxAgeSeconds: ACCESS_TOKEN_TTL_S,
-      })
-    }
   }
 
   /** Ends a sign-in: deletes its refresh tokens, the consumed ones included, and
@@ -328,21 +257,6 @@ export const createOAuthProvider = ({
       names: [...unlistedNames],
       endedSignInCount: unlistedApprovals.length,
     })
-  }
-
-  const issueAccessToken = (signInId: string, scopes: string[]): string => {
-    const issuedAt = DateTime.now()
-    return signJwt(
-      {
-        sub: signInId,
-        scope: scopes.join(" "),
-        iat: issuedAt.toUnixInteger(),
-        exp: issuedAt.plus({ seconds: ACCESS_TOKEN_TTL_S }).toUnixInteger(),
-        iss: issuer,
-        aud: audience,
-      },
-      authToken,
-    )
   }
 
   /** Stores a refresh token under its storage key. In the same transaction:
@@ -503,7 +417,7 @@ export const createOAuthProvider = ({
     purgeExpiredPendingRequests()
 
     const { resource, ...requestedParams } = request
-    assertResourceIsThisServer(resource, app.id)
+    accessTokens.assertResourceIsThisServer(resource, app.id)
     const requestId = randomUUID()
     const scopes = [VAULT_SCOPE]
     const heldRequest = { app, params: { ...requestedParams, scopes } }
@@ -572,13 +486,13 @@ export const createOAuthProvider = ({
       })
       throw new OAuthError("invalid_grant", "code_verifier does not match the challenge")
     }
-    assertResourceIsThisServer(resource, appId)
+    accessTokens.assertResourceIsThisServer(resource, appId)
     authCodes.delete(code)
 
     const { scopes } = stored.params
     const refreshToken = randomBytes(32).toString("hex")
     const signInId = saveSignIn({ appId, refreshToken, scopes, approval: stored.approval })
-    const accessToken = issueAccessToken(signInId, scopes)
+    const accessToken = accessTokens.issueAccessToken(signInId, scopes)
 
     oauthLogger.info("oauth_code_exchanged", {
       clientId: appId,
@@ -607,14 +521,14 @@ export const createOAuthProvider = ({
   }) => {
     // Checked before the refresh token is consumed, for the same reason
     // as the code exchange: a wrong resource must not consume the token.
-    assertResourceIsThisServer(resource, appId)
+    accessTokens.assertResourceIsThisServer(resource, appId)
     const consumed = consumeRefreshToken({ token: refreshToken, appId })
 
     if (consumed.status === "reuse") {
       // OAuth 2.1 rotation replay: the server cannot tell which presenter
       // is the attacker, so the whole sign-in ends — its person approves the
       // app once more.
-      purgeExpiredRevocations()
+      accessTokens.purgeExpiredRevocations()
       endSignIn(consumed.signInId)
 
       // Only the log needs the owner. It is looked up last, because reading a
@@ -659,7 +573,7 @@ export const createOAuthProvider = ({
       signInId: consumed.signInId,
       scopes: grantedScopes,
     })
-    const accessToken = issueAccessToken(consumed.signInId, grantedScopes)
+    const accessToken = accessTokens.issueAccessToken(consumed.signInId, grantedScopes)
 
     oauthLogger.info("oauth_token_refreshed", {
       clientId: appId,
@@ -672,73 +586,6 @@ export const createOAuthProvider = ({
       expires_in: ACCESS_TOKEN_TTL_S,
       refresh_token: newRefreshToken,
       scope: grantedScopes.join(" "),
-    }
-  }
-
-  /** Checks in order:
-   *  1. MCP_AUTH_TOKEN itself sent as the bearer token
-   *  2. the list of revoked tokens
-   *  3. the JWT
-   *  4. whether the JWT was minted before its sign-in ended
-   *
-   *  Throws the SDK's OAuthError with the code invalid_token, the only error
-   *  its requireBearerAuth answers with a 401. */
-  const verifyAccessToken = async (token: string): Promise<AuthInfo> => {
-    if (safeEqual(token, authToken)) {
-      oauthLogger.debug("oauth_token_verified", { method: "static" })
-
-      // The static token never expires, but the SDK's requireBearerAuth
-      // rejects any AuthInfo without a numeric expiresAt ("Token has no
-      // expiration time"). Hand it a far-future timestamp so the static
-      // token is accepted while remaining effectively perpetual.
-      return {
-        token,
-        clientId: "static",
-        scopes: [VAULT_SCOPE],
-        expiresAt: DateTime.now().plus({ years: 10 }).toUnixInteger(),
-      }
-    }
-
-    if (revocations.isTokenRevoked(token)) {
-      oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
-      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
-    }
-
-    const payload = verifyAccessJwt(token)
-
-    if (!payload) {
-      oauthLogger.warn("oauth_token_rejected", {
-        reason: "invalid_or_expired",
-      })
-      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
-    }
-
-    const cutoff = revocations.findSignInCutoff(payload.sub)
-
-    // A token without a mint time can't be shown to be newer than the cutoff, so
-    // it counts as older.
-    const mintedAt = payload.iat ?? 0
-
-    // Not `<=`: an earlier version could end a sign-in and start the next one
-    // under the same ID within one second, and stored that second as the cutoff.
-    const mintedBeforeCutoff = Boolean(cutoff && mintedAt < cutoff.revoked_at)
-
-    if (mintedBeforeCutoff) {
-      oauthLogger.warn("oauth_token_rejected", {
-        reason: "sign_in_ended",
-        signInId: payload.sub,
-      })
-      throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
-    }
-    oauthLogger.debug("oauth_token_verified", {
-      method: "jwt",
-      signInId: payload.sub,
-    })
-    return {
-      token,
-      clientId: payload.sub,
-      scopes: payload.scope ? payload.scope.split(" ") : [],
-      expiresAt: payload.exp,
     }
   }
 
@@ -764,7 +611,7 @@ export const createOAuthProvider = ({
     )
 
     if (consumedRow) return { type: "consumed_refresh_token", signInId: consumedRow.client_id }
-    const accessClaims = verifyAccessJwt(token)
+    const accessClaims = accessTokens.verifyAccessJwt(token)
 
     if (accessClaims) return { type: "access_token", signInId: accessClaims.sub }
     return { type: "unknown" }
@@ -791,13 +638,12 @@ export const createOAuthProvider = ({
     if (owner?.appId !== appId) return { type: "unknown" }
 
     if (presented.type === "access_token") {
-      purgeExpiredRevocations()
-      revocations.addRevokedToken(token, DateTime.now().toUnixInteger())
+      accessTokens.revokeAccessToken(token)
       return presented
     }
 
     if (!owner.mayHoldSeveralSignIns) {
-      purgeExpiredRevocations()
+      accessTokens.purgeExpiredRevocations()
       endSignIn(presented.signInId)
       return presented
     }
@@ -894,7 +740,7 @@ export const createOAuthProvider = ({
   // This cleanup runs once per boot. registerClient repeats the sweep before each
   // registration.
   registrations.sweepNeverSignedInClients()
-  purgeExpiredRevocations()
+  accessTokens.purgeExpiredRevocations()
   endSignInsOfUnlistedMemberSecrets()
 
   return {
@@ -907,7 +753,7 @@ export const createOAuthProvider = ({
     exchangeAuthorizationCode,
     exchangeRefreshToken,
     revokeToken,
-    verifyAccessToken,
+    verifyAccessToken: accessTokens.verifyAccessToken,
     resolveApprovedBy: (signInId) => signIns.getApprovedBy(signInId),
   }
 }

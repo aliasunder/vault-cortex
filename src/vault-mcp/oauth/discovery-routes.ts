@@ -6,7 +6,7 @@ import { Router } from "express"
 import type { OAuthMetadata, OAuthProtectedResourceMetadata } from "@modelcontextprotocol/server"
 import { tokenBindingForServer } from "../../auth.js"
 import { allowMethods } from "./allow-methods.js"
-import { VAULT_SCOPE } from "./oauth-provider.js"
+import { VAULT_SCOPE } from "./sign-ins/access-tokens.js"
 
 type DiscoveryDocuments = {
   /** https://www.rfc-editor.org/rfc/rfc8414 */
