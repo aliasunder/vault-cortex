@@ -4,6 +4,7 @@
  *  `npm run test:embedding`; `npm test` excludes it. */
 
 import { readFileSync } from "node:fs"
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
@@ -29,6 +30,7 @@ import {
   textContent,
 } from "../integration/test-harness.js"
 import { MAX_SEARCH_ROW_TEXT_BYTES } from "../../vault-mcp/search/search-row-text.js"
+import { SMALLEST_LEG_POOL } from "../../vault-mcp/search/__tests__/helpers/smallest-leg-pool.js"
 
 const FIXTURE_VAULT = resolve(import.meta.dirname, "fixtures/vault")
 const JUDGMENT_FILE = resolve(import.meta.dirname, "fixtures/judgment.json")
@@ -47,8 +49,9 @@ const WARM_UP_TIMEOUT_MS = 120_000
 const BEFORE_ALL_TIMEOUT_MS = 2 * 15_000 + EMBEDDING_PASS_TIMEOUT_MS + WARM_UP_TIMEOUT_MS + 30_000
 const EMBEDDING_PASS_POLL_MS = 250
 
-// The limits the eval reads by default. Each one shapes the candidate and
-// rerank windows, so a judgment query must pass at all three.
+// The limits the eval reads by default. At 20 the search ranks more candidates
+// than at 5, and at 3 it ranks as many as at 5 and cuts the list to three, so a
+// judgment query must pass at all three.
 const LIMITS = [20, 5, 3] as const
 
 const WARM_UP_QUERY = "embedding tier warm-up probe"
@@ -61,7 +64,7 @@ const WARM_UP_QUERY = "embedding tier warm-up probe"
 // these words but "the"; five unrelated tickets past it hold the others, more than 30 words apart. So keyword
 // search must not match the file, and the file-weight precision query must keep it out of its
 // top results.
-const DEEP_DECOY_FILE = "Observatory/mount-tickets.csv"
+const LARGE_CSV = "Observatory/mount-tickets.csv"
 const DEEP_DECOY_FOLDER = "Observatory"
 const DEEP_DECOY_QUERY = "battery charging rota for the night shift"
 
@@ -72,6 +75,7 @@ const RESET_PROCEDURE_NOTE = "Guides/Resetting the badge printer.md"
 // The out-of-folder decoys under Workshop/Kiln/ hold all three words; each
 // in-folder target lacks "kiln", so only its folder's vectors can reach it.
 const FOLDER_QUERY = "kiln relining schedule"
+const KILN_DECOY_FOLDER = "Workshop/Kiln"
 
 const folderCases = [
   {
@@ -93,8 +97,10 @@ const folderCases = [
 
 // Search keeps only this image's name, with no text and no vector. Every
 // query word is in the name, so the file keyword leg finds it at half the
-// weight the note legs get in fusion, and the reranker's score of its title
-// decides its rank.
+// weight the note legs get in fusion. Notes found by their vectors take the
+// first three fused places, and the reranker's score of the image's title lifts
+// it above them, so at limit 3 it is found only while the reranker reads more
+// than three candidates.
 const NAME_ONLY_IMAGE_QUERY: JudgmentQuery = {
   id: "name-only-image",
   class: "recall",
@@ -102,10 +108,9 @@ const NAME_ONLY_IMAGE_QUERY: JudgmentQuery = {
   expected_any: ["Garden/mist-line-layout.png"],
 }
 
-// The reranker sees only the top `limit` fused results. At limit 3, notes
-// found by their vectors take all three places, so the image is cut before
-// the reranker can lift it.
-const NAME_ONLY_IMAGE_LIMITS = [20, 5] as const
+// The ticket ID sits only in the large CSV, past its search row. At limit 1 the
+// CSV is found only while the search ranks more than one candidate.
+const DEEP_TICKET_QUERY = "OBS-4417 declination motor stall"
 
 // The page's bytes are not UTF-8, so search keeps only its name, with no
 // vector. The meaning query lacks "guide", so only a vector for the name
@@ -289,14 +294,36 @@ const searchVault = async ({
   return { response, problems: linesDuringCall.filter(isProblemLine).map(toEvalProblem) }
 }
 
-/** Boots a server with embeddings on over a copy of the fixture vault, using
- *  the shared model folder. The caller waits for the embedding pass. */
+/** Adds kiln decoys to a copy of the fixture vault: as many notes, and as many text files, as a
+ *  vector leg reads at limit 1. With the committed ones they fill every row it reads, so the
+ *  folder cases fail when a folder filter runs after the read. */
+const addKilnDecoys = async (vaultPath: string): Promise<void> => {
+  const decoyNumbers = Array.from({ length: SMALLEST_LEG_POOL * 2 }, (_, index) => index + 1)
+  for (const decoyNumber of decoyNumbers) {
+    const decoyPath = join(vaultPath, KILN_DECOY_FOLDER, `relining-week-${decoyNumber}`)
+    const decoyText = `Kiln relining schedule, week ${decoyNumber}.\n`
+    await writeFile(`${decoyPath}.md`, decoyText)
+    await writeFile(`${decoyPath}.txt`, decoyText)
+  }
+}
+
+/** Boots a server with embeddings on over a copy of the fixture vault with
+ *  more kiln decoys, using the shared model folder. The caller waits for the
+ *  embedding pass. */
 const bootEmbeddingServer = async (rerankMode: "blended" | "none"): Promise<ServerHandle> => {
-  return startServer(
-    await freePort(),
-    { EMBEDDING_ENABLED: "true", RERANK_MODE: rerankMode },
-    { fixtureVault: FIXTURE_VAULT, modelCacheDir: MODEL_CACHE_DIR },
-  )
+  const vaultWithDecoys = await mkdtemp(join(tmpdir(), "vc-embedding-vault-"))
+  try {
+    await cp(FIXTURE_VAULT, vaultWithDecoys, { recursive: true })
+    await addKilnDecoys(vaultWithDecoys)
+    // startServer boots over its own copy, so this one can go once it returns
+    return await startServer(
+      await freePort(),
+      { EMBEDDING_ENABLED: "true", RERANK_MODE: rerankMode },
+      { fixtureVault: vaultWithDecoys, modelCacheDir: MODEL_CACHE_DIR },
+    )
+  } finally {
+    await rm(vaultWithDecoys, { recursive: true, force: true })
+  }
 }
 
 const topPaths = (response: SearchResponse): string[] => {
@@ -319,17 +346,9 @@ if (!judgmentScoresFixtureVault) {
   )
 }
 
-const judgmentRankingCases = judgment.queries.flatMap((judgmentQuery) => {
+const rankingCases = [...judgment.queries, NAME_ONLY_IMAGE_QUERY].flatMap((judgmentQuery) => {
   return LIMITS.map((limit) => ({ id: judgmentQuery.id, limit, judgmentQuery }))
 })
-
-const nameOnlyImageCases = NAME_ONLY_IMAGE_LIMITS.map((limit) => ({
-  id: NAME_ONLY_IMAGE_QUERY.id,
-  limit,
-  judgmentQuery: NAME_ONLY_IMAGE_QUERY,
-}))
-
-const rankingCases = [...judgmentRankingCases, ...nameOnlyImageCases]
 
 // A precision query also fails when its top results hold files it does not
 // expect, the count the eval reports for its precision class.
@@ -346,7 +365,7 @@ const judgmentSearchArgs = (judgmentQuery: JudgmentQuery, limit: number): Search
 // The deep-file-ticket judgment query tests the deep search only while its ticket sits past the
 // CSV's search row, so the bound follows the search row's size rather than a copy of it
 it("keeps the deep-file-ticket's ticket past the large CSV's search row", () => {
-  const csvBytes = readFileSync(join(FIXTURE_VAULT, DEEP_DECOY_FILE))
+  const csvBytes = readFileSync(join(FIXTURE_VAULT, LARGE_CSV))
 
   expect(csvBytes.indexOf("OBS-4417")).toBeGreaterThan(MAX_SEARCH_ROW_TEXT_BYTES)
 })
@@ -434,6 +453,16 @@ describe("hybrid search with the embedding model and the reranker", () => {
     },
   )
 
+  it("finds the file that holds a ticket ID when only one result is asked for", async () => {
+    const { response, problems } = await searchVault({
+      ...connected(),
+      args: { query: DEEP_TICKET_QUERY, limit: 1 },
+    })
+    assertHealthyEvalResult({ queryId: "deep-ticket", searchResult: response, problems })
+
+    expect(response.results.map((result) => result.path)).toEqual([LARGE_CSV])
+  })
+
   it("leaves the precision decoy's scattered words in the large CSV unmatched by keyword", async () => {
     const { response, problems } = await searchVault({
       ...connected(),
@@ -444,7 +473,7 @@ describe("hybrid search with the embedding model and the reranker", () => {
     // The folder's file vectors still reach the CSV, with a snippet from its first 100 KiB,
     // which holds none of the query's words but "the"; a deep part's snippet shows at least one
     // of the others
-    expect(response.results.map((result) => result.path)).toEqual([DEEP_DECOY_FILE])
+    expect(response.results.map((result) => result.path)).toEqual([LARGE_CSV])
     expect(response.results[0]?.snippet).not.toMatch(/\b(?:battery|charging|rota|night|shift)\b/iu)
   })
 
