@@ -3092,6 +3092,43 @@ describe("hybridSearch — limits below the ranking minimum", () => {
     },
   )
 
+  it("returns the first results of a limit-5 search at limit 4 when only keywords can match", async () => {
+    const index = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+    for (const notePath of ["note-a.md", "note-b.md", "note-c.md"]) {
+      index.upsertNote(
+        withBodyTags({
+          filePath: notePath,
+          rawContent: `${QUERY} entry\n`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+    }
+    for (const filePath of ["file-a.txt", "file-b.txt"]) {
+      index.upsertNonMdFile(filePath, 20)
+      index.upsertFileContent(
+        { filePath, rawContent: `${QUERY} total`, fileStat: testStat(1000, 20) },
+        logger,
+      )
+    }
+
+    const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+    const atFour = await index.hybridSearch({ query: QUERY, limit: 4 }, logger)
+
+    expect(atFive.results.map((result) => result.path)).toEqual([
+      "note-a.md",
+      "note-b.md",
+      "note-c.md",
+      "file-a.txt",
+      "file-b.txt",
+    ])
+    expect(atFour).toEqual({
+      results: atFive.results.slice(0, 4),
+      search_mode: "fts",
+      reranked: false,
+    })
+  })
+
   it("gives the reranker five candidates at limit 1", async () => {
     const rerankPairs = vi.fn(preferLedger)
     const index = await createLedgerIndex(rerankPairs)

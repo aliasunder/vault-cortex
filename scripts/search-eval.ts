@@ -22,10 +22,11 @@
  *     of the first expected result, file pollution in the top 5 (or the
  *     limit when smaller — the report labels the measured window), and
  *     latency. The requested limit shapes the candidate and rerank
- *     windows, so the production default (20) is the primary reading, and
- *     the smaller limits show which expected results drop out when those
- *     windows shrink. Below MIN_RANKING_LIMIT (hybrid-search.ts) the windows
- *     keep their size at that limit, and the limit only cuts the ranked list.
+ *     windows, so vault_search's default limit (20) is the primary reading,
+ *     and the smaller limits show which expected results drop out. The
+ *     windows never shrink below their size at MIN_RANKING_LIMIT (5, in
+ *     hybrid-search.ts), so a limit-3 run ranks the same candidates as a
+ *     limit-5 run and returns the first three.
  *
  *  Ranking overrides map to createSearchIndex's `ranking` option:
  *  - --file-leg-weight sets how much the keyword and vector ranks over file
