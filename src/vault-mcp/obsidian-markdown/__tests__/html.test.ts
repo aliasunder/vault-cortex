@@ -86,6 +86,13 @@ describe("extractHtmlVisibleText", () => {
     )
   })
 
+  it("puts each positioned tspan line of an inline SVG on its own line", () => {
+    const page =
+      '<svg><text><tspan x="0" y="10">Line one</tspan><tspan x="0" y="22">Line two</tspan></text></svg>'
+
+    expect(extractAll(page)).toBe("Line one\nLine two")
+  })
+
   it("keeps text and tspan elements outside any SVG inline", () => {
     expect(extractAll('<p>a<text>b</text><tspan y="1">c</tspan>d</p>')).toBe("abcd")
   })
@@ -106,7 +113,7 @@ describe("extractHtmlVisibleText", () => {
     ).toBe("kept text\nlabel")
   })
 
-  it("keeps a self-closing script inside an inline SVG open, as HTML does", () => {
+  it("keeps a self-closing script inside an inline SVG open, so its code stays hidden", () => {
     expect(extractAll("<svg><script/>hidden()</script><text>shown</text></svg>")).toBe("shown")
   })
 

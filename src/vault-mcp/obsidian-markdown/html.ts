@@ -187,12 +187,15 @@ const createHiddenElementTracker = (documentKind: DocumentKind): HiddenElementTr
     if (opensHiddenElement) {
       // An SVG file is XML, so a slash closes every element in it. On an HTML
       // page a slash closes only an element hidden inside an <svg>, such as
-      // <desc/>; a browser ignores it on an HTML element, so a self-closing
-      // <script/> or <template/> stays open and hides what follows. The
-      // tokenizer still reads what follows a <title/> inside an <svg> on a page
-      // as raw text up to the next </title>, so that text, markup included,
-      // reaches the output; keeping the title open would hide the rest of the
-      // page when no </title> follows.
+      // <desc/>. A browser ignores it on an HTML element, so a self-closing
+      // <script/> or <template/> stays open and hides what follows.
+      // - A <script/> or <style/> inside an <svg> stays open too, though a
+      //   browser closes it there: the tokenizer reads what follows as raw
+      //   text, so closing it would index code and markup.
+      // - A <title/> inside an <svg> has the same raw text after it, up to the
+      //   next </title>, and that text, markup included, reaches the output;
+      //   keeping the title open would hide the rest of the page when no
+      //   </title> follows.
       const slashCloses = selfClosing && (documentKind === "svg" || isHiddenInsideSvg)
 
       if (!slashCloses) hiddenElementStack.push(tagName)
