@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process"
 import { on as iterateEvents } from "node:events"
 import { readFile } from "node:fs/promises"
 import { env as inheritedEnvironment } from "node:process"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Logger } from "../../logger.js"
@@ -490,9 +491,14 @@ export const createPdfExtractor = (params: {
     const child = isAlive(currentChild) ? currentChild : replaceChild()
     // Settled by the deadline, a child failure or close(), whichever comes first.
     const interruption = Promise.withResolvers<RequestOutcome>()
-    const deadlineTimer = setTimeout(() => {
+    const passDeadline = async (): Promise<void> => {
+      // A search's vector query can block the server past the deadline. This timer then fires
+      // before the child's waiting reply is read, so one turn of the event loop lets that reply
+      // answer the request first.
+      await setImmediateAsync()
       interruption.resolve({ kind: "deadline" })
-    }, ACTIVE_TIMEOUT_MS)
+    }
+    const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
     const requestAbort = new AbortController()
     const failRequest = ({ reason, error }: ChildFailure): void => {
       interruption.resolve({ kind: "failed", reason, failure: failureCodeFor(child), error })

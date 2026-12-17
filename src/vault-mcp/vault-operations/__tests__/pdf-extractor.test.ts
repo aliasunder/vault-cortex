@@ -983,6 +983,22 @@ describe("PDF extraction ownership", () => {
     expect(spawn).toHaveBeenCalledTimes(1)
   })
 
+  it("gives the caller a reply that was waiting unread when the deadline fired", async () => {
+    vi.useFakeTimers()
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.readText({ path: "waited.pdf" }, logger)
+    await ready(child)
+
+    // Both happen in one turn of the event loop, as after a blocked main
+    // thread: the deadline timer runs first, then the reply is read
+    vi.advanceTimersByTime(20_000)
+    finishRead(child, 0, "waited.pdf")
+
+    expect(await request).toEqual({ kind: "text", path: "waited.pdf", text: "read text" })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
   it("classifies a deadline before readiness as a reader-start failure", async () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()
