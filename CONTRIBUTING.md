@@ -245,7 +245,8 @@ so the design is agreed with the maintainer before you write code. A bug fix
 can go straight to a PR. A feature PR ships with the tests
 [AGENTS.md](./AGENTS.md) asks for and walks the checklist under
 [Files that track feature surface](./AGENTS.md#files-that-track-feature-surface),
-updating each doc or generated file the change affects.
+updating each doc or generated file the change affects. A new or changed
+setting also walks [Environment variables](#environment-variables).
 
 1. **Branch from `main`** — use a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `refactor/`, `chore/`)
@@ -623,8 +624,9 @@ the pinned version:
 ## Environment variables
 
 When adding, removing, or changing an env var that the server reads (defined
-in `config.ts`, `server.ts`, `setup/setup-server.ts`, or `logger.ts`), update
-every downstream surface. Not every var goes in every file: container-internal
+in `src/vault-mcp/config.ts`, `src/vault-mcp/server.ts`,
+`src/vault-mcp/setup/setup-server.ts`, or `src/logger.ts`), update every
+downstream surface. Not every var goes in every file: container-internal
 vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example`
 and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
 `PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
@@ -646,13 +648,21 @@ and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN
    step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
    `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
 5. **Root .env.example** — Lightsail reference deployment (if applicable)
-6. **Root compose files** (`docker-compose.yml`, `docker-compose.local.yml`)
-   — maintainer/contributor surfaces (if applicable)
+6. **Root compose files**:
+   - `docker-compose.yml` runs on the Lightsail instance: add the
+     `${VAR:-default}` passthrough for every var the reference deployment
+     reads, or the value step 7 writes to the instance `.env` never reaches
+     the container
+   - `docker-compose.local.yml` builds the local image for contributors'
+     development (if applicable)
 7. **Deploy workflows** (`.github/workflows/deploy.yml`,
    `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
    repo Variables. A var the workflows never write can never reach the
-   instance. Required vars go in the always-written block; optional vars
-   go in the conditional block (unset Variable = no line written).
+   instance.
+   - A required var goes in the always-written block; an optional var goes
+     in the conditional block (unset Variable = no line written).
+   - Each new Variable gets a row in the Variables table under
+     [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the [Railway template](#railway-template)
    table below) — only for a var the image needs at boot or that has no
    derivation; optional vars are documented in both guides' Configuration

@@ -1538,7 +1538,7 @@ By file:
 
 **Env var update checklist.** When adding, removing, or changing an env var
 that the server reads (`config.ts`, `server.ts`, `setup/setup-server.ts`, or
-`logger.ts`), follow
-[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables):
-every downstream surface, from the deploy compose files to `server.json`, only
-some of which a drift test checks.
+`logger.ts`), update every surface
+[CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables)
+lists, from the deploy compose files to `server.json`. A drift test checks only
+some of them.
