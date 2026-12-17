@@ -91,7 +91,8 @@ export type PdfExtractor = {
 }
 
 /** Why a request failed, which picks the caller's message:
- *  - `pdf-start`: the child never became ready, or the request never reached it;
+ *  - `pdf-start`: the child was not ready when it failed or when the deadline passed, or the
+ *    request never reached it;
  *  - `pdf-resource`: a ready child died or missed the deadline on this PDF, so the PDF itself
  *    is suspect;
  *  - `pdf-protocol`: a ready child answered outside the protocol, which says nothing about
@@ -494,8 +495,8 @@ export const createPdfExtractor = (params: {
     const interruption = Promise.withResolvers<RequestOutcome>()
 
     const passDeadline = async (): Promise<void> => {
-      // Taken before the wait, because a child whose `ready` is read during the wait was not ready
-      // in time.
+      // Taken before the wait, because a child whose `ready` is read during the wait had no time
+      // to work on this PDF.
       const failure = failureCodeFor(child)
 
       // A search's vector query can block the server past the deadline. This timer then fires
