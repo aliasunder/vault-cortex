@@ -569,7 +569,8 @@ export const createPdfExtractor = (params: {
         break
     }
     // The caller already has its error. The queue waits for the child to be gone, so the next
-    // request's replacement never overlaps it. After close(), this awaits the stop close() began.
+    // request's replacement never overlaps it. stopChild stops this request's `child`, because only
+    // the next request replaces the current one. After close(), this awaits the stop close() began.
     await stopChild()
     logger.warn("PDF extraction reader discarded", {
       path: request.path,
