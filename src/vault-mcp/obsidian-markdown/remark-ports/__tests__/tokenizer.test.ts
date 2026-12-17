@@ -129,7 +129,7 @@ describe.each([
   { source: "upstream", createParser: createUpstreamParser },
   { source: "the port", createParser: createPortedParser },
 ])("an eat's `test` in $source", ({ createParser }) => {
-  it("gives the place of the text it was given", () => {
+  it("returns the position of the eaten text", () => {
     const parser = createParser("a\nb")
     const testedPositions: SourcePosition[] = []
     parser.blockTokenizers = {

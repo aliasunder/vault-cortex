@@ -69,6 +69,45 @@ describe("parseObsidianMarkdown tables", () => {
   })
 })
 
+describe("parseObsidianMarkdown footnote definitions", () => {
+  it.each([
+    {
+      label: "ends a definition at an unindented line after a blank one",
+      body: "[^1]: a\n\nb\n\n    #t",
+      expectedBlocks: [
+        // The line feed after a definition's last line belongs to it, so it
+        // ends at the start of the next line
+        { type: "footnoteDefinition", startLine: 1, endLine: 3 },
+        { type: "paragraph", startLine: 3, endLine: 3 },
+        { type: "code", startLine: 5, endLine: 5 },
+      ],
+    },
+    {
+      label: "keeps an unindented line right after indented content that follows a blank line",
+      body: "[^1]: a\n\n    b\nc",
+      expectedBlocks: [{ type: "footnoteDefinition", startLine: 1, endLine: 4 }],
+    },
+    {
+      label: "ends a definition at an unindented table",
+      body: "[^1]: a\n| h | i |\n|---|---|",
+      expectedBlocks: [
+        { type: "footnoteDefinition", startLine: 1, endLine: 2 },
+        { type: "table", startLine: 2, endLine: 3 },
+      ],
+    },
+  ])("$label", ({ body, expectedBlocks }) => {
+    const blocks = parseObsidianMarkdown(body).children ?? []
+
+    expect(
+      blocks.map((block) => ({
+        type: block.type,
+        startLine: block.position?.start.line,
+        endLine: block.position?.end.line,
+      })),
+    ).toEqual(expectedBlocks)
+  })
+})
+
 /** More lines than one call can take as arguments. */
 const LINES_PAST_ARGUMENT_LIMIT = 200_000
 
