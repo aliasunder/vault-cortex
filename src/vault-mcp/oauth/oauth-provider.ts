@@ -115,7 +115,8 @@ export const createOAuthProvider = ({
     approveRequest: pendingSignIns.approveRequest,
     denyRequest: pendingSignIns.denyRequest,
     exchangeAuthorizationCode: (request) => {
-      return activeSignIns.startSignInFromCode(pendingSignIns.redeemCode(request))
+      const approvedSignIn = pendingSignIns.redeemCode(request)
+      return activeSignIns.startSignInFromCode(approvedSignIn)
     },
     verifyAccessToken: accessTokens.verifyAccessToken,
     resolveApprovedBy: signIns.getApprovedBy,
