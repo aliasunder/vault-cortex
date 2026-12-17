@@ -623,10 +623,11 @@ the pinned version:
 
 ## Environment variables
 
-When adding, removing, or changing an env var that the server reads (defined
-in `src/vault-mcp/config.ts`, `src/vault-mcp/server.ts`,
-`src/vault-mcp/setup/setup-server.ts`, or `src/logger.ts`), update every
-downstream surface. Not every var goes in every file: container-internal
+When adding, removing, or changing an env var that the image reads (in
+`src/vault-mcp/config.ts`, `src/vault-mcp/server.ts`,
+`src/vault-mcp/setup/setup-server.ts` or `src/logger.ts`, or in the `:remote`
+image's init scripts under `rootfs/etc/s6-overlay/`), update every downstream
+surface. Not every var goes in every file: container-internal
 vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example`
 and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
 `PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
@@ -657,11 +658,11 @@ and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN
      development (if applicable)
 7. **Deploy workflows** (`.github/workflows/deploy.yml`,
    `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
-   repo Variables. A var the workflows never write can never reach the
-   instance.
+   repo Variables, and from repo Secrets for a credential. A var the
+   workflows never write can never reach the instance.
    - A required var goes in the always-written block; an optional var goes
      in the conditional block (unset Variable = no line written).
-   - Each new Variable gets a row in the Variables table under
+   - Each new Variable or Secret gets a row in its table under
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
 8. **Hosted templates** (`render.yaml` and the [Railway template](#railway-template)
    table below) — only for a var the image needs at boot or that has no

@@ -1537,8 +1537,8 @@ By file:
 - `lhm.plugin.json`: Generated and gitignored — never edit or commit it.
 
 **Env var update checklist.** When adding, removing, or changing an env var
-that the server reads (`config.ts`, `server.ts`, `setup/setup-server.ts`, or
-`logger.ts`), update every surface
+that the image reads (`config.ts`, `server.ts`, `setup/setup-server.ts`,
+`logger.ts` or the `:remote` init scripts under `rootfs/`), update every surface
 [CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables)
 lists, from the deploy compose files to `server.json`. A drift test checks only
 some of them.
