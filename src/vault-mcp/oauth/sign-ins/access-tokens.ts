@@ -22,6 +22,8 @@ export const VAULT_SCOPE = "vault" as const
 export type AccessTokens = {
   assertResourceIsThisServer: (resource: URL | undefined, appId: string) => void
   issueAccessToken: (signInId: string, scopes: string[]) => string
+  /** Checks the signature, expiry, issuer and audience, but not whether the token
+   *  was revoked or its sign-in ended. verifyAccessToken checks those too. */
   verifyAccessJwt: (token: string) => JwtPayload | null
   verifyAccessToken: (token: string) => Promise<AuthInfo>
   purgeExpiredRevocations: () => void

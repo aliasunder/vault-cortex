@@ -1,5 +1,5 @@
-/** Whose token approved a sign-in, the server's own or a member's secret, and ending
- *  the sign-ins of a member who was removed. */
+/** Tells whose token approved a sign-in, the server's own or a member's secret, and
+ *  ends the sign-ins of a member who was removed. */
 
 import { createHmac } from "node:crypto"
 import { safeEqual } from "../../../auth.js"

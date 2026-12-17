@@ -1,5 +1,5 @@
-/** Refresh tokens, live and used, each stored under a key made from the token. In
- *  both tables client_id is the ID of the sign-in that owns the token. */
+/** Stores refresh tokens, live and consumed, each under a key made from the token.
+ *  In both tables client_id is the ID of the sign-in that owns the token. */
 
 import type Database from "better-sqlite3"
 
@@ -55,9 +55,10 @@ export const createRefreshTokensStore = (db: Database.Database): RefreshTokensSt
     "INSERT OR IGNORE INTO consumed_refresh_tokens (token, client_id, expires_at) VALUES (@storageKey, @signInId, @expiresAt)",
   )
 
-  // The expires_at bound makes an expired replay a plain invalid_grant no
-  // matter when the purge last ran. Whoever comes back that late signs in again,
-  // and a device that has renewed since stays connected.
+  // The expires_at bound makes an expired replay a plain invalid_grant, not a
+  // reuse that ends the sign-in, no matter when the purge last ran. Whoever comes
+  // back that late signs in again, and a device that has renewed since stays
+  // connected.
   const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { client_id: string }>(
     "SELECT client_id FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
   )

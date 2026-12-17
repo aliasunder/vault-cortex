@@ -30,8 +30,8 @@ export const createDiscoveryDocuments = ({
   /** Whether an app can sign in with a metadata document. */
   cimdEnabled: boolean
 }): DiscoveryDocuments => {
-  // The same derivation the provider mints tokens from, so the documents and
-  // the tokens can't disagree.
+  // The same derivation sign-ins/access-tokens.ts mints tokens from, so the
+  // documents and the tokens can't disagree.
   const { issuer, audience: mcpResourceUri } = tokenBindingForServer(serverUrl)
   const documentationHref = new URL(serviceDocumentationUrl).href
   const endpointUrl = (path: string): string => new URL(path, serverUrl).href
@@ -43,7 +43,8 @@ export const createDiscoveryDocuments = ({
 
   const rootResource = {
     // `https://host/`, with a final slash that mcpResource's `https://host/mcp`
-    // lacks. The provider compares a client's `resource` without that slash.
+    // lacks. sign-ins/access-tokens.ts compares a client's `resource` without
+    // that slash.
     resource: issuer,
     authorization_servers: [issuer],
     scopes_supported: [VAULT_SCOPE],

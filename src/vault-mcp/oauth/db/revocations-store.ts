@@ -1,6 +1,6 @@
-/** What ended early: access tokens revoked one by one, and sign-ins that ended. An
- *  ended sign-in is a revoked_clients row, whose client_id is the sign-in's ID and
- *  whose revoked_at is its cutoff: an access token minted earlier is refused. */
+/** Stores the access tokens revoked one by one, and a cutoff for each sign-in that
+ *  ended. A cutoff is a revoked_clients row. Its client_id is the sign-in's ID, and
+ *  an access token minted before its revoked_at is refused. */
 
 import type Database from "better-sqlite3"
 

@@ -22,6 +22,10 @@ const addRefreshTokenExpiryColumn = (db: Database.Database): void => {
 export const openOAuthDatabase = (dbPath: string, logger: Logger): Database.Database => {
   const db = new Database(dbPath)
   db.pragma("journal_mode = WAL") // concurrent reads during writes
+
+  // In these tables `client_id` is a sign-in's ID. `token` is a key made from a
+  // refresh token (refresh-tokens-store.ts), except in revoked_tokens, which holds
+  // an access token itself.
   db.exec(`
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,

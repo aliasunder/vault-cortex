@@ -41,7 +41,7 @@ type OAuthProviderOptions = {
   dbPath: string
   /** The deployment's public URL. Its issuer and MCP resource URI are
    *  stamped on every access token as `iss` and `aud`, and a client's
-   *  `resource` param is compared against the latter. */
+   *  `resource` param has to name one of the two. */
   serverUrl: URL
   logger: Logger
 }

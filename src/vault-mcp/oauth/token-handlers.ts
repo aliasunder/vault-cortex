@@ -89,8 +89,8 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): string 
 
   // - CIMD_ENABLED is not checked, so a sign-in already made is accepted whether
   //   it is true or false.
-  // - Only /authorize checks the address rules. Here the address is compared
-  //   with the stored one, and nothing is downloaded.
+  // - Only /authorize checks the address rules. The address is compared with the
+  //   stored one when the code or token is looked up, and nothing is downloaded.
   if (!isDocumentUrl(clientId)) {
     assertClientSecret(oauthProvider, { clientId, submittedSecret })
     return clientId
@@ -103,7 +103,7 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): string 
   return clientId
 }
 
-const redeemCode = (
+const exchangeCodeGrant = (
   oauthProvider: OAuthProvider,
   { appId, form }: { appId: string; form: unknown },
 ): OAuthTokens => {
@@ -116,7 +116,7 @@ const redeemCode = (
   })
 }
 
-const refreshTokens = (
+const exchangeRefreshGrant = (
   oauthProvider: OAuthProvider,
   { appId, form }: { appId: string; form: unknown },
 ): OAuthTokens => {
@@ -138,10 +138,10 @@ export const createTokenHandler = (oauthProvider: OAuthProvider): RequestHandler
 
     switch (grantType) {
       case "authorization_code":
-        res.json(redeemCode(oauthProvider, { appId, form: req.body }))
+        res.json(exchangeCodeGrant(oauthProvider, { appId, form: req.body }))
         return
       case "refresh_token":
-        res.json(refreshTokens(oauthProvider, { appId, form: req.body }))
+        res.json(exchangeRefreshGrant(oauthProvider, { appId, form: req.body }))
         return
       default:
         throw new OAuthError(

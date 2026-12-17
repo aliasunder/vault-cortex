@@ -88,7 +88,7 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
 
     /** The owner a token names, or undefined when its row is gone or its fields
      *  fit neither kind of row (clients-table.ts), so a damaged row never counts
-     *  as another app's. */
+     *  as another app's. Throws when the row's JSON can't be parsed. */
     findTokenOwner: (ownerId) => {
       const row = selectRowStmt.get(ownerId)
 

@@ -1,5 +1,5 @@
-/** Sign-in requests that wait for a person's approval, and the codes an approval
- *  turns them into. Both are kept in memory only, so a restart ends them. */
+/** Holds the sign-in requests that wait for a person's approval, and the codes an
+ *  approval turns them into. Both are kept in memory only, so a restart ends them. */
 
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
@@ -197,9 +197,9 @@ export const createPendingSignIns = ({
   ) => {
     const pending = getPendingRequest(requestId, reqLogger)
 
-    // The consent route looked the request up earlier in the same synchronous
-    // handler, so this runs only when the TTL lapses between the two lookups.
-    // http-error-middleware.ts then answers 500.
+    // consent-decision-handler.ts looked the request up earlier in the same
+    // synchronous handler, so this runs only when the TTL lapses between the two
+    // lookups. http-error-middleware.ts then answers 500.
     if (!pending) {
       reqLogger.warn("oauth_consent_approve_failed", {
         reason: "no_pending_request",

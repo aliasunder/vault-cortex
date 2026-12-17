@@ -25,7 +25,7 @@
  * @modelcontextprotocol/sdk 1.32.2.
  */
 
-/** Finds an app that registered by its ID, and checks its secret. */
+/** Finds a registered app by its ID, and checks its secret. */
 
 import { DateTime } from "luxon"
 import { safeEqual } from "../../../auth.js"

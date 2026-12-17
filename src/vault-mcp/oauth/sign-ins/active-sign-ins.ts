@@ -183,11 +183,14 @@ export const createActiveSignIns = ({
    *  sets a cutoff that refuses every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - A token records only the second it was minted in, so the cutoff is the
-   *    next second. No later token meets it: an ended sign-in gets no more, and
-   *    signing in again makes a new one.
+   *  - A token records only the second it was minted in, and verifyAccessToken
+   *    refuses one minted before the cutoff, so the cutoff is the next second. No
+   *    later token meets it: an ended sign-in gets no more, and signing in again
+   *    makes a new one.
    *  - The row stays, so its approval is cleared. A start after its member is
-   *    removed would otherwise end the sign-in again. */
+   *    removed would otherwise end the sign-in again.
+   *  - Given the ID of a registration from an earlier version, it ends every
+   *    sign-in kept under that registration. */
   const endSignIn = db.transaction((signInId: string): void => {
     refreshTokens.deleteTokensBySignIn(signInId)
     refreshTokens.deleteConsumedTokensBySignIn(signInId)
@@ -274,8 +277,8 @@ export const createActiveSignIns = ({
     scopes,
     resource,
   }) => {
-    // Checked before the refresh token is consumed, for the same reason
-    // as the code exchange: a wrong resource must not consume the token.
+    // Checked before the refresh token is consumed, so a wrong resource leaves
+    // the token usable.
     accessTokens.assertResourceIsThisServer(resource, appId)
     const consumed = consumeRefreshToken({ token: refreshToken, appId })
 
@@ -312,8 +315,9 @@ export const createActiveSignIns = ({
     const requestedScopeWidens = grantedScopes.some((scope) => !consumed.scopes.includes(scope))
 
     if (requestedScopeWidens) {
-      // A widening request consumes the token (misbehaving client). Delete
-      // the consumed record so a retry is a plain miss, not a reuse signal.
+      // A widening request consumes the token (misbehaving client), so the app
+      // has to sign in again. Delete the consumed record so a retry is a plain
+      // miss, not a reuse signal.
       refreshTokens.deleteConsumedToken(consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
@@ -323,6 +327,9 @@ export const createActiveSignIns = ({
       throw new OAuthError("invalid_scope", "Requested scope exceeds the granted scope")
     }
     const newRefreshToken = randomBytes(32).toString("hex")
+
+    // The old token was consumed in a transaction of its own. After a crash
+    // between the two, a retry counts as reuse and the person signs in again.
     saveRefreshToken({
       token: newRefreshToken,
       signInId: consumed.signInId,
@@ -393,8 +400,9 @@ export const createActiveSignIns = ({
       return presented
     }
 
-    // The row's other sign-ins have to stay connected, so a live token ends by
-    // itself. A consumed one doesn't say which of them it came from.
+    // The owner is a registration from an earlier version. Its other sign-ins have
+    // to stay connected, so a live token ends by itself. A consumed one doesn't
+    // say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
     refreshTokens.deleteToken(presented.storageKey)
     return presented
