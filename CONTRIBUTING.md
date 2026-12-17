@@ -245,8 +245,8 @@ so the design is agreed with the maintainer before you write code. A bug fix
 can go straight to a PR. A feature PR ships with the tests
 [AGENTS.md](./AGENTS.md) asks for and walks the checklist under
 [Files that track feature surface](./AGENTS.md#files-that-track-feature-surface),
-updating each doc or generated file the change affects. A new or changed
-setting also walks [Environment variables](#environment-variables).
+updating each doc or generated file the change affects. A new, changed or
+removed setting also walks [Environment variables](#environment-variables).
 
 1. **Branch from `main`** — use a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `refactor/`, `chore/`)
