@@ -90,6 +90,8 @@ const FRAGMENTS: ReadonlyArray<string> = [
   "<span>#x</span>",
   "<!-- #c -->",
   "<p>",
+  '<a href="u">',
+  "</a>",
   "$",
   "$$",
   "$x$",
