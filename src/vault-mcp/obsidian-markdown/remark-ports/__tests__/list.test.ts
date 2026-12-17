@@ -209,6 +209,7 @@ describe("list tokenizer", () => {
     { label: "loose item", document: "- a\n\n  b\n- c" },
     { label: "trailing indented blank lines", document: "- a\n  \n  \n- b" },
     { label: "blank lines between items", document: "- a\n\n\n- b\n\n- c" },
+    { label: "blank lines between the list and a paragraph", document: "- a\n\n\ntext" },
     {
       label: "five spaces after a bullet, whose content starts one space in",
       document: "-     a\n\n  b\n- c",
