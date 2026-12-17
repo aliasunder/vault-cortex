@@ -4,13 +4,15 @@ import { parseObsidianMarkdown } from "./obsidian-remark-parser.js"
 import type { ParsedNode } from "./remark-parse-types.js"
 import { isObsidianTagName, TAG_NAME_CHARACTER_CLASS } from "./tags.js"
 
-/** Matches what every body tag starts with: `#` and one tag-name character. */
-const TAG_CANDIDATE_RE = new RegExp(`#${TAG_NAME_CHARACTER_CLASS}`)
+/** Matches what every body tag starts with: `#`, any digits, and a tag-name
+ *  character that is not a digit, since a name of digits only is never a tag.
+ *  The lookahead refuses a digit there, so `#1984` does not match. */
+const TAG_CANDIDATE_RE = new RegExp(`#\\d*(?!\\d)${TAG_NAME_CHARACTER_CLASS}`)
 
-/** True when the body holds a `#` followed by a tag-name character. Every
- *  body tag starts that way, so a body without one has no tags and need not
- *  be parsed. */
-export const hasTagCandidate = (body: string): boolean => TAG_CANDIDATE_RE.test(body)
+/** True when the text holds a `#` that could start a tag. Text without one
+ *  has no tags, so neither a body nor a paragraph without one need be
+ *  parsed. */
+export const hasTagCandidate = (text: string): boolean => TAG_CANDIDATE_RE.test(text)
 
 /** The raw tag names in the tree, in the order Obsidian's metadata lists
  *  them: document order, except that an inline footnote's tags come after
@@ -65,7 +67,8 @@ const stripOneTrailingSlash = (rawName: string): string =>
 export const parseBodyTags = (body: string): string[] => {
   if (!hasTagCandidate(body)) return []
 
-  const rawNames = collectRawTagNames(parseObsidianMarkdown(body))
+  const tree = parseObsidianMarkdown(body, { needsInlineParse: hasTagCandidate })
+  const rawNames = collectRawTagNames(tree)
 
   return rawNames.map(stripOneTrailingSlash).filter(isObsidianTagName)
 }

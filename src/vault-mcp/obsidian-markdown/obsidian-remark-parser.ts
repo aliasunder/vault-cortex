@@ -29,6 +29,7 @@ import {
   type ParserFile,
   type RemarkParserMembers,
   type SourcePoint,
+  type TokenizeText,
   type Tokenizer,
   type TokenizerResult,
 } from "./remark-parse-types.js"
@@ -833,13 +834,34 @@ const requireTokenizer = <T extends Tokenizer>(tokenizers: Record<string, T>, na
   return tokenizer
 }
 
+type InlineParseTest = (text: string) => boolean
+
+/** Matches an HTML link's opening or closing tag, as remark's inline HTML
+ *  tokenizer tests for one. */
+const HTML_LINK_TAG_RE = /<a |<\/a>/i
+
+/** remark's inline tokenizer, limited to text that passes `needsInlineParse`.
+ *  Text holding an HTML link tag is read whatever the test says: reading one
+ *  sets the parser's `inLink` flag (remark's `lib/tokenize/html-inline.js`),
+ *  and the flag outlives the paragraph, so a `[text](url)` in a later one is
+ *  plain text until `</a>`. No other parser state that a tokenizer reads
+ *  outlives the inline text that set it. */
+const createInlineTokenizer = (needsInlineParse: InlineParseTest): TokenizeText => {
+  const tokenizeInline = createTokenizer("inline")
+
+  return function (value, location) {
+    if (!needsInlineParse(value) && !HTML_LINK_TAG_RE.test(value)) return []
+    return tokenizeInline.call(this, value, location)
+  }
+}
+
 class ObsidianParser extends RemarkParser {
-  constructor(doc: string, file: ParserFile) {
+  constructor(doc: string, file: ParserFile, needsInlineParse: InlineParseTest) {
     super(doc, file)
 
     this.setOptions({ commonmark: true, gfm: true })
     this.tokenizeBlock = createTokenizer("block")
-    this.tokenizeInline = createTokenizer("inline")
+    this.tokenizeInline = createInlineTokenizer(needsInlineParse)
 
     const remarkDefinition = requireTokenizer(this.blockTokenizers, "definition")
     const remarkTable = requireTokenizer(this.blockTokenizers, "table")
@@ -910,7 +932,14 @@ const createParserFile = (text: string): ParserFile => ({
   message: () => undefined,
 })
 
-/** Parses a note body into remark's tree with Obsidian's syntax. */
-export const parseObsidianMarkdown = (body: string): ParsedNode => {
-  return new ObsidianParser(body, createParserFile(body)).parse()
+/** Parses a note body into remark's tree with Obsidian's syntax. The tree is
+ *  whole unless `needsInlineParse` is given. A block or span whose text fails
+ *  that test then has no inline nodes, which saves a caller that looks for
+ *  one kind of node most of the parse. Text holding an HTML link tag is read
+ *  either way, because it changes how later text is read. */
+export const parseObsidianMarkdown = (
+  body: string,
+  { needsInlineParse = () => true }: { needsInlineParse?: InlineParseTest } = {},
+): ParsedNode => {
+  return new ObsidianParser(body, createParserFile(body), needsInlineParse).parse()
 }
