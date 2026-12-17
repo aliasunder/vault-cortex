@@ -1,4 +1,5 @@
-/** Issues, checks and revokes access tokens, which are only ever for this server. */
+/** Issues, checks and revokes access tokens, which are only ever for this server.
+ *  Each is an HS256 JWT, so the Lambda authorizer can check one too. */
 
 import { DateTime } from "luxon"
 // SdkOAuthError is for the bearer check on /mcp (see verifyAccessToken). Every

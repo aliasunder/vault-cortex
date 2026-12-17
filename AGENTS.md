@@ -85,7 +85,7 @@ src/
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document-loader, the route modules and the endpoint handlers; db/ holds the stores of registrations and of sign-ins, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
+    oauth/ # OAuth 2.1: oauth-provider (builds the parts), the route modules and the endpoint handlers; apps/ holds who is asking (registered-apps, metadata-document-apps, client-metadata-document-loader), sign-ins/ what a person approved (pending-sign-ins, member-approvals, active-sign-ins, access-tokens), db/ the database and its stores, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
 ```
 
@@ -243,11 +243,13 @@ own.
   renders a page.
 - **Supporting files go in a subfolder named for their kind** (`utils/`,
   `pages/`, `db/` for the SQL of a folder's tables) when a folder mixes them
-  with its main logic, which stays at the top of the folder. A file is main
-  logic when it is a step you would name while explaining to a newcomer how the
-  folder does its job. In `oauth/`, checking an app's document against the
-  rules is such a step, and telling whether an IP address is public is a detail
-  inside one, so it goes in `oauth/utils/`.
+  with its main logic. Main logic stays at the top of the folder, or, when the
+  folder covers more than one subject, goes in a subfolder named for its subject
+  (`oauth/apps/` for who is asking, `oauth/sign-ins/` for what a person
+  approved). A file is main logic when it is a step you would name while
+  explaining to a newcomer how the folder does its job. In `oauth/`, checking an
+  app's document against the rules is such a step, and telling whether an IP
+  address is public is a detail inside one, so it goes in `oauth/utils/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, or MCP concepts) **and** clears one of two

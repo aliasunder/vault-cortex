@@ -1,4 +1,5 @@
-/** Starts, renews and ends a sign-in through its refresh tokens. */
+/** Starts, renews and ends a sign-in through its refresh tokens. They are in the
+ *  database, so a sign-in survives a restart. */
 
 import type Database from "better-sqlite3"
 import { createHmac, randomBytes } from "node:crypto"

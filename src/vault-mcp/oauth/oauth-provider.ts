@@ -1,26 +1,21 @@
 /**
- * OAuth 2.1 provider for vault-cortex: the life of a sign-in, from the request a
- * person approves to the last token issued for it.
+ * OAuth 2.1 provider for vault-cortex: opens the database, builds the parts of a
+ * sign-in and returns the one object the routes call.
  *
- * Two words are used throughout:
+ * Two words are used throughout this folder:
  * - An app is what a person connects. The request handlers check how it
- *   introduced itself, and pass on its ID, name and publisher. OAuth calls it a
- *   client, so log lines give its ID as `clientId`.
+ *   introduced itself (apps/), and pass on its ID, name and publisher. OAuth
+ *   calls it a client, so log lines give its ID as `clientId`.
  * - A sign-in is one person's approval of one app. Its ID owns the refresh tokens
  *   and is the `sub` of the access tokens. A token from an earlier version names
  *   the app's registration instead (findTokenOwner in db/sign-ins-store.ts).
  *
- * What it covers:
- * - App registrations, which it passes through to db/registrations-store.ts
- * - Pending consent requests and the codes an approval issues, in memory
- * - Authorization code flow with PKCE
- * - JWT access tokens (HS256, verifiable by Lambda + Express)
- * - Refresh tokens in SQLite (survive restarts), stored keyed by an HMAC under
- *   MCP_AUTH_TOKEN, so rotating the token ends every sign-in and the DB holds no
- *   usable token
- * - Sign-ins approved with a member secret, which end at boot once
- *   MEMBER_SECRETS no longer lists that secret
- * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
+ * A sign-in reaches the files in sign-ins/ in this order:
+ * 1. pending-sign-ins.ts holds the request until a person approves it, and then
+ *    the code the app redeems.
+ * 2. member-approvals.ts tells whose token approved it.
+ * 3. active-sign-ins.ts starts it, renews it and ends it.
+ * 4. access-tokens.ts issues the tokens the app sends to /mcp, and checks them.
  */
 
 import type { OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
@@ -52,8 +47,8 @@ type OAuthProviderOptions = {
 }
 
 export type OAuthProvider = {
-  getClient: (clientId: string) => RegisteredClient | undefined
   registerClient: (metadata: OAuthClientMetadata) => RegisteredClient
+  getClient: (clientId: string) => RegisteredClient | undefined
   /** Holds a sign-in request until its consent page is answered, and returns
    *  the ID the page submits. */
   startAuthorization: PendingSignIns["startAuthorization"]
@@ -61,14 +56,14 @@ export type OAuthProvider = {
   approveRequest: PendingSignIns["approveRequest"]
   denyRequest: PendingSignIns["denyRequest"]
   exchangeAuthorizationCode: (request: CodeExchangeRequest) => OAuthTokens
-  exchangeRefreshToken: ActiveSignIns["exchangeRefreshToken"]
-  revokeToken: ActiveSignIns["revokeToken"]
   /** Reads the bearer token of an MCP request. Its `clientId` is the sign-in's
    *  ID, or "static" for MCP_AUTH_TOKEN. */
   verifyAccessToken: AccessTokens["verifyAccessToken"]
   /** The name of the member who approved a sign-in, or undefined when
    *  MCP_AUTH_TOKEN approved it or is itself the bearer token. */
   resolveApprovedBy: (signInId: string) => string | undefined
+  exchangeRefreshToken: ActiveSignIns["exchangeRefreshToken"]
+  revokeToken: ActiveSignIns["revokeToken"]
 }
 
 export const createOAuthProvider = ({
@@ -84,6 +79,9 @@ export const createOAuthProvider = ({
   const signIns = createSignInsStore(db)
   const refreshTokens = createRefreshTokensStore(db)
   const revocations = createRevocationsStore(db)
+
+  // Each part is passed the parts it calls, so they are built in the reverse of
+  // the order a sign-in reaches them.
   const accessTokens = createAccessTokens({ authToken, serverUrl, revocations, oauthLogger })
   const activeSignIns = createActiveSignIns({
     authToken,
@@ -110,8 +108,8 @@ export const createOAuthProvider = ({
   memberApprovals.endSignInsOfUnlistedMemberSecrets()
 
   return {
-    getClient: (clientId) => registrations.getClient(clientId),
-    registerClient: (metadata) => registrations.registerClient(metadata),
+    registerClient: registrations.registerClient,
+    getClient: registrations.getClient,
     startAuthorization: pendingSignIns.startAuthorization,
     getPendingRequest: pendingSignIns.getPendingRequest,
     approveRequest: pendingSignIns.approveRequest,
@@ -119,9 +117,9 @@ export const createOAuthProvider = ({
     exchangeAuthorizationCode: (request) => {
       return activeSignIns.startSignInFromCode(pendingSignIns.redeemCode(request))
     },
+    verifyAccessToken: accessTokens.verifyAccessToken,
+    resolveApprovedBy: signIns.getApprovedBy,
     exchangeRefreshToken: activeSignIns.exchangeRefreshToken,
     revokeToken: activeSignIns.revokeToken,
-    verifyAccessToken: accessTokens.verifyAccessToken,
-    resolveApprovedBy: (signInId) => signIns.getApprovedBy(signInId),
   }
 }
