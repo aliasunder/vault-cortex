@@ -67,8 +67,8 @@ export const LEG_ROWS_PER_RANKED_RESULT = 3
 /** The fewest results a search ranks for. At a smaller `limit` the search still ranks this many,
  *  then returns the first `limit` of them.
  *  - Each leg's rows and the reranker's candidates are sized from the number ranked. Below five
- *    they are so few that the right result, often a file only its keywords match, is cut before
- *    the reranker reads it.
+ *    they are so few that the right result, such as a file only its keywords match, is cut more
+ *    often before the reranker reads it.
  *  - On queries that each look for one known note or file, a minimum of five found about as many
  *    as ten or twenty did, with half the reranking or less. A minimum of three left searches at
  *    limit 3 unimproved. */
@@ -609,7 +609,7 @@ export const hybridSearch = async (
   const needsFusion = hasAnyVectorHits || fileContentResults.length > 0
 
   // Note keyword results alone have nothing to fuse with, so they keep their own scores
-  const fusedResults = needsFusion
+  const retrievedResults = needsFusion
     ? fuseLegResults(context, {
         ftsResults,
         vectorHits,
@@ -624,7 +624,7 @@ export const hybridSearch = async (
   // Keyword results are returned without reranking, so the file legs' weight in fusion is the
   // only thing that demotes a thin file match
   if (!hasAnyVectorHits) {
-    const results = fusedResults.slice(0, userLimit)
+    const results = retrievedResults.slice(0, userLimit)
     logger.info("hybrid search", {
       query: params.query,
       searchMode: "fts",
@@ -637,7 +637,7 @@ export const hybridSearch = async (
   // Apply cross-encoder reranking with position-aware score blending.
   // The slice bounds the cost, because the cross-encoder scores one pair at a
   // time.
-  const rerankCandidates = fusedResults.slice(0, rankingLimit)
+  const rerankCandidates = retrievedResults.slice(0, rankingLimit)
   const rerankingCanReorder = rerankCandidates.length > 1
   const rerankedResults =
     context.reranker && rerankingCanReorder
@@ -668,7 +668,7 @@ export const hybridSearch = async (
     vectorHits: vectorHits.length,
     fileContentVectorHits: fileContentVectorHits.length,
     fileContentResults: fileContentResults.length,
-    mergedResults: fusedResults.length,
+    mergedResults: retrievedResults.length,
     returnedResults: finalResults.length,
   })
   return {
