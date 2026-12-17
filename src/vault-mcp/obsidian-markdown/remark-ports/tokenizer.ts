@@ -31,21 +31,21 @@
  *   `eat(subvalue).reset(node)`. Every caller in remark-parse 8.0.3 and in
  *   this folder does.
  * - `reset.test`, which no tokenizer calls, is dropped.
- *
- * Two parts never act in this parser and are kept so the port reads against
- * its source: the `onlyAtStart`, `notInList` and `notInBlock` checks, which no
- * tokenizer here asks for, and the merging of quotes, which CommonMark mode
- * turns off.
+ * - A node's `position.indent`, the content column of each line the node
+ *   continues on, is dropped, because nothing reads it.
+ * - The `onlyAtStart`, `notInList` and `notInBlock` checks are dropped,
+ *   because no tokenizer in remark-parse 8.0.3 or in this parser sets them.
+ *   The call to `exitStart`, whose flag only `onlyAtStart` reads, goes too.
+ * - The merging of neighbouring quotes is dropped, because upstream does it
+ *   only with CommonMark and GFM both off, and this parser turns both on.
  */
 
 import type {
   Eat,
   EatenNodeAdder,
   ParsedNode,
-  RemarkParserMembers,
   SourcePoint,
   SourcePosition,
-  Tokenizer,
   TokenizeText,
 } from "../remark-parse-types.js"
 
@@ -95,22 +95,6 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
       }
     }
 
-    /** Called before an eat. The function it returns is called after it, and
-     *  gives the content column of each line the eat moved onto. */
-    const getOffset = (): (() => number[]) => {
-      const firstLine = line + 1
-
-      return () => {
-        const indentation: number[] = []
-
-        for (let eatenLine = firstLine; eatenLine <= line; eatenLine += 1) {
-          indentation.push((offset[eatenLine] ?? 0) + 1)
-        }
-
-        return indentation
-      }
-    }
-
     const now = (): SourcePoint => {
       const point = { line, column }
 
@@ -128,55 +112,35 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
     /** Called before an eat. The function it returns is called after it, and
      *  gives the node the position of the eaten text. */
-    const position = (): ((node: ParsedNode, indent?: number[]) => void) => {
+    const position = (): ((node: ParsedNode) => void) => {
       const before = now()
 
-      return (node, indent = []) => {
-        const previous = node.position
-        const start = previous ? previous.start : before
-        const earlierIndent = previous ? getEarlierIndent(previous, before) : []
+      return (node) => {
+        // A node the eaten text merged into keeps the start it had
+        const start = node.position ? node.position.start : before
 
-        node.position = { start, end: now(), indent: [...earlierIndent, ...indent] }
+        node.position = { start, end: now() }
       }
-    }
-
-    /** The indents of the lines a node already held when it was merged with
-     *  the text at `before`, then of the lines between the two, which no eat
-     *  recorded, and last the column of `before` itself, for the line the new
-     *  text starts on. */
-    const getEarlierIndent = (previous: SourcePosition, before: SourcePoint): number[] => {
-      const combined = [...(previous.indent ?? [])]
-
-      if (previous.end.line >= before.line) return combined
-
-      for (let between = previous.end.line + 1; between < before.line; between += 1) {
-        combined.push((offset[between] ?? 0) + 1)
-      }
-
-      combined.push(before.column)
-
-      return combined
     }
 
     /** Adds the node to its parent, or to the top level, merging it into the
-     *  node before it where the two are one run of text or one quote. */
+     *  node before it where the two are one run of text. */
     const add = (node: ParsedNode, parent: ParsedNode | undefined): ParsedNode => {
       const children = parent ? parent.children : tokens
 
       if (!children) throw new Error("a parent node has no children list")
 
       const previous = children.at(-1)
-      const merged = previous && mergeIntoPrevious(previous, node, this)
 
-      if (!merged) children.push(node)
-      if (this.atStart && tokens.length !== 0) this.exitStart()
+      if (previous && mergeText(previous, node)) return previous
 
-      return merged ? previous : node
+      children.push(node)
+
+      return node
     }
 
     const eat: Eat = Object.assign(
       (subvalue: string): EatenNodeAdder => {
-        const getIndent = getOffset()
         const setPosition = position()
         const current = now()
         const remainingBefore = remaining
@@ -186,8 +150,6 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         remaining = remaining.slice(subvalue.length)
 
         updatePosition(subvalue)
-
-        const indent = getIndent()
 
         const restore = (): void => {
           line = current.line
@@ -203,7 +165,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
           const added = add(node, parent)
 
-          setPosition(added, indent)
+          setPosition(added)
 
           return added
         }
@@ -220,7 +182,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         }
 
         const test = (): SourcePosition => {
-          const tested = { start: current, end: now(), indent: [] }
+          const tested = { start: current, end: now() }
 
           restore()
 
@@ -244,7 +206,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
       for (const name of methods) {
         const method = tokenizers[name]
 
-        if (!method || !mayRun(method, this)) continue
+        if (!method || (method.notInLink && this.inLink)) continue
 
         method.call(this, eat, remaining)
 
@@ -262,42 +224,25 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
   }
 }
 
-/** False when the parser is in a state the tokenizer opts out of. */
-const mayRun = (method: Tokenizer, parser: RemarkParserMembers): boolean => {
-  return (
-    (!method.onlyAtStart || parser.atStart) &&
-    (!method.notInList || !parser.inList) &&
-    (!method.notInBlock || !parser.inBlock) &&
-    (!method.notInLink || !parser.inLink)
-  )
-}
+/** Merges `node` into `previous` when both are mergeable text, and returns
+ *  whether it did. */
+const mergeText = (previous: ParsedNode, node: ParsedNode): boolean => {
+  const bothText = previous.type === "text" && node.type === "text"
 
-/** Merges `node` into `previous` when both are text, or both are quotes
- *  outside CommonMark and GFM mode, and returns whether it did. */
-const mergeIntoPrevious = (
-  previous: ParsedNode,
-  node: ParsedNode,
-  parser: RemarkParserMembers,
-): boolean => {
-  if (node.type !== previous.type || !mergeable(previous) || !mergeable(node)) return false
+  if (!bothText || !mergeable(previous) || !mergeable(node)) return false
 
-  if (node.type === "text") {
-    previous.value = (previous.value ?? "") + (node.value ?? "")
-    return true
-  }
+  previous.value = (previous.value ?? "") + (node.value ?? "")
 
-  if (node.type !== "blockquote" || parser.options.commonmark || parser.options.gfm) return false
-
-  previous.children = [...(previous.children ?? []), ...(node.children ?? [])]
   return true
 }
 
 /** A text node on one line may merge only when its value is as long as its
  *  source, which a decoded entity's is not. */
-const mergeable = (node: ParsedNode): boolean => {
-  if (node.type !== "text" || !node.position) return true
+const mergeable = (text: ParsedNode): boolean => {
+  // Every eaten node has a position; the check narrows the optional field
+  if (!text.position) return true
 
-  const { start, end } = node.position
+  const { start, end } = text.position
 
-  return start.line !== end.line || end.column - start.column === node.value?.length
+  return start.line !== end.line || end.column - start.column === text.value?.length
 }

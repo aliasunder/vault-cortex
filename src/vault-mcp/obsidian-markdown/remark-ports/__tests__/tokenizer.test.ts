@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest"
 import vectorFile from "../../__tests__/fixtures/obsidian-body-tag-vectors.json" with { type: "json" }
 import {
   isRemarkParseModule,
+  type ParsedNode,
   type ParserFile,
   type RemarkParserMembers,
+  type SourcePosition,
 } from "../../remark-parse-types.js"
 import { createTokenizer } from "../tokenizer.js"
 
@@ -24,15 +26,15 @@ const createParserFile = (text: string): ParserFile => ({
   message: () => undefined,
 })
 
-type ParserMode = { commonmark: boolean; gfm: boolean }
+const createUpstreamParser = (document: string): RemarkParserMembers => {
+  const parser = new RemarkParser(document, createParserFile(document))
 
-const createUpstreamParser = (document: string, mode: ParserMode): RemarkParserMembers => {
-  return new RemarkParser(document, createParserFile(document)).setOptions(mode)
+  return parser.setOptions({ commonmark: true, gfm: true })
 }
 
 /** The same parser with only its tokenizer replaced by the port. */
-const createPortedParser = (document: string, mode: ParserMode): RemarkParserMembers => {
-  const parser = createUpstreamParser(document, mode)
+const createPortedParser = (document: string): RemarkParserMembers => {
+  const parser = createUpstreamParser(document)
 
   parser.tokenizeBlock = createTokenizer("block")
   parser.tokenizeInline = createTokenizer("inline")
@@ -40,11 +42,17 @@ const createPortedParser = (document: string, mode: ParserMode): RemarkParserMem
   return parser
 }
 
-const parserModes = [
-  { modeLabel: "CommonMark and GFM", mode: { commonmark: true, gfm: true } },
-  // remark merges neighbouring quotes only with both off
-  { modeLabel: "neither CommonMark nor GFM", mode: { commonmark: false, gfm: false } },
-]
+/** A copy of upstream's tree without each position's `indent`, which the port
+ *  leaves out. */
+const withoutIndent = (node: ParsedNode): ParsedNode => {
+  const { position, children, ...fields } = node
+
+  return {
+    ...fields,
+    ...(position && { position: { start: position.start, end: position.end } }),
+    ...(children && { children: children.map(withoutIndent) }),
+  }
+}
 
 const TABLE_ROWS = Array.from({ length: 12 }, (_, row) => {
   return `| row ${row} | *a ${row}* \\| b | [c](u "t ${row}") |`
@@ -91,29 +99,52 @@ const largerDocuments = [
     label: "a byte order mark and CRLF lines",
     input: "\ufeff# head\r\n\r\n- a\r\n  b\r\n\r\n> c\r\nd\\\r\ne",
   },
+  {
+    label: "a byte order mark alone",
+    input: "\ufeff",
+  },
 ]
 
-describe.each(parserModes)("createTokenizer, $modeLabel", ({ mode }) => {
+describe("createTokenizer", () => {
   it.each([...vectorFile.vectors, ...largerDocuments])(
     "builds the tree and positions upstream builds: $label",
     ({ input }) => {
-      const upstreamTree = createUpstreamParser(input, mode).parse()
+      const upstreamTree = createUpstreamParser(input).parse()
 
-      expect(createPortedParser(input, mode).parse()).toEqual(upstreamTree)
+      expect(createPortedParser(input).parse()).toEqual(withoutIndent(upstreamTree))
     },
   )
+
+  it("fails the parse when a node's parent has no children list", () => {
+    const parser = createPortedParser("a")
+    parser.blockTokenizers = {
+      paragraph: (eat) => eat("a")({ type: "paragraph" }, { type: "blockquote" }),
+    }
+
+    expect(() => parser.parse()).toThrow(new Error("a parent node has no children list"))
+  })
 })
 
-describe("createTokenizer, one of the two modes", () => {
-  it.each([
-    { modeLabel: "CommonMark", mode: { commonmark: true, gfm: false } },
-    { modeLabel: "GFM", mode: { commonmark: false, gfm: true } },
-  ])("keeps neighbouring quotes apart with only $modeLabel on, as upstream does", ({ mode }) => {
-    const document = "> a\n\n> b"
-    const tree = createPortedParser(document, mode).parse()
+describe.each([
+  { source: "upstream", createParser: createUpstreamParser },
+  { source: "the port", createParser: createPortedParser },
+])("an eat's `test` in $source", ({ createParser }) => {
+  it("gives the place of the text it was given", () => {
+    const parser = createParser("a\nb")
+    const testedPositions: SourcePosition[] = []
+    parser.blockTokenizers = {
+      paragraph: (eat, value) => {
+        const { start, end } = eat(value).test()
+        testedPositions.push({ start, end })
 
-    expect(tree.children?.map((block) => block.type)).toEqual(["blockquote", "blockquote"])
-    expect(tree).toEqual(createUpstreamParser(document, mode).parse())
+        return eat(value)({ type: "paragraph" })
+      },
+    }
+    parser.parse()
+
+    expect(testedPositions).toEqual([
+      { start: { line: 1, column: 1, offset: 0 }, end: { line: 2, column: 2, offset: 3 } },
+    ])
   })
 })
 
@@ -121,10 +152,8 @@ describe.each([
   { source: "upstream", createParser: createUpstreamParser },
   { source: "the port", createParser: createPortedParser },
 ])("a faulty block tokenizer in $source", ({ createParser }) => {
-  const mode = { commonmark: true, gfm: true }
-
   it("fails the parse when it eats text that is not next", () => {
-    const parser = createParser("a", mode)
+    const parser = createParser("a")
     parser.blockTokenizers = { paragraph: (eat) => eat("x")({ type: "paragraph" }) }
 
     expect(() => parser.parse()).toThrow(
@@ -133,7 +162,7 @@ describe.each([
   })
 
   it("fails the parse when nothing eats the text", () => {
-    const parser = createParser("a", mode)
+    const parser = createParser("a")
     parser.blockTokenizers = {}
 
     expect(() => parser.parse()).toThrow(new Error("Infinite loop"))

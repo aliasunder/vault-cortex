@@ -8,7 +8,7 @@
 /** A point in the source, as `eat.now()` reports it. */
 export type SourcePoint = { line: number; column: number; offset: number }
 
-export type SourcePosition = { start: SourcePoint; end: SourcePoint; indent?: number[] }
+export type SourcePosition = { start: SourcePoint; end: SourcePoint }
 
 /** A node of the parsed tree. Only `type`, `value`, `children` and `position`
  *  are read back; the index signature admits the fields remark's own
@@ -42,16 +42,14 @@ export type Eat = {
  *  match, or nothing when it does not match. */
 export type TokenizerResult = ParsedNode | true | undefined
 
-/** The parser states a tokenizer may refuse to run in. */
-type TokenizerConditions = {
-  onlyAtStart?: boolean
-  notInList?: boolean
-  notInBlock?: boolean
-  notInLink?: boolean
-}
-
-export type Tokenizer = TokenizerConditions &
-  ((this: RemarkParserMembers, eat: Eat, value: string, silent?: boolean) => TokenizerResult)
+/** Reads one kind of node. `notInLink` keeps it from running inside a link's
+ *  text. */
+export type Tokenizer = { notInLink?: boolean } & ((
+  this: RemarkParserMembers,
+  eat: Eat,
+  value: string,
+  silent?: boolean,
+) => TokenizerResult)
 
 /** Finds where an inline tokenizer could next match, or -1. remark's text
  *  tokenizer asks every locator and takes text up to the nearest match. */
@@ -95,10 +93,7 @@ export type RemarkParserMembers = {
   offset: Record<number, number>
   options: ParserOptions
   escape: string[]
-  inList: boolean
-  inBlock: boolean
   inLink: boolean
-  atStart: boolean
   blockTokenizers: Record<string, Tokenizer>
   inlineTokenizers: Record<string, InlineTokenizer>
   blockMethods: string[]
@@ -112,7 +107,6 @@ export type RemarkParserMembers = {
   parse: () => ParsedNode
   /** Where the last tokenizer run ended, which `parse` reads as the root's end. */
   eof?: SourcePoint
-  exitStart: () => () => void
   enterBlock: () => () => void
   enterList: () => () => void
   enterLink: () => () => void
