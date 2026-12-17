@@ -595,15 +595,11 @@ const collectTableLines = (value: string): string[] => {
  *  alignment row starts with `|` exactly when the header row does, and so
  *  must each body row, the first that does not ending the table. So a `|`
  *  inside a wikilink or code span never makes a table on its own. remark's
- *  own rule that every row needs a `|` after its first character stays. */
+ *  own rules stay: every row needs a `|` after its first character, and it
+ *  refuses a block with fewer than two rows. */
 const withLeadingPipesAgreeing = (table: Tokenizer): Tokenizer => {
   return function (eat, value, silent) {
-    const tableLines = collectTableLines(value)
-    const alignmentRow = tableLines[1]
-
-    if (!alignmentRow) return undefined
-
-    return table.call(this, eat, tableLines.join("\n"), silent)
+    return table.call(this, eat, collectTableLines(value).join("\n"), silent)
   }
 }
 
@@ -709,8 +705,6 @@ const collectFootnoteContinuation = ({
   firstLineHasText: boolean
 }): DefinitionLine[] => {
   const collected: DefinitionLine[] = []
-  // Blank lines wait until the next line shows whether more content follows
-  const pendingBlankLines: DefinitionLine[] = []
   // Lazy lines need content to continue, which the loop may add, so the
   // flag is mutable parser state
   let hasContent = firstLineHasText
@@ -726,13 +720,13 @@ const collectFootnoteContinuation = ({
     const { content, fullyIndented } = definitionLine
 
     if (!content) {
-      pendingBlankLines.push(definitionLine)
+      collected.push(definitionLine)
       lineStart = lineEnd + 1
       continue
     }
 
     const isLazyLine = !fullyIndented
-    const followsBlankLine = pendingBlankLines.length > 0
+    const followsBlankLine = collected.at(-1)?.content === ""
     const lazyLineEnds = isLazyLine && (!hasContent || followsBlankLine)
 
     if (lazyLineEnds) break
@@ -749,16 +743,12 @@ const collectFootnoteContinuation = ({
 
     if (interrupted) break
 
-    // One `push` per line, because spreading a very long run of blank lines
-    // into a single `push` overflows the stack
-    for (const blankLine of pendingBlankLines.splice(0)) collected.push(blankLine)
-
     collected.push(definitionLine)
     hasContent = true
     lineStart = lineEnd + 1
   }
 
-  return [...collected, ...pendingBlankLines]
+  return collected
 }
 
 /** A `[^label]:` footnote definition. Its content is read as blocks, as a
