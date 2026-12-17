@@ -50,6 +50,12 @@ const hasSettled = async (promise: Promise<unknown>): Promise<boolean> => {
   return winner !== stillPending
 }
 
+/** Holds the main thread, as a long synchronous database query does, while the
+ *  worker threads keep running. */
+const blockMainThread = (milliseconds: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
+}
+
 /** Waits for a worker to start and report ready, so a short limit in the next
  *  request measures parsing, never start-up. */
 const warmUp = async (parser: BodyTagParser): Promise<void> => {
@@ -106,7 +112,7 @@ describe("createBodyTagParser", () => {
       slowWorker.postMessage(request)
     })
     vi.mocked(slowWorker.terminate).mockImplementationOnce(() => {
-      // A reply already on its way when the limit fires
+      // A reply that lands once the parser is stopping the worker
       for (const requestId of postedRequestIds) {
         slowWorker.emit("message", { kind: "parsed", requestId, tags: ["late"] })
       }
@@ -117,6 +123,44 @@ describe("createBodyTagParser", () => {
 
     expect(postedRequestIds).toHaveLength(1)
     expect(slowResult).toEqual({ outcome: "over-limit" })
+  })
+
+  it("gives a note its tags when its answer waited unread past the limit behind a blocked main thread", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    const requestLogger = createErrorLogger()
+    await warmUp(parser)
+    const readyWorker = latestWorker()
+    vi.mocked(readyWorker.postMessage).mockImplementationOnce((request) => {
+      readyWorker.postMessage(request)
+      blockMainThread(2 * SHORT_LIMIT_MS)
+    })
+
+    // After a setImmediate callback, Node runs due timers before it reads
+    // messages, so the limit comes due while the answer is still unread
+    await setImmediateAsync()
+    const result = await parser.parse({ notePath: "small.md", body: "#small" }, requestLogger)
+
+    expect(result).toEqual({ outcome: "parsed", tags: ["small"] })
+    expect(requestLogger.error).not.toHaveBeenCalled()
+  })
+
+  it("settles a note closed without logging when close() comes right after its limit", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    const requestLogger = createErrorLogger()
+    await warmUp(parser)
+    const readyWorker = latestWorker()
+    vi.mocked(readyWorker.postMessage).mockImplementationOnce((request) => {
+      readyWorker.postMessage(request)
+      // Set after the limit timer and for the same time, so it runs right
+      // after it, before the parser has had its turn of the event loop
+      setTimeout(() => void parser.close(), SHORT_LIMIT_MS)
+      blockMainThread(2 * SHORT_LIMIT_MS)
+    })
+
+    const result = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, requestLogger)
+
+    expect(result).toEqual({ outcome: "closed" })
+    expect(requestLogger.error).not.toHaveBeenCalled()
   })
 
   it("gives notes queued behind a slow one their tags, because the limit starts when a note is posted", async () => {

@@ -1,3 +1,4 @@
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { Worker } from "node:worker_threads"
 import type { Logger } from "../../logger.js"
 import { hasTagCandidate } from "../obsidian-markdown/body-tags.js"
@@ -72,7 +73,8 @@ const WORKER_ENTRY = siblingModuleUrl({ name: "body-tag-worker", besideModule: i
  * `[` or `=`, so no input size bounds its time; `timeoutMs` does.
  * - A body with no tag candidate resolves "no-candidate" without the worker.
  * - A note's limit starts when it is posted to a worker that reported ready, so
- *   queue wait and worker start-up never count against it.
+ *   queue wait and worker start-up never count against it. An answer already
+ *   waiting to be read when the limit fires still counts.
  * - Past the limit, the worker is terminated and the note resolves
  *   "over-limit"; a parser throw, a worker crash or a worker exit resolves
  *   "failed". Each logs an error naming the note. After an over-limit note, a
@@ -161,7 +163,11 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     const requestId = nextRequestId++
 
     return new Promise((resolveOutcome) => {
+      // Mutable, because handleTimeout checks it after its event-loop turn
+      let settled = false
+
       const finish = (result: BodyTagParseResult): void => {
+        settled = true
         clearTimeout(limitTimer)
         readyWorker.off("message", handleReply)
         readyWorker.off("exit", handleExit)
@@ -215,6 +221,16 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
       }
 
       const handleTimeout = async (): Promise<void> => {
+        // A synchronous search query or model run can block the main thread
+        // past the limit. This timer then fires before the worker's finished
+        // reply is read, so one turn of the event loop lets that reply settle
+        // the job first.
+        await setImmediateAsync()
+
+        // When close() ran in that turn, the worker it is stopping settles the
+        // job "closed" as it exits, and the note keeps its stored tags
+        if (settled || closed) return
+
         // A reply landing while the worker stops must not settle the job
         // "parsed". handleWorkerError stays attached, for the crash its
         // comment describes
@@ -238,8 +254,9 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
       readyWorker.once("exit", handleExit)
       readyWorker.once("error", handleWorkerError)
 
-      // setTimeout ignores the returned promise; handleTimeout settles the job
-      // in its finally block, so it has no failure left to report
+      // setTimeout ignores the returned promise. handleTimeout either leaves the
+      // job to a reply, a crash or an exit, or settles it in its finally block,
+      // so it has no failure left to report
       const limitTimer = setTimeout(() => void handleTimeout(), timeoutMs)
       readyWorker.postMessage({ requestId, body: job.body })
     })
