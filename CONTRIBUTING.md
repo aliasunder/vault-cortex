@@ -627,13 +627,16 @@ When adding, removing, or changing an env var that the image reads (in
 `src/vault-mcp/config.ts`, `src/vault-mcp/server.ts`,
 `src/vault-mcp/setup/setup-server.ts` or `src/logger.ts`, or in the `:remote`
 image's init scripts under `rootfs/etc/s6-overlay/`), update every downstream
-surface. Not every var goes in every file: container-internal
-vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example`
-and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
+surface. Not every var goes in every file: container-internal vars (`HOST`,
+`INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example` and the
+guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
 `PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
 
-1. **Server source** — authoritative definition via the `env-var` package
-   (`logger.ts` reads `LOG_*` from `node:process` `env` directly)
+1. **Source** — where the image reads the var:
+   - the server: an `env-var` definition (`logger.ts` reads `LOG_*` from
+     `node:process` `env` directly)
+   - only a `:remote` init script: `$VAR` in that script (`init-setup-vault`
+     reads `SYNC_MODE`)
 2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
    `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
    in `environment:`
@@ -647,7 +650,7 @@ and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN
      var or a switch most installs change
 4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
    step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
-   `REMOTE_OPTIONAL_BLOCK`). Always run after editing deploy/ env files.
+   `REMOTE_OPTIONAL_BLOCK`).
 5. **Root .env.example** — Lightsail reference deployment (if applicable)
 6. **Root compose files**:
    - `docker-compose.yml` runs on the Lightsail instance: add the
@@ -674,8 +677,7 @@ and the guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN
 
 CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
 the compose files, `.env.example` files and CLI templates (steps 2–4) after the
-fact and pin the committed hosted templates (step 8);
-following the checklist avoids the omissions in the first place.
+fact, and pin the committed hosted templates (step 8).
 
 ## Railway template
 
