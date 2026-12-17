@@ -24,8 +24,8 @@ export const openOAuthDatabase = (dbPath: string, logger: Logger): Database.Data
   db.pragma("journal_mode = WAL") // concurrent reads during writes
 
   // In these tables `client_id` is a sign-in's ID. `token` is a key made from a
-  // refresh token (refresh-tokens-store.ts), except in revoked_tokens, which holds
-  // an access token itself.
+  // refresh token (refreshTokenStorageKey in sign-ins/active-sign-ins.ts), except
+  // in revoked_tokens, which holds an access token itself.
   db.exec(`
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       token TEXT PRIMARY KEY,
