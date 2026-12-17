@@ -37,19 +37,16 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document-loader.js"
+import { isDocumentUrl } from "./apps/client-metadata-document-loader.js"
+import { findDocumentApp } from "./apps/metadata-document-apps.js"
+import { findRegisteredApp } from "./apps/registered-apps.js"
 import type { OAuthProvider } from "./oauth-provider.js"
-import {
-  renderDocumentNotLoadedPage,
-  renderDocumentNotValidPage,
-} from "./pages/unusable-document-page.js"
 import { renderConsentPage } from "./pages/consent-page.js"
-import { renderUnknownClientPage } from "./pages/unknown-client-page.js"
 import type { SignInApp } from "./sign-ins/pending-sign-ins.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
 /** The app that asks to sign in, or the page that says why it can't. */
-type AppLookup =
+export type AppLookup =
   | {
       status: "found"
       app: SignInApp
@@ -138,78 +135,6 @@ const SignInParametersSchema = z.object({
   state: z.string().optional(),
   resource: z.url().optional(),
 })
-
-const findRegisteredApp = (oauthProvider: OAuthProvider, clientId: string): AppLookup => {
-  const client = oauthProvider.getClient(clientId)
-
-  // A browser reaches this page when the MCP client that opened it holds a
-  // client_id the server no longer stores: the server's data was reset, or
-  // the registration never signed in and was deleted. The person can recover
-  // by reconnecting.
-  if (!client) {
-    return {
-      status: "refused",
-      httpStatus: 400,
-      page: renderUnknownClientPage(),
-      logFields: { reason: "unknown_client" },
-    }
-  }
-  return {
-    status: "found",
-    app: { id: client.client_id, name: client.client_name, publishedBy: undefined },
-    redirectUris: client.redirect_uris,
-  }
-}
-
-/** Downloads the app's document and reads the app's name and redirect
- *  addresses from it. */
-const findDocumentApp = async (documentUrl: string, serverUrl: URL): Promise<AppLookup> => {
-  const result = await loadClientMetadataDocument({ documentUrl, serverUrl })
-
-  switch (result.status) {
-    // Only an app whose developer built the address wrongly gets here, so the
-    // answer is for that developer.
-    case "url_refused":
-      throw new OAuthError(
-        "invalid_request",
-        `client_id can't be used as a metadata document address: ${result.reason}`,
-      )
-    // 503 and not 502, because Cloudflare replaces a server's 502 page with its
-    // own.
-    case "not_loaded":
-      return {
-        status: "refused",
-        httpStatus: 503,
-        page: renderDocumentNotLoadedPage(result.host),
-        logFields: {
-          reason: "document_not_loaded",
-          clientId: documentUrl,
-          detail: result.detail,
-        },
-      }
-    case "not_valid":
-      return {
-        status: "refused",
-        httpStatus: 400,
-        page: renderDocumentNotValidPage(result.host),
-        logFields: {
-          reason: "document_not_valid",
-          clientId: documentUrl,
-          detail: result.detail,
-        },
-      }
-    case "loaded":
-      return {
-        status: "found",
-        app: {
-          id: documentUrl,
-          name: result.document.clientName,
-          publishedBy: new URL(documentUrl).host,
-        },
-        redirectUris: result.document.redirectUris,
-      }
-  }
-}
 
 export const createAuthorizeHandler = ({
   serverUrl,

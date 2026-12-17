@@ -29,11 +29,11 @@
  *  person's browser. */
 
 import type { Request, RequestHandler } from "express"
-import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
-import { safeEqual } from "../../auth.js"
-import { isDocumentUrl } from "./client-metadata-document-loader.js"
+import { isDocumentUrl } from "./apps/client-metadata-document-loader.js"
+import { assertNoClientAuthentication } from "./apps/metadata-document-apps.js"
+import { assertClientSecret } from "./apps/registered-apps.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 
@@ -76,28 +76,6 @@ const RevocationSchema = z.object({
   token_type_hint: z.string().optional(),
 })
 
-/** Refuses a registered client unless the secret it sent matches its own. */
-const assertClientSecret = (
-  oauthProvider: OAuthProvider,
-  { clientId, submittedSecret }: { clientId: string; submittedSecret: string | undefined },
-): void => {
-  const client = oauthProvider.getClient(clientId)
-
-  if (!client) throw new OAuthError("invalid_client", "Invalid client_id")
-  if (!submittedSecret) throw new OAuthError("invalid_client", "Client secret is required")
-
-  if (!safeEqual(submittedSecret, client.client_secret)) {
-    throw new OAuthError("invalid_client", "Invalid client_secret")
-  }
-
-  // RFC 7591 §3.2.1 defines an expiry of 0 as a secret that never expires.
-  const secretExpiresAt = client.client_secret_expires_at ?? 0
-
-  if (secretExpiresAt !== 0 && secretExpiresAt < DateTime.now().toUnixInteger()) {
-    throw new OAuthError("invalid_client", "Client secret has expired")
-  }
-}
-
 /** Returns the ID of the app that sends the request. Runs before any other
  *  check, so a caller without a registered app's secret learns nothing about its
  *  codes and tokens. An app with a metadata document has no secret. Its code is protected
@@ -117,20 +95,11 @@ const authenticateClient = (oauthProvider: OAuthProvider, req: Request): string 
     assertClientSecret(oauthProvider, { clientId, submittedSecret })
     return clientId
   }
-
-  // An app that authenticates expects the server to check it, and the server
-  // has nothing to check it against.
-  // https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03#section-5
-  const sendsAuthentication = Boolean(
-    submittedSecret || clientAssertion || req.headers.authorization,
-  )
-
-  if (sendsAuthentication) {
-    throw new OAuthError(
-      "invalid_client",
-      "A client with a metadata document must not authenticate here",
-    )
-  }
+  assertNoClientAuthentication({
+    submittedSecret,
+    clientAssertion,
+    authorizationHeader: req.headers.authorization,
+  })
   return clientId
 }
 
