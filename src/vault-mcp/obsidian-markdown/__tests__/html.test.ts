@@ -76,6 +76,10 @@ describe("extractHtmlVisibleText", () => {
     expect(extractAll("<svg><desc/></svg><p>shown</p>")).toBe("shown")
   })
 
+  it("shows the rest of the page, as raw text, after a self-closing title inside an SVG", () => {
+    expect(extractAll("<svg><title/></svg><p>shown</p>")).toBe("</svg><p>shown</p>")
+  })
+
   it("shows a title after a self-closing svg", () => {
     expect(extractAll("<svg/><title>Page title</title>")).toBe("Page title")
   })
