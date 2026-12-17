@@ -10,11 +10,16 @@ import type { SearchFilters, SearchIndex } from "../search-index.js"
 import { logger } from "../../../logger.js"
 import { withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
+import { SMALLEST_LEG_POOL } from "./helpers/smallest-leg-pool.js"
 
 const testStat = (mtimeMs: number, size = 100): { mtimeMs: number; size: number } => ({
   mtimeMs,
   size,
 })
+
+/** One more decoy than a vector leg reads at limit 1, so a filter applied after the read would
+ *  see only decoys. */
+const DECOYS_PAST_EVERY_LEG = SMALLEST_LEG_POOL * 2 + 1
 
 /** Query-side sibling of installStatementPoison (search-index.test.ts):
  *  patches the matching statement's .all (read queries) to throw while armed.
@@ -756,8 +761,7 @@ Content about quarterly planning and roadmaps.
       body?: string | undefined
       mtimeMs?: number | undefined
     }): VectorFilterNote[] => {
-      // limit 1 fetches six rows (three candidates, doubled), so ten nearer chunks fill every row.
-      return Array.from({ length: 10 }, (_, noteNumber) => {
+      return Array.from({ length: DECOYS_PAST_EVERY_LEG }, (_, noteNumber) => {
         const embedding = seededEmbedding(0)
         const angle = (noteNumber + 1) / 100
         embedding[0] = Math.cos(angle)
@@ -2124,10 +2128,10 @@ describe("hybridSearch — file content FTS folder filter", () => {
       fileToolsEnabled: true,
     })
 
-    // limit 1 → candidateLimit 3. Ten short out-of-folder matches outrank the
-    // one in-folder match (bm25 favors short documents), so a folder filter
-    // applied after the SQL LIMIT would never see the in-folder file.
-    for (const fileNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    // The short out-of-folder matches outrank the one in-folder match (bm25
+    // favors short documents), so a folder filter applied after the SQL LIMIT
+    // would never see the in-folder file.
+    for (let fileNumber = 1; fileNumber <= DECOYS_PAST_EVERY_LEG; fileNumber++) {
       seedTextFile(fileIndex, `Archive/outside-${fileNumber}.txt`, "deployment notes")
     }
     seedTextFile(
@@ -2211,9 +2215,9 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
     const mockEmbedder = createContentKeyedEmbedder()
     const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
-    // limit 1 → candidateLimit 3. Ten out-of-folder notes at distance 0 fill
-    // a vault-wide top-3 many times over; the only Work/ note is the furthest.
-    for (const noteNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    // The out-of-folder notes at distance 0 fill every row a vault-wide KNN
+    // returns; the only Work/ note is the furthest.
+    for (let noteNumber = 1; noteNumber <= DECOYS_PAST_EVERY_LEG; noteNumber++) {
       const notePath = `Archive/outside-${noteNumber}.md`
       const rawContent = `# Outside ${noteNumber}\n\nUnrelated archive material.\n`
       const sourceVersion = hybridIndex.upsertNote(
@@ -2256,7 +2260,7 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
       fileToolsEnabled: true,
     })
 
-    for (const fileNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    for (let fileNumber = 1; fileNumber <= DECOYS_PAST_EVERY_LEG; fileNumber++) {
       const filePath = `Archive/outside-${fileNumber}.txt`
       fileIndex.upsertNonMdFile(filePath, 100)
       const sourceVersion = fileIndex.upsertFileContent(
@@ -3012,4 +3016,136 @@ describe("hybridSearch — files found only in their deep parts", () => {
       "alpha\n\nunrelated text with a vector hit",
     ])
   })
+})
+
+describe("hybridSearch — limits below the ranking minimum", () => {
+  const QUERY = "zzledger"
+
+  /** The query's vector turned by the given angle, so a wider angle is a farther note. */
+  const embeddingAtAngle = (radians: number): Float32Array => {
+    const embedding = new Float32Array(384).fill(0)
+    embedding[0] = Math.cos(radians)
+    embedding[1] = Math.sin(radians)
+    return embedding
+  }
+
+  type RerankPairs = (query: string, documents: readonly string[]) => Promise<number[]>
+
+  /** Scores the ledger file far above every note. */
+  const preferLedger: RerankPairs = async (_query, documents) => {
+    return documents.map((document) => (document.includes(QUERY) ? 10 : 0))
+  }
+
+  /** Seven notes found only by their vectors, nearest first, and one file found only by its
+   *  keyword. Fusion puts the file fourth, because a file's keyword match counts at half weight. */
+  const createLedgerIndex = async (rerankPairs?: RerankPairs): Promise<SearchIndex> => {
+    const embedder = {
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockResolvedValue(embeddingAtAngle(0)),
+      embedPassage: vi.fn(),
+      embedPassages: vi.fn(),
+    }
+    const index = createSearchIndex(
+      ":memory:",
+      embedder,
+      rerankPairs ? { rerankPairs } : undefined,
+      { fileToolsEnabled: true },
+    )
+    for (let noteNumber = 1; noteNumber <= 7; noteNumber++) {
+      const notePath = `near-${noteNumber}.md`
+      const rawContent = `Planning note ${noteNumber}.\n`
+      const sourceVersion = index.upsertNote(
+        withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
+        logger,
+      )
+      embedder.embedPassage.mockResolvedValueOnce(embeddingAtAngle(noteNumber / 10))
+      await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+    }
+    index.upsertNonMdFile("ledger.csv", 20)
+    index.upsertFileContent(
+      { filePath: "ledger.csv", rawContent: `${QUERY} total`, fileStat: testStat(1000, 20) },
+      logger,
+    )
+    return index
+  }
+
+  it.each([{ limit: 1 }, { limit: 2 }, { limit: 3 }, { limit: 4 }])(
+    "returns the first results of a limit-5 search at limit $limit",
+    async ({ limit }) => {
+      const index = await createLedgerIndex(preferLedger)
+
+      const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+      const atSmallLimit = await index.hybridSearch({ query: QUERY, limit }, logger)
+
+      expect(atFive.results.map((result) => result.path)).toEqual([
+        "near-1.md",
+        "ledger.csv",
+        "near-2.md",
+        "near-3.md",
+        "near-4.md",
+      ])
+      expect(atSmallLimit).toEqual({
+        results: atFive.results.slice(0, limit),
+        search_mode: "hybrid",
+        reranked: true,
+      })
+    },
+  )
+
+  it("gives the reranker five candidates at limit 1", async () => {
+    const rerankPairs = vi.fn(preferLedger)
+    const index = await createLedgerIndex(rerankPairs)
+
+    await index.hybridSearch({ query: QUERY, limit: 1 }, logger)
+
+    expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(QUERY, [
+      "near-1\n\nPlanning note 1.",
+      "near-2\n\nPlanning note 2.",
+      "near-3\n\nPlanning note 3.",
+      "zzledger total",
+      "near-4\n\nPlanning note 4.",
+    ])
+  })
+
+  it("gives the reranker as many candidates as a limit above five asks for", async () => {
+    const rerankPairs = vi.fn(preferLedger)
+    const index = await createLedgerIndex(rerankPairs)
+
+    await index.hybridSearch({ query: QUERY, limit: 6 }, logger)
+
+    expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(QUERY, [
+      "near-1\n\nPlanning note 1.",
+      "near-2\n\nPlanning note 2.",
+      "near-3\n\nPlanning note 3.",
+      "zzledger total",
+      "near-4\n\nPlanning note 4.",
+      "near-5\n\nPlanning note 5.",
+    ])
+  })
+
+  it.each([
+    { label: "is off", rerankPairs: undefined },
+    { label: "fails", rerankPairs: () => Promise.reject(new Error("model not loaded")) },
+  ])(
+    "returns the first two of the fused results at limit 2 when the reranker $label",
+    async ({ rerankPairs }) => {
+      const index = await createLedgerIndex(rerankPairs)
+
+      const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+      const atTwo = await index.hybridSearch({ query: QUERY, limit: 2 }, logger)
+
+      expect(atFive.results.map((result) => result.path)).toEqual([
+        "near-1.md",
+        "near-2.md",
+        "near-3.md",
+        "ledger.csv",
+        "near-4.md",
+      ])
+      expect(atTwo).toEqual({
+        results: atFive.results.slice(0, 2),
+        search_mode: "hybrid",
+        reranked: false,
+      })
+    },
+  )
 })

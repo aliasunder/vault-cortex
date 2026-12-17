@@ -63,6 +63,15 @@ const toDeepMatchQuery = (query: string): string => {
  *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
 export const SEARCH_LEG_ROW_CAP = 100
 
+/** The fewest results a search ranks for. A smaller `limit` returns the first results of a search
+ *  at this limit.
+ *  - The candidates and the reranker's window both follow the limit. Below five they are so small
+ *    that the right result, often a file only its keywords match, is cut before the reranker
+ *    reads it.
+ *  - On known-item queries, five found about as many right answers as ten or twenty, with half
+ *    the reranking or less; three left limit 3 unimproved. */
+export const MIN_RANKING_LIMIT = 5
+
 /** Whether reranker document text for file results is prefixed with the
  *  file's kind ("PDF file:") so the cross-encoder can penalize a document
  *  kind that is off-topic for the query. Overridable like the leg weight. */
@@ -514,9 +523,10 @@ export const hybridSearch = async (
   const userLimit = Math.max(0, Math.floor(params.limit ?? 20))
   const snippetTokens = params.snippet_tokens ?? 30
   const includeLeadingCallout = params.include_leading_callout ?? false
-  // Inflate the per-leg candidate pool beyond the requested limit so RRF
+  const rankingLimit = Math.max(userLimit, MIN_RANKING_LIMIT)
+  // Inflate the per-leg candidate pool beyond the ranked results so RRF
   // has corroboration to fuse on, up to the per-leg cap.
-  const candidateLimit = Math.min(Math.max(1, userLimit * 3), SEARCH_LEG_ROW_CAP)
+  const candidateLimit = Math.min(rankingLimit * 3, SEARCH_LEG_ROW_CAP)
   const fileLegWeight = context.ranking?.fileLegWeight ?? DEFAULT_FILE_LEG_WEIGHT
   const rerankKindPrefix = context.ranking?.rerankKindPrefix ?? DEFAULT_RERANK_KIND_PREFIX
   // The file-content legs and the folder-only note KNN bind this pattern. buildNoteFilterSql
@@ -628,9 +638,9 @@ export const hybridSearch = async (
   }
 
   // Apply cross-encoder reranking with position-aware score blending.
-  // The slice applies the caller's limit before reranking, because the
-  // cross-encoder scores sequentially (~10ms/pair).
-  const rerankCandidates = fusedResults.slice(0, userLimit)
+  // The slice bounds the cost, because the cross-encoder scores one pair at a
+  // time.
+  const rerankCandidates = fusedResults.slice(0, rankingLimit)
   const rerankedResults =
     context.reranker && rerankCandidates.length > 1
       ? await tryRerank({
@@ -648,7 +658,7 @@ export const hybridSearch = async (
         })
       : null
 
-  const finalResults = rerankedResults ?? rerankCandidates
+  const finalResults = (rerankedResults ?? rerankCandidates).slice(0, userLimit)
   const reranked = Boolean(rerankedResults)
 
   logger.info("hybrid search", {
