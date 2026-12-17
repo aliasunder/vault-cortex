@@ -23,12 +23,6 @@ import type { VectorHit, SearchResult, HybridSearchResult, SearchFilters } from 
 import { buildNoteFilterSql, fullTextSearch } from "./search-queries.js"
 import type { NoteFilterSql, SearchQueryContext, VectorHitRow } from "./search-queries.js"
 
-/** Maps one search leg's results to the identifier shape computeRrfScores
- *  fuses on — path is the identity all four hybrid-search legs share. */
-const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] => {
-  return items.map((item) => ({ identifier: item.path }))
-}
-
 /** Weight on the file-content legs (FTS + KNN) in RRF fusion, relative to
  *  the note legs' implicit 1. Below 1, a thin file match cannot reach the
  *  blend-protected top ranks on leg rank alone — it needs corroboration —
@@ -62,6 +56,11 @@ const toDeepMatchQuery = (query: string): string => {
 /** Rows each search leg keeps at most. The vault_search description quotes
  *  it (100 per kind keyword-only, twice that fused), so it stays one value. */
 export const SEARCH_LEG_ROW_CAP = 100
+
+/** Rows each search leg keeps for every result the search ranks, up to SEARCH_LEG_ROW_CAP. More
+ *  than one, because fusion scores a result higher when several legs hold it, and one leg can
+ *  rank it below the results another leg puts first. */
+const LEG_ROWS_PER_RANKED_RESULT = 3
 
 /** The fewest results a search ranks for. A smaller `limit` returns the first results of a search
  *  at this limit.
@@ -290,6 +289,12 @@ const runFileContentFts = (
 }
 
 // ── Fusion (internal) ─────────────────────────────────────────
+
+/** Maps one search leg's results to the identifier shape computeRrfScores
+ *  fuses on — path is the identity all four hybrid-search legs share. */
+const toRankedList = (items: readonly { path: string }[]): { identifier: string }[] => {
+  return items.map((item) => ({ identifier: item.path }))
+}
 
 /** Fuses the four legs' ranks with RRF and builds one search result per path, best first. A leg
  *  that found nothing adds no scores. Each map holds its leg's hits in rank order.
@@ -524,9 +529,7 @@ export const hybridSearch = async (
   const snippetTokens = params.snippet_tokens ?? 30
   const includeLeadingCallout = params.include_leading_callout ?? false
   const rankingLimit = Math.max(userLimit, MIN_RANKING_LIMIT)
-  // Inflate the per-leg candidate pool beyond the ranked results so RRF
-  // has corroboration to fuse on, up to the per-leg cap.
-  const candidateLimit = Math.min(rankingLimit * 3, SEARCH_LEG_ROW_CAP)
+  const legRowLimit = Math.min(rankingLimit * LEG_ROWS_PER_RANKED_RESULT, SEARCH_LEG_ROW_CAP)
   const fileLegWeight = context.ranking?.fileLegWeight ?? DEFAULT_FILE_LEG_WEIGHT
   const rerankKindPrefix = context.ranking?.rerankKindPrefix ?? DEFAULT_RERANK_KIND_PREFIX
   // The file-content legs and the folder-only note KNN bind this pattern. buildNoteFilterSql
@@ -535,15 +538,14 @@ export const hybridSearch = async (
     ? folderLikePattern(params.filters.folder)
     : undefined
 
-  // Run FTS with inflated limit to give RRF enough candidates
   const ftsResults = fullTextSearch(
     context,
     {
       query: params.query,
       filters: params.filters,
-      limit: candidateLimit,
-      snippet_tokens: params.snippet_tokens,
-      include_leading_callout: params.include_leading_callout,
+      limit: legRowLimit,
+      snippet_tokens: snippetTokens,
+      include_leading_callout: includeLeadingCallout,
     },
     logger,
   )
@@ -560,7 +562,7 @@ export const hybridSearch = async (
     : runFileContentFts(context, {
         query: params.query,
         snippetTokens,
-        limit: candidateLimit,
+        limit: legRowLimit,
         folderPathPattern,
       })
 
@@ -574,7 +576,7 @@ export const hybridSearch = async (
         {
           query: params.query,
           queryEmbeddingBuffer,
-          chunkLimit: candidateLimit,
+          chunkLimit: legRowLimit,
           folderPathPattern,
           noteFilterSql,
         },
@@ -591,16 +593,17 @@ export const hybridSearch = async (
           {
             query: params.query,
             queryEmbeddingBuffer,
-            chunkLimit: candidateLimit,
+            chunkLimit: legRowLimit,
             folderPathPattern,
           },
           logger,
         )
 
   const hasAnyVectorHits = vectorHits.length > 0 || fileContentVectorHits.length > 0
+  const needsFusion = hasAnyVectorHits || fileContentResults.length > 0
 
   // Note keyword results alone have nothing to fuse with, so they keep their own scores
-  if (!hasAnyVectorHits && fileContentResults.length === 0) {
+  if (!needsFusion) {
     const results = ftsResults.slice(0, userLimit)
     logger.info("hybrid search", {
       query: params.query,
@@ -641,8 +644,9 @@ export const hybridSearch = async (
   // The slice bounds the cost, because the cross-encoder scores one pair at a
   // time.
   const rerankCandidates = fusedResults.slice(0, rankingLimit)
+  const rerankingCanReorder = rerankCandidates.length > 1
   const rerankedResults =
-    context.reranker && rerankCandidates.length > 1
+    context.reranker && rerankingCanReorder
       ? await tryRerank({
           reranker: context.reranker,
           query: params.query,
@@ -658,7 +662,8 @@ export const hybridSearch = async (
         })
       : null
 
-  const finalResults = (rerankedResults ?? rerankCandidates).slice(0, userLimit)
+  const rankedResults = rerankedResults ?? rerankCandidates
+  const finalResults = rankedResults.slice(0, userLimit)
   const reranked = Boolean(rerankedResults)
 
   logger.info("hybrid search", {
