@@ -24,7 +24,7 @@ import { buildNoteFilterSql, fullTextSearch } from "./search-queries.js"
 import type { NoteFilterSql, SearchQueryContext, VectorHitRow } from "./search-queries.js"
 
 /** Weight on the file-content legs (FTS + KNN) in RRF fusion, relative to
- *  the note legs' implicit 1. Below 1, a thin file match cannot reach the
+ *  the note legs' implicit 1. At 0.5, a thin file match cannot reach the
  *  top three ranks, where blendScores (reranker.ts) counts the fused score
  *  most, on leg rank alone — it needs corroboration —
  *  while a strong file answer still surfaces through its leg presence.

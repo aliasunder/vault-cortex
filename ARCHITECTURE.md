@@ -581,7 +581,7 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 | Component      | Model                                                                                    | Download | Query latency           | Peak memory |
 | -------------- | ---------------------------------------------------------------------------------------- | -------- | ----------------------- | ----------- |
 | **Embedding**  | [bge-small-en-v1.5](https://huggingface.co/Xenova/bge-small-en-v1.5) (33M, q8)           | ~35MB    | ~8ms                    | ~200MB      |
-| **Reranker**   | [ms-marco-MiniLM-L-6-v2](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2) (22M, q8) | ~24MB    | ~25–100ms per candidate | ~100MB      |
+| **Reranker**   | [ms-marco-MiniLM-L-6-v2](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2) (22M, q8) | ~24MB    | ~10–100ms per candidate | ~100MB      |
 | **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | ~300ms at 4,000 notes   | negligible  |
 | **RRF fusion** | application-layer                                                                        | —        | <1ms                    | negligible  |
 
