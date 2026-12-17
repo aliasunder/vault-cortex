@@ -21,7 +21,7 @@ type TokenOwner = {
   mayHoldSeveralSignIns: boolean
 }
 
-type SignInsStore = {
+export type SignInsStore = {
   addSignIn: (signIn: { appId: string; approval: MemberApproval | null }) => string
   findTokenOwner: (ownerId: string) => TokenOwner | undefined
   stampSignedInIfStored: (ownerId: string) => boolean
