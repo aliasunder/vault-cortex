@@ -1,11 +1,11 @@
 /** The sentence a client gets after a raw filesystem or index error, so the
  *  message carries its own remedy and no tool description has to explain
- *  the code. Tool handlers and prompt fallbacks both call this, so it sits at
- *  `mcp-core/` root like tool-availability.ts. */
+ *  the code. Tool handlers and prompt fallbacks both call this, so it sits in
+ *  `mcp-core/utils/` like tool-availability.ts. */
 
-import { isErrnoException } from "../../utils/is-errno-exception.js"
-import { PathTooLongError } from "../../utils/assert-path-within-max-length.js"
-import { IndexIntegrityError } from "../search/search-helpers.js"
+import { isErrnoException } from "../../../utils/is-errno-exception.js"
+import { PathTooLongError } from "../../../utils/assert-path-within-max-length.js"
+import { IndexIntegrityError } from "../../search/search-helpers.js"
 
 const INDEX_REMEDY =
   "The server's search index could not be read; the call was not at fault. Retry once; if it fails again, tell the server's owner."

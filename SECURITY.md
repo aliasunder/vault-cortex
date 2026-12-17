@@ -164,7 +164,7 @@ These effects are by design:
   one approved with `MCP_AUTH_TOKEN`: member secrets tell sign-ins apart but
   do not narrow them. A member secret approves the consent page only and is
   never accepted as a bearer token. The member's name appears on the server's
-  log lines for that client's sessions, and `AUTHOR_PROPERTY` is a default
+  log lines for that client's requests, and `AUTHOR_PROPERTY` is a default
   the agent can override, not verified authorship.
 
 ### Read-only mode
@@ -477,6 +477,9 @@ error:
   started it. Another signed-in client that learns its ID, and the same client
   after a different member approves it, get the same 404, so neither can act
   under the session's member name
+- **A request without a session stays with its own sign-in** — a request of MCP
+  2026-07-28 has no session to share, so it acts only under the sign-in, and
+  the member name, that its own token names
 
 ### Client metadata documents
 

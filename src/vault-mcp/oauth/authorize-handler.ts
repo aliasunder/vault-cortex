@@ -37,8 +37,7 @@ import { z } from "zod"
 import type { ClientIpResolver } from "../../client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
-import { isDocumentUrl } from "./client-kinds.js"
-import { loadClientMetadataDocument } from "./client-metadata-document-loader.js"
+import { isDocumentUrl, loadClientMetadataDocument } from "./client-metadata-document-loader.js"
 import type { OAuthProvider, SignInApp } from "./oauth-provider.js"
 import {
   renderDocumentNotLoadedPage,

@@ -80,11 +80,12 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
-    mcp-core/ # MCP protocol surface: mcp-router, server-metadata, tool-registry, tool-availability, tool-definitions, prompt-definitions, coded-error-remedy
+    mcp-core/ # MCP protocol surface: mcp-router (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
+      utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
-    oauth/ # OAuth 2.1: oauth-provider, client-kinds (the two ways an app introduces itself), client-metadata-document-loader, the route modules and the endpoint handlers; db/ holds the stores of registrations and of sign-ins, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
+    oauth/ # OAuth 2.1: oauth-provider, client-metadata-document-loader, the route modules and the endpoint handlers; db/ holds the stores of registrations and of sign-ins, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
     setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
 ```
 
@@ -148,10 +149,11 @@ A module's folder is decided by **what it depends on**, not just its topic:
     registers through its gated `registerTool`, which skips disabled names and
     injects the annotations. A new gating axis is one new predicate, never new
     branching in group modules.
-  - **`tool-availability.ts`** says how text may name a tool, given the enabled
-    set: `isToolEnabled`, `whenToolEnabledText` and `formatEnabledToolList`.
-    Tool descriptions, prompt steps and the router's server metadata all build
-    on it, so a cross-reference disappears whenever its target does.
+  - **`utils/tool-availability.ts`** says how text may name a tool, given the
+    enabled set: `isToolEnabled`, `whenToolEnabledText` and
+    `formatEnabledToolList`. Tool descriptions, prompt steps and the server's
+    metadata all build on it, so a cross-reference disappears whenever its
+    target does.
   - **Tool group modules** (`tools/`) are self-contained: one register function
     and its data-layer imports, with tool names from the registry and
     `safeHandler` / `safeHandlerContent` from the registration context.
@@ -223,8 +225,8 @@ and gating is derived once rather than re-decided per call site:
 - **A local `TOOL_NAMES` in `mcp-core/tools/` or `mcp-core/prompts/` is an
   error** — import it from `tool-registry.ts`.
 - **`prompts/` and `tools/` cannot import each other at runtime.** A helper
-  both need goes in `utils/` when it is generic, and otherwise at the
-  `mcp-core/` root, where `tool-availability.ts` sits.
+  both need goes in `src/utils/` when it is generic, and otherwise in
+  `mcp-core/utils/`, where `tool-availability.ts` sits.
 
 Before editing these lint rules, read the comments in `eslint.config.ts` on
 how an overlapping block replaces a rule's options and how import patterns
@@ -355,14 +357,18 @@ warn and error lines; debug lines skip it for speed.
 
 ```text
 root logger (src/logger.ts)
-  → session logger: logger.child({ sessionId, clientIp, approvedBy })
-    → request logger: sessionLogger.child({ requestId, tool })
+  → session logger, 2025 protocol: logger.child({ sessionId, clientIp, approvedBy })
+  → HTTP request logger, protocol 2026-07-28:
+    logger.child({ httpRequestId, signInId, clientName, clientIp, approvedBy })
+    → under either, request logger: .child({ requestId, tool })
       → passed to data-layer functions as required `logger` param
 ```
 
-- `mcp-core/mcp-router.ts` creates a **session logger** when a new MCP
+- `mcp-core/session-handler.ts` creates a **session logger** when a new MCP
   session initializes, adding `sessionId` + `clientIp`, and `approvedBy`
   when a `MEMBER_SECRETS` entry approved the client
+- `mcp-core/sessionless-handler.ts` creates an **HTTP request logger** for each
+  2026-07-28 request
 - Child props may be **function-valued** — resolved fresh on every emit.
   Use `() => value` for context that doesn't exist at child-creation
   time (the session logger's `sessionId` is generated by the SDK
@@ -1173,7 +1179,8 @@ test when the unit test already uses real I/O (temp dirs, real SQLite).
 **File structure:**
 
 - `server-integration.test.ts` — happy paths + config gating (one
-  server per config combo).
+  server per config combo). The default config runs once for each MCP
+  protocol, so an assertion on a whole tool result there spreads `resultMeta`.
 - `server-error-contracts.test.ts` — error paths, on the default config
   unless only another setting raises the error.
 - `server-oauth-integration.test.ts` — OAuth flows: token rotation,

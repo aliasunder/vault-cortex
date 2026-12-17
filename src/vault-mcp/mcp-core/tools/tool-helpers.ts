@@ -12,9 +12,9 @@ import type { VaultConfig } from "../../config.js"
 import type { Logger } from "../../../logger.js"
 import type { LineWindow } from "../../obsidian-markdown/lines.js"
 import type { ToolName } from "../tool-registry.js"
-import type { ToolAvailability } from "../tool-availability.js"
+import type { ToolAvailability } from "../utils/tool-availability.js"
 import { describeErrorForLog, describeErrorRelativeTo } from "../../../utils/describe-error.js"
-import { appendRemedy, remedyForCodedError } from "../coded-error-remedy.js"
+import { appendRemedy, remedyForCodedError } from "../utils/coded-error-remedy.js"
 import { isTagsKey } from "../../obsidian-markdown/tags.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import type { MoveParams } from "../../vault-operations/mover.js"
@@ -69,7 +69,7 @@ export type ToolRegistrationContext = ToolAvailability &
     search: SearchIndex
     pdfExtractor: PdfExtractor
     config: VaultConfig
-    /** The name of the member who approved the session's client, or
+    /** The name of the member who approved the client's sign-in, or
      *  undefined for MCP_AUTH_TOKEN and the static bearer. */
     approvedBy: string | undefined
   }
@@ -209,8 +209,8 @@ type ToolHandlerResult = {
   isError?: true
 }
 
-/** The try/catch wrappers every tool handler runs inside, built per server
- *  from two inputs:
+/** The try/catch wrappers every tool handler runs inside, built for each
+ *  McpServer from two inputs:
  *  - the enabled tool set, because the remedies they add name tools a server
  *    may not serve;
  *  - the vault path, which a Node error's text must not show. */

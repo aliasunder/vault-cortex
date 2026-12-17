@@ -33,7 +33,7 @@ import { DateTime } from "luxon"
 import { z } from "zod"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
-import { isDocumentUrl } from "./client-kinds.js"
+import { isDocumentUrl } from "./client-metadata-document-loader.js"
 import type { OAuthProvider } from "./oauth-provider.js"
 import { OAuthError, parseParameters } from "./utils/oauth-error.js"
 

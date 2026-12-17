@@ -64,7 +64,7 @@ export const registerMemoryReviewPrompt = ({
   server,
   vaultPath,
   search,
-  logger: sessionLogger,
+  logger: parentLogger,
   config,
   isToolEnabled,
   whenToolEnabledText,
@@ -93,17 +93,17 @@ export const registerMemoryReviewPrompt = ({
             ),
           // Autocomplete from the live set of memory file names (prefix match).
           // Uses the name-only lister (readdir, no parsing) because completion
-          // fires per keystroke. No request context here, so use the session
+          // fires per keystroke. No request context here, so use the parent
           // logger; degrade to [] so completion never hard-fails.
           async (value) => {
             try {
-              const names = await memoryStore.listMemoryFileNames({ vaultPath }, sessionLogger)
+              const names = await memoryStore.listMemoryFileNames({ vaultPath }, parentLogger)
               const loweredValue = value.toLowerCase()
               return names.filter((name) => name.toLowerCase().startsWith(loweredValue))
             } catch (error) {
               // Recoverable and high-frequency (fires per keystroke), so warn
               // rather than error — but never swallow it silently.
-              sessionLogger.warn("prompt_completion_failed", {
+              parentLogger.warn("prompt_completion_failed", {
                 prompt: PROMPT_NAMES.MEMORY_REVIEW,
                 error: describeError(error),
               })
@@ -115,7 +115,7 @@ export const registerMemoryReviewPrompt = ({
       }),
     },
     trackedPromptHandler(search, async (args, requestContext) => {
-      const reqLogger = sessionLogger.child({
+      const reqLogger = parentLogger.child({
         requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.MEMORY_REVIEW,
       })

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { createToolAvailability } from "../tool-availability.js"
-import type { ToolName } from "../tool-registry.js"
+import type { ToolName } from "../../tool-registry.js"
 
 const availabilityFor = (...enabled: ToolName[]) => createToolAvailability(new Set(enabled))
 

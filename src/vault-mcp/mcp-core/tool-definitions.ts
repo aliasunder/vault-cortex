@@ -8,7 +8,7 @@ import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
 import { TOOL_REGISTRY, TOOL_REGISTRY_BY_NAME } from "./tool-registry.js"
 import type { RegistryEntry, ToolGroup, ToolName } from "./tool-registry.js"
-import { createToolAvailability } from "./tool-availability.js"
+import { createToolAvailability } from "./utils/tool-availability.js"
 import { createSafeHandlers, createStrictInputObject } from "./tools/tool-helpers.js"
 import type { RegisterGatedTool, ToolRegistrationContext } from "./tools/tool-helpers.js"
 import { registerVaultCrudTools } from "./tools/vault-crud-tools.js"
@@ -33,7 +33,7 @@ const isEntryEnabled = (entry: RegistryEntry, config: VaultConfig): boolean => {
 }
 
 /** The set of tool names this config serves — shared by registration, the
- *  router's server metadata, and prompt gating so they cannot disagree. */
+ *  server's metadata, and prompt gating so they cannot disagree. */
 export const computeEnabledToolNames = (config: VaultConfig): ReadonlySet<ToolName> => {
   const enabledEntries = TOOL_REGISTRY.filter((entry) => isEntryEnabled(entry, config))
   return new Set(enabledEntries.map((entry) => entry.name))
@@ -45,9 +45,9 @@ const createGatedRegisterTool = (params: {
   server: McpServer
   enabledToolNames: ReadonlySet<ToolName>
   search: Pick<SearchIndex, "trackForegroundWork">
-  sessionLogger: Logger
+  parentLogger: Logger
 }): RegisterGatedTool => {
-  const { server, enabledToolNames, search, sessionLogger } = params
+  const { server, enabledToolNames, search, parentLogger } = params
 
   return (name, toolConfig, handler) => {
     const entry = TOOL_REGISTRY_BY_NAME.get(name)
@@ -59,7 +59,7 @@ const createGatedRegisterTool = (params: {
 
     const inputSchema = createStrictInputObject(toolConfig.inputSchema)
     const trackedHandler: ToolCallback<typeof inputSchema> = (args, requestContext) => {
-      const reqLogger = sessionLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
+      const reqLogger = parentLogger.child({ requestId: requestContext.mcpReq.id, tool: name })
 
       // The index counts the call as in flight and returns the handler's own result. Background
       // embedding shares the one JavaScript thread, so before each model call it waits, for a few
@@ -113,7 +113,7 @@ export const registerTools = (params: {
       server: params.server,
       enabledToolNames,
       search: params.search,
-      sessionLogger: params.logger,
+      parentLogger: params.logger,
     }),
     vaultPath: params.vaultPath,
     search: params.search,
@@ -134,5 +134,5 @@ export const registerTools = (params: {
     }
   }
 
-  params.logger.info("registered tools", { count: enabledToolNames.size })
+  params.logger.debug("registered tools", { count: enabledToolNames.size })
 }
