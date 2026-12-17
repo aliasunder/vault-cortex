@@ -10,9 +10,9 @@ export type SourcePoint = { line: number; column: number; offset: number }
 
 export type SourcePosition = { start: SourcePoint; end: SourcePoint; indent?: number[] }
 
-/** A node of the parsed tree. Only `type`, `value` and `children` are read
- *  back; the index signature admits the fields remark's own tokenizers set
- *  (`depth`, `url`, `ordered`, …) without naming each. */
+/** A node of the parsed tree. Only `type`, `value`, `children` and `position`
+ *  are read back; the index signature admits the fields remark's own
+ *  tokenizers set (`depth`, `url`, `ordered`, …) without naming each. */
 export type ParsedNode = {
   type: string
   value?: string

@@ -11,8 +11,7 @@ import { isObsidianTagName, TAG_NAME_CHARACTER_CLASS } from "./tags.js"
 const TAG_CANDIDATE_RE = new RegExp(`#\\d*(?!\\d)${TAG_NAME_CHARACTER_CLASS}`)
 
 /** True when the text holds a `#` that could start a tag. Text without one
- *  has no tags, so neither a body nor a paragraph without one need be
- *  parsed. */
+ *  has no tags. */
 export const hasTagCandidate = (text: string): boolean => TAG_CANDIDATE_RE.test(text)
 
 /** The raw tag names in the tree, in the order Obsidian's metadata lists
