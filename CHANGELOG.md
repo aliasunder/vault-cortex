@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.7.0] — 2026-12-17
+
+### Features
+
+- MCP 2026-07-28 beside the 2025 protocol (#919)
+- **oauth:** Sign-in with a Client ID Metadata Document beside registration (#915)
+
+### Bug Fixes
+
+- **oauth:** A visible answer to Approve on the sign-in page (#916)
+
 ## [1.6.0] — 2026-12-14
 
 ### Features
