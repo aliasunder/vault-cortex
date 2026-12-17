@@ -5,7 +5,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import { safeEqual } from "../../../auth.js"
 import type { Logger } from "../../../logger.js"
-import type { MemberApproval } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { VAULT_SCOPE, type AccessTokens } from "./access-tokens.js"
 import type { ApprovedSignIn } from "./active-sign-ins.js"
@@ -53,12 +52,10 @@ type PendingAuthRequest = {
 }
 
 type StoredAuthCode = {
-  app: SignInApp
-  params: HeldSignInRequest
+  /** Written to the database only when the app redeems this code. */
+  approvedSignIn: ApprovedSignIn
+  codeChallenge: string
   expiresAt: DateTime
-  /** Who approved the consent, stored only when the app redeems this code. Null
-   *  for MCP_AUTH_TOKEN. */
-  approval: MemberApproval | null
 }
 
 /** What a consent submission's token did: approved the request, or matched
@@ -213,10 +210,14 @@ export const createPendingSignIns = ({
 
     const code = randomBytes(32).toString("hex")
     authCodes.set(code, {
-      app: pending.app,
-      params: pending.params,
+      approvedSignIn: {
+        appId: pending.app.id,
+        appName: pending.app.name,
+        scopes: pending.params.scopes,
+        approval: tokenMatch.approval,
+      },
+      codeChallenge: pending.params.codeChallenge,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
-      approval: tokenMatch.approval,
     })
     const approvedBy = tokenMatch.approval?.name
     reqLogger.info("oauth_consent_approved", { approvedBy })
@@ -247,16 +248,16 @@ export const createPendingSignIns = ({
       throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
     }
 
-    if (stored.app.id !== appId) {
+    if (stored.approvedSignIn.appId !== appId) {
       oauthLogger.warn("oauth_code_exchange_failed", {
         reason: "issued_to_another_client",
-        clientId: stored.app.id,
+        clientId: stored.approvedSignIn.appId,
         presenterClientId: appId,
       })
       throw new OAuthError("invalid_grant", INVALID_AUTH_CODE_MESSAGE)
     }
 
-    if (!verifierMatchesChallenge({ codeVerifier, codeChallenge: stored.params.codeChallenge })) {
+    if (!verifierMatchesChallenge({ codeVerifier, codeChallenge: stored.codeChallenge })) {
       oauthLogger.warn("oauth_code_exchange_failed", {
         reason: "wrong_verifier",
         clientId: appId,
@@ -265,12 +266,7 @@ export const createPendingSignIns = ({
     }
     accessTokens.assertResourceIsThisServer(resource, appId)
     authCodes.delete(code)
-    return {
-      appId,
-      appName: stored.app.name,
-      scopes: stored.params.scopes,
-      approval: stored.approval,
-    }
+    return stored.approvedSignIn
   }
 
   return { startAuthorization, getPendingRequest, approveRequest, denyRequest, redeemCode }

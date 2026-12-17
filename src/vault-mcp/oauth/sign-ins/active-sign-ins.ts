@@ -25,7 +25,7 @@ const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
 // because a different one would tell an attacker the replay was noticed.
 const INVALID_REFRESH_TOKEN_MESSAGE = "Refresh token expired or invalid"
 
-/** What a person approved for an app, once the app has redeemed its code. */
+/** What a person approved for an app. */
 export type ApprovedSignIn = {
   appId: string
   appName: string | undefined
