@@ -26,8 +26,8 @@ import { pdfReplySchema, type PdfReply, type PdfRequest } from "./pdf-extraction
  * 3. When no child is alive, one is started. It sends `ready`; on Linux its memory limit is then
  *    applied with prlimit, and only after that does the child count as ready.
  * 4. The request is sent, and the child answers with a result or a failure reply.
- * 5. A child that exits, loses its IPC channel, breaks the protocol or misses the deadline is
- *    killed; the next request starts a fresh one.
+ * 5. A child that exits, loses its IPC channel, breaks the protocol or has not answered by the
+ *    deadline is killed; the next request starts a fresh one.
  *
  * The module-level functions below start the child and ready it (step 3), serve one request
  * (step 4) and report the failures of step 5. The queue (steps 1 and 2) and the kill in step 5
