@@ -336,6 +336,27 @@ describe("createBodyTagParser", () => {
     expect(latestWorker()).not.toBe(failedWorker)
   })
 
+  it("settles a note unavailable and logs it when its worker exits before it is ready, then starts a fresh worker for the next note", async () => {
+    const parser = createTestParser(10_000)
+    const requestLogger = createErrorLogger()
+
+    const startingParse = parser.parse({ notePath: "a.md", body: "#alpha" }, requestLogger)
+    const exitedWorker = latestWorker()
+    // Stopped from outside the parser, so it reports "exit" and no "error"
+    const exitCode = await exitedWorker.terminate()
+    const startResult = await startingParse
+    const nextResult = await parser.parse({ notePath: "next.md", body: "#after" }, logger)
+
+    expect(startResult).toEqual({ outcome: "unavailable" })
+    expect(requestLogger.error).toHaveBeenCalledTimes(1)
+    expect(requestLogger.error).toHaveBeenCalledWith(
+      "body-tag worker failed to start; note keeps its stored body tags",
+      { path: "a.md", error: `[Error]: worker exited with code ${exitCode} before it was ready` },
+    )
+    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(latestWorker()).not.toBe(exitedWorker)
+  })
+
   it("settles a note unavailable and logs it when the worker cannot be created, then starts one for the next note", async () => {
     const parser = createTestParser(10_000)
     const requestLogger = createErrorLogger()
