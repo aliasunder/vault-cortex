@@ -110,19 +110,6 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
       )
     }
 
-    /** Called before an eat. The function it returns is called after it, and
-     *  gives the node the position of the eaten text. */
-    const position = (): ((node: ParsedNode) => void) => {
-      const before = now()
-
-      return (node) => {
-        // A node the eaten text merged into keeps the start it had
-        const start = node.position?.start ?? before
-
-        node.position = { start, end: now() }
-      }
-    }
-
     /** Adds the node to its parent, or to the top level, merging it into the
      *  node before it where the two are one run of text. */
     const add = (node: ParsedNode, parent: ParsedNode | undefined): ParsedNode => {
@@ -141,8 +128,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
     const eat: Eat = Object.assign(
       (subvalue: string): EatenNodeAdder => {
-        const setPosition = position()
-        const current = now()
+        const start = now()
         const remainingBefore = remaining
 
         validateEat(subvalue)
@@ -152,9 +138,15 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         updatePosition(subvalue)
 
         const restore = (): void => {
-          line = current.line
-          column = current.column
+          line = start.line
+          column = start.column
           remaining = remainingBefore
+        }
+
+        /** Gives the node the position of the eaten text. A node the text
+         *  merged into keeps the start it had. */
+        const setPosition = (node: ParsedNode): void => {
+          node.position = { start: node.position?.start ?? start, end: now() }
         }
 
         const apply = (node: ParsedNode, parent?: ParsedNode): ParsedNode => {
@@ -182,7 +174,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         }
 
         const test = (): SourcePosition => {
-          const tested = { start: current, end: now() }
+          const tested = { start, end: now() }
 
           restore()
 
