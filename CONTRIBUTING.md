@@ -623,20 +623,18 @@ the pinned version:
 
 ## Environment variables
 
-When adding, removing, or changing an env var that the image reads (in
-`src/vault-mcp/config.ts`, `src/vault-mcp/server.ts`,
-`src/vault-mcp/setup/setup-server.ts` or `src/logger.ts`, or in the `:remote`
-image's init scripts under `rootfs/etc/s6-overlay/`), update every downstream
-surface. Not every var goes in every file: container-internal vars (`HOST`,
+When adding, removing, or changing an env var that the server or a `:remote`
+init script reads, update every downstream surface. Not every var goes in every file: container-internal vars (`HOST`,
 `INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example` and the
 guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
 `PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
 
 1. **Source** — where the image reads the var:
-   - the server: an `env-var` definition (`logger.ts` reads `LOG_*` from
-     `node:process` `env` directly)
-   - only a `:remote` init script: `$VAR` in that script (`init-setup-vault`
-     reads `SYNC_MODE`)
+   - the server: an `env-var` definition in `src/vault-mcp/config.ts`,
+     `server.ts` or `setup/setup-server.ts` (`src/logger.ts` reads `LOG_*`
+     from `node:process` `env` directly)
+   - a `:remote` init script under `rootfs/etc/s6-overlay/scripts/`: `$VAR` in
+     that script (`init-setup-vault` reads `SYNC_MODE`)
 2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
    `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
    in `environment:`
@@ -657,9 +655,9 @@ guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
      `${VAR:-default}` passthrough for every var the reference deployment
      reads, or the value step 7 writes to the instance `.env` never reaches
      the container
-   - `docker-compose.local.yml` builds the local image for contributors'
-     development: add the same passthrough for a server var a contributor may
-     set locally
+   - `docker-compose.local.yml` builds the `local` image for development on
+     your machine: add the same passthrough for a server var you may set
+     locally
 7. **Deploy workflows** (`.github/workflows/deploy.yml`,
    `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
    repo Variables, and from repo Secrets for a credential. A var the
