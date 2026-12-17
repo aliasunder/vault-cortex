@@ -23,7 +23,7 @@
  * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
  */
 
-import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
+import { createHash, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 import type { OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
 import { safeEqual } from "../../auth.js"
@@ -34,6 +34,7 @@ import { createRevocationsStore } from "./db/revocations-store.js"
 import { createSignInsStore, type MemberApproval } from "./db/sign-ins-store.js"
 import { createAccessTokens, VAULT_SCOPE, type AccessTokens } from "./sign-ins/access-tokens.js"
 import { createActiveSignIns, type ActiveSignIns } from "./sign-ins/active-sign-ins.js"
+import { createMemberApprovals } from "./sign-ins/member-approvals.js"
 import { OAuthError } from "./utils/oauth-error.js"
 import type { Logger } from "../../logger.js"
 import type { MemberSecret } from "../config.js"
@@ -78,13 +79,6 @@ type PendingAuthRequest = {
   expiresAt: DateTime
 }
 
-const isSameApproval = (earlierApproval: MemberApproval, approval: MemberApproval): boolean => {
-  return (
-    earlierApproval.name === approval.name &&
-    earlierApproval.secretFingerprint === approval.secretFingerprint
-  )
-}
-
 type StoredAuthCode = {
   app: SignInApp
   params: HeldSignInRequest
@@ -98,14 +92,6 @@ type StoredAuthCode = {
  *  neither MCP_AUTH_TOKEN nor a member secret. */
 type ConsentOutcome = { status: "approved"; code: string } | { status: "wrong_token" }
 
-type ConsentTokenMatch =
-  | {
-      status: "matched"
-      /** Null for MCP_AUTH_TOKEN. */
-      approval: MemberApproval | null
-    }
-  | { status: "wrong_token" }
-
 type OAuthProviderOptions = {
   authToken: string
   memberSecrets: ReadonlyArray<MemberSecret>
@@ -116,10 +102,6 @@ type OAuthProviderOptions = {
   serverUrl: URL
   logger: Logger
 }
-
-// Prepended to a member secret before hashing, for the same reason:
-// a fingerprint never equals a refresh-token key or a JWT signature.
-const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
 
 /** Whether a PKCE verifier hashes to the challenge the sign-in started with.
  *  https://www.rfc-editor.org/rfc/rfc7636#section-4.6 */
@@ -182,6 +164,13 @@ export const createOAuthProvider = ({
     accessTokens,
     oauthLogger,
   })
+  const memberApprovals = createMemberApprovals({
+    authToken,
+    memberSecrets,
+    signIns,
+    activeSignIns,
+    oauthLogger,
+  })
   const pendingRequests = new Map<string, PendingAuthRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
@@ -189,42 +178,6 @@ export const createOAuthProvider = ({
   // holding one of them. Unlike pendingRequests, it needs no purge of
   // expired entries.
   const authCodes = new Map<string, StoredAuthCode>()
-  /** What a sign-in's row stores for an approval with a member secret. The secret
-   *  is kept as an HMAC under the auth token, so the database never holds it,
-   *  and rotating MCP_AUTH_TOKEN changes every fingerprint, so the next start
-   *  ends every sign-in a member approved. */
-  const memberSecretToMemberApproval = ({ name, secret }: MemberSecret): MemberApproval => {
-    const digest = createHmac("sha256", authToken)
-      .update(MEMBER_SECRET_FINGERPRINT_LABEL + secret)
-      .digest("hex")
-    return { name, secretFingerprint: digest }
-  }
-
-  /** Ends every sign-in approved with a member secret MEMBER_SECRETS no longer
-   *  lists: a removed name, or a name whose secret changed. Runs once per boot,
-   *  before any route is mounted. */
-  const endSignInsOfUnlistedMemberSecrets = (): void => {
-    const currentApprovals = memberSecrets.map(memberSecretToMemberApproval)
-    const isStillListed = (approval: MemberApproval): boolean => {
-      return currentApprovals.some((currentApproval) => isSameApproval(currentApproval, approval))
-    }
-    const unlistedApprovals = signIns
-      .listMemberApprovals()
-      .filter((approval) => !isStillListed(approval))
-
-    if (unlistedApprovals.length === 0) return
-
-    for (const { ownerId } of unlistedApprovals) {
-      activeSignIns.endSignIn(ownerId)
-    }
-
-    const unlistedNames = new Set(unlistedApprovals.map(({ name }) => name))
-    oauthLogger.info("oauth_member_grants_revoked", {
-      names: [...unlistedNames],
-      endedSignInCount: unlistedApprovals.length,
-    })
-  }
-
   const isPendingRequestExpired = (pending: PendingAuthRequest): boolean => {
     return pending.expiresAt < DateTime.now()
   }
@@ -351,19 +304,6 @@ export const createOAuthProvider = ({
     return pending
   }
 
-  /** Whose token a consent submission holds: MCP_AUTH_TOKEN, checked first and
-   *  standing for no member, or one MEMBER_SECRETS entry's secret. An empty
-   *  submission matches neither. */
-  const matchConsentToken = (submittedToken: string): ConsentTokenMatch => {
-    if (!submittedToken) return { status: "wrong_token" }
-    if (safeEqual(submittedToken, authToken)) return { status: "matched", approval: null }
-
-    const memberSecret = memberSecrets.find(({ secret }) => safeEqual(submittedToken, secret))
-
-    if (!memberSecret) return { status: "wrong_token" }
-    return { status: "matched", approval: memberSecretToMemberApproval(memberSecret) }
-  }
-
   /** Issues the code when the submitted token may approve. A wrong token
    *  leaves the request pending, so the person can try again. The code carries
    *  who approved it, and only the app can redeem it (it holds the redirect
@@ -384,7 +324,7 @@ export const createOAuthProvider = ({
       })
       throw new Error("No pending request")
     }
-    const tokenMatch = matchConsentToken(submittedToken)
+    const tokenMatch = memberApprovals.matchConsentToken(submittedToken)
 
     if (tokenMatch.status === "wrong_token") return tokenMatch
     pendingRequests.delete(requestId)
@@ -409,7 +349,7 @@ export const createOAuthProvider = ({
   // registration.
   registrations.sweepNeverSignedInClients()
   accessTokens.purgeExpiredRevocations()
-  endSignInsOfUnlistedMemberSecrets()
+  memberApprovals.endSignInsOfUnlistedMemberSecrets()
 
   return {
     getClient: (clientId) => registrations.getClient(clientId),
