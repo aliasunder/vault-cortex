@@ -52,7 +52,7 @@ type PendingAuthRequest = {
 }
 
 type StoredAuthCode = {
-  /** The sign-in's row is added only when the app redeems this code. */
+  /** The sign-in gets its database row only when the app redeems this code. */
   approvedSignIn: ApprovedSignIn
   codeChallenge: string
   expiresAt: DateTime

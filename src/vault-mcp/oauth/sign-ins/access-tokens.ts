@@ -197,8 +197,9 @@ export const createAccessTokens = ({
    *    refuses one minted before the cutoff, so the cutoff is the next second. No
    *    later token meets it: an ended sign-in gets no more, and signing in again
    *    makes a new one.
-   *  - Expired revocations are purged before endSignIn's transaction starts, so
-   *    this does not purge them as revokeAccessToken does. */
+   *  - Every path to endSignIn (active-sign-ins.ts) purges expired revocations
+   *    before its transaction starts, so this does not purge them as
+   *    revokeAccessToken does. */
   const revokeAccessTokensOfSignIn = (signInId: string): void => {
     revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
   }
