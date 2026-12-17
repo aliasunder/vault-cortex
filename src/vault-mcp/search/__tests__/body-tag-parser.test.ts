@@ -253,6 +253,23 @@ describe("createBodyTagParser", () => {
     expect(latestWorker()).not.toBe(exitedWorker)
   })
 
+  it("parses the next note in a fresh worker after an idle worker crashes", async () => {
+    const parser = createTestParser(10_000)
+    await warmUp(parser)
+    const idleWorker = latestWorker()
+    onTestFinished(async () => {
+      await idleWorker.terminate()
+    })
+
+    // Emitting "error" with no listener throws here, as Node would on the
+    // main thread
+    idleWorker.emit("error", new RangeError("out of memory"))
+    const nextResult = await parser.parse({ notePath: "next.md", body: "#after" }, logger)
+
+    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(latestWorker()).not.toBe(idleWorker)
+  })
+
   it("settles a note unavailable and logs it when its worker fails to start, then starts a fresh worker for the next note", async () => {
     const parser = createTestParser(10_000)
     const requestLogger = createErrorLogger()

@@ -51,10 +51,19 @@ type ParseJob = {
   settle: (result: BodyTagParseResult) => void
 }
 
-type WorkerReply =
-  | { kind: "ready" }
+type ParseReply =
   | { kind: "parsed"; requestId: number; tags: string[] }
   | { kind: "failed"; requestId: number; reason: string }
+
+type WorkerReply = { kind: "ready" } | ParseReply
+
+/** How a job posted to the worker ended: the worker's reply, or whichever of
+ *  the others came before one. */
+type JobEnd =
+  | ParseReply
+  | { kind: "crashed"; error: Error }
+  | { kind: "exited"; exitCode: number }
+  | { kind: "over-limit" }
 
 const isWorkerReply = (message: unknown): message is WorkerReply => {
   if (typeof message !== "object" || message === null || !("kind" in message)) return false
@@ -72,7 +81,8 @@ const WORKER_ENTRY = siblingModuleUrl({ name: "body-tag-worker", besideModule: i
  * Runs `parseBodyTags` in one worker thread, one note at a time, so a note
  * that parses slowly never blocks the main thread. remark-parse 8, like
  * Obsidian's own parser, slows quadratically on long paragraphs full of `_`,
- * `[` or `=`, so no input size bounds its time; `timeoutMs` does.
+ * `[` or `=`, so a limit on a body's size would not bound its time, and
+ * `timeoutMs` does.
  * - A body with no tag candidate resolves "no-candidate" without the worker.
  * - A note's limit starts when it is posted to a worker that reported ready, so
  *   queue wait and worker start-up never count against it. An answer already
@@ -96,18 +106,33 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
   // each job finishes, and close() turns the parser off for good.
   const queue: ParseJob[] = []
   let worker: Worker | null = null
+  // Resolves once the worker reports ready. `worker` is set before that, so
+  // close() can stop one that is still starting
   let workerReady: Promise<Worker> | null = null
   let draining = false
   let nextRequestId = 0
   let closed = false
 
   /** Starts a worker and resolves once it reports ready, or rejects when it
-   *  fails to load. The worker is unref'd, so an idle one never keeps a
-   *  process alive; a job in flight still does, through its limit timer. */
+   *  fails to load. The worker is unref'd, so while starting or idle it never
+   *  keeps a process alive; a posted job still does, through its limit timer. */
   const startWorker = (): Promise<Worker> => {
     const startingWorker = new Worker(WORKER_ENTRY)
     startingWorker.unref()
     worker = startingWorker
+
+    // Attached for the worker's whole life, so that no note is posted to a
+    // worker that has stopped. A worker that dies on an uncaught error, such as
+    // running out of memory, also needs a listener for "error": with none, Node
+    // rethrows it on the main thread and the server exits.
+    const forgetStoppedWorker = (): void => {
+      if (worker !== startingWorker) return
+
+      worker = null
+      workerReady = null
+    }
+    startingWorker.on("error", forgetStoppedWorker)
+    startingWorker.on("exit", forgetStoppedWorker)
 
     return new Promise((resolveReady, rejectReady) => {
       const handleReadyMessage = (message: unknown): void => {
@@ -159,109 +184,75 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     }
   }
 
-  /** Posts one job to the worker and resolves with its outcome, which the
-   *  reply, the limit timer or a worker exit decides, whichever comes first. */
-  const parseInWorker = (job: ParseJob, readyWorker: Worker): Promise<BodyTagParseResult> => {
+  /** Posts one job to the worker and resolves with how it ended. */
+  const parseInWorker = async (job: ParseJob, readyWorker: Worker): Promise<JobEnd> => {
     const requestId = nextRequestId++
+    const { promise: ended, resolve: endJob } = Promise.withResolvers<JobEnd>()
 
-    return new Promise((resolveOutcome) => {
-      // Mutable, because handleTimeout checks it after its event-loop turn
-      let settled = false
+    const handleReply = (message: unknown): void => {
+      if (!isWorkerReply(message) || message.kind === "ready") return
+      if (message.requestId === requestId) endJob(message)
+    }
+    const handleError = (error: Error): void => endJob({ kind: "crashed", error })
+    const handleExit = (exitCode: number): void => endJob({ kind: "exited", exitCode })
+    const passLimit = async (): Promise<void> => {
+      // A synchronous search query or model run can block the main thread past
+      // the limit. This timer then fires before the worker's finished reply is
+      // read, so one turn of the event loop lets that reply end the job first.
+      await setImmediateAsync()
 
-      const finish = (result: BodyTagParseResult): void => {
-        settled = true
-        clearTimeout(limitTimer)
-        readyWorker.off("message", handleReply)
-        readyWorker.off("exit", handleExit)
-        readyWorker.off("error", handleWorkerError)
-        resolveOutcome(result)
-      }
+      endJob({ kind: "over-limit" })
+    }
 
-      // A worker that dies on an uncaught error, such as running out of
-      // memory, emits "error" before "exit"; with no listener, Node rethrows
-      // it on the main thread and the server exits. The worker is already
-      // stopping, so it is dropped without terminate()
-      const handleWorkerError = (error: Error): void => {
-        worker = null
-        workerReady = null
-        job.logger.error("body-tag worker failed while parsing a note; indexed without body tags", {
-          path: job.notePath,
-          error: describeError(error),
+    readyWorker.on("message", handleReply)
+    readyWorker.once("error", handleError)
+    readyWorker.once("exit", handleExit)
+    const limitTimer = setTimeout(() => void passLimit(), timeoutMs)
+    readyWorker.postMessage({ requestId, body: job.body })
+
+    const jobEnd = await ended
+    clearTimeout(limitTimer)
+    readyWorker.off("message", handleReply)
+    readyWorker.off("error", handleError)
+    readyWorker.off("exit", handleExit)
+    return jobEnd
+  }
+
+  /** The result a finished job gives its note. Logs each end that leaves the
+   *  note without body tags. */
+  const toParseResult = (job: ParseJob, jobEnd: JobEnd): BodyTagParseResult => {
+    const { notePath: path, logger } = job
+
+    if (jobEnd.kind === "parsed") return { outcome: "parsed", tags: jobEnd.tags }
+    // close() stops the worker mid-job, which is not a failure to log
+    if (closed) return { outcome: "closed" }
+
+    switch (jobEnd.kind) {
+      case "failed":
+        logger.error("body-tag parser failed on a note; indexed without body tags", {
+          path,
+          error: jobEnd.reason,
         })
-        finish({ outcome: "failed" })
-      }
-
-      const handleReply = (message: unknown): void => {
-        if (!isWorkerReply(message) || message.kind === "ready") return
-        if (message.requestId !== requestId) return
-
-        if (message.kind === "parsed") {
-          finish({ outcome: "parsed", tags: message.tags })
-          return
-        }
-        job.logger.error("body-tag parser failed on a note; indexed without body tags", {
-          path: job.notePath,
-          error: message.reason,
+        return { outcome: "failed" }
+      case "crashed":
+        logger.error("body-tag worker failed while parsing a note; indexed without body tags", {
+          path,
+          error: describeError(jobEnd.error),
         })
-        finish({ outcome: "failed" })
-      }
-
-      // close() terminates the worker mid-job, which is not a failure to log
-      const handleExit = (exitCode: number): void => {
-        worker = null
-        workerReady = null
-
-        if (closed) {
-          finish({ outcome: "closed" })
-          return
-        }
-        job.logger.error("body-tag worker exited while parsing a note; indexed without body tags", {
-          path: job.notePath,
-          exitCode,
+        return { outcome: "failed" }
+      case "exited":
+        logger.error("body-tag worker exited while parsing a note; indexed without body tags", {
+          path,
+          exitCode: jobEnd.exitCode,
         })
-        finish({ outcome: "failed" })
-      }
-
-      const handleTimeout = async (): Promise<void> => {
-        // A synchronous search query or model run can block the main thread
-        // past the limit. This timer then fires before the worker's finished
-        // reply is read, so one turn of the event loop lets that reply settle
-        // the job first.
-        await setImmediateAsync()
-
-        // When close() ran in that turn, the worker it is stopping settles the
-        // job "closed" as it exits, and the note keeps its stored tags
-        if (settled || closed) return
-
-        // A reply landing while the worker stops must not settle the job
-        // "parsed". handleWorkerError stays attached, for the crash its
-        // comment describes
-        readyWorker.off("message", handleReply)
-        readyWorker.off("exit", handleExit)
-        job.logger.error("body-tag parsing passed its time limit; indexed without body tags", {
-          path: job.notePath,
+        return { outcome: "failed" }
+      case "over-limit":
+        logger.error("body-tag parsing passed its time limit; indexed without body tags", {
+          path,
           timeoutMs,
         })
-
-        // The outcome waits for the old worker to stop, so the next job never
-        // overlaps it
-        try {
-          await discardWorker()
-        } finally {
-          finish({ outcome: "over-limit" })
-        }
-      }
-
-      readyWorker.on("message", handleReply)
-      readyWorker.once("exit", handleExit)
-      readyWorker.once("error", handleWorkerError)
-
-      // setTimeout ignores the returned promise. handleTimeout either leaves the
-      // job to a reply, a crash or an exit, or settles it in its finally block,
-      // so it has no failure left to report
-      const limitTimer = setTimeout(() => void handleTimeout(), timeoutMs)
-      readyWorker.postMessage({ requestId, body: job.body })
-    })
+        return { outcome: "over-limit" }
+    }
   }
 
   /** Runs queued jobs one at a time until the queue is empty or the parser
@@ -292,7 +283,13 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
         job.settle({ outcome: "unavailable" })
         continue
       }
-      job.settle(await parseInWorker(job, readyWorker))
+
+      const jobEnd = await parseInWorker(job, readyWorker)
+      job.settle(toParseResult(job, jobEnd))
+
+      // The worker is still parsing the note that passed its limit. The next
+      // job waits until it has stopped, so the two never run at once.
+      if (jobEnd.kind === "over-limit") await discardWorker()
     }
     draining = false
   }
