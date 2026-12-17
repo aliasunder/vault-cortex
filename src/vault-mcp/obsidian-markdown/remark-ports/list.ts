@@ -101,7 +101,7 @@ type ListItemLines = {
 type LineScan = {
   /** The index of the line's line feed, or the end of `value`. */
   lineEnd: number
-  size: number
+  columnReached: number
   /** Where the item's content starts after a bullet, or the line's start
    *  when the line has none. */
   contentStart: number
@@ -210,7 +210,7 @@ export const list = function (
         item.trail = [...pendingBlankLines]
       }
 
-      item = { value: [line], contentColumn: scan.size, trail: [] }
+      item = { value: [line], contentColumn: scan.columnReached, trail: [] }
       items.push(item)
       appendLines(listLines, pendingBlankLines, line)
       pendingBlankLines = []
@@ -387,7 +387,13 @@ const scanItemLine = (
   }
 
   if (currentMarker) {
-    return { lineEnd, size, contentStart: index, currentMarker, indented: indentedByItem }
+    return {
+      lineEnd,
+      columnReached: size,
+      contentStart: index,
+      currentMarker,
+      indented: indentedByItem,
+    }
   }
 
   // `size` now includes a marker that turned out not to be a bullet (`**`,
@@ -403,7 +409,7 @@ const scanItemLine = (
   // advance past a marker that was not a bullet is discarded
   return {
     lineEnd,
-    size,
+    columnReached: size,
     contentStart: lineStart,
     currentMarker,
     indented: indented || indentedByLeadingSpace,

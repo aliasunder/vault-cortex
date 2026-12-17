@@ -37,7 +37,9 @@ export const BODY_TAG_PARSE_TIMEOUT_MS = 2_000
 
 /** A parse result's tags, which are none unless it parsed. Callers handle
  *  "unavailable" and "closed" before this, because those keep the stored tags. */
-export const bodyTagsFromParseResult = (result: BodyTagParseResult): string[] => {
+export const bodyTagsFromParseResult = (
+  result: Exclude<BodyTagParseResult, { outcome: "unavailable" | "closed" }>,
+): string[] => {
   return result.outcome === "parsed" ? result.tags : []
 }
 

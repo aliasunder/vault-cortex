@@ -459,14 +459,26 @@ const mathBlockTokenizer: Tokenizer = function (eat, value, silent): TokenizerRe
   if (!opener || !openerRun) return undefined
   if (silent) return true
 
-  const closerEnd = findMathBlockCloserEnd(value, opener[0].length, openerRun.length)
+  const closerEnd = findMathBlockCloserEnd({
+    value,
+    contentStart: opener[0].length,
+    openerRunLength: openerRun.length,
+  })
 
   return eat(value.slice(0, closerEnd))({ type: "math" })
 }
 
 /** The index just past the line that closes a math block whose content
  *  starts at `contentStart`, or the value's length when no line does. */
-const findMathBlockCloserEnd = (value: string, contentStart: number, openerRun: number): number => {
+const findMathBlockCloserEnd = ({
+  value,
+  contentStart,
+  openerRunLength,
+}: {
+  value: string
+  contentStart: number
+  openerRunLength: number
+}): number => {
   // The scan walks line starts, so its index is mutable parser state.
   let lineStart = contentStart
 
@@ -476,7 +488,7 @@ const findMathBlockCloserEnd = (value: string, contentStart: number, openerRun: 
     const closer = MATH_BLOCK_CLOSER_RE.exec(value.slice(lineStart, lineEnd))
     const closerRun = closer?.[1]
 
-    if (closerRun && closerRun.length >= openerRun) return lineEnd
+    if (closerRun && closerRun.length >= openerRunLength) return lineEnd
 
     lineStart = lineEnd + 1
   }
@@ -558,26 +570,23 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
  *  be a row:
  *  - a line with no `|` after its first character, where remark's own table
  *    tokenizer ends a table too;
- *  - after the header and alignment rows, a line that starts with `|` when
- *    the header does not, or the other way round.
+ *  - a line that starts with `|` when the header does not, or the other way
+ *    round.
  *  Every block of a note is offered as a table, so the scan stops there
  *  rather than reading the rest of the note each time. */
 const collectTableLines = (value: string): string[] => {
+  const headerLeadsWithPipe = value.startsWith("|")
   const lines: string[] = []
-  // The scan walks line starts and learns the header's framing from the
-  // first line, so both are mutable parser state
+  // The scan walks line starts, so its index is mutable parser state
   let lineStart = 0
-  let headerLeadsWithPipe = false
 
   while (lineStart <= value.length) {
     const lineFeedIndex = value.indexOf("\n", lineStart)
     const lineEnd = lineFeedIndex === -1 ? value.length : lineFeedIndex
     const line = value.slice(lineStart, lineEnd)
-    const isBodyRow = lines.length >= 2
 
-    if (lines.length === 0) headerLeadsWithPipe = line.startsWith("|")
     if (!line.includes("|", 1)) break
-    if (isBodyRow && line.startsWith("|") !== headerLeadsWithPipe) break
+    if (line.startsWith("|") !== headerLeadsWithPipe) break
 
     lines.push(line)
     lineStart = lineEnd + 1
@@ -593,11 +602,12 @@ const collectTableLines = (value: string): string[] => {
  *  own rule that every row needs a `|` after its first character stays. */
 const withLeadingPipesAgreeing = (table: Tokenizer): Tokenizer => {
   return function (eat, value, silent) {
-    const [headerRow = "", alignmentRow = "", ...bodyRows] = collectTableLines(value)
+    const tableLines = collectTableLines(value)
+    const alignmentRow = tableLines[1]
 
-    if (headerRow.startsWith("|") !== alignmentRow.startsWith("|")) return undefined
+    if (!alignmentRow) return undefined
 
-    return table.call(this, eat, [headerRow, alignmentRow, ...bodyRows].join("\n"), silent)
+    return table.call(this, eat, tableLines.join("\n"), silent)
   }
 }
 
@@ -648,9 +658,9 @@ type DefinitionLine = {
 const toDefinitionLine = (line: string): DefinitionLine => {
   const indentation = getIndentation(line)
   const columns = Math.min(indentation.indent, DEFINITION_INDENT_COLUMNS)
-  const stop = indentation.stops[columns]
-  // A stop of 0 is a real position, so only a missing one means no indent
-  const indent = stop === undefined ? 0 : stop + 1
+  const lastIndentIndex = indentation.stops[columns]
+  // An index of 0 is a real position, so only a missing one means no indent
+  const indent = lastIndentIndex === undefined ? 0 : lastIndentIndex + 1
 
   return {
     line,
@@ -850,7 +860,9 @@ const createInlineTokenizer = (needsInlineParse: InlineParseTest): TokenizeText 
   const tokenizeInline = createTokenizer("inline")
 
   return function (value, location) {
-    if (!needsInlineParse(value) && !HTML_LINK_TAG_RE.test(value)) return []
+    const needsReading = needsInlineParse(value) || HTML_LINK_TAG_RE.test(value)
+
+    if (!needsReading) return []
     return tokenizeInline.call(this, value, location)
   }
 }

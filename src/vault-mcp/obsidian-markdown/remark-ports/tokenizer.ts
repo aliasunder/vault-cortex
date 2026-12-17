@@ -108,7 +108,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
     }
 
     const validateEat = (subvalue: string): void => {
-      if (remaining.slice(0, subvalue.length) === subvalue) return
+      if (remaining.startsWith(subvalue)) return
 
       this.file.fail(
         new Error("Incorrectly eaten value: please report this warning on https://git.io/vg5Ft"),
@@ -168,7 +168,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         const getIndent = getOffset()
         const setPosition = position()
         const current = now()
-        const beforeEat = remaining
+        const remainingBefore = remaining
 
         validateEat(subvalue)
 
@@ -181,7 +181,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         const restore = (): void => {
           line = current.line
           column = current.column
-          remaining = beforeEat
+          remaining = remainingBefore
         }
 
         const apply = (node: ParsedNode, parent?: ParsedNode): ParsedNode => {

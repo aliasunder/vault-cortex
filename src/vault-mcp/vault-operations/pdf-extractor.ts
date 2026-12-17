@@ -237,7 +237,8 @@ const startChild = (): ExtractionChild => {
 const nextReply = async (child: ExtractionChild): Promise<PdfReply | undefined> => {
   // A closed iterator yields no message, which fails the parse like a protocol break would. The
   // outcome is never read then, because the request that closed it has already settled.
-  const [message]: unknown[] = (await child.messages.next()).value ?? []
+  const nextEvent = await child.messages.next()
+  const [message]: unknown[] = nextEvent.value ?? []
   const parsed = pdfReplySchema.safeParse(message)
 
   return parsed.success ? parsed.data : undefined
@@ -491,13 +492,16 @@ export const createPdfExtractor = (params: {
     const child = isAlive(currentChild) ? currentChild : replaceChild()
     // Settled by the deadline, a child failure or close(), whichever comes first.
     const interruption = Promise.withResolvers<RequestOutcome>()
+
     const passDeadline = async (): Promise<void> => {
       // A search's vector query can block the server past the deadline. This timer then fires
       // before the child's waiting reply is read, so one turn of the event loop lets that reply
       // answer the request first.
       await setImmediateAsync()
+
       interruption.resolve({ kind: "deadline" })
     }
+
     const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
     const requestAbort = new AbortController()
     const failRequest = ({ reason, error }: ChildFailure): void => {
