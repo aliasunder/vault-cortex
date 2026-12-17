@@ -251,11 +251,9 @@ const inlineFootnoteTokenizer: InlineTokenizer = withLocator(function (
 
   const closingBracketIndex = end - 1
   const content = value.slice(contentStart, closingBracketIndex)
+  const children = this.tokenizeInline(content, advancePoint(eat.now(), contentStart))
 
-  return eat(value.slice(0, end))({
-    type: "inlineFootnote",
-    children: this.tokenizeInline(content, advancePoint(eat.now(), contentStart)),
-  })
+  return eat(value.slice(0, end))({ type: "inlineFootnote", children })
 }, indexOfLocator("^["))
 
 /** Matches the start of a link or image reference whose label begins `^`. */
@@ -523,10 +521,9 @@ const inlineCommentTokenizer: InlineTokenizer = withLocator(function (
   if (closeIndex === -1) return undefined
   if (silent) return true
 
-  return eat(value.slice(0, closeIndex + 2))({
-    type: "comment",
-    children: this.tokenizeInline(value.slice(2, closeIndex), advancePoint(eat.now(), 2)),
-  })
+  const children = this.tokenizeInline(value.slice(2, closeIndex), advancePoint(eat.now(), 2))
+
+  return eat(value.slice(0, closeIndex + 2))({ type: "comment", children })
 }, indexOfLocator("%%"))
 
 /** Matches a line that opens a block comment: any number of spaces (never
@@ -554,14 +551,12 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
   const closeIndex = value.indexOf("%%", contentStart)
   const contentEnd = closeIndex === -1 ? value.length : closeIndex
   const subvalue = closeIndex === -1 ? value : value.slice(0, closeIndex + 2)
+  const children = this.tokenizeInline(
+    value.slice(contentStart, contentEnd),
+    advancePoint(eat.now(), contentStart),
+  )
 
-  return eat(subvalue)({
-    type: "comment",
-    children: this.tokenizeInline(
-      value.slice(contentStart, contentEnd),
-      advancePoint(eat.now(), contentStart),
-    ),
-  })
+  return eat(subvalue)({ type: "comment", children })
 }
 
 // ── Tables ─────────────────────────────────────────────────────────────────
@@ -751,7 +746,11 @@ const collectFootnoteContinuation = ({
 
     if (interrupted) break
 
-    collected.push(...pendingBlankLines.splice(0), definitionLine)
+    // One `push` per line, because spreading a very long run of blank lines
+    // into a single `push` overflows the stack
+    for (const blankLine of pendingBlankLines.splice(0)) collected.push(blankLine)
+
+    collected.push(definitionLine)
     hasContent = true
     lineStart = lineEnd + 1
   }

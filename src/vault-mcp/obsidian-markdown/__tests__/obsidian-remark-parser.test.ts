@@ -1,11 +1,56 @@
-import { describe, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { parseObsidianMarkdown } from "../obsidian-remark-parser.js"
+import type { ParsedNode } from "../remark-parse-types.js"
 import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 
 /** An unclosed code fence holding `length` dashes. The parser reads it fast, so
  *  it costs little unless an earlier block copies the rest of the note. An em
  *  dash takes two bytes a character, which doubles the cost of a copy. */
 const createLongTail = (length: number): string => `\`\`\`\n${"—".repeat(length)}`
+
+/** The tag nodes in the tree, in document order. */
+const findTags = (node: ParsedNode): ParsedNode[] => {
+  if (node.type === "tag") return [node]
+
+  return (node.children ?? []).flatMap(findTags)
+}
+
+describe("parseObsidianMarkdown positions", () => {
+  it.each([
+    { label: "an inline footnote", body: "ab ^[x #t] c", start: { line: 1, column: 8, offset: 7 } },
+    { label: "an inline comment", body: "ab %%x #t%% c", start: { line: 1, column: 8, offset: 7 } },
+    { label: "a comment block", body: "%%\nx #t\n%%", start: { line: 2, column: 3, offset: 5 } },
+  ])("gives a tag inside $label its place in the note", ({ body, start }) => {
+    const tags = findTags(parseObsidianMarkdown(body))
+
+    expect(tags.map((tag) => ({ value: tag.value, start: tag.position?.start }))).toEqual([
+      { value: "t", start },
+    ])
+  })
+})
+
+/** More lines than one call can take as arguments. */
+const LINES_PAST_ARGUMENT_LIMIT = 200_000
+
+describe("parseObsidianMarkdown on very long blocks", () => {
+  it.each([
+    {
+      label: "a footnote definition whose content continues after a very long blank run",
+      body: `[^1]: a${"\n".repeat(LINES_PAST_ARGUMENT_LIMIT)}    #t`,
+      blockType: "footnoteDefinition",
+    },
+    {
+      label: "a list item with a very long code block",
+      body: `- \`\`\`\n${"  x\n".repeat(LINES_PAST_ARGUMENT_LIMIT)}  \`\`\`\n  #t`,
+      blockType: "list",
+    },
+  ])("reads the tag at the end of $label", ({ body, blockType }) => {
+    const tree = parseObsidianMarkdown(body)
+
+    expect(tree.children?.map((block) => block.type)).toEqual([blockType])
+    expect(findTags(tree).map((tag) => tag.value)).toEqual(["t"])
+  })
+})
 
 describe("parseObsidianMarkdown growth", () => {
   it.each([
