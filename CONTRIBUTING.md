@@ -245,7 +245,8 @@ so the design is agreed with the maintainer before you write code. A bug fix
 can go straight to a PR. A feature PR ships with the tests
 [AGENTS.md](./AGENTS.md) asks for and walks the checklist under
 [Files that track feature surface](./AGENTS.md#files-that-track-feature-surface),
-updating each doc or generated file the change affects.
+updating each doc or generated file the change affects. A new, changed or
+removed setting also walks [Environment variables](#environment-variables).
 
 1. **Branch from `main`** — use a descriptive prefix (`feat/`, `fix/`, `docs/`,
    `refactor/`, `chore/`)
@@ -619,6 +620,65 @@ the pinned version:
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
    table the guard counts, lists the synced files.
+
+## Environment variables
+
+When adding, removing, or changing an env var that the server or a `:remote`
+init script reads, update every downstream surface. Not every var goes in
+every file: container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in
+compose and skip `.env.example` and the guides' Configuration tables, and
+remote-only vars (`OBSIDIAN_AUTH_TOKEN`, `PUID`, etc.) only go in the remote
+surfaces. Use existing entries as a pattern:
+
+1. **Source** — where the image reads the var:
+   - the server: an `env-var` definition in `src/vault-mcp/config.ts`,
+     `server.ts` or `setup/setup-server.ts` (`src/logger.ts` reads `LOG_*`
+     from `node:process` `env` directly)
+   - a `:remote` init script under `rootfs/etc/s6-overlay/scripts/`: `$VAR` in
+     that script (`init-setup-vault` reads `SYNC_MODE`)
+2. **Deploy compose** (`deploy/local/docker-compose.yml` and/or
+   `deploy/remote/docker-compose.yml`) — add `${VAR:-default}` passthrough
+   in `environment:`
+3. **Deploy .env.example and Configuration table** (`deploy/local/` and/or
+   `deploy/remote/`):
+   - `.env.example`: the var with a comment and its default; these files
+     are the source of truth for optional var documentation
+   - the guide's `README.md`: a Configuration table row, which no drift
+     test checks
+   - the root `README.md`: a Configuration table row, only for a required
+     var or a switch most installs change
+4. **Run `npm run sync:cli-env-blocks`** — syncs the optional sections from
+   step 3 into `cli/src/rules/env-templates.ts` (`LOCAL_OPTIONAL_BLOCK` /
+   `REMOTE_OPTIONAL_BLOCK`).
+5. **Root .env.example** — Lightsail reference deployment (if applicable)
+6. **Root compose files**:
+   - `docker-compose.yml` runs on the Lightsail instance: add the
+     `${VAR:-default}` passthrough for every var the reference deployment
+     reads, or the value step 7 writes to the instance `.env` never reaches
+     the container
+   - `docker-compose.local.yml` builds the `local` image for development on
+     your machine: add the same passthrough for a server var you may set
+     locally
+7. **Deploy workflows** (`.github/workflows/deploy.yml`,
+   `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
+   repo Variables, and from repo Secrets for a credential. A var the
+   workflows never write can never reach the instance.
+   - A required var goes in the always-written block; an optional var goes
+     in the conditional block (unset Variable = no line written).
+   - Each new Variable or Secret gets a row in its table under
+     [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
+8. **Hosted templates** (`render.yaml` and the
+   [Railway template](#railway-template) table below) — only for a var the
+   image needs at boot or that has no derivation; optional vars are documented
+   in both guides' Configuration sections by reference to the remote guide's
+   table.
+9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
+   for a setting the `:latest` image reads, container-internal vars excepted.
+   No drift test checks it.
+
+CI drift tests in `cli/src/rules/__tests__/templates.test.ts` catch omissions in
+the compose files, `.env.example` files and CLI templates (steps 2–4) after the
+fact, and pin the committed hosted templates (step 8).
 
 ## Railway template
 
