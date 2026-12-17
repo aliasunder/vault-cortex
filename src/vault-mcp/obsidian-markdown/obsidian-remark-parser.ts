@@ -531,15 +531,16 @@ const inlineCommentTokenizer: InlineTokenizer = withLocator(function (
  *  (`%% a %%`, `%%#c%`) is read inline instead. */
 const COMMENT_BLOCK_OPENER_RE = /^( *%%)[^%\n]*(?:\n|$)/
 
-/** A `%%` comment that opens a line. It runs to the next `%%` anywhere
- *  below, blank lines and other blocks included, or to the end of the
- *  document, and the rest of its closing line is left for the block
- *  tokenizers (an indented tail is code). Its text is read as inline
- *  content, so a `>` or fence inside it is text and a tag inside it counts.
- *  It cuts a paragraph, a list or a quote short, including through a lazy
- *  line (one that continues a list item or quote without its marker or
- *  indent): `    %%#a` ends a list and then reads as indented code, while
- *  ` \t%%#a` stays a lazy line. */
+/** A `%%` comment that opens a line:
+ *  - it runs to the next `%%` anywhere below, blank lines and other blocks
+ *    included, or to the end of the document, and the rest of its closing
+ *    line is left for the block tokenizers (an indented tail is code);
+ *  - its text is read as inline content, so a `>` or fence inside it is text
+ *    and a tag inside it counts;
+ *  - it cuts a paragraph, a list or a quote short, including through a lazy
+ *    line (one that continues a list item or quote without its marker or
+ *    indent): `    %%#a` ends a list and then reads as indented code, while
+ *    ` \t%%#a` stays a lazy line. */
 const commentBlockTokenizer: Tokenizer = function (eat, value, silent): TokenizerResult {
   const opener = COMMENT_BLOCK_OPENER_RE.exec(value)
   const openerText = opener?.[1]
@@ -736,6 +737,8 @@ const collectFootnoteContinuation = ({
 
     if (lazyLineEnds) break
 
+    // Passes the rest of the text, not the line alone, because a table or a
+    // setext heading shows only in its second line
     const interrupted =
       isLazyLine &&
       interrupt(FOOTNOTE_DEFINITION_INTERRUPTORS, parser.blockTokenizers, parser, [
@@ -849,16 +852,16 @@ type InlineParseTest = (text: string) => boolean
  *  tokenizer tests for one. */
 const HTML_LINK_TAG_RE = /<a |<\/a>/i
 
-/** remark's inline tokenizer, limited to text that passes `needsInlineParse`.
- *  Text holding an HTML link tag is read whatever the test says: reading one
- *  sets the parser's `inLink` flag (remark's `lib/tokenize/html-inline.js`),
- *  and the flag outlives the paragraph, so a `[text](url)` in a later one is
- *  plain text until `</a>`. No other parser state that a tokenizer reads
- *  outlives the inline text that set it. */
+/** remark's inline tokenizer, limited to text that passes `needsInlineParse`. */
 const createInlineTokenizer = (needsInlineParse: InlineParseTest): TokenizeText => {
   const tokenizeInline = createTokenizer("inline")
 
   return function (value, location) {
+    // Text holding an HTML link tag is read whatever the test says. Reading one
+    // sets the parser's `inLink` flag (remark's `lib/tokenize/html-inline.js`),
+    // which outlives the paragraph, so a `[text](url)` in a later one is plain
+    // text until `</a>`. No other parser state that a tokenizer reads outlives
+    // the inline text that set it.
     const needsReading = needsInlineParse(value) || HTML_LINK_TAG_RE.test(value)
 
     if (!needsReading) return []
@@ -917,6 +920,8 @@ class ObsidianParser extends RemarkParser {
       "footnoteReference",
     ])
 
+    // No two of these five can match at the same character, so their order does
+    // not matter
     this.inlineMethods = insertAfter(inlineMethodsWithFootnoteReferences, "deletion", [
       "highlight",
       "inlineMath",

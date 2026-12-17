@@ -31,6 +31,11 @@
  *   `eat(subvalue).reset(node)`. Every caller in remark-parse 8.0.3 and in
  *   this folder does.
  * - `reset.test`, which no tokenizer calls, is dropped.
+ *
+ * Two parts never act in this parser and are kept so the port reads against
+ * its source: the `onlyAtStart`, `notInList` and `notInBlock` checks, which no
+ * tokenizer here asks for, and the merging of quotes, which CommonMark mode
+ * turns off.
  */
 
 import type {
@@ -78,6 +83,11 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
       if (lineOffset === undefined) return
 
+      // `lineOffset` is the width of the prefix stripped from this line:
+      // - on a line the text moved onto, the column was counted without it,
+      //   so it is added;
+      // - on the line already being read, a column still inside the prefix
+      //   moves past it.
       if (lastIndex !== -1) {
         column += lineOffset
       } else if (column <= lineOffset) {
@@ -132,7 +142,8 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
     /** The indents of the lines a node already held when it was merged with
      *  the text at `before`, then of the lines between the two, which no eat
-     *  recorded. */
+     *  recorded, and last the column of `before` itself, for the line the new
+     *  text starts on. */
     const getEarlierIndent = (previous: SourcePosition, before: SourcePoint): number[] => {
       const combined = [...(previous.indent ?? [])]
 
@@ -185,6 +196,9 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
         }
 
         const apply = (node: ParsedNode, parent?: ParsedNode): ParsedNode => {
+          // Set before `add`, which compares positions when it merges text, and
+          // again after, so that a node the text merged into ends where the
+          // text does
           setPosition(node)
 
           const added = add(node, parent)
@@ -218,6 +232,8 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
       { now, file: this.file },
     )
 
+    // Nothing is eaten yet; this moves the start past a prefix stripped from
+    // the first line
     updatePosition("")
 
     // Each pass offers the text left to every tokenizer in turn, until one

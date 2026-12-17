@@ -72,7 +72,8 @@ const BULLET_RE = /^([ \t]*)([*+-]|\d+[.)])( {1,4}(?! )| |\t|$|(?=\n))([^\n]*)/
 
 /** Whether a list item is spread (loose): true when anything but whitespace
  *  follows a blank line (`\n\n`) in its content, the test remark-parse makes
- *  with `/\n\n(?!\s*$)/`. */
+ *  with `/\n\n(?!\s*$)/`. The loop replaces that regex, which rescans
+ *  trailing blank lines once for each of them. */
 const hasContentAfterBlankLine = (content: string): boolean => {
   const blankLineIndex = content.indexOf("\n\n")
 
@@ -463,6 +464,9 @@ const removeListItemBullet = (
   // Obsidian agrees.
   const widenedMarker =
     Number(markerText) < 10 && bullet.length % 2 === 1 ? SPACE + markerText : markerText
+
+  // Spaces stand in for the bullet so that removeIndentation takes the
+  // matching indent off the lines below
   const bulletAsSpaces = bulletIndent + SPACE.repeat(widenedMarker.length) + bulletSpacing
   const replaced = bulletAsSpaces + firstLineRest + value.slice(bulletText.length)
   const lines = replaced.split(LINE_FEED)
@@ -470,9 +474,8 @@ const removeListItemBullet = (
     LINE_FEED,
   )
 
-  // The bullet was replaced by spaces above so that removeIndentation could
-  // take matching indent off the lines below; the first line gets its own
-  // text back, since those spaces are not part of it
+  // The first line gets its own text back, since those spaces are not part
+  // of it
   const contentLines = trimmedLines.map((trimmedLine, lineIndex) =>
     lineIndex === 0 ? firstLineRest : trimmedLine,
   )

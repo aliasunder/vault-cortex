@@ -6,7 +6,8 @@ import { isObsidianTagName, TAG_NAME_CHARACTER_CLASS } from "./tags.js"
 
 /** Matches what every body tag starts with: `#`, any digits, and a tag-name
  *  character that is not a digit, since a name of digits only is never a tag.
- *  The lookahead refuses a digit there, so `#1984` does not match. */
+ *  The character class takes digits too, so the lookahead refuses one there
+ *  and `#1984` does not match. */
 const TAG_CANDIDATE_RE = new RegExp(`#\\d*(?!\\d)${TAG_NAME_CHARACTER_CLASS}`)
 
 /** True when the text holds a `#` that could start a tag. Text without one

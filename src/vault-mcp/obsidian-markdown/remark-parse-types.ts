@@ -29,6 +29,9 @@ export type EatenNodeAdder = {
   test: () => SourcePosition
 }
 
+/** Takes `subvalue` off the front of the text left to read and moves the
+ *  position past it, or fails when the text does not start with it. `now()`
+ *  is the position reached so far. */
 export type Eat = {
   (subvalue: string): EatenNodeAdder
   now: () => SourcePoint
@@ -50,7 +53,8 @@ type TokenizerConditions = {
 export type Tokenizer = TokenizerConditions &
   ((this: RemarkParserMembers, eat: Eat, value: string, silent?: boolean) => TokenizerResult)
 
-/** Finds where an inline tokenizer could next match, or -1. */
+/** Finds where an inline tokenizer could next match, or -1. remark's text
+ *  tokenizer asks every locator and takes text up to the nearest match. */
 export type Locator = (this: RemarkParserMembers, value: string, fromIndex: number) => number
 
 export type InlineTokenizer = Tokenizer & {
