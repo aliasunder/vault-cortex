@@ -64,11 +64,9 @@ export type InlineTokenizer = Tokenizer & {
 export type InterruptRule = [string, { commonmark?: boolean; pedantic?: boolean }?]
 
 type ParserOptions = {
-  position: boolean
   gfm: boolean
   commonmark: boolean
   pedantic: boolean
-  blocks: string[]
 }
 
 /** Reads `value`, which starts at `location` in the source, into nodes. */
@@ -92,7 +90,6 @@ export type RemarkParserMembers = {
    *  strip a prefix (`> `, a list bullet) before tokenizing the rest. */
   offset: Record<number, number>
   options: ParserOptions
-  escape: string[]
   inLink: boolean
   blockTokenizers: Record<string, Tokenizer>
   inlineTokenizers: Record<string, InlineTokenizer>
@@ -107,8 +104,6 @@ export type RemarkParserMembers = {
   parse: () => ParsedNode
   /** Where the last tokenizer run ended, which `parse` reads as the root's end. */
   eof?: SourcePoint
-  enterLink: () => () => void
-  unescape: (value: string) => string
   toOffset: (point: { line: number; column: number }) => number
 }
 

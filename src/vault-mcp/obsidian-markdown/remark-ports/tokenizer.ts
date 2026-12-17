@@ -117,7 +117,7 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
       return (node) => {
         // A node the eaten text merged into keeps the start it had
-        const start = node.position ? node.position.start : before
+        const start = node.position?.start ?? before
 
         node.position = { start, end: now() }
       }
@@ -205,8 +205,9 @@ export const createTokenizer = (type: "block" | "inline"): TokenizeText => {
 
       for (const name of methods) {
         const method = tokenizers[name]
+        const barredInsideLink = method?.notInLink && this.inLink
 
-        if (!method || (method.notInLink && this.inLink)) continue
+        if (!method || barredInsideLink) continue
 
         method.call(this, eat, remaining)
 
