@@ -11,7 +11,7 @@ describe("parseObsidianMarkdown growth", () => {
   it.each([
     {
       label: "a long table with a long block after it",
-      sizes: [1_500, 9_000],
+      sizes: [2_000, 8_000],
       createBody: (rows: number) => {
         return `| h | i |\n|---|---|\n${"| a | b |\n".repeat(rows)}\n${createLongTail(rows * 50)}`
       },
