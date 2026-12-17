@@ -1540,5 +1540,5 @@ By file:
 that the server reads (`config.ts`, `server.ts`, `setup/setup-server.ts`, or
 `logger.ts`), follow
 [CONTRIBUTING.md → Environment variables](./CONTRIBUTING.md#environment-variables):
-nine downstream surfaces, from the deploy compose files to `server.json`, only
+every downstream surface, from the deploy compose files to `server.json`, only
 some of which a drift test checks.
