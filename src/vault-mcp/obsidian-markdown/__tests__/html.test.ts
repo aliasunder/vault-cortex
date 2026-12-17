@@ -382,6 +382,22 @@ describe("extractSvgText", () => {
     expect(extractSvg(svg)).toBe("Revenue\nCosts")
   })
 
+  it("drops the base64 copy of the drawing that Illustrator stores in the file", () => {
+    const svg =
+      '<svg><i:pgf id="adobe_illustrator_pgf">eJzsvWmTHMeRIPq9</i:pgf>' +
+      "<i:aipgf>H4sIAAAAAAAAA</i:aipgf><text>Harbour map</text></svg>"
+
+    expect(extractSvg(svg)).toBe("Harbour map")
+  })
+
+  it("drops what a doctype's entity list leaves before the svg element", () => {
+    const svg =
+      '<!DOCTYPE svg [ <!ENTITY ns_svg "http://www.w3.org/2000/svg"> ]>' +
+      "<svg><text>Harbour map</text></svg>"
+
+    expect(extractSvg(svg)).toBe("Harbour map")
+  })
+
   it("decodes HTML entities", () => {
     expect(extractSvg("<svg><text>A&nbsp;B &amp; C &#169;</text></svg>")).toBe("A B & C ©")
   })

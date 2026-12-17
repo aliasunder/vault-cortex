@@ -20,10 +20,12 @@ const HIDDEN_ELEMENTS: ReadonlySet<string> = new Set([
  *  Outside one, <title> is the page's own title. */
 const HIDDEN_INSIDE_INLINE_SVG: ReadonlySet<string> = new Set(["title", "desc", "metadata"])
 
-/** Inside an SVG file, only the RDF metadata tools write (format, type URIs,
- *  license). Its titles and descriptions are the names its author gave the
- *  image and its shapes, the words a search for it uses. */
-const HIDDEN_INSIDE_SVG_FILE: ReadonlySet<string> = new Set(["metadata"])
+/** Inside an SVG file, what tools store beside the drawing: RDF metadata
+ *  (format, type URIs, license), and Illustrator's own copy of the file in
+ *  base64, <i:pgf> or <i:aipgf>. The file's titles and descriptions are the
+ *  names its author gave the image and its shapes, the words a search for it
+ *  uses. */
+const HIDDEN_INSIDE_SVG_FILE: ReadonlySet<string> = new Set(["metadata", "pgf", "aipgf"])
 
 /** Inside an <svg>, each label, title and description sits apart from the
  *  rest, so each starts and ends a line of its own. */
@@ -226,8 +228,8 @@ const createHiddenElementTracker = (documentKind: DocumentKind): HiddenElementTr
  *  - A y other than the line's begins one, as Inkscape and Figma write each
  *    line. The same y alone continues the line: Illustrator splits a word into
  *    one tspan per kerning change, all on one y.
- *  - A dy beside an x that moves back to the line's start begins one, as Mermaid
- *    writes a wrapped line. D3 and Plotly repeat the label's y on each of them.
+ *  - A dy beside an x begins one, as Mermaid writes a wrapped line, even when
+ *    the y repeats: D3 and Plotly write the label's y on every line.
  *  - Any other tspan styles part of a line, such as a subscript. */
 const startsNewTspanLine = (params: {
   attributes: ReadonlyMap<string, string>
@@ -287,6 +289,9 @@ const extractVisibleText = (params: {
   let labelLineY: string | null = null
 
   const appendVisibleText = (text: string): void => {
+    // An SVG file has no text outside its <svg>: what reads as text there is
+    // the end of its doctype's entity list
+    if (documentKind === "svg" && !hiddenElementTracker.isInsideSvg()) return
     if (!hiddenElementTracker.isInsideHiddenElement()) writer.appendText(text)
   }
 
@@ -405,8 +410,8 @@ export const extractHtmlVisibleText = (params: { html: string; maxBytes: number 
 }
 
 /** The text of an SVG file: its labels, titles and descriptions, each on its
- *  own line, and the text of any HTML it embeds. Its RDF metadata, styles and
- *  scripts are dropped. */
+ *  own line, and the text of any HTML it embeds. Its RDF metadata, styles,
+ *  scripts and Illustrator's copy of the drawing are dropped. */
 export const extractSvgText = (params: { svg: string; maxBytes: number }): string => {
   return extractVisibleText({ source: params.svg, maxBytes: params.maxBytes, documentKind: "svg" })
 }
