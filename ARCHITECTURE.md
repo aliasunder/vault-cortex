@@ -480,16 +480,17 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | Canvas                       | Linearized outline; file cards and text-card links also go to the link graph (see Canvas above)                                                                                                                          | Yes      |
 | PDF                          | Text from `obsidian-markdown/pdf.ts`, up to 100 KiB or 500 pages, extracted by the PDF child after the server listens; a scanned PDF, one over `MAX_FILE_BYTES` or one whose extraction fails is found by file name only | Yes      |
-| Text formats (item 3)        | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
+| SVG (`.svg`)                 | Labels, titles and descriptions from `obsidian-markdown/html.ts`, read from the file's first 4 MiB of source; bytes that are not UTF-8 are replaced rather than refused                                                  | Yes      |
+| Other text formats (item 3)  | The file's first 4 MiB, which is all indexing reads; bytes that are not UTF-8 are replaced rather than refused                                                                                                           | Yes      |
 | HTML (`.html`/`.htm`)        | The text a browser shows, from `obsidian-markdown/html.ts`; a page over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                | Yes      |
 | Scripts (`.py`/`.sh`/`.ps1`) | The file's source; a script over 16 MiB, or one that is not UTF-8 text, is found by file name only                                                                                                                       | No       |
 | Images and other extensions  | None: a name-only row                                                                                                                                                                                                    | No       |
 
-- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row; at startup, the deep-part pass ([Indexing](#indexing) item 6) fills each large text file's parts after the rebuild. The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
+- **Deep parts** (`file_content_deep_fts`, `search/search-row-text.ts`) are at most 100 KiB each and have their own FTS table, because BM25 takes its statistics from the whole table and parts beside the search rows would change the rank of every search-row match. They are searched only when no file's search row matches, and a part matches only when every query term falls within 30 words of the others. A file's parts are written with its search row; at startup, the deep-part pass ([Indexing](#indexing) item 6) fills the parts of each large file in the other text formats after the rebuild. The reranker scores a deep-only file on its title and a 64-word snippet of its best part.
 - **HTML extraction** (`obsidian-markdown/html.ts`) runs htmlparser2's tokenizer without an element stack, so unclosed tags cost no more than closed ones, and a hidden element ends only at a closing tag with its own name, so a stray closing tag never shows hidden text. Extraction stops at 4 MiB of visible text, runs on the main thread, and the 16 MiB page limit keeps its measured worst case under 2 seconds.
+- **SVG extraction** (`extractSvgText`, the same module) reads an SVG file as SVG rather than HTML, so a self-closing element closes and CDATA is text. It keeps the file's titles and descriptions, the names its author gave the image, which HTML extraction drops inside an inline `<svg>`. `readFileSearchText` (`search/search-row-text.ts`) extracts an SVG's text as it reads the file, so the rebuild holds only the text.
 - **HTML pages and scripts are read as bytes** and indexed only when `utils/decode-text-buffer.ts` accepts them, the test `vault_read_file` applies, so search never holds text a read refuses as binary or as not UTF-8. That test needs the whole file, so indexing reads a page or script whole and skips one over 16 MiB, which bounds one read's memory. Search finds such a file by name, even when `vault_read_file` would refuse it.
 - **Name-only rows** hold a file's title (its name without the extension), size and modified time, with no text, chunks or vectors:
-  - The search index's `getSearchRowReader` decides each kind's row, and `readFileSearchText` (`search/search-row-text.ts`) reads the text of each canvas, text file, page and script, for the rebuild and the watcher alike. The reader also decides whether a page or script keeps its text.
   - A query matches the row only when every term is in the title, and the reranker scores it on that title.
   - A file other than a PDF whose read fails, and a canvas whose JSON does not parse, get no row.
 - **Scripts are searched by keyword only.** The markdown chunker reads a script's `# comment` lines as headings and turns `snake_case` names into one word, so embedding skips scripts before their text loads.
@@ -503,7 +504,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 
 How extracted text reaches the index, and when, is under [Indexing](#indexing).
 
-**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the file tools (**Tool gating** under [MCP Tools](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
+**Opt-out:** `FILE_TOOLS_ENABLED=false` removes the file tools (**Tool gating** under [MCP Tools](#mcp-tools)) and stops file-content indexing, so canvases, PDFs, text files, SVGs, HTML pages and scripts leave `vault_search`; the link graph still indexes file targets and Canvas links, so `vault_get_outgoing_links` still reports them.
 
 ### Tasks
 
@@ -666,11 +667,11 @@ The response includes `search_mode: "hybrid" | "fts"` and `reranked: boolean` so
 **Indexing flow:** `rebuildFromVault` runs passes 1 and 2, then returns while the remaining passes run in the background:
 
 1. **Pass 1** — index notes (FTS5 + metadata), each with the body tags stored before the rebuild
-2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, text, HTML and script content, and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
+2. **Pass 2** — extract links (with the complete path list for resolution), then index canvas, SVG, HTML and script content and the [other text formats](#files), and give images and files of other extensions a name-only row. A PDF gets its file-name row now and its text in the PDF pass
 3. **Pass 3 (background)** — embed notes, then the file content pass 2 indexed. Until a note's vectors exist, search finds it by keyword only
 4. **Body-tag pass (background)** — parse each note's body tags again in the body-tag worker thread and write the ones that changed (see **Body tags column**)
 5. **PDF pass (after the server listens)** — extract the PDFs the rebuild and the watcher queued, one at a time in the PDF child (see [Files](#files)), while search answers; publish each PDF's text when the file is still the version that was read, then embed the published PDFs. A PDF whose extraction or publication fails keeps its file-name row
-6. **Deep-part pass (background)** — read each text file larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads a text file only to its search row, never all 4 MiB of it
+6. **Deep-part pass (background)** — read each file in the other text formats larger than its search row to 4 MiB and write its [deep parts](#files), one file at a time, waiting while a tool call runs. Pass 2 reads such a file only to its search row, never all 4 MiB of it
 
 **Startup order:** `watchVaultAndBuildIndex` (`search/file-watcher.ts`) starts the file watcher before the rebuild, so a change that lands while the rebuild reads the vault is neither missed nor replaced by the rebuild's older read:
 
@@ -716,7 +717,7 @@ A file that is created after the watcher starts and deleted within chokidar's 2 
 - `file_content_deep_fts`: each file's text from 100 KiB to 4 MiB, in parts
 - `note_chunks`: chunk text, position index and content hash per note
 - `note_vectors` (vec0): Float32 embeddings keyed by chunk ID, `EMBEDDING_DIMENSIONS` wide (384 by default)
-- `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, HTML; scripts are never embedded)
+- `file_content_chunks`: chunk text, position index and content hash per non-markdown file (canvas, PDF, text, SVG, HTML; scripts are never embedded)
 - `file_content_vectors` (vec0): Float32 embeddings keyed by chunk ID, as wide as `note_vectors`
 - `search_settings`: the embedding settings the stored vectors were made with
 
@@ -729,11 +730,11 @@ flowchart TD
     VF[Vault Files] --> RB[rebuildFromVault]
     RB --> P1[Pass 1: Index Notes\nFTS5 + metadata]
     P1 --> P2[Pass 2: Extract Links\nresolve with full path list]
-    P2 --> FC[Index File Content\ncanvas + text + HTML\n+ scripts; PDF and other\nfile names → FTS5]
+    P2 --> FC[Index File Content\ncanvas + SVG + HTML + scripts\n+ other text formats; PDF and\nother file names → FTS5]
     FC --> P3[Pass 3: Embed Notes\nchunk → hash → embed → store]
     P3 --> P3F[Embed File Content\nchunk → hash → embed → store]
     FC --> BTP[Body-Tag Pass\nparse in worker → write changed tags]
-    FC --> DPP[Deep-Part Pass\nread text files to 4 MiB\none at a time → deep parts]
+    FC --> DPP[Deep-Part Pass\nread other text formats to 4 MiB\none at a time → deep parts]
     FC --> PG[After HTTP Listen]
     PG --> PX[Shared PDF Text Child\nsequential bounded extraction]
     PX --> PP[Publish Every PDF's Text\nthen embed the published PDFs]

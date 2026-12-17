@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished } from "vitest"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
   assertLinearGrowth,
@@ -6,7 +9,69 @@ import {
   TIMING_FLOOR_MS,
 } from "../../obsidian-markdown/__tests__/helpers/linear-timing.js"
 import { getUtf8BytePrefix } from "../../../utils/get-utf8-byte-prefix.js"
-import { isHtmlOrScriptTooLargeToRead, splitDeepTextParts } from "../search-row-text.js"
+import { svgPathData } from "./helpers/svg-path-data.js"
+import {
+  isHtmlOrScriptTooLargeToRead,
+  readFileSearchText,
+  splitDeepTextParts,
+} from "../search-row-text.js"
+
+describe("readFileSearchText on an SVG", () => {
+  // Test-owned copies of the limits, so a changed constant fails these tests
+  const rebuildReadBytes = 102_400
+  const svgSourceBytes = 4 * 1024 * 1024
+
+  /** Writes the SVG to a temporary file and reads it as the rebuild does, with its 100 KiB
+   *  read limit for text files. */
+  const readSvgSearchText = async (content: string | Buffer) => {
+    const folder = await mkdtemp(join(tmpdir(), "svg-reader-"))
+    onTestFinished(() => rm(folder, { recursive: true }))
+    const absolutePath = join(folder, "diagram.svg")
+    await writeFile(absolutePath, content)
+
+    return readFileSearchText({
+      absolutePath,
+      fileBytes: Buffer.byteLength(content),
+      searchRowReader: "svg",
+      maxTextFileBytes: rebuildReadBytes,
+    })
+  }
+
+  it("returns a label that follows 3 MiB of path data, past the caller's read limit", async () => {
+    const svg = `<svg>${svgPathData(3 * 1024 * 1024)}<text>lateamber</text></svg>`
+
+    expect(await readSvgSearchText(svg)).toEqual({ status: "text", text: "lateamber" })
+  })
+
+  it("reads an SVG's source only to its first 4 MiB", async () => {
+    // The first label ends about 150 bytes before the cut and the second starts about 250
+    // bytes after it
+    const beforeCut = `<svg>${svgPathData(svgSourceBytes - 200)}<text>beforecut</text>`
+    const upToSecondLabel = `${beforeCut}${svgPathData(400)}`
+    const svg = `${upToSecondLabel}<text>aftercut</text></svg>`
+
+    expect(Buffer.byteLength(beforeCut)).toBeLessThan(svgSourceBytes)
+    expect(Buffer.byteLength(upToSecondLabel)).toBeGreaterThan(svgSourceBytes)
+    expect(await readSvgSearchText(svg)).toEqual({ status: "text", text: "beforecut" })
+  })
+
+  it("keeps the labels of an SVG with a byte that is not UTF-8", async () => {
+    // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
+    const svg = Buffer.concat([
+      Buffer.from("<svg><text>caf"),
+      Buffer.from([0xe9]),
+      Buffer.from("</text><text>latinlabel</text></svg>"),
+    ])
+
+    expect(await readSvgSearchText(svg)).toEqual({ status: "text", text: "caf�\nlatinlabel" })
+  })
+
+  it("keeps the labels of an SVG with a NUL byte in its first 8,000 bytes", async () => {
+    const svg = '<svg><rect fill="\0"/><text>nullabel</text></svg>'
+
+    expect(await readSvgSearchText(svg)).toEqual({ status: "text", text: "nullabel" })
+  })
+})
 
 describe("isHtmlOrScriptTooLargeToRead", () => {
   const limitBytes = 16 * 1024 * 1024

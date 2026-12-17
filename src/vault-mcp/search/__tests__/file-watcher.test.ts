@@ -517,6 +517,37 @@ describe("file-watcher — file content indexing", () => {
     expect(results).toHaveLength(0)
   })
 
+  it(
+    "replaces a changed SVG's label text, never indexing its markup",
+    { timeout: 15000 },
+    async () => {
+      const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
+        fileToolsEnabled: true,
+      })
+      const upsertSpy = vi.spyOn(fileIndex, "upsertFileContent")
+      const svgPath = join(vault, "diagram.svg")
+
+      await startWatcherWithoutRebuild(
+        { vaultPath: vault, search: fileIndex },
+        REAL_WATCHER_OPTIONS,
+      )
+
+      await writeFile(svgPath, '<svg><rect fill="#f0f6fc"/><text>firstlabel</text></svg>', "utf8")
+      await waitFor(() => upsertSpy.mock.calls.length > 0)
+
+      expect(await hybridSearchPaths(fileIndex, "firstlabel")).toEqual(["diagram.svg"])
+
+      await writeFile(svgPath, '<svg><rect fill="#f0f6fc"/><text>secondlabel</text></svg>', "utf8")
+      await waitFor(() => upsertSpy.mock.calls.length > 1)
+
+      const queries = ["firstlabel", "secondlabel", "f0f6fc"]
+      const queryPaths = await Promise.all(
+        queries.map((query) => hybridSearchPaths(fileIndex, query)),
+      )
+      expect(queryPaths).toEqual([[], ["diagram.svg"], []])
+    },
+  )
+
   it("indexes a PDF file via extractPdfText", { timeout: 15000 }, async () => {
     const { buildMinimalPdf } = await import("../../obsidian-markdown/__tests__/pdf-fixture.js")
     const fileIndex = createSearchIndex(":memory:", undefined, undefined, {
@@ -2300,9 +2331,10 @@ describe("file watcher — obsolete events and embedding queues", () => {
       nodes: [{ id: "f1", type: "file", x: 0, y: 0, width: 200, height: 100, file: "Plan.md" }],
       edges: [],
     })
-    // One file of every other kind: text, HTML, script, PDF, image and an unmapped extension
+    // One file of every other kind: text, SVG, HTML, script, PDF, image and an unmapped extension
     const otherFiles = {
       "notes.txt": "textword",
+      "diagram.svg": "<svg><text>labelword</text></svg>",
       "page.html": "<p>pageword</p>",
       "tool.py": "scriptword = 1\n",
       "doc.pdf": "controlled PDF bytes",
@@ -2320,6 +2352,7 @@ describe("file watcher — obsolete events and embedding queues", () => {
 
     expect(database.prepare("SELECT path FROM non_md_files ORDER BY path").all()).toEqual([
       { path: "board.canvas" },
+      { path: "diagram.svg" },
       { path: "doc.pdf" },
       { path: "notes.txt" },
       { path: "page.html" },

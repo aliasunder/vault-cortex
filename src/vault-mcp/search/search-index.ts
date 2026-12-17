@@ -80,7 +80,7 @@ export const INDEXING_FILE_READ_CONCURRENCY = 16
 /** File kinds whose indexed text is also embedded for semantic search. A
  *  script is found by keyword only, because the markdown chunker reads its
  *  "# comment" lines as headings and turns snake_case names into one word. */
-const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "html"])
+const EMBEDDED_FILE_KINDS: ReadonlySet<FileKind> = new Set(["canvas", "pdf", "text", "svg", "html"])
 
 /** The full parent folder of a vault-relative path, or "" at the vault root,
  *  where posix.dirname returns ".". */
@@ -747,8 +747,8 @@ const readRebuildFileStat = async (
   }
 }
 
-/** Reads a canvas, text file, HTML page or script for the rebuild with readFileSearchText, with
- *  the size and modified time statted as it read. A file whose stat or read fails is skipped with
+/** Reads a canvas, text file, SVG, HTML page or script for the rebuild with readFileSearchText,
+ *  with the size and modified time statted as it read. A file whose stat or read fails is skipped with
  *  a warning and gets no search row. */
 const readRebuildFileText = async (
   fileToRead: RebuildFileToRead,
@@ -762,7 +762,8 @@ const readRebuildFileText = async (
     const { mtimeMs, size } = await stat(file.absolutePath)
     // A text file is read only to its search row here, and the deep-part pass reads the rest after
     // the rebuild's write, one file at a time, so the rebuild never holds 4 MiB of each large text
-    // file at once
+    // file at once. The other readers ignore this limit, so an SVG's extracted text, from up to
+    // 4 MiB of source, is held whole
     const searchRowText = await readFileSearchText({
       absolutePath: file.absolutePath,
       fileBytes: size,
@@ -1836,6 +1837,8 @@ export const createSearchIndex = (
     switch (fileKind) {
       case "text":
         return "text"
+      case "svg":
+        return "svg"
       case "html":
       case "script":
         return "htmlOrScript"
@@ -1872,14 +1875,14 @@ export const createSearchIndex = (
    *  - Canvas JSON is linearized for FTS, and its graph links are parsed regardless of
    *    fileToolsEnabled.
    *  - An HTML page arrives as its source and is indexed as its visible text.
-   *  - Other files supply rendered text.
+   *  - Other files arrive as the text to index, an SVG's and a PDF's already extracted.
    *  - FTS storage requires fileToolsEnabled. The search row keeps the text's first
    *    MAX_SEARCH_ROW_TEXT_BYTES, the text embeddings come from; file_content_deep_fts keeps
    *    the rest, up to MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES, in parts. */
   const upsertFileContent = (
     params: {
       filePath: string
-      /** The file's own text, or a PDF's extracted text. */
+      /** The file's own text, or a PDF's or an SVG's extracted text. */
       rawContent: string
       fileStat: { mtimeMs: number; size: number }
     },
@@ -2883,7 +2886,7 @@ export const createSearchIndex = (
    *  transaction so that no file read runs inside it. A file that fails to stat is left out, and
    *  one that fails to read gets no search row; both failures are logged. Returns:
    *  - nonMarkdownFileStats: every file's size and modified time, for the asset table;
-   *  - fileContents: the text search keeps for each canvas, text file, HTML page and script;
+   *  - fileContents: the text search keeps for each canvas, text file, SVG, HTML page and script;
    *  - pdfsAwaitingText: each PDF the PDF pass extracts once the server listens;
    *  - nameOnlyFiles: every file search finds by its name only. */
   const readNonMarkdownFilesForRebuild = async (
@@ -2926,6 +2929,7 @@ export const createSearchIndex = (
       switch (searchRowReader) {
         case "canvas":
         case "text":
+        case "svg":
         case "htmlOrScript":
           return { file, searchRowReader }
         case "pdf":
@@ -3312,7 +3316,7 @@ export const createSearchIndex = (
           }
         }
 
-        // Canvas content is indexed with its links, and text, HTML and script content for
+        // Canvas content is indexed with its links, and text, SVG, HTML and script content for
         // search only. upsertFileContent deletes old canvas links before inserting, so canvas
         // links append cleanly after the note link pass.
         for (const file of fileContents) {

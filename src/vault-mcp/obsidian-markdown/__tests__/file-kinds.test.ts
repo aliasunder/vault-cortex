@@ -14,7 +14,7 @@ const EXPECTED_KINDS = [
   { extension: ".csv", kind: "text" },
   { extension: ".json", kind: "text" },
   { extension: ".xml", kind: "text" },
-  { extension: ".svg", kind: "text" },
+  { extension: ".svg", kind: "svg" },
   { extension: ".log", kind: "text" },
   { extension: ".yaml", kind: "text" },
   { extension: ".yml", kind: "text" },

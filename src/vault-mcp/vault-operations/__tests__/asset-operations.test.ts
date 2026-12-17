@@ -717,6 +717,36 @@ describe("readAssetContent — UTF-8 text decoding", () => {
     ).rejects.toThrow(new Error('not valid UTF-8: "latin1.canvas" cannot be returned as text'))
   })
 
+  it("returns an SVG's source byte-exact, its whitespace and a NUL byte included", async () => {
+    const buffer = Buffer.from('<svg>\n  <rect fill="\0"/>\n  <text>label</text>\n</svg>\n', "utf8")
+    stubReadAsset({ buffer, extension: ".svg" })
+
+    const result = await assetOperations.readAssetContent(
+      { ...defaultParams, path: "Blog/diagram.svg" },
+      logger,
+    )
+
+    expect(result).toEqual({
+      kind: "text",
+      text: buffer.toString("utf8"),
+      path: "Blog/diagram.svg",
+    })
+  })
+
+  it("refuses an SVG that is not UTF-8", async () => {
+    // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
+    const buffer = Buffer.concat([
+      Buffer.from("<svg><text>caf"),
+      Buffer.from([0xe9]),
+      Buffer.from("</text></svg>"),
+    ])
+    stubReadAsset({ buffer, extension: ".svg" })
+
+    await expect(
+      assetOperations.readAssetContent({ ...defaultParams, path: "latin1.svg" }, logger),
+    ).rejects.toThrow(new Error('not valid UTF-8: "latin1.svg" cannot be returned as text'))
+  })
+
   it("keeps reading a log that opens with NUL bytes, since the dedicated text formats skip the NUL check", async () => {
     const buffer = Buffer.concat([Buffer.alloc(4), Buffer.from("boot ok\n", "utf8")])
     stubReadAsset({ buffer, extension: ".log" })

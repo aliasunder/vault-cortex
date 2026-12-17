@@ -33,6 +33,7 @@ import {
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
+import { svgPathData } from "./helpers/svg-path-data.js"
 import {
   CHILD_DEADLINE_MS,
   runScriptInChild,
@@ -13122,6 +13123,182 @@ describe("HTML pages", () => {
   })
 })
 
+describe("SVG files", () => {
+  /** A new vault holding the files, and an index database path beside it. */
+  const createVaultWithFiles = async (
+    files: ReadonlyArray<{ path: string; content: string | Buffer }>,
+  ): Promise<{ vaultPath: string; databasePath: string }> => {
+    const dir = await mkdtemp(join(tmpdir(), "svg-index-"))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const vaultPath = join(dir, "vault")
+    await mkdir(vaultPath)
+    for (const file of files) {
+      await writeFile(join(vaultPath, file.path), file.content)
+    }
+    return { vaultPath, databasePath: join(dir, "index.db") }
+  }
+
+  /** Rebuilds the index at the database path over the vault, waits for its background passes,
+   *  and opens the database read-only. */
+  const rebuildSettledIndex = async (params: {
+    vaultPath: string
+    databasePath: string
+    embedder?: Parameters<typeof createSearchIndex>[1]
+  }) => {
+    const fileIndex = createSearchIndex(params.databasePath, params.embedder, undefined, {
+      fileToolsEnabled: true,
+    })
+    const rebuilt = await fileIndex.rebuildFromVault(
+      {
+        vaultPath: params.vaultPath,
+        bodyTagParser: inProcessBodyTagParser,
+        pdfExtractor: createInProcessPdfExtractor(params.vaultPath),
+        maxFileBytes: 10_000_000,
+      },
+      logger,
+    )
+    await rebuilt.embedding
+    await rebuilt.pdfPass
+    await rebuilt.deepPartPass
+
+    const database = new Database(params.databasePath, { readonly: true })
+    sqliteVec.load(database)
+    onTestFinished(() => {
+      database.close()
+    })
+    return { fileIndex, database }
+  }
+
+  it("indexes and embeds an SVG's label, not its markup, when the label follows 150 KiB of path data", async () => {
+    const vault = await createVaultWithFiles([
+      {
+        path: "diagram.svg",
+        content: `<svg>${svgPathData(150 * 1024)}<text x="1" y="2">fusionlabel</text></svg>`,
+      },
+    ])
+    const { database } = await rebuildSettledIndex({
+      ...vault,
+      embedder: createSameVectorEmbedder(),
+    })
+
+    expect(database.prepare("SELECT path, content FROM file_content").all()).toEqual([
+      { path: "diagram.svg", content: "fusionlabel" },
+    ])
+    expect(fileKeywordPaths(database, "fusionlabel")).toEqual(["diagram.svg"])
+    expect(fileKeywordPaths(database, "f0f6fc")).toEqual([])
+    expect(database.prepare("SELECT path FROM file_content_deep_fts").all()).toEqual([])
+    expect(database.prepare("SELECT file_path, chunk_text FROM file_content_chunks").all()).toEqual(
+      [{ file_path: "diagram.svg", chunk_text: "diagram\n\nfusionlabel" }],
+    )
+  })
+
+  it("shows an SVG's label in its search snippet, with none of its markup", async () => {
+    const vault = await createVaultWithFiles([
+      {
+        path: "pipeline.svg",
+        content:
+          '<svg><rect fill="url(#tileGrad)"/>' +
+          '<text x="48" y="72" font-family="Menlo">One search, four ranked lists</text></svg>',
+      },
+    ])
+    const { fileIndex } = await rebuildSettledIndex(vault)
+
+    const { results } = await fileIndex.hybridSearch({ query: "four ranked lists" }, logger)
+
+    expect(results.map((result) => ({ path: result.path, snippet: result.snippet }))).toEqual([
+      { path: "pipeline.svg", snippet: "One search, four ranked lists" },
+    ])
+  })
+
+  it("finds a label past the first 100 KiB of an SVG's text through a deep part, which holds no markup after the deep-part pass", async () => {
+    // About 126 KB of label text before the last label
+    const fillerLabels = Array.from({ length: 7_000 }, (_, index) => {
+      return `<text>filler label ${index}</text>`
+    }).join("")
+    const vault = await createVaultWithFiles([
+      { path: "labels.svg", content: `<svg>${fillerLabels}<text>deepamber</text></svg>` },
+    ])
+    const { fileIndex, database } = await rebuildSettledIndex(vault)
+    const deepPartPathsMatching = database.prepare<[string], { path: string }>(
+      "SELECT DISTINCT path FROM file_content_deep_fts WHERE file_content_deep_fts MATCH ?",
+    )
+
+    expect(fileKeywordPaths(database, "deepamber")).toEqual([])
+    expect(deepPartPathsMatching.all('"deepamber"')).toEqual([{ path: "labels.svg" }])
+    // The source's <text> tags hold the word "text", and no label does
+    expect(deepPartPathsMatching.all('"text"')).toEqual([])
+    expect(await hybridSearchPaths(fileIndex, "deepamber")).toEqual(["labels.svg"])
+  })
+
+  it("replaces an older index's raw-markup chunks with label text, and an SVG with no text with its name", async () => {
+    const labelledSource = '<svg><rect fill="#f0f6fc"/><text>upgradelabel</text></svg>'
+    const textlessSource = '<svg><rect fill="#f0f6fc"/><circle r="4"/></svg>'
+    const olderRows = [
+      { filePath: "labelled.svg", source: labelledSource },
+      { filePath: "textless.svg", source: textlessSource },
+    ]
+    const vault = await createVaultWithFiles(
+      olderRows.map((row) => ({ path: row.filePath, content: row.source })),
+    )
+    const embedder = createSameVectorEmbedder()
+
+    // An older version indexed each SVG's source as text, and embedded it
+    const olderIndex = createSearchIndex(vault.databasePath, embedder, undefined, {
+      fileToolsEnabled: true,
+    })
+    for (const { filePath, source } of olderRows) {
+      const sourceVersion = olderIndex.upsertFileContent(
+        { filePath, rawContent: source, fileStat: { mtimeMs: 0, size: source.length } },
+        logger,
+      )
+      await olderIndex.embedFileContent({ filePath, sourceVersion }, logger)
+    }
+    const olderDatabase = new Database(vault.databasePath, { readonly: true })
+    const olderChunks = olderDatabase
+      .prepare<[], { file_path: string; chunk_text: string }>(
+        "SELECT file_path, chunk_text FROM file_content_chunks ORDER BY file_path",
+      )
+      .all()
+    olderDatabase.close()
+
+    expect(olderChunks).toEqual([
+      { file_path: "labelled.svg", chunk_text: `labelled\n\n${labelledSource}` },
+      { file_path: "textless.svg", chunk_text: `textless\n\n${textlessSource}` },
+    ])
+
+    const { database } = await rebuildSettledIndex({ ...vault, embedder })
+
+    expect(
+      database
+        .prepare("SELECT file_path, chunk_text FROM file_content_chunks ORDER BY file_path")
+        .all(),
+    ).toEqual([
+      { file_path: "labelled.svg", chunk_text: "labelled\n\nupgradelabel" },
+      { file_path: "textless.svg", chunk_text: "textless" },
+    ])
+    expect(database.prepare("SELECT COUNT(*) AS count FROM file_content_vectors").get()).toEqual({
+      count: 2,
+    })
+  })
+
+  it("finds an SVG holding a byte that is not UTF-8 by its labels", async () => {
+    const vault = await createVaultWithFiles([
+      {
+        path: "latin1.svg",
+        // 0xE9 is "é" in Latin-1 and never a complete UTF-8 sequence
+        content: Buffer.concat([
+          Buffer.from("<svg><text>caf"),
+          Buffer.from([0xe9]),
+          Buffer.from("</text><text>latinlabel</text></svg>"),
+        ]),
+      },
+    ])
+    const { database } = await rebuildSettledIndex(vault)
+
+    expect(fileKeywordPaths(database, "latinlabel")).toEqual(["latin1.svg"])
+  })
+})
+
 describe("scripts", () => {
   const SCRIPT_FILES = [
     { path: "report.py", content: "def get_user_name():\n    return 'jade'\n" },
@@ -13894,6 +14071,7 @@ describe("getSearchRowReader", () => {
   it.each([
     { label: "a canvas with file tools off", filePath: "board.canvas", expected: "canvas" },
     { label: "a text file with file tools off", filePath: "notes.txt", expected: null },
+    { label: "an SVG with file tools off", filePath: "diagram.svg", expected: null },
     { label: "a PDF with file tools off", filePath: "paper.pdf", expected: null },
     { label: "an image with file tools off", filePath: "photo.png", expected: null },
   ])("routes $label to $expected", ({ filePath, expected }) => {
@@ -13905,6 +14083,7 @@ describe("getSearchRowReader", () => {
   it.each([
     { label: "a canvas", filePath: "board.canvas", expected: "canvas" },
     { label: "a text file", filePath: "notes.txt", expected: "text" },
+    { label: "an SVG", filePath: "diagram.svg", expected: "svg" },
     { label: "an HTML page", filePath: "page.html", expected: "htmlOrScript" },
     { label: "a script", filePath: "tool.py", expected: "htmlOrScript" },
     { label: "a PDF", filePath: "paper.pdf", expected: "pdf" },
