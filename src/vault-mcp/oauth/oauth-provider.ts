@@ -23,7 +23,6 @@
  * - Backward-compatible static token verification (MCP_AUTH_TOKEN)
  */
 
-import Database from "better-sqlite3"
 import { createHash, createHmac, randomUUID, randomBytes } from "node:crypto"
 import { DateTime } from "luxon"
 // SdkOAuthError is for the bearer check on /mcp (see verifyAccessToken). Every
@@ -32,8 +31,10 @@ import { OAuthError as SdkOAuthError, OAuthErrorCode } from "@modelcontextprotoc
 import type { AuthInfo, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
 import { canonicalResourceUri, safeEqual, tokenBindingForServer } from "../../auth.js"
 import { signJwt, verifyJwt, type JwtPayload } from "../../jwt.js"
-import { prepareClientsTable } from "./db/clients-table.js"
+import { openOAuthDatabase } from "./db/oauth-database.js"
+import { createRefreshTokensStore, REFRESH_TOKEN_KEY_PREFIX } from "./db/refresh-tokens-store.js"
 import { createRegistrationsStore, type RegisteredClient } from "./db/registrations-store.js"
+import { createRevocationsStore } from "./db/revocations-store.js"
 import { createSignInsStore, type MemberApproval } from "./db/sign-ins-store.js"
 import { OAuthError } from "./utils/oauth-error.js"
 import type { Logger } from "../../logger.js"
@@ -133,11 +134,6 @@ type OAuthProviderOptions = {
   logger: Logger
 }
 
-// Every stored refresh-token key starts with this prefix. Raw tokens
-// are bare hex, so the prefix is what tells a keyed row from one written
-// by a version that stored tokens in plaintext — including rows written
-// after a rollback to such a version.
-const REFRESH_TOKEN_KEY_PREFIX = "hmac-sha256:"
 // Prepended to the token before hashing. JWTs are signed with HMAC-SHA256
 // under the same key (see jwt.ts), and the label keeps the two uses apart:
 // no refresh-token storage key is ever computed over a JWT's signing input.
@@ -145,65 +141,6 @@ const REFRESH_TOKEN_KEY_LABEL = "refresh-token:"
 // Prepended to a member secret before hashing, for the same reason:
 // a fingerprint never equals a refresh-token key or a JWT signature.
 const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
-
-/** Migration for DBs created before sliding expiry: add expires_at
- *  with DEFAULT 0 so any pre-migration row is treated as expired on
- *  first read. Accepted trade-off — a one-time forced re-auth for any
- *  currently-active session — and it keeps the new column NOT NULL
- *  without an arbitrary backfill timestamp. */
-const addRefreshTokenExpiryColumn = (db: Database.Database): void => {
-  const hasExpiresAt = db
-    .prepare("SELECT 1 FROM pragma_table_info('refresh_tokens') WHERE name = 'expires_at'")
-    .get()
-
-  if (hasExpiresAt) return
-  db.exec("ALTER TABLE refresh_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
-}
-
-const initDb = (dbPath: string, logger: Logger): Database.Database => {
-  const db = new Database(dbPath)
-  db.pragma("journal_mode = WAL") // concurrent reads during writes
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS refresh_tokens (
-      token TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL,
-      scopes TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS revoked_tokens (
-      token TEXT PRIMARY KEY,
-      revoked_at INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS consumed_refresh_tokens (
-      token TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS revoked_clients (
-      client_id TEXT PRIMARY KEY,
-      revoked_at INTEGER NOT NULL
-    );
-  `)
-
-  addRefreshTokenExpiryColumn(db)
-  prepareClientsTable(db, logger)
-
-  // Rows whose key lacks the prefix hold raw tokens written by a version
-  // that stored them in plaintext; the keyed lookup can never match them,
-  // so clear them on every boot. Each affected client re-authorizes once
-  // through the consent page.
-  const { changes: clearedPlaintextTokenCount } = db
-    .prepare("DELETE FROM refresh_tokens WHERE token NOT LIKE ?")
-    .run(`${REFRESH_TOKEN_KEY_PREFIX}%`)
-
-  if (clearedPlaintextTokenCount > 0) {
-    logger.info("oauth_refresh_tokens_cleared", {
-      reason: "plaintext_rows",
-      rows: clearedPlaintextTokenCount,
-    })
-  }
-  return db
-}
 
 /** Whether a PKCE verifier hashes to the challenge the sign-in started with.
  *  https://www.rfc-editor.org/rfc/rfc7636#section-4.6 */
@@ -256,9 +193,11 @@ export const createOAuthProvider = ({
   logger,
 }: OAuthProviderOptions): OAuthProvider => {
   const oauthLogger = logger.child({ component: "oauth" })
-  const db = initDb(dbPath, oauthLogger)
+  const db = openOAuthDatabase(dbPath, oauthLogger)
   const registrations = createRegistrationsStore(db, oauthLogger)
   const signIns = createSignInsStore(db)
+  const refreshTokens = createRefreshTokensStore(db)
+  const revocations = createRevocationsStore(db)
   const pendingRequests = new Map<string, PendingAuthRequest>()
 
   // Only a consent approved with MCP_AUTH_TOKEN or a member secret
@@ -324,64 +263,6 @@ export const createOAuthProvider = ({
     return { name, secretFingerprint: digest }
   }
 
-  // In every table below, client_id is the ID of a sign-in: the one that owns the
-  // token, or in revoked_clients the one that ended, whose cutoff is revoked_at.
-  const insertRefreshTokenStmt = db.prepare<
-    [{ storageKey: string; signInId: string; scopes: string; expiresAt: number }]
-  >(
-    "INSERT INTO refresh_tokens (token, client_id, scopes, expires_at) VALUES (@storageKey, @signInId, @scopes, @expiresAt)",
-  )
-  const deleteExpiredRefreshTokensStmt = db.prepare<[number]>(
-    "DELETE FROM refresh_tokens WHERE expires_at < ?",
-  )
-  const selectRefreshTokenStmt = db.prepare<
-    [string],
-    { client_id: string; scopes: string; expires_at: number }
-  >("SELECT client_id, scopes, expires_at FROM refresh_tokens WHERE token = ?")
-  const deleteRefreshTokenStmt = db.prepare<[string]>("DELETE FROM refresh_tokens WHERE token = ?")
-  const insertRevokedTokenStmt = db.prepare<[string, number]>(
-    "INSERT OR IGNORE INTO revoked_tokens (token, revoked_at) VALUES (?, ?)",
-  )
-  const selectRevokedTokenStmt = db.prepare<[string]>(
-    "SELECT 1 FROM revoked_tokens WHERE token = ?",
-  )
-  const deleteExpiredRevokedTokensStmt = db.prepare<[number]>(
-    "DELETE FROM revoked_tokens WHERE revoked_at < ?",
-  )
-  const insertConsumedRefreshTokenStmt = db.prepare<
-    [{ storageKey: string; signInId: string; expiresAt: number }]
-  >(
-    "INSERT OR IGNORE INTO consumed_refresh_tokens (token, client_id, expires_at) VALUES (@storageKey, @signInId, @expiresAt)",
-  )
-
-  // The expires_at bound makes an expired replay a plain invalid_grant no
-  // matter when the purge last ran. Whoever comes back that late signs in again,
-  // and a device that has renewed since stays connected.
-  const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { client_id: string }>(
-    "SELECT client_id FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
-  )
-  const deleteExpiredConsumedTokensStmt = db.prepare<[number]>(
-    "DELETE FROM consumed_refresh_tokens WHERE expires_at < ?",
-  )
-  const deleteConsumedRefreshTokenStmt = db.prepare<[string]>(
-    "DELETE FROM consumed_refresh_tokens WHERE token = ?",
-  )
-  const deleteSignInRefreshTokensStmt = db.prepare<[string]>(
-    "DELETE FROM refresh_tokens WHERE client_id = ?",
-  )
-  const deleteSignInConsumedTokensStmt = db.prepare<[string]>(
-    "DELETE FROM consumed_refresh_tokens WHERE client_id = ?",
-  )
-  const insertCutoffStmt = db.prepare<[string, number]>(
-    "INSERT OR REPLACE INTO revoked_clients (client_id, revoked_at) VALUES (?, ?)",
-  )
-  const selectCutoffStmt = db.prepare<[string], { revoked_at: number }>(
-    "SELECT revoked_at FROM revoked_clients WHERE client_id = ?",
-  )
-  const deleteExpiredCutoffsStmt = db.prepare<[number]>(
-    "DELETE FROM revoked_clients WHERE revoked_at < ?",
-  )
-
   /** - A revoked access JWT outlives its revocation by at most its own
    *    lifetime, so rows older than that can never be presented again.
    *  - The same bound holds for an ended sign-in's cutoff: every token minted
@@ -390,7 +271,7 @@ export const createOAuthProvider = ({
    *    tables grow, so no timer is needed. */
   const purgeExpiredRevocations = (): void => {
     const revocationCutoff = DateTime.now().toUnixInteger() - ACCESS_TOKEN_TTL_S
-    const { changes: purgedTokenCount } = deleteExpiredRevokedTokensStmt.run(revocationCutoff)
+    const purgedTokenCount = revocations.deleteTokensRevokedBefore(revocationCutoff)
 
     if (purgedTokenCount > 0) {
       oauthLogger.info("oauth_revoked_tokens_purged", {
@@ -398,7 +279,7 @@ export const createOAuthProvider = ({
         maxAgeSeconds: ACCESS_TOKEN_TTL_S,
       })
     }
-    const { changes: purgedClientCount } = deleteExpiredCutoffsStmt.run(revocationCutoff)
+    const purgedClientCount = revocations.deleteSignInCutoffsBefore(revocationCutoff)
 
     if (purgedClientCount > 0) {
       oauthLogger.info("oauth_revoked_clients_purged", {
@@ -418,9 +299,9 @@ export const createOAuthProvider = ({
    *  - The row stays, so its approval is cleared. A start after its member is
    *    removed would otherwise end the sign-in again. */
   const endSignIn = db.transaction((signInId: string): void => {
-    deleteSignInRefreshTokensStmt.run(signInId)
-    deleteSignInConsumedTokensStmt.run(signInId)
-    insertCutoffStmt.run(signInId, DateTime.now().toUnixInteger() + 1)
+    refreshTokens.deleteTokensBySignIn(signInId)
+    refreshTokens.deleteConsumedTokensBySignIn(signInId)
+    revocations.setSignInCutoff(signInId, DateTime.now().toUnixInteger() + 1)
     signIns.clearApproval(signInId)
   })
 
@@ -474,9 +355,9 @@ export const createOAuthProvider = ({
   const saveRefreshToken = db.transaction(
     ({ token, signInId, scopes }: { token: string; signInId: string; scopes: string[] }): void => {
       const now = DateTime.now()
-      deleteExpiredRefreshTokensStmt.run(now.toUnixInteger())
-      deleteExpiredConsumedTokensStmt.run(now.toUnixInteger())
-      insertRefreshTokenStmt.run({
+      refreshTokens.deleteExpiredTokens(now.toUnixInteger())
+      refreshTokens.deleteExpiredConsumedTokens(now.toUnixInteger())
+      refreshTokens.addToken({
         storageKey: refreshTokenStorageKey(token),
         signInId,
         scopes: scopes.join(" "),
@@ -530,8 +411,8 @@ export const createOAuthProvider = ({
       signInId: string
       expiresAt: number
     }): void => {
-      deleteRefreshTokenStmt.run(storageKey)
-      insertConsumedRefreshTokenStmt.run({ storageKey, signInId, expiresAt })
+      refreshTokens.deleteToken(storageKey)
+      refreshTokens.addConsumedToken({ storageKey, signInId, expiresAt })
     },
   )
 
@@ -556,13 +437,13 @@ export const createOAuthProvider = ({
     const storageKey = refreshTokenStorageKey(token)
     const nowSeconds = DateTime.now().toUnixInteger()
 
-    const row = selectRefreshTokenStmt.get(storageKey)
+    const row = refreshTokens.findToken(storageKey)
 
     if (row && signIns.findTokenOwner(row.client_id)?.appId === appId) {
       if (row.expires_at < nowSeconds) {
         // An expired token was never presentable again, so its deletion
         // needs no consumed record — a later replay is a plain miss.
-        deleteRefreshTokenStmt.run(storageKey)
+        refreshTokens.deleteToken(storageKey)
         return { status: "not_found" }
       }
       consumeLiveRefreshRow({
@@ -583,7 +464,7 @@ export const createOAuthProvider = ({
     // which app presents it. A live token from the wrong app stays a plain miss
     // — apps re-register routinely, and ending a sign-in over a confused app
     // would be trigger-happy.
-    const consumedRow = selectConsumedRefreshTokenStmt.get(storageKey, nowSeconds)
+    const consumedRow = refreshTokens.findUnexpiredConsumedToken(storageKey, nowSeconds)
 
     if (consumedRow) {
       return { status: "reuse", signInId: consumedRow.client_id }
@@ -764,7 +645,7 @@ export const createOAuthProvider = ({
     if (requestedScopeWidens) {
       // A widening request consumes the token (misbehaving client). Delete
       // the consumed record so a retry is a plain miss, not a reuse signal.
-      deleteConsumedRefreshTokenStmt.run(consumed.storageKey)
+      refreshTokens.deleteConsumedToken(consumed.storageKey)
       oauthLogger.warn("oauth_token_refresh_failed", {
         reason: "scope_exceeds_grant",
         clientId: appId,
@@ -818,7 +699,7 @@ export const createOAuthProvider = ({
       }
     }
 
-    if (selectRevokedTokenStmt.get(token)) {
+    if (revocations.isTokenRevoked(token)) {
       oauthLogger.warn("oauth_token_rejected", { reason: "revoked" })
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token has been revoked")
     }
@@ -832,7 +713,7 @@ export const createOAuthProvider = ({
       throw new SdkOAuthError(OAuthErrorCode.InvalidToken, "Token expired or invalid")
     }
 
-    const cutoff = selectCutoffStmt.get(payload.sub)
+    const cutoff = revocations.findSignInCutoff(payload.sub)
 
     // A token without a mint time can't be shown to be newer than the cutoff, so
     // it counts as older.
@@ -874,10 +755,10 @@ export const createOAuthProvider = ({
    *  plaintext. */
   const identifyToken = (token: string): PresentedToken => {
     const storageKey = refreshTokenStorageKey(token)
-    const liveRow = selectRefreshTokenStmt.get(storageKey)
+    const liveRow = refreshTokens.findToken(storageKey)
 
     if (liveRow) return { type: "refresh_token", signInId: liveRow.client_id, storageKey }
-    const consumedRow = selectConsumedRefreshTokenStmt.get(
+    const consumedRow = refreshTokens.findUnexpiredConsumedToken(
       storageKey,
       DateTime.now().toUnixInteger(),
     )
@@ -911,7 +792,7 @@ export const createOAuthProvider = ({
 
     if (presented.type === "access_token") {
       purgeExpiredRevocations()
-      insertRevokedTokenStmt.run(token, DateTime.now().toUnixInteger())
+      revocations.addRevokedToken(token, DateTime.now().toUnixInteger())
       return presented
     }
 
@@ -924,7 +805,7 @@ export const createOAuthProvider = ({
     // The row's other sign-ins have to stay connected, so a live token ends by
     // itself. A consumed one doesn't say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
-    deleteRefreshTokenStmt.run(presented.storageKey)
+    refreshTokens.deleteToken(presented.storageKey)
     return presented
   }
 

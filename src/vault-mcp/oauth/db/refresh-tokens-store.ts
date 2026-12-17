@@ -1,0 +1,104 @@
+/** Refresh tokens, live and used, each stored under a key made from the token. In
+ *  both tables client_id is the ID of the sign-in that owns the token. */
+
+import type Database from "better-sqlite3"
+
+// Every stored refresh-token key starts with this prefix. Raw tokens
+// are bare hex, so the prefix is what tells a keyed row from one written
+// by a version that stored tokens in plaintext — including rows written
+// after a rollback to such a version.
+export const REFRESH_TOKEN_KEY_PREFIX = "hmac-sha256:"
+
+export type RefreshTokensStore = {
+  addToken: (token: {
+    storageKey: string
+    signInId: string
+    scopes: string
+    expiresAt: number
+  }) => void
+  findToken: (
+    storageKey: string,
+  ) => { client_id: string; scopes: string; expires_at: number } | undefined
+  deleteToken: (storageKey: string) => void
+  deleteExpiredTokens: (nowSeconds: number) => void
+  deleteTokensBySignIn: (signInId: string) => void
+  addConsumedToken: (token: { storageKey: string; signInId: string; expiresAt: number }) => void
+  findUnexpiredConsumedToken: (
+    storageKey: string,
+    nowSeconds: number,
+  ) => { client_id: string } | undefined
+  deleteConsumedToken: (storageKey: string) => void
+  deleteExpiredConsumedTokens: (nowSeconds: number) => void
+  deleteConsumedTokensBySignIn: (signInId: string) => void
+}
+
+export const createRefreshTokensStore = (db: Database.Database): RefreshTokensStore => {
+  const insertRefreshTokenStmt = db.prepare<
+    [{ storageKey: string; signInId: string; scopes: string; expiresAt: number }]
+  >(
+    "INSERT INTO refresh_tokens (token, client_id, scopes, expires_at) VALUES (@storageKey, @signInId, @scopes, @expiresAt)",
+  )
+  const selectRefreshTokenStmt = db.prepare<
+    [string],
+    { client_id: string; scopes: string; expires_at: number }
+  >("SELECT client_id, scopes, expires_at FROM refresh_tokens WHERE token = ?")
+  const deleteRefreshTokenStmt = db.prepare<[string]>("DELETE FROM refresh_tokens WHERE token = ?")
+  const deleteExpiredRefreshTokensStmt = db.prepare<[number]>(
+    "DELETE FROM refresh_tokens WHERE expires_at < ?",
+  )
+  const deleteSignInRefreshTokensStmt = db.prepare<[string]>(
+    "DELETE FROM refresh_tokens WHERE client_id = ?",
+  )
+  const insertConsumedRefreshTokenStmt = db.prepare<
+    [{ storageKey: string; signInId: string; expiresAt: number }]
+  >(
+    "INSERT OR IGNORE INTO consumed_refresh_tokens (token, client_id, expires_at) VALUES (@storageKey, @signInId, @expiresAt)",
+  )
+
+  // The expires_at bound makes an expired replay a plain invalid_grant no
+  // matter when the purge last ran. Whoever comes back that late signs in again,
+  // and a device that has renewed since stays connected.
+  const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { client_id: string }>(
+    "SELECT client_id FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
+  )
+  const deleteConsumedRefreshTokenStmt = db.prepare<[string]>(
+    "DELETE FROM consumed_refresh_tokens WHERE token = ?",
+  )
+  const deleteExpiredConsumedTokensStmt = db.prepare<[number]>(
+    "DELETE FROM consumed_refresh_tokens WHERE expires_at < ?",
+  )
+  const deleteSignInConsumedTokensStmt = db.prepare<[string]>(
+    "DELETE FROM consumed_refresh_tokens WHERE client_id = ?",
+  )
+
+  return {
+    addToken: (token) => {
+      insertRefreshTokenStmt.run(token)
+    },
+    findToken: (storageKey) => selectRefreshTokenStmt.get(storageKey),
+    deleteToken: (storageKey) => {
+      deleteRefreshTokenStmt.run(storageKey)
+    },
+    deleteExpiredTokens: (nowSeconds) => {
+      deleteExpiredRefreshTokensStmt.run(nowSeconds)
+    },
+    deleteTokensBySignIn: (signInId) => {
+      deleteSignInRefreshTokensStmt.run(signInId)
+    },
+    addConsumedToken: (token) => {
+      insertConsumedRefreshTokenStmt.run(token)
+    },
+    findUnexpiredConsumedToken: (storageKey, nowSeconds) => {
+      return selectConsumedRefreshTokenStmt.get(storageKey, nowSeconds)
+    },
+    deleteConsumedToken: (storageKey) => {
+      deleteConsumedRefreshTokenStmt.run(storageKey)
+    },
+    deleteExpiredConsumedTokens: (nowSeconds) => {
+      deleteExpiredConsumedTokensStmt.run(nowSeconds)
+    },
+    deleteConsumedTokensBySignIn: (signInId) => {
+      deleteSignInConsumedTokensStmt.run(signInId)
+    },
+  }
+}
