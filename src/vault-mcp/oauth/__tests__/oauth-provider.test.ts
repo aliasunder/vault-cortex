@@ -1159,6 +1159,49 @@ const freezeClock = (): number => {
   return startedAt
 }
 
+describe("OAuth authorization code check order", () => {
+  it("tells another app with a wrong verifier only that the code is invalid", async () => {
+    const { oauth, db, client } = await setupAuditTest()
+    const otherClient = seedClient(db, "other-client")
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    expect(() => {
+      return exchangeAuthorizationCode(oauth, otherClient, code, { codeVerifier: "wrong-verifier" })
+    }).toThrow(new OAuthError("invalid_grant", "Authorization code expired or invalid"))
+  })
+
+  it("leaves a code redeemable by its app after a wrong verifier", async () => {
+    const startedAt = freezeClock()
+    const { oauth, client } = await setupAuditTest()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+    expect(() => {
+      return exchangeAuthorizationCode(oauth, client, code, { codeVerifier: "wrong-verifier" })
+    }).toThrow(new OAuthError("invalid_grant", "code_verifier does not match the challenge"))
+
+    const tokens = exchangeAuthorizationCode(oauth, client, code)
+
+    const sixHoursInSeconds = 6 * 60 * 60
+    expect(await oauth.verifyAccessToken(tokens.access_token)).toEqual({
+      token: tokens.access_token,
+      clientId: decodeSignInId(tokens.access_token),
+      scopes: ["vault"],
+      expiresAt: startedAt / 1000 + sixHoursInSeconds,
+    })
+  })
+
+  it("refuses a wrong verifier before a resource that names another server", async () => {
+    const { oauth, client } = await setupAuditTest()
+    const code = approveConsent(oauth, startAuthFlow(oauth, client))
+
+    expect(() => {
+      return exchangeAuthorizationCode(oauth, client, code, {
+        codeVerifier: "wrong-verifier",
+        resource: new URL("https://other.example/mcp"),
+      })
+    }).toThrow(new OAuthError("invalid_grant", "code_verifier does not match the challenge"))
+  })
+})
+
 describe("OAuth pending consent request storage", () => {
   const HELD_REQUEST_CAP_BYTES = 8192
   // What the server keeps for SIGN_IN_REQUEST: the app's ID, the request and the
