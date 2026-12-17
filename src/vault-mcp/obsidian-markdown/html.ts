@@ -221,17 +221,34 @@ const createHiddenElementTracker = (documentKind: DocumentKind): HiddenElementTr
   return { openElement, closeElement, isInsideHiddenElement, isInsideSvg }
 }
 
-/** A <tspan> with its own y, or with a dy beside an x that moves it back to
- *  the line's start, begins a new line of its label, as Inkscape, Figma, D3
- *  and Mermaid write one. A tspan with neither styles part of a line, such as
- *  a subscript, so it joins the text around it. */
-const startsNewTspanLine = (attributeNames: ReadonlySet<string>): boolean => {
-  return attributeNames.has("y") || (attributeNames.has("dy") && attributeNames.has("x"))
+/** Whether a <tspan> begins a new line of its label. `lineY` is the y that
+ *  placed the current line, or null when no y did.
+ *  - A y other than the line's begins one, as Inkscape and Figma write each
+ *    line. The same y continues the line: Illustrator splits a word into one
+ *    tspan per kerning change, all on one y.
+ *  - A dy beside an x that moves back to the line's start begins one, as D3 and
+ *    Mermaid write a wrapped line.
+ *  - Any other tspan styles part of a line, such as a subscript. */
+const startsNewTspanLine = (params: {
+  attributes: ReadonlyMap<string, string>
+  lineY: string | null
+}): boolean => {
+  const { attributes, lineY } = params
+  const tspanY = attributes.get("y")
+
+  if (tspanY) return tspanY !== lineY
+  return attributes.has("dy") && attributes.has("x")
 }
 
-/** An opening tag the tokenizer has named but not yet ended. Only a <tspan>
- *  collects its attribute names, because they decide whether it starts a line. */
-type OpeningTag = { tagName: string; tspanAttributeNames: Set<string> | null }
+/** An opening tag the tokenizer has named but not yet ended. */
+type OpeningTag = {
+  tagName: string
+  /** A <tspan>'s attribute values by name, which decide whether it starts a
+   *  line; null on every other tag. */
+  tspanAttributes: Map<string, string> | null
+  /** The attribute whose value the tokenizer reports next. */
+  attributeName: string
+}
 
 /**
  * The text a document shows, with its tags, comments and hidden elements
@@ -264,6 +281,10 @@ const extractVisibleText = (params: {
   // between tags
   let openingTag: OpeningTag | null = null
 
+  // The y that placed the current line of an SVG label, carried from one
+  // <tspan> to the next; null at the start of each <text>
+  let labelLineY: string | null = null
+
   const appendVisibleText = (text: string): void => {
     if (!hiddenElementTracker.isInsideHiddenElement()) writer.appendText(text)
   }
@@ -281,20 +302,24 @@ const extractVisibleText = (params: {
   const finishOpeningTag = (selfClosing: boolean): void => {
     if (!openingTag) return
 
-    const { tagName, tspanAttributeNames } = openingTag
+    const { tagName, tspanAttributes } = openingTag
     openingTag = null
     if (hiddenElementTracker.openElement({ tagName, selfClosing }) === "hidden") return
 
     writeTagBoundary(tagName)
+    if (tagName === "text") labelLineY = null
 
     // A self-closing <tspan> holds no characters, so it starts no line
     const startsTspanLine =
       !selfClosing &&
-      tspanAttributeNames !== null &&
+      tspanAttributes !== null &&
       hiddenElementTracker.isInsideSvg() &&
-      startsNewTspanLine(tspanAttributeNames)
+      startsNewTspanLine({ attributes: tspanAttributes, lineY: labelLineY })
 
-    if (startsTspanLine) writer.breakLine()
+    if (!startsTspanLine) return
+
+    writer.breakLine()
+    labelLineY = tspanAttributes.get("y") ?? null
   }
 
   const tokenizer = new Tokenizer(
@@ -307,9 +332,21 @@ const extractVisibleText = (params: {
       onopentagname: (start, end) => {
         const tagName = readName(start, end)
 
-        openingTag = { tagName, tspanAttributeNames: tagName === "tspan" ? new Set() : null }
+        openingTag = {
+          tagName,
+          tspanAttributes: tagName === "tspan" ? new Map() : null,
+          attributeName: "",
+        }
       },
-      onattribname: (start, end) => openingTag?.tspanAttributeNames?.add(readName(start, end)),
+      onattribname: (start, end) => {
+        if (!openingTag?.tspanAttributes) return
+
+        openingTag.attributeName = readName(start, end)
+        openingTag.tspanAttributes.set(openingTag.attributeName, "")
+      },
+      onattribdata: (start, end) => {
+        openingTag?.tspanAttributes?.set(openingTag.attributeName, source.slice(start, end))
+      },
       onopentagend: () => finishOpeningTag(false),
       onselfclosingtag: () => finishOpeningTag(true),
       onclosetag: (start, end) => {
@@ -331,7 +368,6 @@ const extractVisibleText = (params: {
       // <script> hold markup, not raw text, and a <title/> closes. An HTML
       // page reads them as HTML does outside an inline <svg>.
       isInForeignContext: () => documentKind === "svg",
-      onattribdata: ignoreToken,
       onattribentity: ignoreToken,
       onattribend: ignoreToken,
       oncomment: ignoreToken,

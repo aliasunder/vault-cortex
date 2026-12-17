@@ -284,6 +284,38 @@ describe("extractSvgText", () => {
     expect(extractSvg(svg)).toBe("Revenue\nby quarter")
   })
 
+  it("keeps a word whole when tspans on one y split it, as Illustrator writes kerning", () => {
+    const svg =
+      '<svg><text><tspan x="0" y="0">Haz</tspan><tspan x="31.2" y="0">a</tspan>' +
+      '<tspan x="39.8" y="0">rd</tspan><tspan x="0" y="19.2">map</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Hazard\nmap")
+  })
+
+  it("starts a new line at a y the label already used on an earlier line", () => {
+    const svg =
+      '<svg><text><tspan y="10">Left</tspan><tspan y="22">lower</tspan>' +
+      '<tspan y="10">right</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("Left\nlower\nright")
+  })
+
+  it("starts a new line at a tspan whose y matches only the label before its own", () => {
+    const svg =
+      '<svg><text><tspan y="0">web</tspan></text>' +
+      '<text>Revenue<tspan y="0">2024</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("web\nRevenue\n2024")
+  })
+
+  it("starts a new line at a y after a line that dy placed", () => {
+    const svg =
+      '<svg><text><tspan y="0">one</tspan><tspan x="0" dy="12">two</tspan>' +
+      '<tspan y="0">three</tspan></text></svg>'
+
+    expect(extractSvg(svg)).toBe("one\ntwo\nthree")
+  })
+
   it("keeps a tspan that sets only x on the line it continues", () => {
     expect(extractSvg('<svg><text>Name <tspan x="80">Value</tspan></text></svg>')).toBe(
       "Name Value",
@@ -337,21 +369,23 @@ describe("extractSvgText", () => {
     expect(extractSvgText({ svg: `<svg>${labels}</svg>`, maxBytes: 12 })).toBe("label 0\nlabel 1")
   })
 
-  it("extracts unclosed positioned tspans and CDATA in time linear in their size, up to 1 MB", () => {
+  it("extracts unclosed positioned tspans holding CDATA in time linear in their size, up to 1 MB", () => {
     const sizes = [250_000, 500_000, 1_000_000]
-    const unclosedLabel = '<text><tspan x="0" y="1">x<![CDATA[y]]>'
-    const buildUnclosedLabels = (bytes: number): string => {
-      return `<svg>${unclosedLabel.repeat(Math.ceil(bytes / unclosedLabel.length))}`
+    // Two y values in turn, so each tspan starts a line by its own y
+    const unclosedLinePair =
+      '<tspan x="0" y="1">x<![CDATA[y]]>' + '<tspan x="0" y="2">x<![CDATA[y]]>'
+    const buildUnclosedLines = (bytes: number): string => {
+      return `<svg><text>${unclosedLinePair.repeat(Math.ceil(bytes / unclosedLinePair.length))}`
     }
-    const labelCount = Math.ceil(1_000_000 / unclosedLabel.length)
+    const pairCount = Math.ceil(1_000_000 / unclosedLinePair.length)
 
-    expect(extractSvg(buildUnclosedLabels(1_000_000))).toBe(
-      Array.from({ length: labelCount }, () => "xy").join("\n"),
+    expect(extractSvg(buildUnclosedLines(1_000_000))).toBe(
+      Array.from({ length: pairCount }, () => "xy\nxy").join("\n"),
     )
     const medians = measureCpuMedians({
       sizes,
       prepareRun: (bytes) => {
-        const svg = buildUnclosedLabels(bytes)
+        const svg = buildUnclosedLines(bytes)
         return () => {
           extractSvg(svg)
         }
