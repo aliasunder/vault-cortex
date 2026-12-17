@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.7.1] — 2026-12-17
+
+### Features
+
+- SVG search by labels, titles and descriptions (#921)
+
+### Bug Fixes
+
+- **deps:** Semver 7.8.6 in the Sync CLI's lockfile, for CVE-2026-137201 (#926)
+
+### Documentation
+
+- **agents:** Env var update checklist moves to CONTRIBUTING.md (#922)
+
 ## [1.7.0] — 2026-12-17
 
 ### Features
