@@ -127,6 +127,21 @@ describe("createBodyTagParser", () => {
     expect(slowResult).toEqual({ outcome: "over-limit" })
   })
 
+  it("finishes closing only once the worker of a note that passed the limit has stopped", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    await warmUp(parser)
+    const handleExit = vi.fn()
+    latestWorker().once("exit", handleExit)
+
+    const result = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger())
+    // The note is settled before its worker has stopped
+    expect(handleExit).not.toHaveBeenCalled()
+    await parser.close()
+
+    expect(result).toEqual({ outcome: "over-limit" })
+    expect(handleExit).toHaveBeenCalledTimes(1)
+  })
+
   it("gives a note its tags when its answer waited unread past the limit behind a blocked main thread", async () => {
     const parser = createTestParser(SHORT_LIMIT_MS)
     const requestLogger = createErrorLogger()

@@ -154,13 +154,10 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     })
   }
 
-  /** Drops the current worker so the next job starts a fresh one. */
-  const discardWorker = async (): Promise<void> => {
-    const discardedWorker = worker
-    worker = null
-    workerReady = null
-
-    if (discardedWorker) await discardedWorker.terminate()
+  /** Stops the current worker. Its "exit" listener then forgets it, so the next
+   *  job starts a fresh one. */
+  const stopWorker = async (): Promise<void> => {
+    await worker?.terminate()
   }
 
   /** The ready worker, starting one when there is none; null when it fails to
@@ -288,7 +285,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
 
       // The worker is still parsing the note that passed its limit. The next
       // job waits until it has stopped, so the two never run at once.
-      if (jobEnd.kind === "over-limit") await discardWorker()
+      if (jobEnd.kind === "over-limit") await stopWorker()
     }
     draining = false
   }
@@ -313,7 +310,7 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     // Empties the shared queue in place, so a running drainQueue sees no more jobs
     const pendingJobs = queue.splice(0)
     for (const job of pendingJobs) job.settle({ outcome: "closed" })
-    await discardWorker()
+    await stopWorker()
   }
 
   return { parse, close }
