@@ -609,28 +609,20 @@ export const hybridSearch = async (
   const needsFusion = hasAnyVectorHits || fileContentResults.length > 0
 
   // Note keyword results alone have nothing to fuse with, so they keep their own scores
-  if (!needsFusion) {
-    const results = ftsResults.slice(0, userLimit)
-    logger.info("hybrid search", {
-      query: params.query,
-      searchMode: "fts",
-      resultCount: results.length,
-    })
-    return { results, search_mode: "fts", reranked: false }
-  }
+  const fusedResults = needsFusion
+    ? fuseLegResults(context, {
+        ftsResults,
+        vectorHits,
+        fileContentResults,
+        fileContentVectorHits,
+        fileLegWeight,
+        snippetTokens,
+        includeLeadingCallout,
+      })
+    : ftsResults
 
-  const fusedResults = fuseLegResults(context, {
-    ftsResults,
-    vectorHits,
-    fileContentResults,
-    fileContentVectorHits,
-    fileLegWeight,
-    snippetTokens,
-    includeLeadingCallout,
-  })
-
-  // These keyword results are returned as fused, without reranking, so the file legs' weight in
-  // fusion is the only thing that demotes a thin file match
+  // Keyword results are returned without reranking, so the file legs' weight in fusion is the
+  // only thing that demotes a thin file match
   if (!hasAnyVectorHits) {
     const results = fusedResults.slice(0, userLimit)
     logger.info("hybrid search", {

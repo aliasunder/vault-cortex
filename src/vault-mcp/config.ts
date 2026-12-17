@@ -437,8 +437,7 @@ export type VaultConfig = Readonly<{
    *  is still parsed when it is false. */
   embedderSettings: EmbedderSettings
   /** Controls cross-encoder reranking after RRF fusion in hybrid search.
-   *  "blended" applies position-aware score blending, adding about 0.2 to 2
-   *  seconds per search on a two-core server.
+   *  "blended" applies position-aware score blending.
    *  "none" skips reranking entirely — no model download, RRF-only ordering.
    *  Only takes effect when embeddingEnabled is true. */
   rerankMode: "none" | "blended"
