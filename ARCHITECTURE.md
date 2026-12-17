@@ -624,6 +624,8 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 4–10:** 50% / 50% — even blend in the middle
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
+The reranker reads as many candidates as the caller's `limit`, and at least five (`MIN_RANKING_LIMIT`), so a smaller limit returns the first results of a limit-5 search. Reading fewer would cut a file found only by its keywords, which fusion counts at half weight, before the reranker could lift it.
+
 Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
 
 **Hybrid query flow:**

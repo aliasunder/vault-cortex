@@ -24,7 +24,8 @@
  *     latency. The requested limit shapes the candidate and rerank
  *     windows, so the production default (20) is the primary reading, and
  *     the smaller limits show which expected results drop out when those
- *     windows shrink.
+ *     windows shrink. Below MIN_RANKING_LIMIT (hybrid-search.ts) the windows
+ *     stay as they are there, and the limit only cuts the ranked list.
  *
  *  Ranking overrides map to createSearchIndex's `ranking` option:
  *  - --file-leg-weight sets how much the keyword and vector ranks over file
