@@ -188,7 +188,7 @@ const generateDocument = (random: () => number): string => {
 
 /** This repo's Markdown files, outside dependency and build folders. */
 const listRepoMarkdown = (): string[] => {
-  const skippedFolders = new Set(["node_modules", ".git", "dist", ".sst", ".claude"])
+  const skippedFolders = new Set(["node_modules", ".git", "dist", ".claude"])
   const entries = readdirSync(REPO_ROOT, { recursive: true, withFileTypes: true })
   return entries
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))

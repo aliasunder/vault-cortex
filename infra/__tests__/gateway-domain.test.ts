@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { createClientIpResolver } from "../../src/client-ip.js"
 import { resolveGatewayDomain } from "../gateway-domain.js"
-import { findFirstResourceLine, readSstConfigLines } from "./helpers/sst-config-lines.js"
 
 const CERT_ARN = "arn:aws:acm:us-east-1:123456789012:certificate/example"
 const TRUSTSTORE_URI = "s3://example-bucket/mcp-client-ca.pem"
@@ -18,7 +17,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: undefined,
         customDomainCertArn: undefined,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpointSetting: undefined,
+        closesDefaultHostname: false,
       },
     },
     {
@@ -27,7 +26,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "",
         customDomainCertArn: "",
         customDomainTruststoreUri: "",
-        disableExecuteApiEndpointSetting: "",
+        closesDefaultHostname: false,
       },
     },
     {
@@ -36,7 +35,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: undefined,
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpointSetting: undefined,
+        closesDefaultHostname: false,
       },
     },
   ])("keeps the default hostname only with $label", ({ settings }) => {
@@ -59,10 +58,10 @@ describe("resolveGatewayDomain", () => {
           customDomain: "mcp.example.com",
           customDomainCertArn: CERT_ARN,
           customDomainTruststoreUri,
-          disableExecuteApiEndpointSetting: undefined,
+          closesDefaultHostname: false,
         }),
       ).toEqual({
-        domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+        domain: { name: "mcp.example.com", certificateArn: CERT_ARN },
         disableExecuteApiEndpoint: false,
         mutualTlsAuthentication: undefined,
         requestParameters: STRIPS_CDN_CLIENT_IP,
@@ -76,39 +75,15 @@ describe("resolveGatewayDomain", () => {
         customDomain: "mcp.example.com",
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: TRUSTSTORE_URI,
-        disableExecuteApiEndpointSetting: "true",
+        closesDefaultHostname: true,
       }),
     ).toEqual({
-      domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
+      domain: { name: "mcp.example.com", certificateArn: CERT_ARN },
       disableExecuteApiEndpoint: true,
       mutualTlsAuthentication: { truststoreUri: TRUSTSTORE_URI },
       requestParameters: {},
     })
   })
-
-  it.each([
-    { disableExecuteApiEndpointSetting: "true", closesDefaultHostname: true },
-    { disableExecuteApiEndpointSetting: "TRUE", closesDefaultHostname: true },
-    { disableExecuteApiEndpointSetting: "false", closesDefaultHostname: false },
-    { disableExecuteApiEndpointSetting: "1", closesDefaultHostname: false },
-  ])(
-    "reads DISABLE_EXECUTE_API_ENDPOINT=$disableExecuteApiEndpointSetting as $closesDefaultHostname",
-    ({ disableExecuteApiEndpointSetting, closesDefaultHostname }) => {
-      expect(
-        resolveGatewayDomain({
-          customDomain: "mcp.example.com",
-          customDomainCertArn: CERT_ARN,
-          customDomainTruststoreUri: undefined,
-          disableExecuteApiEndpointSetting,
-        }),
-      ).toEqual({
-        domain: { name: "mcp.example.com", dns: false, cert: CERT_ARN },
-        disableExecuteApiEndpoint: closesDefaultHostname,
-        mutualTlsAuthentication: undefined,
-        requestParameters: STRIPS_CDN_CLIENT_IP,
-      })
-    },
-  )
 
   it.each([
     { label: "unset", customDomainCertArn: undefined },
@@ -119,7 +94,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "mcp.example.com",
         customDomainCertArn,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpointSetting: "true",
+        closesDefaultHostname: true,
       })
     }).toThrow(
       new Error(
@@ -134,7 +109,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: "",
         customDomainCertArn: CERT_ARN,
         customDomainTruststoreUri: undefined,
-        disableExecuteApiEndpointSetting: "true",
+        closesDefaultHostname: true,
       })
     }).toThrow(
       new Error(
@@ -143,27 +118,20 @@ describe("resolveGatewayDomain", () => {
     )
   })
 
-  it.each([
-    { label: "unset", disableExecuteApiEndpointSetting: undefined },
-    { label: "empty", disableExecuteApiEndpointSetting: "" },
-    { label: "false", disableExecuteApiEndpointSetting: "false" },
-  ])(
-    "refuses a truststore while DISABLE_EXECUTE_API_ENDPOINT is $label",
-    ({ disableExecuteApiEndpointSetting }) => {
-      expect(() => {
-        resolveGatewayDomain({
-          customDomain: "mcp.example.com",
-          customDomainCertArn: CERT_ARN,
-          customDomainTruststoreUri: TRUSTSTORE_URI,
-          disableExecuteApiEndpointSetting,
-        })
-      }).toThrow(
-        new Error(
-          "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — the default execute-api hostname would still accept clients without a certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI as well.",
-        ),
-      )
-    },
-  )
+  it("refuses a truststore while the default hostname is open", () => {
+    expect(() => {
+      resolveGatewayDomain({
+        customDomain: "mcp.example.com",
+        customDomainCertArn: CERT_ARN,
+        customDomainTruststoreUri: TRUSTSTORE_URI,
+        closesDefaultHostname: false,
+      })
+    }).toThrow(
+      new Error(
+        "CUSTOM_DOMAIN_TRUSTSTORE_URI requires DISABLE_EXECUTE_API_ENDPOINT=true — the default execute-api hostname would still accept clients without a certificate. To reopen that hostname, clear CUSTOM_DOMAIN_TRUSTSTORE_URI as well.",
+      ),
+    )
+  })
 
   it("refuses a truststore when the custom domain is unset too", () => {
     expect(() => {
@@ -171,7 +139,7 @@ describe("resolveGatewayDomain", () => {
         customDomain: undefined,
         customDomainCertArn: undefined,
         customDomainTruststoreUri: TRUSTSTORE_URI,
-        disableExecuteApiEndpointSetting: undefined,
+        closesDefaultHostname: false,
       })
     }).toThrow(
       new Error(
@@ -187,7 +155,7 @@ describe("resolveGatewayDomain", () => {
       customDomain: undefined,
       customDomainCertArn: undefined,
       customDomainTruststoreUri: undefined,
-      disableExecuteApiEndpointSetting: undefined,
+      closesDefaultHostname: false,
     })
     const removedHeaders = Object.keys(requestParameters).map((mappingKey) => {
       return mappingKey.replace("remove:header.", "")
@@ -203,61 +171,5 @@ describe("resolveGatewayDomain", () => {
     )
 
     expect(resolveClientIp({ headers, ip: "10.0.0.1" })).toBe("198.51.100.9")
-  })
-})
-
-describe("resolveGatewayDomain in sst.config.ts", () => {
-  const sstConfigLines = readSstConfigLines()
-
-  it("receives each deploy setting from its own variable", () => {
-    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
-
-    expect(sstConfigLines).toContain('const customDomain = env("CUSTOM_DOMAIN").asString()')
-    expect(sstConfigLines).toContain(
-      'const customDomainCertArn = env("CUSTOM_DOMAIN_CERT_ARN").asString()',
-    )
-    expect(sstConfigLines.slice(callStart, callStart + 6)).toEqual([
-      "const gatewayDomain = resolveGatewayDomain({",
-      "customDomain,",
-      "customDomainCertArn,",
-      'customDomainTruststoreUri: env("CUSTOM_DOMAIN_TRUSTSTORE_URI").asString(),',
-      'disableExecuteApiEndpointSetting: env("DISABLE_EXECUTE_API_ENDPOINT").asString(),',
-      "})",
-    ])
-  })
-
-  it("runs before any resource, so a refusal changes nothing", () => {
-    const callStart = sstConfigLines.indexOf("const gatewayDomain = resolveGatewayDomain({")
-
-    expect(callStart).toBeGreaterThan(-1)
-    expect(callStart).toBeLessThan(findFirstResourceLine(sstConfigLines))
-  })
-
-  // Without these lines the settings pass every test above and the gateway
-  // still accepts any client.
-  it("sets the gateway's domain, default hostname and certificate requirement", () => {
-    expect(sstConfigLines).toContain("domain: gatewayDomain.domain,")
-    expect(sstConfigLines).toContain(
-      "api: { disableExecuteApiEndpoint: gatewayDomain.disableExecuteApiEndpoint },",
-    )
-    expect(sstConfigLines).toContain(
-      "domainName: { mutualTlsAuthentication: gatewayDomain.mutualTlsAuthentication },",
-    )
-  })
-
-  // Without these lines an unlocked gateway passes a client's own
-  // CDN-Client-IP to a server that trusts it.
-  it("applies the domain's parameter mappings on every route, beside the service-token mappings", () => {
-    const routeLines = sstConfigLines.filter((line) => line.startsWith("api.routeUrl("))
-    // The ApiGatewayV2 constructor's own `transform: {` block is not a route's.
-    const routeTransformLines = sstConfigLines.filter(
-      (line) => line.startsWith("transform:") && line !== "transform: {",
-    )
-
-    expect(sstConfigLines).toContain(
-      "requestParameters: { ...originAccessParameters, ...gatewayDomain.requestParameters },",
-    )
-    expect(routeLines).toHaveLength(5)
-    expect(routeTransformLines).toEqual(Array(5).fill("transform: routeTransform,"))
   })
 })

@@ -4,7 +4,6 @@ import { DateTime } from "luxon"
 import type { APIGatewayRequestAuthorizerEventV2 } from "aws-lambda"
 import { signJwt } from "../../jwt.js"
 import { logger } from "../../logger.js"
-import { readSstConfigLines } from "../../../scripts/__tests__/helpers/sst-config-lines.js"
 
 const SECRET = "test-lambda-secret"
 const PUBLIC_URL = "https://mcp.example.com"
@@ -427,38 +426,5 @@ describe("authorizer handler", () => {
       level: "error",
       message: "auth_failed: PUBLIC_URL is empty",
     })
-  })
-})
-
-// sst.config.ts cannot be imported into a test (its globals come from SST), so
-// this compares source lines. Without MCP_AUTH_TOKEN_PARAMETER the function does
-// not start, and without PUBLIC_URL it denies every JWT.
-describe("authorizer settings in sst.config.ts", () => {
-  it.each([
-    {
-      label: "the parameter's name and version",
-      line: "MCP_AUTH_TOKEN_PARAMETER: $interpolate`${serverTokenParameter.name}:${serverTokenParameter.version}`,",
-    },
-    { label: "the token as an encrypted parameter", line: 'type: "SecureString",' },
-    { label: "the public URL", line: "PUBLIC_URL: resolvePublicUrl()," },
-    { label: "more time than the token read's 3-second deadline", line: 'timeout: "5 seconds",' },
-    {
-      label: "permission to read that one parameter",
-      line: 'permissions: [{ actions: ["ssm:GetParameter"], resources: [serverTokenParameter.arn] }],',
-    },
-  ])("pass $label", ({ line }) => {
-    expect(readSstConfigLines()).toContain(line)
-  })
-
-  it("keep the token itself out of the function's environment", () => {
-    const linesWithTheToken = readSstConfigLines().filter((line) => {
-      return line.includes("mcpAuthToken") || line.includes("serverTokenParameter.value")
-    })
-
-    // Its declaration, and its one use as the encrypted parameter's value.
-    expect(linesWithTheToken).toEqual([
-      'const mcpAuthToken = new sst.Secret("McpAuthToken")',
-      "value: mcpAuthToken.value,",
-    ])
   })
 })

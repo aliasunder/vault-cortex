@@ -282,7 +282,7 @@ const extractClientIp = (
  * The `CDN-Client-IP` header's value when it is exactly one IP address.
  * The name is this project's own. The operator's CDN rule writes it, and
  * while API Gateway admits clients without the CDN's certificate,
- * scripts/gateway-domain.ts has the gateway remove it.
+ * infra/gateway-domain.ts has the gateway remove it.
  *
  * A CDN that overwrites the header writes a bare address, so any other shape
  * did not come from it, and none of it is trusted:

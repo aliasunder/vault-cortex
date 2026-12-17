@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { describe, expect, it, onTestFinished } from "vitest"
 
 import { loadDeploymentEnv } from "../deployment-env.js"
 
@@ -19,10 +19,6 @@ const writeEnvFile = (content: string): string => {
 }
 
 describe("loadDeploymentEnv", () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it("parses dotenv quoting, comments, and empty values", () => {
     const envFilePath = writeEnvFile(
       [
@@ -37,6 +33,7 @@ describe("loadDeploymentEnv", () => {
     const env = loadDeploymentEnv({ envFilePath, parentEnv: {} })
 
     expect(env).toEqual({
+      AWS_REGION: "us-east-1",
       COMMENTED: "value",
       DOUBLE_QUOTED: "three words",
       EMPTY: "",
@@ -50,7 +47,7 @@ describe("loadDeploymentEnv", () => {
 
     const env = loadDeploymentEnv({ envFilePath, parentEnv: {} })
 
-    expect(env).toEqual({ MODE: "second" })
+    expect(env).toEqual({ AWS_REGION: "us-east-1", MODE: "second" })
   })
 
   it("lets the invoking environment override file values, including an empty string", () => {
@@ -69,6 +66,7 @@ describe("loadDeploymentEnv", () => {
     })
 
     expect(env).toEqual({
+      AWS_REGION: "us-east-1",
       FILE_ONLY: "kept",
       MCP_PORT_CIDRS: "0.0.0.0/0",
       MODE: "shell",
@@ -77,9 +75,21 @@ describe("loadDeploymentEnv", () => {
     })
   })
 
+  it.each([
+    { label: "the file", fileLine: "AWS_REGION=eu-west-2", parentEnv: {} },
+    {
+      label: "the invoking environment",
+      fileLine: "AWS_REGION=ca-central-1",
+      parentEnv: { AWS_REGION: "eu-west-2" },
+    },
+  ])("takes the region from $label over the us-east-1 default", ({ fileLine, parentEnv }) => {
+    const envFilePath = writeEnvFile(`${fileLine}\n`)
+
+    expect(loadDeploymentEnv({ envFilePath, parentEnv })).toEqual({ AWS_REGION: "eu-west-2" })
+  })
+
   it("uses the invoking environment when an optional external file is missing", () => {
     const missingPath = join(createTempDirectory(), ".env")
-    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined)
 
     const env = loadDeploymentEnv({
       envFilePath: missingPath,
@@ -87,8 +97,7 @@ describe("loadDeploymentEnv", () => {
       requireFile: false,
     })
 
-    expect(env).toEqual({ SHELL_ONLY: "kept" })
-    expect(warnLog).toHaveBeenCalledTimes(0)
+    expect(env).toEqual({ AWS_REGION: "us-east-1", SHELL_ONLY: "kept" })
   })
 
   it("merges an existing optional external file under the invoking environment", () => {
@@ -100,24 +109,7 @@ describe("loadDeploymentEnv", () => {
       requireFile: false,
     })
 
-    expect(env).toEqual({ FILE_ONLY: "kept", MODE: "shell" })
-  })
-
-  it("warns and uses the invoking environment when an optional external file is unreadable", () => {
-    const envDirectory = createTempDirectory()
-    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-
-    const env = loadDeploymentEnv({
-      envFilePath: envDirectory,
-      parentEnv: { SHELL_ONLY: "kept" },
-      requireFile: false,
-    })
-
-    expect(env).toEqual({ SHELL_ONLY: "kept" })
-    expect(warnLog).toHaveBeenCalledTimes(1)
-    expect(warnLog).toHaveBeenCalledWith(
-      `⚠ could not read ${envDirectory}; using shell variables only`,
-    )
+    expect(env).toEqual({ AWS_REGION: "us-east-1", FILE_ONLY: "kept", MODE: "shell" })
   })
 
   it("rejects a missing external file with setup guidance", () => {
@@ -131,14 +123,20 @@ describe("loadDeploymentEnv", () => {
     )
   })
 
-  it("rejects an unreadable external file without leaking its read error", () => {
+  it.each([
+    { label: "a required", requireFile: true },
+    { label: "an optional", requireFile: false },
+  ])("stops on $label external file that is there but can't be read", ({ requireFile }) => {
     const envDirectory = createTempDirectory()
-    const expectedError = new Error(
-      `could not read the deployment environment file at ${envDirectory}`,
-    )
 
-    expect(() => loadDeploymentEnv({ envFilePath: envDirectory, parentEnv: {} })).toThrowError(
-      expectedError,
+    expect(() =>
+      loadDeploymentEnv({ envFilePath: envDirectory, parentEnv: {}, requireFile }),
+    ).toThrowError(
+      Object.assign(new Error("EISDIR: illegal operation on a directory, read"), {
+        errno: -21,
+        code: "EISDIR",
+        syscall: "read",
+      }),
     )
   })
 })

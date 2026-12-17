@@ -22,9 +22,9 @@ import { describe, expect, it, onTestFinished } from "vitest"
  * (.claude/hooks/install-deps.sh): how it finds the checkout and its Node,
  * writes the session's PATH line, and decides, under the install lock,
  * whether to install or to keep a tree an interrupted install left behind.
- * The real hook runs under `bash` with real git, and with stub `npm` and
- * `npx` executables first on PATH, so no install ever runs. Node and perl
- * are real unless a test puts a stand-in first on PATH.
+ * The real hook runs under `bash` with real git, and with a stub `npm`
+ * executable first on PATH, so no install ever runs. Node and perl are real
+ * unless a test puts a stand-in first on PATH.
  */
 
 const HOOK_PATH = resolve(import.meta.dirname, "../../.claude/hooks/install-deps.sh")
@@ -46,12 +46,6 @@ case "$*" in
     exit "\${STUB_NPM_CI_STATUS:-0}"
     ;;
 esac
-exit 0
-`
-
-/** Stub `npx`: appends its arguments to STUB_NPM_LOG and succeeds. */
-const NPX_STUB = `#!/bin/sh
-printf 'npx %s\\n' "$*" >> "$STUB_NPM_LOG"
 exit 0
 `
 
@@ -78,11 +72,11 @@ const OTHER_NODE_ABI = "node-abi-1"
 
 /** Every tool the hook runs on the marker-recovery path except perl, which
  *  takes the install lock. */
-const HOOK_TOOLS_BESIDES_PERL = ["bash", "node", "git", "cat", "rm", "npm", "npx"]
+const HOOK_TOOLS_BESIDES_PERL = ["bash", "node", "git", "cat", "rm", "npm"]
 
 type HookFixture = {
-  /** A fresh git checkout with a lockfile, a node_modules folder and the SST
-   *  platform types, symlinks resolved the way git reports it. */
+  /** A fresh git checkout with a lockfile and a node_modules folder, symlinks
+   *  resolved the way git reports it. */
   checkout: string
   /** The checkout's git directory, where the hook keeps its marker and stamp. */
   stateDir: string
@@ -165,7 +159,6 @@ const createHookFixture = (): HookFixture => {
   }
 
   writeExecutable(join(stubBinDir, "npm"), NPM_STUB)
-  writeExecutable(join(stubBinDir, "npx"), NPX_STUB)
   mkdirSync(join(outsideDir, ".nvm"))
   writeFileSync(join(outsideDir, ".nvm", "nvm.sh"), NVM_STUB)
 
@@ -174,9 +167,6 @@ const createHookFixture = (): HookFixture => {
   writeFileSync(join(checkout, "package.json"), '{"name":"fixture","version":"1.0.0"}\n')
   writeFileSync(join(checkout, "package-lock.json"), '{"name":"fixture","lockfileVersion":3}\n')
   mkdirSync(join(checkout, "node_modules"))
-  // Present, so the hook never reaches for sst install.
-  mkdirSync(join(checkout, ".sst", "platform"), { recursive: true })
-  writeFileSync(join(checkout, ".sst", "platform", "config.d.ts"), "")
   const lockfileHash = execFileSync("git", ["-C", checkout, "hash-object", "package-lock.json"], {
     env: gitEnv,
     encoding: "utf8",
@@ -369,7 +359,7 @@ const holdInstallLock = async (fixture: HookFixture): Promise<{ release: () => v
   }
 }
 
-/** The npm and npx calls the hook made, each as its space-joined arguments. */
+/** The npm calls the hook made, each as its space-joined arguments. */
 const recordedNpmCalls = (fixture: HookFixture): string[] => {
   if (!existsSync(fixture.npmLog)) return []
   return readFileSync(fixture.npmLog, "utf8").trimEnd().split("\n")
@@ -600,10 +590,9 @@ describe("install-deps hook", () => {
       })
     })
 
-    it("selects a valid Node bin without touching missing dependencies, SST types or interrupted-install state", () => {
+    it("selects a valid Node bin without touching missing dependencies or interrupted-install state", () => {
       const fixture = createHookFixture()
       rmSync(join(fixture.checkout, "node_modules"), { recursive: true })
-      rmSync(join(fixture.checkout, ".sst"), { recursive: true })
       leaveMarker(fixture)
       leaveOlderStamp(fixture)
       const claudeEnvFile = join(fixture.outsideDir, "foreign-env")
@@ -617,7 +606,6 @@ describe("install-deps hook", () => {
         ...installState(fixture),
         lockCreated: existsSync(join(fixture.stateDir, "install-deps.lock")),
         dependenciesCreated: existsSync(join(fixture.checkout, "node_modules")),
-        sstCreated: existsSync(join(fixture.checkout, ".sst")),
         envFile: readFileSync(claudeEnvFile, "utf8"),
       }).toEqual({
         status: 0,
@@ -628,13 +616,12 @@ describe("install-deps hook", () => {
         stamp: `${OLDER_INSTALL_IDENTITY}\n`,
         lockCreated: false,
         dependenciesCreated: false,
-        sstCreated: false,
         envFile: "keep this file\n",
       })
     })
 
     it.each([{ dependencyState: "missing" }, { dependencyState: "stale" }])(
-      "prepares $dependencyState dependencies and missing SST types while printing only the selected bin",
+      "prepares $dependencyState dependencies while printing only the selected bin",
       ({ dependencyState }) => {
         const fixture = createHookFixture()
 
@@ -643,14 +630,9 @@ describe("install-deps hook", () => {
         } else {
           leaveOlderStamp(fixture)
         }
-        rmSync(join(fixture.checkout, ".sst"), { recursive: true })
         writeExecutable(
           join(fixture.stubBinDir, "npm"),
           NPM_STUB.replace('case "$*" in', 'echo "npm output"\ncase "$*" in'),
-        )
-        writeExecutable(
-          join(fixture.stubBinDir, "npx"),
-          NPX_STUB.replace("exit 0\n", "echo 'sst output'\nexit 0\n"),
         )
         const claudeEnvFile = join(fixture.outsideDir, "foreign-env")
         writeFileSync(claudeEnvFile, "keep this file\n")
@@ -669,11 +651,9 @@ describe("install-deps hook", () => {
             `[install-deps] installing dependencies in ${fixture.checkout} (node ${process.version})`,
             "npm output",
             "[install-deps] install complete",
-            `[install-deps] installing SST platform types in ${fixture.checkout}`,
-            "sst output",
             "",
           ].join("\n"),
-          npmCalls: ["ci", "npx sst install"],
+          npmCalls: ["ci"],
           marker: null,
           stamp: `${fixture.installIdentity}\n`,
           envFile: "keep this file\n",
@@ -815,14 +795,13 @@ describe("install-deps hook", () => {
     })
   })
 
-  it("resolves npm and npx to the stubs, with no nvm command, after loading the HOME nvm.sh the way the hook does", () => {
+  it("resolves npm to the stub, with no nvm command, after loading the HOME nvm.sh the way the hook does", () => {
     const fixture = createHookFixture()
     // The hook's own condition: it loads $HOME/.nvm/nvm.sh only when the file
     // is non-empty, and otherwise falls through to /root/.nvm.
     const lookupScript = [
       'if [[ -s "$HOME/.nvm/nvm.sh" ]]; then . "$HOME/.nvm/nvm.sh"; echo "loaded $HOME/.nvm/nvm.sh"; fi',
       "command -v npm",
-      "command -v npx",
       'command -v nvm || echo "no nvm command"',
     ].join("\n")
 
@@ -836,7 +815,6 @@ describe("install-deps hook", () => {
       [
         `loaded ${fixture.outsideDir}/.nvm/nvm.sh`,
         `${fixture.stubBinDir}/npm`,
-        `${fixture.stubBinDir}/npx`,
         "no nvm command",
         "",
       ].join("\n"),
@@ -957,7 +935,7 @@ describe("install-deps hook", () => {
       }).toEqual({
         status: 0,
         stdout: "",
-        stderr: `[install-deps] perl not found, so the install lock cannot be taken — skipping the install in ${fixture.checkout}; run npm ci and npx sst install yourself\n`,
+        stderr: `[install-deps] perl not found, so the install lock cannot be taken — skipping the install in ${fixture.checkout}; run npm ci yourself\n`,
         npmCalls: [],
         lockFileExists: false,
         marker: `${fixture.installIdentity}\n`,
@@ -984,7 +962,7 @@ describe("install-deps hook", () => {
       }).toEqual({
         status: 0,
         stdout: "",
-        stderr: `[install-deps] could not take the install lock in ${fixture.checkout} (perl exit 2) — skipping the install; run npm ci and npx sst install yourself\n`,
+        stderr: `[install-deps] could not take the install lock in ${fixture.checkout} (perl exit 2) — skipping the install; run npm ci yourself\n`,
         npmCalls: [],
         marker: `${fixture.installIdentity}\n`,
         stamp: null,
@@ -1187,35 +1165,6 @@ describe("install-deps hook", () => {
         status: 0,
         stdout: "",
         npmCalls: ["ci"],
-        marker: null,
-        stamp: `${fixture.installIdentity}\n`,
-      })
-    })
-
-    // The fast path needs the SST types too, so the hook takes the lock, finds
-    // the dependencies current on the re-check, and installs only the types.
-    it("installs only the SST platform types under the lock when they are missing", () => {
-      const fixture = createHookFixture()
-      stampCurrentLockfile(fixture)
-      rmSync(join(fixture.checkout, ".sst", "platform", "config.d.ts"))
-
-      const run = runHook({ fixture })
-
-      expect({
-        status: run.status,
-        stdout: run.stdout,
-        stderr: run.stderr,
-        npmCalls: recordedNpmCalls(fixture),
-        ...installState(fixture),
-      }).toEqual({
-        status: 0,
-        stdout: "",
-        stderr: [
-          `[install-deps] node_modules current in ${fixture.checkout}`,
-          `[install-deps] installing SST platform types in ${fixture.checkout}`,
-          "",
-        ].join("\n"),
-        npmCalls: ["npx sst install"],
         marker: null,
         stamp: `${fixture.installIdentity}\n`,
       })

@@ -18,7 +18,7 @@ on:
         type: boolean
       skip_instance:
         description: >-
-          Skip SST deploy and Lightsail instance update (SSH, compose
+          Skip the Pulumi deploy and the Lightsail instance update (SSH, compose
           restart, healthcheck). The image is still built and pushed to
           GHCR and Docker Hub. Use when restarting compose would
           overwrite a manually-deployed stack.
@@ -50,7 +50,7 @@ jobs:
       packages: write # GHCR image push
     env:
       AWS_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
-      SST_STAGE: ${{ secrets.SST_STAGE }}
+      PULUMI_STACK: ${{ secrets.PULUMI_STACK }}
       IMAGE: ghcr.io/${{ vars.GHCR_USER }}/vault-cortex
       IMAGE_HUB: ${{ vars.DOCKERHUB_USERNAME != '' && format('docker.io/{0}/vault-cortex', vars.DOCKERHUB_USERNAME) || '' }}
       TAILSCALE_ENABLED: ${{ secrets.TAILSCALE_SSH_HOST != '' }}
@@ -81,30 +81,40 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          # An error that names the caller prints its account number, and the log is public.
+          mask-aws-account-id: true
 
-      - name: SST deploy
+      - name: Pulumi deploy
         if: ${{ !inputs.skip_instance }}
         env:
+          PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          MCP_AUTH_TOKEN: ${{ secrets.MCP_AUTH_TOKEN }}
           SSH_PUBKEY: ${{ secrets.SSH_PUBKEY }}
           SSH_CIDRS: ${{ secrets.SSH_CIDRS }}
           ORIGIN_URL: ${{ secrets.ORIGIN_URL }}
           MCP_PORT_CIDRS: ${{ secrets.MCP_PORT_CIDRS }}
           ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED: ${{ vars.ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED }}
+          ORIGIN_ACCESS_CLIENT_ID: ${{ secrets.ORIGIN_ACCESS_CLIENT_ID }}
+          ORIGIN_ACCESS_CLIENT_SECRET: ${{ secrets.ORIGIN_ACCESS_CLIENT_SECRET }}
           CUSTOM_DOMAIN: ${{ secrets.CUSTOM_DOMAIN }}
           CUSTOM_DOMAIN_CERT_ARN: ${{ secrets.CUSTOM_DOMAIN_CERT_ARN }}
           CUSTOM_DOMAIN_TRUSTSTORE_URI: ${{ secrets.CUSTOM_DOMAIN_TRUSTSTORE_URI }}
           DISABLE_EXECUTE_API_ENDPOINT: ${{ vars.DISABLE_EXECUTE_API_ENDPOINT }}
           PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
-          # sst.config.ts refuses a bind that would leave the gateway calling
-          # a closed port 8000, before any resource changes.
+          # infra/settings.ts refuses a bind that would leave the gateway
+          # calling a closed port 8000, before any resource changes.
           BIND_ADDRESS: ${{ vars.BIND_ADDRESS }}
-        run: npx sst deploy --stage "$SST_STAGE"
+        # - A stage without a stack fails with "no stack selected" here, because a
+        #   new one would get its own gateway, key and static IP.
+        # - --suppress-outputs keeps the server's address out of the job log,
+        #   which is public on a public repo.
+        run: npm run pulumi -- up --yes --non-interactive --suppress-outputs
 
       # The URL clients reach the server at: the PUBLIC_URL secret when set,
-      # else the custom domain, else the gateway's own URL queried from AWS
-      # (not an SST output — those print in the public job log). The same
-      # rule runs inside sst.config.ts for the Lambda authorizer, so both
-      # JWT verifiers check against one value.
+      # else the custom domain, else the gateway's own URL queried from AWS.
+      # The same rule runs in infra/ for the Lambda authorizer, so both JWT
+      # verifiers check against one value.
       - name: Resolve public URL
         if: ${{ !inputs.skip_instance }}
         id: public-url
@@ -117,12 +127,11 @@ jobs:
           elif [ -n "$CUSTOM_DOMAIN" ]; then
             url="https://$CUSTOM_DOMAIN"
           else
-            # Newest match wins: with removal "retain", an sst remove can
-            # leave an older API whose name matches the same prefix, and
-            # picking it would bind tokens to a gateway the Lambda no
-            # longer fronts.
+            # Newest match wins: an API left over from an earlier deployment
+            # can have a name with the same prefix, and picking it would bind
+            # tokens to a gateway the Lambda no longer fronts.
             url=$(aws apigatewayv2 get-apis \
-              --query "sort_by(Items[?starts_with(Name, 'vault-cortex-${SST_STAGE}-VaultCortexApi')], &CreatedDate)[-1].ApiEndpoint" \
+              --query "sort_by(Items[?starts_with(Name, 'vault-cortex-${PULUMI_STACK}-VaultCortexApi')], &CreatedDate)[-1].ApiEndpoint" \
               --output text)
           fi
           if [ -z "$url" ] || [ "$url" = "None" ]; then
@@ -130,6 +139,9 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$url"
+          # The host too, for a log line that names it without the scheme.
+          host="${url#*://}"
+          echo "::add-mask::${host%%/*}"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Connect to Tailscale
@@ -140,16 +152,15 @@ jobs:
           oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
           tags: tag:ci
 
-      # The IP is fetched from AWS rather than exposed as an SST output —
-      # SST prints outputs at the end of every deploy, which on a public
-      # repo means public Actions logs. The static-ip name matches
-      # sst.config.ts (`vault-cortex-ip-${stage}`).
+      # The IP is fetched from AWS rather than declared as a Pulumi output,
+      # which a deploy from a laptop prints. The static-ip name matches
+      # infra/index.ts (`vault-cortex-ip-${stage}`).
       - name: Fetch Lightsail IP from AWS
         if: ${{ !inputs.skip_instance }}
-        id: sst
+        id: lightsail
         run: |
           ip=$(aws lightsail get-static-ip \
-            --static-ip-name "vault-cortex-ip-${SST_STAGE}" \
+            --static-ip-name "vault-cortex-ip-${PULUMI_STACK}" \
             --query staticIp.ipAddress --output text)
           if [ -z "$ip" ] || [ "$ip" = "None" ]; then
             echo "::error::could not resolve the Lightsail static IP from AWS"
@@ -165,7 +176,7 @@ jobs:
         id: ssh
         env:
           TAILSCALE_HOST: ${{ secrets.TAILSCALE_SSH_HOST }}
-          PUBLIC_IP: ${{ steps.sst.outputs.ip }}
+          PUBLIC_IP: ${{ steps.lightsail.outputs.ip }}
         run: |
           if [ -n "$TAILSCALE_HOST" ]; then
             echo "host=$TAILSCALE_HOST" >> "$GITHUB_OUTPUT"
@@ -440,7 +451,17 @@ jobs:
         if: ${{ !inputs.skip_instance }}
         env:
           PUBLIC_URL: ${{ steps.public-url.outputs.url }}
-        run: curl -fsS --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz"
+        # Only the server's own {"ok":true} passes. Neither curl's error text
+        # nor the answer reaches the log: either can name the host in a form
+        # the masks miss (with a port, IPv6 brackets or punycode).
+        run: |
+          response="$RUNNER_TEMP/healthz.json"
+          code=0
+          status=$(curl -fs -o "$response" -w '%{http_code}' --retry 6 --retry-delay 5 "$PUBLIC_URL/healthz") || code=$?
+          if [ "$code" -ne 0 ] || [ "$status" != 200 ] || ! jq -e '.ok == true' "$response" > /dev/null 2>&1; then
+            echo "::error::The health check got no healthy answer (curl exit code $code, HTTP status $status). curl's error text and the response stay out of the log, because they can name the server's host."
+            exit 1
+          fi
 
       # Non-blocking host hygiene report — surfaces silently-failing host
       # maintenance that accumulates on a long-lived instance: apt broken

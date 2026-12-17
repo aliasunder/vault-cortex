@@ -1,21 +1,25 @@
-# Deployment (AWS — SST + Lightsail)
+# Deployment (AWS — Pulumi + Lightsail)
 
-Full cloud deployment using SST v4 for infrastructure-as-code. Provisions a Lightsail VM, API Gateway with Lambda authorizer, and CI/CD via GitHub Actions.
+Full cloud deployment using Pulumi for infrastructure-as-code. Provisions a Lightsail VM, API Gateway with Lambda authorizer, and CI/CD via GitHub Actions.
 
 For simpler setups, see [`deploy/local/`](./deploy/local/) (Docker on your machine), [`deploy/remote/`](./deploy/remote/) (VPS + [Obsidian Sync](https://obsidian.md/sync)), or the hosted one-click guides under [`deploy/render/`](./deploy/render/) and [`deploy/railway/`](./deploy/railway/).
 
-**Contents** — [Prerequisites](#prerequisites) · [One-time setup](#one-time-setup) · [Deploy](#deploy) · [Verify](#verify) · [Monitoring](#monitoring) · [Commands](#command-reference) · [Updating](#updating-the-deployed-app) · [Teardown](#tearing-down) · [CI/CD](#cicd) · [Hardening](#hardening) · [Custom Domain](#custom-domain-optional) · [Troubleshooting](#troubleshooting)
+**Contents** — [Prerequisites](#prerequisites) · [One-time setup](#one-time-setup) · [Deploy](#deploy) · [Verify](#verify) · [Monitoring](#monitoring) · [Commands](#command-reference) · [Updating](#updating-the-deployed-app) · [Teardown](#tearing-down) · [Moving from SST](#moving-an-sst-stage) · [CI/CD](#cicd) · [Hardening](#hardening) · [Custom Domain](#custom-domain-optional) · [Troubleshooting](#troubleshooting)
 
 ---
 
-SST manages the AWS infrastructure declared in `sst.config.ts`, with each developer's resources isolated under a stage. The stage name is based on your OS username (SST writes it to `.sst/stage` the first time one-time setup step 3 runs an SST command). Commands below omit `--stage` to use the default.
+`infra/` declares the AWS resources, and each deployment of them is a stage (a Pulumi stack). You name yours in one-time setup step 3, and `<stage>` in a command stands for that name.
+
+Already running a stage that SST deployed? Follow [Moving an SST stage](#moving-an-sst-stage) instead of steps 3 and 4 of the one-time setup.
 
 ## Prerequisites
 
 - AWS credentials configured (`aws configure` or `AWS_PROFILE`)
+- A clone of this repository, and Node.js 26 (see `.nvmrc`)
+- macOS or Linux, with `curl` and `tar` (on Windows, work from [WSL](https://learn.microsoft.com/windows/wsl/install)). The first Pulumi command uses them to download the Pulumi release the repo pins
 - Docker installed locally
 - A GitHub PAT with `read:packages` + `write:packages` scopes — only for pushing images from your machine with `npm run deploy:dev` (GitHub Actions uses its built-in `GITHUB_TOKEN` instead, and a public GHCR package pulls anonymously)
-- A dedicated deploy SSH keypair at `~/.ssh/vault-cortex`. If you don't have one: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`. SST uploads the public key to Lightsail. Both local dev and CI use the same key so deploys never trigger an instance replacement.
+- A dedicated deploy SSH keypair at `~/.ssh/vault-cortex`. If you don't have one: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`. Pulumi uploads the public key to Lightsail. Both local dev and CI use the same key so deploys never trigger an instance replacement.
 - An [Obsidian](https://obsidian.md) vault (the data this server exposes)
 - An [Obsidian Sync](https://obsidian.md/sync) subscription (the remote deploy bundles a sync process that mirrors the vault between this VM and your Obsidian apps)
 
@@ -38,9 +42,31 @@ cp .env.example ~/.config/vault-cortex/.env
 chmod 600 ~/.config/vault-cortex/.env
 ```
 
-`npm run deploy` and the other `npm run` SST commands load this file into SST, and `lightsail:up` reads it directly, so a value like `CUSTOM_DOMAIN` or a pinned `PUBLIC_URL` reaches the Lambda authorizer and the instance identically.
+`npm run deploy` and the other Pulumi commands load this file, and `lightsail:up` reads it directly, so a value like `CUSTOM_DOMAIN` or a pinned `PUBLIC_URL` reaches the Lambda authorizer and the instance identically.
 
-**3. Generate MCP auth token, write it into `.env`, and set SST secret:**
+**3. Create the stage.** Pulumi records the AWS resources (the state) in a private S3 bucket of yours, with versioning on:
+
+```bash
+aws s3 mb s3://<bucket> --region <region>
+aws s3api put-bucket-versioning --bucket <bucket> --versioning-configuration Status=Enabled
+```
+
+Then set these in `~/.config/vault-cortex/.env`:
+
+| Variable                   | Value                                                                                                                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION`               | The region to deploy to, and to create the bucket in. Leave it out for `us-east-1`. The plain `aws` commands in this guide don't read this file, so when your AWS profile names another region, run `export AWS_REGION=<region>` first |
+| `PULUMI_STACK`             | The stage name: lowercase letters, digits and hyphens, e.g. `production`. It is part of the AWS resources' names, so changing it later creates a second deployment                                                                     |
+| `PULUMI_BACKEND_URL`       | `s3://<bucket>`                                                                                                                                                                                                                        |
+| `PULUMI_CONFIG_PASSPHRASE` | Generate with `openssl rand -base64 32`. It encrypts the secrets in the state, so keep a copy outside this machine, such as in a password manager                                                                                      |
+
+And create the stage in the bucket:
+
+```bash
+npm run pulumi -- stack init <stage>
+```
+
+**4. Generate the MCP auth token and write it into `.env`:**
 
 ```bash
 MCP_AUTH_TOKEN=$(openssl rand -hex 32)
@@ -50,22 +76,20 @@ if [ "$(uname)" = "Darwin" ]; then
 else
   sed -i "s/^MCP_AUTH_TOKEN=.*/MCP_AUTH_TOKEN=$MCP_AUTH_TOKEN/" ~/.config/vault-cortex/.env
 fi
-
-npm run sst -- secret set McpAuthToken "$MCP_AUTH_TOKEN"
 ```
 
-`McpAuthToken` is the only SST secret the base deployment needs. The deploy copies it to an encrypted parameter in SSM Parameter Store, where the Lambda authorizer reads it. (The optional [Port 8000 Hardening](#port-8000-hardening-optional) adds two more secrets.) Obsidian credentials (`OBSIDIAN_AUTH_TOKEN`, `VAULT_NAME`) flow to Docker containers via the `.env` file, not through SST.
+The deploy copies the token to an encrypted parameter in SSM Parameter Store, where the Lambda authorizer reads it. `lightsail:up` copies it to the instance with the Obsidian credentials.
 
 Then open `~/.config/vault-cortex/.env` and fill in the remaining values:
 
-| Variable              | Value                                                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_URL`          | Leave empty — `lightsail:up` fills it in: your [custom domain](#custom-domain-optional) if configured, else the API Gateway URL. Set a value only to pin a hostname |
-| `GHCR_USER`           | Your GitHub username                                                                                                                                                |
-| `GHCR_TOKEN`          | Optional — only if your GHCR package is private (used to log the instance in for pulls)                                                                             |
-| `VAULT_NAME`          | Your Obsidian vault name (exact, case-sensitive)                                                                                                                    |
-| `VAULT_PASSWORD`      | Only if vault has E2E encryption                                                                                                                                    |
-| `OBSIDIAN_AUTH_TOKEN` | Generate with the command below                                                                                                                                     |
+| Variable              | Value                                                                                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_URL`          | Leave empty — `lightsail:up` fills it in: your [custom domain](#custom-domain-optional) if configured, else the API Gateway URL. Set a value only to pin a hostname         |
+| `GHCR_USER`           | Your GitHub username                                                                                                                                                        |
+| `GHCR_TOKEN`          | Only if your GHCR package is private, as a first push makes it until you change its visibility on GitHub. A PAT with `read:packages`, used to log the instance in for pulls |
+| `VAULT_NAME`          | Your Obsidian vault name (exact, case-sensitive)                                                                                                                            |
+| `VAULT_PASSWORD`      | Only if vault has E2E encryption                                                                                                                                            |
+| `OBSIDIAN_AUTH_TOKEN` | Generate with the command below                                                                                                                                             |
 
 ```bash
 npx vault-cortex@latest get-sync-token
@@ -79,7 +103,7 @@ docker run --rm -it --entrypoint get-sync-token ghcr.io/aliasunder/vault-cortex:
 
 The [`.env.example`](./.env.example) file also includes optional configuration for the embedding pipeline, the reranker, the memory system, file tools, read-only mode, daily notes, timezone, OAuth metadata, and how MCP clients sign in. All have sensible defaults — see the remote guide's [Configuration](./deploy/remote/README.md#configuration) table.
 
-**4. Authenticate to GHCR** (once per machine — only needed for pushing images from your machine with `npm run deploy:dev`; skip it if you deploy exclusively through CI, which authenticates with its built-in `GITHUB_TOKEN`):
+**5. Authenticate to GHCR** (once per machine — only needed for pushing images from your machine with `npm run deploy:dev`; skip it if you deploy exclusively through CI, which authenticates with its built-in `GITHUB_TOKEN`):
 
 ```bash
 echo "<your-github-pat>" | docker login ghcr.io -u <your-github-username> --password-stdin
@@ -93,7 +117,7 @@ npm run deploy:dev
 
 That runs, in order:
 
-1. `npm run deploy` — provisions Lightsail VM, API Gateway, Lambda authorizer
+1. `npm run deploy` — shows what it will create, asks, then provisions Lightsail VM, API Gateway, Lambda authorizer
 2. `npm run docker:publish` — builds (targeting linux/amd64) + pushes to GHCR
 3. `npm run lightsail:up` — ensures `/opt/vault-cortex` exists, waits for Docker (cloud-init), logs into GHCR on the instance, resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway URL — the same rule the Lambda authorizer uses), SCPs `docker-compose.yml` + `.env` carrying that value, then `docker compose pull && up -d`
 
@@ -105,7 +129,7 @@ The repo-root `docker-compose.yml` names its volumes explicitly (`vault-cortex_v
 
 ```bash
 # Full chain via API Gateway (the health endpoint is public):
-curl <apiUrl>/healthz
+curl <publicUrl>/healthz
 
 # Direct hit on the Lightsail VM (skips API Gateway).
 # Skip if you've set MCP_PORT_CIDRS=none (port 8000 blocked on the firewall)
@@ -119,12 +143,14 @@ curl http://<lightsailIp>:8000/healthz
 curl <ORIGIN_URL>/healthz
 ```
 
-`<apiUrl>` comes from the `npm run deploy` output (also in `.sst/outputs.json`). The Lightsail IP is deliberately **not** an SST output — outputs print on every deploy, and on a public repo that means public Actions logs. Fetch it from AWS instead:
+`<publicUrl>` is at the end of the `npm run deploy` output; `npm run pulumi -- stack output publicUrl` prints it again. The Lightsail IP is deliberately **not** an output, because a deploy prints its outputs. Fetch it from AWS instead:
 
 ```bash
 aws lightsail get-static-ip --static-ip-name vault-cortex-ip-<stage> \
   --query staticIp.ipAddress --output text
 ```
+
+Then add `<publicUrl>/mcp` to your MCP client, as in [Connect your MCP client](./README.md#connect-your-mcp-client). The sign-in page asks for your `MCP_AUTH_TOKEN`.
 
 ## Monitoring
 
@@ -134,7 +160,7 @@ aws lightsail get-static-ip --static-ip-name vault-cortex-ip-<stage> \
 ssh -i ~/.ssh/vault-cortex ubuntu@<lightsailIp>
 ```
 
-`<lightsailIp>` comes from `aws lightsail get-static-ip` (see [Verify](#verify) — it is deliberately not an SST output). Uses the dedicated deploy key (`~/.ssh/vault-cortex`). To also SSH with your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.
+`<lightsailIp>` comes from `aws lightsail get-static-ip` (see [Verify](#verify) — it is deliberately not a Pulumi output). Uses the dedicated deploy key (`~/.ssh/vault-cortex`). To also SSH with your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.
 
 ### Tailing logs
 
@@ -201,28 +227,30 @@ or fix folder access, then restart the container to resume file logging.
 
 ### CloudWatch logs
 
-API Gateway and the Lambda authorizer log to CloudWatch, separately from the container. Both log groups keep 1 year (set in `sst.config.ts`; SST's default is 1 month). A year of these logs is about 100 MB, inside the CloudWatch free tier.
+API Gateway and the Lambda authorizer log to CloudWatch, separately from the container. Both log groups keep 1 year (set in `infra/index.ts`). A year of these logs is about 100 MB, inside the CloudWatch free tier.
 
 ```bash
 # Authorizer invocations (log group name is stage-specific; list to find it)
 aws logs describe-log-groups --query 'logGroups[].[logGroupName,retentionInDays]' --output table
-aws logs tail /aws/lambda/<authorizer-function> --since 24h
+aws logs tail <authorizer-log-group> --since 24h
 ```
 
 ## Command reference
 
-| Command                    | What it does                                                                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run sst -- <command>` | Runs any local SST command with `~/.config/vault-cortex/.env` loaded. A shell variable overrides the matching file value.                                                                      |
-| `npm run deploy`           | `sst deploy` with `~/.config/vault-cortex/.env` loaded — creates/updates AWS infra. First run provisions everything; subsequent runs are incremental.                                          |
-| `npm run docker:publish`   | Builds the vault-cortex `:remote` image (linux/amd64) and pushes to GHCR.                                                                                                                      |
-| `npm run lightsail:up`     | Resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway), bootstraps the VM (mkdir, Docker wait, GHCR login), SCPs config, pulls + restarts containers. Volumes persist. |
-| `npm run deploy:dev`       | Full chain: `deploy` → `docker:publish` → `lightsail:up`.                                                                                                                                      |
-| `npm run remove`           | **Destructive** — deletes Lightsail VM, API Gateway, Lambda. Frees the ~$12–24 USD/mo Lightsail cost. Refuses to run while the stage is protected; see [Tearing down](#tearing-down).          |
+| Command                       | What it does                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run pulumi -- <command>` | Runs one Pulumi command with `~/.config/vault-cortex/.env` loaded: `up`, `preview`, `refresh`, `cancel`, `stack`, `state` or `import`. A shell variable overrides the matching file value.                |
+| `npm run deploy`              | `pulumi up` — shows what would change in AWS, asks, then creates or updates it. `npm run deploy -- --yes` skips the question.                                                                             |
+| `npm run docker:publish`      | Builds the vault-cortex `:remote` image (linux/amd64) and pushes to GHCR.                                                                                                                                 |
+| `npm run lightsail:up`        | Resolves `PUBLIC_URL` (explicit value, else `CUSTOM_DOMAIN`, else the gateway), bootstraps the VM (mkdir, Docker wait, GHCR login), SCPs config, pulls + restarts containers. Volumes persist.            |
+| `npm run deploy:dev`          | Full chain: `deploy` → `docker:publish` → `lightsail:up`.                                                                                                                                                 |
+| `npm run remove -- <stage>`   | **Destructive** — deletes Lightsail VM, API Gateway, Lambda. Frees the ~$12–24 USD/mo Lightsail cost. Asks first, and fails while the stage's resources are protected; see [Tearing down](#tearing-down). |
 
-All commands are idempotent and safe to run repeatedly.
+The `deploy`, `docker:publish`, `lightsail:up` and `deploy:dev` commands are idempotent and safe to run repeatedly.
 
 ## Updating the deployed app
+
+First run `git pull`, then install as in [One-time setup](#one-time-setup) step 1.
 
 App-only update (no infra changes):
 
@@ -230,29 +258,108 @@ App-only update (no infra changes):
 npm run docker:publish && npm run lightsail:up
 ```
 
-Infra changes (anything in `sst.config.ts`): use `npm run deploy:dev` (full chain) or `npm run deploy` (infra only).
+Infra changes (anything in `infra/`): use `npm run deploy:dev` (full chain) or `npm run deploy` (infra only).
 
 ## Tearing down
 
-`npm run remove` refuses to run while `app()` in `sst.config.ts` sets
-`protect: true`, and fails while the VM keeps `protect: true` and
-`retainOnDelete: true`. Set `protect: false` in `app()` first, then clear
-the VM's two lines by following
-[RECOVERY.md Option B](./RECOVERY.md#option-b--sst-replace-clean-provision)
-steps 1–3 (take a snapshot, wait for it, clear the two lines and deploy), so
-that deploy records all three changes. Then run:
+`npm run remove -- <stage>` fails while the stage's resources are protected. To delete a stage:
+
+1. Optionally take a snapshot of the VM, as in [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1 and 2. It outlives the stage and is billed until you delete it.
+2. In `infra/index.ts`, remove `retainOnDelete: true` from the `VaultCortexVm` options and run `npm run deploy`. Otherwise the removal leaves the VM running.
+3. Clear the protection, then delete the AWS resources:
+
+   ```bash
+   npm run pulumi -- state unprotect --all
+   npm run remove -- <stage>   # removes Lightsail, API Gateway, Lambda
+   ```
+
+4. Restore the line from step 2, so the edit is never committed.
+
+The stage's record stays in the state bucket. `npm run pulumi -- stack rm <stage>` deletes it.
+
+## Moving an SST stage
+
+These steps hand a stage that SST deployed over to Pulumi. Only the Lambda authorizer and its role change: the instance, its address and every client's URL stay as they are.
+
+Nobody else may deploy the stage until step 8 is done.
+
+**1. Deploy with SST once more,** from v1.6.0 or a later release that still has `sst.config.ts`. Keep this checkout for [going back](#going-back-to-sst).
+
+**2. Lock SST,** so that no old checkout or workflow deploys the stage. Run this in the old checkout:
 
 ```bash
-npm run remove   # removes Lightsail, API Gateway, Lambda
+STAGE=$(cat .sst/stage)
+SST_BUCKET=$(aws s3 ls | awk '/ sst-state-/ {print $3}')
+
+printf '{"created":"%s","updateID":"moved-to-pulumi","runID":"","command":"moved to Pulumi","ignore":true}' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  | aws s3 cp - "s3://$SST_BUCKET/lock/vault-cortex/$STAGE.json"
 ```
 
-Afterwards restore the three lines so the edit is never committed.
+An SST deploy of this stage now fails and suggests `sst unlock`. Run that only to go back.
+
+**3. Export SST's state** to a file that only you can read:
+
+```bash
+(umask 077; npm run --silent sst -- state export \
+  | jq '{version: 3, deployment: .latest}' > ~/sst-state.json)
+```
+
+**4. Set up Pulumi** in a checkout of the new version. Follow [One-time setup](#one-time-setup) step 1, then create the bucket and set `PULUMI_BACKEND_URL` as in step 3. Give these two the values SST used:
+
+| Variable                   | Value                                                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `PULUMI_STACK`             | The name in the old checkout's `.sst/stage`                                                                                             |
+| `PULUMI_CONFIG_PASSPHRASE` | `aws ssm get-parameter --name "/sst/passphrase/vault-cortex/<stage>" --with-decryption --query Parameter.Value --output text` prints it |
+
+With `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED=true`, also set `ORIGIN_ACCESS_CLIENT_ID` and `ORIGIN_ACCESS_CLIENT_SECRET`. `npm run sst -- secret list` in the old checkout prints both.
+
+**5. Import the state,** then delete the file:
+
+```bash
+npm run pulumi -- stack init <stage>
+npm run pulumi -- stack import --file ~/sst-state.json
+rm ~/sst-state.json
+```
+
+**6. Compare the settings with what is deployed:**
+
+```bash
+npm run pulumi -- preview
+```
+
+The preview must hold only these changes:
+
+- **To update:** `VaultCortexApiAuthorizerBearerauthHandlerFunction` and `VaultCortexApiAuthorizerBearerauthHandlerRole`.
+- **To delete:** SST's own entries, which are every type that starts with `sst:`, `LambdaEncryptionKey`, and the authorizer's old code in SST's bucket (`VaultCortexApiAuthorizerBearerauthHandlerCode` and `VaultCortexApiAuthorizerBearerauthHandlerSourcemap0`).
+
+If it plans anything else, a setting in `~/.config/vault-cortex/.env` differs from the one SST deployed with. Correct it and preview again.
+
+**7. Deploy** with `npm run deploy`, then check that a connected client still works.
+
+**8. For CI deploys,** add the repo secrets `PULUMI_STACK`, `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE`, with `ORIGIN_ACCESS_CLIENT_ID` and `ORIGIN_ACCESS_CLIENT_SECRET` if you set them in step 4.
+
+Leave SST's S3 buckets, its `/sst/` parameters and the `SST_STAGE` secret in place. SST's state bucket holds the lock, and without the secret an old workflow run would create a second stage.
+
+### Going back to SST
+
+In the checkout from step 1:
+
+```bash
+npm run sst -- unlock
+npm run sst -- refresh
+npm run deploy
+```
+
+Then, in the new checkout, delete Pulumi's record of the stage, which leaves every AWS resource in place: `npm run pulumi -- stack rm <stage> --force`.
+
+For CI deploys, run [Force Deploy](#workflows) with the tag of the release from step 1 selected, not `main`, whose workflows deploy with Pulumi.
 
 ---
 
 ## CI/CD
 
-GitHub Actions runs lint/test/build plus security scans (secret detection, image vulnerabilities) on every PR and push to main, and handles releases via manual dispatch. CI deploys land on the same Lightsail instance as your laptop deploys (the `SST_STAGE` repo secret pins the SST stage).
+GitHub Actions runs lint/test/build plus security scans (secret detection, image vulnerabilities) on every PR and push to main, and handles releases via manual dispatch. CI deploys land on the same Lightsail instance as your laptop deploys (the `PULUMI_STACK` repo secret names the stage).
 
 ### Workflows
 
@@ -266,8 +373,8 @@ GitHub Actions runs lint/test/build plus security scans (secret detection, image
 | `trivy.yml`                 | PR + push to main + weekly cron                                               | Vulnerability scan of the Docker image — PRs scan an image built from the branch (`trivy-pr` gates merges on fixable CRITICAL/HIGH findings); pushes and the cron scan the published GHCR `:latest` and `:remote` images report-only, at every severity. Findings upload as SARIF to the Security tab.                                                                                                      |
 | `scorecard.yml`             | Push to main + weekly cron                                                    | [OpenSSF Scorecard](https://github.com/ossf/scorecard) supply-chain posture analysis; results upload to the Security tab. Also re-runs when branch protection settings change.                                                                                                                                                                                                                              |
 | `manual_release.yml`        | Actions UI (`workflow_dispatch`)                                              | Runs `embedding_tests.yml`, then bumps version, commits, tags, pushes → calls `deploy.yml` → runs three jobs side by side: `publish-registry.yml`, `dockerhub-description.yml`, and a release job that updates `CHANGELOG.md`, creates the GitHub Release with notes from `.github/scripts/generate-notes.sh`, and attaches the signed image digests (see [Release Signing](./SECURITY.md#release-signing)) |
-| `deploy.yml`                | Reusable (`workflow_call`)                                                    | OIDC AWS auth → `sst deploy` → Docker build/push to GHCR + Docker Hub → SSH to Lightsail → `docker compose pull && up -d` → `/healthz` gate → host health report (non-blocking warning annotations when the instance's apt is broken, a security-update backlog has built up, or a kernel update awaits a reboot; `test_deploy.yml` runs the same step)                                                     |
-| `force_deploy.yml`          | Actions UI (`workflow_dispatch`)                                              | Redeploys the current release with fresh configuration — no new image build. Re-runs SST, rewrites `.env` from current secrets/vars, restarts compose. Use after rotating a secret or repo variable.                                                                                                                                                                                                        |
+| `deploy.yml`                | Reusable (`workflow_call`)                                                    | OIDC AWS auth → `pulumi up` → Docker build/push to GHCR + Docker Hub → SSH to Lightsail → `docker compose pull && up -d` → `/healthz` gate → host health report (non-blocking warning annotations when the instance's apt is broken, a security-update backlog has built up, or a kernel update awaits a reboot; `test_deploy.yml` runs the same step)                                                      |
+| `force_deploy.yml`          | Actions UI (`workflow_dispatch`)                                              | Redeploys the current release with fresh configuration — no new image build. Re-runs the Pulumi deploy, rewrites `.env` from current secrets/vars, restarts compose. Use after rotating a secret or repo variable.                                                                                                                                                                                          |
 | `test_deploy.yml`           | Actions UI (`workflow_dispatch`)                                              | Deploys the selected branch to the instance for testing without cutting a release — builds an amd64-only `remote`-target image pushed as `:test` (never `:remote`, `:latest`, or version tags, so released users are unaffected) and points the instance at it via `VAULT_CORTEX_TAG=test`. Run Force Deploy afterwards to return to the released image.                                                    |
 | `publish-registry.yml`      | Reusable (`workflow_call`)                                                    | Publishes `server.json` to the [official MCP Registry](https://registry.modelcontextprotocol.io/) via `mcp-publisher`, authenticating with GitHub OIDC. Runs after `deploy` (so the GHCR image referenced in `server.json` already exists).                                                                                                                                                                 |
 | `cli_release.yml`           | Actions UI (`workflow_dispatch`)                                              | Publishes the `cli/` package to npm via Trusted Publishing — independent of server releases. See [CONTRIBUTING.md](./CONTRIBUTING.md#the-cli-package).                                                                                                                                                                                                                                                      |
@@ -355,15 +462,13 @@ See [AWS docs: Creating an OIDC provider](https://docs.aws.amazon.com/IAM/latest
 
 </details>
 
-**2. Attach permissions.** SST recommends `AdministratorAccess` for simplicity; for production, scope the policy down — see [SST's IAM credentials guide](https://sst.dev/docs/iam-credentials).
+**2. Attach permissions.** `AdministratorAccess` is the simplest. To scope the policy down, cover the services `infra/index.ts` declares (Lightsail, API Gateway, Lambda, IAM roles, CloudWatch Logs and SSM parameters) and the S3 bucket that holds the state.
 
 **3. Set the role ARN** as the `AWS_DEPLOY_ROLE_ARN` secret in your fork's GitHub Actions settings.
 
-### SST stage
+### CI and laptop deploys share the stage
 
-SST creates a stage on the first SST command in one-time setup — the default is your OS username, stored in `.sst/stage`. For CI, the `SST_STAGE` secret must match this value so CI deploys land on the same Lightsail instance and SST state as your laptop deploys.
-
-To find your stage: `cat .sst/stage` (after one-time setup).
+CI and your laptop read one state. Give the repo secrets `PULUMI_STACK`, `PULUMI_BACKEND_URL` and `PULUMI_CONFIG_PASSPHRASE` the values in your `~/.config/vault-cortex/.env`. The workflows never create a stage: with a name that has no stack in the bucket, the deploy stops with `no stack selected` before it changes anything.
 
 ### CI/CD configuration
 
@@ -411,7 +516,7 @@ To find your stage: `cat .sst/stage` (after one-time setup).
 | `TRUST_FORWARDED_HOPS`                | Optional. How many entries from the end of the [RFC 7239](https://www.rfc-editor.org/rfc/rfc7239) `Forwarded` header's `for=` list to count to reach the client IP (OAuth rate limiting, request logs); `0` ignores the header. The compose file defaults the instance to `0`, because the open port lets anyone write the header; set `1` once the tunnel admits only the gateway (API Gateway reports visitors there and sends no `X-Forwarded-For`). For `ORIGIN_URL` and CDN setups, see the **Client-IP trust with ORIGIN_URL** callout under [Port 8000 Hardening](#port-8000-hardening-optional).                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `TRUST_CDN_CLIENT_IP_HEADER`          | Optional, `true` or `false`. When `true`, the client IP (OAuth rate limiting, request logs) is the `CDN-Client-IP` request header whenever it holds exactly one IP address; otherwise the two settings above decide. Set it once the gateway requires the CDN's client certificate and the CDN writes the header: [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional) gives the rule and the order. Default: `false`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `BIND_ADDRESS`                        | Optional. The instance address the container publishes port 8000 on. Set `127.0.0.1` once `ORIGIN_URL` routes through a tunnel or proxy on the instance (step 10 under [Port 8000 Hardening](#port-8000-hardening-optional)) to publish the port on loopback only. Remove it before clearing `ORIGIN_URL` (Rollback there). Default: unset (every IPv4 address).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` | Optional, SST deploys only. Set `true` once the tunnel hostname behind `ORIGIN_URL` is locked with a Cloudflare Access service token — API Gateway then presents the `OriginAccessClientId` / `OriginAccessClientSecret` SST secrets on every request (see [Port 8000 Hardening](#port-8000-hardening-optional), steps 5–8). It has no effect unless `ORIGIN_URL` is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` | Optional. Set `true` once the tunnel hostname behind `ORIGIN_URL` is locked with a Cloudflare Access service token — API Gateway then presents the `ORIGIN_ACCESS_CLIENT_ID` / `ORIGIN_ACCESS_CLIENT_SECRET` secrets on every request (see [Port 8000 Hardening](#port-8000-hardening-optional), steps 5–8). It has no effect unless `ORIGIN_URL` is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `DISABLE_EXECUTE_API_ENDPOINT`        | Optional. Requires the `CUSTOM_DOMAIN` secret. Set `true` once every client uses the custom domain: the gateway stops answering on its default `execute-api` hostname at the next deploy. With a CDN in front of the custom domain, `TRUST_CDN_CLIENT_IP_HEADER` needs this and the `CUSTOM_DOMAIN_TRUSTSTORE_URI` secret first; see [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 **Secrets** (Settings → Secrets and variables → Actions → Secrets tab):
@@ -419,29 +524,33 @@ To find your stage: `cat .sst/stage` (after one-time setup).
 | Secret                         | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AWS_DEPLOY_ROLE_ARN`          | IAM role ARN from the [OIDC setup](#github-oidc-setup-for-forkers) above.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `AWS_REGION`                   | AWS region for SST deployment (default: `us-east-1`). Must match the region in `sst.config.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `SST_STAGE`                    | SST stage name — see [SST stage](#sst-stage) above. Must match your local `.sst/stage` so CI and laptop deploys target the same infrastructure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `AWS_REGION`                   | AWS region for the deployment (default: `us-east-1`). Must match `AWS_REGION` in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `PULUMI_STACK`                 | The stage name. Same value as in your `~/.config/vault-cortex/.env` — see [CI and laptop deploys share the stage](#ci-and-laptop-deploys-share-the-stage).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `PULUMI_BACKEND_URL`           | The bucket that holds the Pulumi state, as `s3://<bucket>`. Same value as in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `PULUMI_CONFIG_PASSPHRASE`     | The passphrase that encrypts the secrets in the state. Same value as in your `~/.config/vault-cortex/.env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUBLIC_URL`                   | Optional. The URL clients reach the server at. When unset, the deploy derives it: `https://<CUSTOM_DOMAIN>` if that secret is set, otherwise the gateway's own `https://<id>.execute-api.<region>.amazonaws.com`. Set it to pin a hostname, for example to keep the execute-api URL through a [custom-domain](#custom-domain-optional) cutover. Whatever the value, it is written into the instance `.env`, used for the healthcheck, and set on the Lambda authorizer, which rejects any access token whose issuer or audience was minted for a different URL. Changing it on a live deployment therefore invalidates every access token (403) — every connected client stays cut off until you reconnect it. |
 | `VAULT_NAME`                   | Exact (case-sensitive) Obsidian vault name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `GHCR_TOKEN`                   | Optional. Only needed when your GHCR package is private (a fork's first push defaults to private): a classic PAT with `read:packages`, used to log the instance in for pulls. Image pushes use the built-in `GITHUB_TOKEN`; when unset, the deploy clears any stored credential and the instance pulls anonymously.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `DOCKERHUB_TOKEN`              | Optional. Docker Hub access token with `Read & Write` repository permissions. Used by deploy (image push) and dockerhub-description (DOCKERHUB.md sync). Only needed when `DOCKERHUB_USERNAME` is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `MCP_AUTH_TOKEN`               | Same value as the `McpAuthToken` SST secret. Written into the instance `.env` for the Express auth layer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `MEMBER_SECRETS`               | Optional. Consent-page secrets for other people sharing the vault, as `name:secret` entries separated by commas. They approve OAuth sign-ins only, so the `McpAuthToken` SST secret and the Lambda authorizer stay as they are. Removing or changing an entry revokes that person's grants at the next deploy (see [Sharing a vault with several people](./deploy/remote/README.md#sharing-a-vault-with-several-people)).                                                                                                                                                                                                                                                                                      |
+| `MCP_AUTH_TOKEN`               | Same value as in your `~/.config/vault-cortex/.env`. The deploy copies it to the parameter the Lambda authorizer reads, and into the instance `.env` for the Express auth layer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `MEMBER_SECRETS`               | Optional. Consent-page secrets for other people sharing the vault, as `name:secret` entries separated by commas. They approve OAuth sign-ins only, so `MCP_AUTH_TOKEN` and the Lambda authorizer stay as they are. Removing or changing an entry revokes that person's grants at the next deploy (see [Sharing a vault with several people](./deploy/remote/README.md#sharing-a-vault-with-several-people)).                                                                                                                                                                                                                                                                                                   |
 | `OBSIDIAN_AUTH_TOKEN`          | Output of `npx vault-cortex@latest get-sync-token` — see [One-time setup](#one-time-setup).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `VAULT_PASSWORD`               | Optional. Only set if your vault uses end-to-end encryption. Empty value is fine and ships through to `.env` as `VAULT_PASSWORD=`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `SSH_PUBKEY`                   | Public key contents of your `~/.ssh/vault-cortex.pub` (literal, single line). Same key local dev and CI use — see [Prerequisites](#prerequisites).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `SSH_PRIVATE_KEY`              | Private half (`~/.ssh/vault-cortex`, full multi-line block including BEGIN/END markers). Loaded by `webfactory/ssh-agent` for SCP/SSH to the instance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `ORIGIN_URL`                   | Optional. Routes API Gateway through a tunnel or proxy on the instance instead of its public port 8000; see [Port 8000 Hardening](#port-8000-hardening-optional). The deploy refuses a loopback `BIND_ADDRESS` Variable, such as `127.0.0.1`, while this is empty.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `MCP_PORT_CIDRS`               | Optional. Who can reach port 8000 on the Lightsail firewall; `none` blocks direct access. See [MCP_PORT_CIDRS reference](#mcp_port_cidrs-reference).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `ORIGIN_ACCESS_CLIENT_ID`      | Optional. Client ID of the Cloudflare Access service token that API Gateway presents to `ORIGIN_URL`. Required while the `ORIGIN_ACCESS_SERVICE_TOKEN_ENABLED` Variable is `true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `ORIGIN_ACCESS_CLIENT_SECRET`  | Optional. Client Secret of the same token.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `CUSTOM_DOMAIN`                | Optional. Custom domain for API Gateway (e.g. `mcp.example.com`) — see [Custom Domain](#custom-domain-optional). Set together with `CUSTOM_DOMAIN_CERT_ARN`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `CUSTOM_DOMAIN_CERT_ARN`       | Optional. ARN of an **Issued** ACM certificate (same region as the API) covering `CUSTOM_DOMAIN`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `CUSTOM_DOMAIN_TRUSTSTORE_URI` | Optional. Requires the `DISABLE_EXECUTE_API_ENDPOINT` Variable. S3 address of the truststore, a PEM file with the certificate authority that signed your CDN's client certificate. The custom domain then refuses every client without a certificate from that authority. Set it only after the CDN presents its certificate — see [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).                                                                                                                                                                                                                                                                                             |
 
-`SSH_PUBKEY` and `SSH_PRIVATE_KEY` are the two halves of the dedicated deploy keypair set up in [Prerequisites](#prerequisites). Generating a new keypair just for CI would cause SST to replace the Lightsail VM on the next deploy — that's why local and CI share the same key.
+`SSH_PUBKEY` and `SSH_PRIVATE_KEY` are the two halves of the dedicated deploy keypair set up in [Prerequisites](#prerequisites). A keypair generated just for CI would be a changed key, and the next deploy would try to replace the Lightsail VM — that's why local and CI share the same key.
 
 ### Cutting a release
 
-Actions tab → "Manual Release" → Run workflow → choose `patch`/`minor`/`major`. The workflow runs the embedding tests, then bumps the version in `package.json`, `package-lock.json`, and `server.json`, commits, tags, deploys, and creates the GitHub Release. Tick `skip_deploy` when restarting compose would overwrite a manually deployed stack: the Docker image is still built and pushed, but the SST deploy and the instance update are skipped.
+Actions tab → "Manual Release" → Run workflow → choose `patch`/`minor`/`major`. The workflow runs the embedding tests, then bumps the version in `package.json`, `package-lock.json`, and `server.json`, commits, tags, deploys, and creates the GitHub Release. Tick `skip_deploy` when restarting compose would overwrite a manually deployed stack: the Docker image is still built and pushed, but the Pulumi deploy and the instance update are skipped.
 
 When the embedding tests fail, the release stops before its version commit and tag, so nothing needs undoing:
 
@@ -454,15 +563,18 @@ Direct commits to `main` are blocked by a branch ruleset — every change lands 
 
 ### Rotating SSH keys
 
-Changing the deploy keypair **triggers a VM replacement**. The `SSH_PUBKEY` GitHub secret flows through CI → `sst deploy` → `readSshPublicKey()` → Lightsail KeyPair `publicKey`. A changed public key replaces the KeyPair, which cascades to an Instance replacement. There's no way to rotate the SST-managed key without replacing the VM.
+Changing the deploy keypair **triggers a VM replacement**. The public key (the `SSH_PUBKEY` GitHub secret in CI, `~/.ssh/vault-cortex.pub` on your laptop) becomes the Lightsail KeyPair's `publicKey`. A changed public key replaces the KeyPair, which cascades to an Instance replacement. There's no way to rotate the key Pulumi manages without replacing the VM, so both are protected.
+
+**With a hardened stage,** the new VM has neither Tailscale nor `cloudflared`. With `SSH_CIDRS=none`, follow [Fresh VM bootstrap](#fresh-vm-bootstrap-chicken-and-egg) in place of step 4. With `ORIGIN_URL` set, follow [the one under Port 8000 Hardening](#fresh-vm-bootstrap) in place of steps 4 and 5.
 
 **Steps:**
 
-1. Take a manual snapshot (rollback point if the replacement goes wrong) and unprotect the instance (required — `protect: true` blocks replacement): follow [RECOVERY.md Option B](./RECOVERY.md#option-b--sst-replace-clean-provision) steps 1–3
+1. Follow [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision) steps 1–3. In step 3, also remove `protect: true` from the `VaultCortexKey` options
 2. Regenerate the key: `ssh-keygen -t ed25519 -f ~/.ssh/vault-cortex -C vault-cortex-deploy -N ""`
-3. Update both `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
-4. Deploy — the VM is replaced with a fresh disk
-5. Re-protect the new instance: RECOVERY.md Option B step 6
+3. Update the `SSH_PUBKEY` and `SSH_PRIVATE_KEY` GitHub secrets
+4. Run `npm run deploy` from the checkout you edited, which replaces the VM. A CI deploy would stop, because the committed program protects both
+5. Run `ssh-keygen -R <lightsailIp>`, because the host key is new, then `npm run lightsail:up`, which installs the server
+6. Follow Option B step 7, and restore the `VaultCortexKey` line too
 
 **Data implications:** vault re-syncs from Obsidian and the search index rebuilds automatically, so the MCP server recovers quickly. What you lose:
 
@@ -470,9 +582,7 @@ Changing the deploy keypair **triggers a VM replacement**. The `SSH_PUBKEY` GitH
 - Accumulated Docker logs.
 - Anything manually installed on the VM outside of IaC (ad-hoc `apt install`, Tailscale, cron jobs, etc.).
 
-**Tailscale note:** If using `SSH_CIDRS=none` (Tailscale-only SSH), the new VM won't have Tailscale. Temporarily set `SSH_CIDRS=0.0.0.0/0` for the replacement deploy, SSH in to reinstall Tailscale, then set `SSH_CIDRS=none` and redeploy. See [SSH Hardening with Tailscale](#ssh-hardening-with-tailscale-optional).
-
-**Adding a personal SSH key (no rotation):** To SSH with an additional key without touching SST, add it to `authorized_keys` directly:
+**Adding a personal SSH key (no rotation):** To SSH with an additional key without touching Pulumi, add it to `authorized_keys` directly:
 
 ```bash
 ssh -i ~/.ssh/vault-cortex ubuntu@<lightsailIp> \
@@ -483,15 +593,11 @@ ssh -i ~/.ssh/vault-cortex ubuntu@<lightsailIp> \
 
 Rotation ends every OAuth session. The gateway answers each connected client's old token with `403`, which clients don't treat as a sign-in prompt, so reconnect each client to send it back through the consent page. Clients that use the token directly need the new value.
 
-The token must stay in sync across four places: the SST secret (`npm run sst -- secret set McpAuthToken`), the GitHub repo secret, `~/.config/vault-cortex/.env` (which `npm run lightsail:up` copies to the instance), and the instance `.env`. CI writes the instance `.env` from the GitHub secret on every deploy, so the laptop rotation procedure is:
+You hold the token in `~/.config/vault-cortex/.env` and, for CI deploys, in the `MCP_AUTH_TOKEN` repo secret. A deploy copies it to the authorizer's parameter and to the instance. To rotate it:
 
-```bash
-NEW_TOKEN=$(openssl rand -hex 32)
-npm run sst -- secret set McpAuthToken "$NEW_TOKEN"
-gh secret set MCP_AUTH_TOKEN --body "$NEW_TOKEN"
-# Set MCP_AUTH_TOKEN to the same value in ~/.config/vault-cortex/.env.
-# Then dispatch force_deploy.yml (Force Deploy) — CI takes care of the rest.
-```
+1. Generate a new value with `openssl rand -hex 32`, and set `MCP_AUTH_TOKEN` to it in `~/.config/vault-cortex/.env`.
+2. If you deploy with CI, set the repo secret to the same value: `gh secret set MCP_AUTH_TOKEN` asks for it.
+3. Deploy both copies: run [Force Deploy](#workflows), or `npm run deploy` and `npm run lightsail:up` from your laptop.
 
 ### Don't fork-deploy without re-staging
 
@@ -608,12 +714,12 @@ If the VM is replaced (key rotation, bundle upgrade) and `SSH_CIDRS=none`, port 
 To revert to public SSH at any time:
 
 ```bash
-# Re-open port 22 via SST (no SSH needed — runs from your laptop).
+# Re-open port 22 via Pulumi (no SSH needed — runs from your laptop).
 # First delete SSH_CIDRS=none from ~/.config/vault-cortex/.env, or the next deploy closes it again.
 npm run deploy
 ```
 
-Or via AWS CLI for immediate effect (overwritten on next SST deploy). This command replaces every firewall rule, so it sets both ports. If you restrict port 8000 with `MCP_PORT_CIDRS`, replace its `0.0.0.0/0` with your configured CIDRs (`192.0.2.1/32` for `none`), or the command reopens port 8000 to the internet:
+Or via AWS CLI for immediate effect (overwritten when a deploy next changes the firewall settings). This command replaces every firewall rule, so it sets both ports. If you restrict port 8000 with `MCP_PORT_CIDRS`, replace its `0.0.0.0/0` with your configured CIDRs (`192.0.2.1/32` for `none`), or the command reopens port 8000 to the internet:
 
 ```bash
 aws lightsail put-instance-public-ports \
@@ -708,11 +814,11 @@ curl https://<subdomain>.<yourdomain>/healthz
 
 The tunnel hostname is a public HTTPS endpoint. Steps 5–7 restrict it to API Gateway with a [Cloudflare Access service token](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) _before_ the gateway routes through it: the gateway presents the token on every request and the tunnel hostname refuses everything else. Restricting it first means the container never trusts a `Forwarded` header that arrived through a tunnel anyone could reach, and nothing goes dark in between — clients keep using port 8000 until step 8.
 
-**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access controls → Service credentials → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and choose a duration that does not expire: once the token expires, the tunnel refuses the gateway and every client loses access. Copy the Client ID and Client Secret; the secret is shown once. Store both as SST secrets:
+**5. Create a service token** in [Zero Trust](https://one.dash.cloudflare.com/) → Access controls → Service credentials → Service Tokens → **Create Service Token**. Name it (e.g., `vault-cortex-api-gateway`) and choose a duration that does not expire: once the token expires, the tunnel refuses the gateway and every client loses access. Copy the Client ID and Client Secret; the secret is shown once. Add both to `~/.config/vault-cortex/.env` (repo secrets with the same names for CI deploys):
 
 ```bash
-npm run sst -- secret set OriginAccessClientId "<client-id>"
-npm run sst -- secret set OriginAccessClientSecret "<client-secret>"
+ORIGIN_ACCESS_CLIENT_ID=<client-id>
+ORIGIN_ACCESS_CLIENT_SECRET=<client-secret>
 ```
 
 **6. Lock the tunnel hostname** in Zero Trust → Access controls → Applications → **Create new application** → Self-hosted and private:
@@ -747,8 +853,8 @@ Keep the three settings in the file: a deploy without them routes the gateway ba
 # Direct access — should timeout (port blocked on firewall)
 curl --connect-timeout 5 http://<lightsailIp>:8000/healthz
 
-# API Gateway, or your custom domain — 200 (routed through the locked tunnel with the service token)
-curl https://<api-gateway-url>/healthz
+# API Gateway — 200 (routed through the locked tunnel with the service token)
+curl <publicUrl>/healthz
 ```
 
 **10. Set the instance's client-IP trust and loopback bind** in `~/.config/vault-cortex/.env` (repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy):
@@ -759,7 +865,7 @@ curl https://<api-gateway-url>/healthz
 
 If one of these is already in the file, such as `TRUST_FORWARDED_HOPS=0` set while the tunnel was open, change that line instead of adding a second one.
 
-To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl https://<api-gateway-url>/healthz` (or your custom domain) returns `{"ok":true}`.
+To check the bind, run `docker port vault-cortex` on the instance over SSH; it prints `8000/tcp -> 127.0.0.1:8000`. Then confirm the gateway still answers: `curl <publicUrl>/healthz` returns `{"ok":true}`.
 
 **Already running `ORIGIN_URL` with an open tunnel?** Until the lock exists, keep `TRUST_FORWARDED_HOPS=0` — the open tunnel hostname passes any client-written `Forwarded` header through unverified. To lock it:
 
@@ -790,7 +896,7 @@ If the VM is replaced (key rotation, bundle upgrade) and `MCP_PORT_CIDRS=none`, 
    SSH_CIDRS=0.0.0.0/0 ORIGIN_URL= MCP_PORT_CIDRS=0.0.0.0/0 npm run deploy
    ```
 
-3. Deploy the instance with `npm run lightsail:up`.
+3. Run `ssh-keygen -R <lightsailIp>`, because the new VM has another host key, then deploy the instance with `LIGHTSAIL_SSH_HOST= npm run lightsail:up`. The empty value makes it use the public IP, because the new VM has no Tailscale until step 4.
 4. SSH in via public IP, install Tailscale (see [SSH Hardening](#ssh-hardening-with-tailscale-optional))
 5. Install `cloudflared` using step 2 of [Port 8000 Hardening](#port-8000-hardening-optional), including its apt repository and key, and register with the existing tunnel token.
 6. Verify the locked tunnel using the service-token request in step 7 of [Port 8000 Hardening](#port-8000-hardening-optional).
@@ -819,7 +925,7 @@ To revert to direct port 8000 access at any time:
    npm run deploy
    ```
 
-Or, in place of step 2's deploy, change the firewall at once with the AWS CLI (overwritten on the next SST deploy). This command replaces every firewall rule, so it sets both ports. If you restrict SSH with `SSH_CIDRS`, replace port 22's `0.0.0.0/0` with your configured CIDRs (`192.0.2.1/32` for `none`), or the command reopens SSH to the internet:
+Or, in place of step 2's deploy, change the firewall at once with the AWS CLI (overwritten when a deploy next changes the firewall settings). This command replaces every firewall rule, so it sets both ports. If you restrict SSH with `SSH_CIDRS`, replace port 22's `0.0.0.0/0` with your configured CIDRs (`192.0.2.1/32` for `none`), or the command reopens SSH to the internet:
 
 ```bash
 aws lightsail put-instance-public-ports \
@@ -833,7 +939,7 @@ Once step 1 and either firewall change are done, the direct `curl http://<lights
 
 ## Custom Domain (Optional)
 
-A custom domain (e.g. `mcp.example.com`) replaces the gateway's auto-generated `execute-api` URL with your own hostname, and MCP clients that take a connector icon from the URL's domain then show your site's favicon. DNS stays with your provider; SST creates only the API Gateway domain, from a certificate you already hold.
+A custom domain (e.g. `mcp.example.com`) replaces the gateway's auto-generated `execute-api` URL with your own hostname, and MCP clients that take a connector icon from the URL's domain then show your site's favicon. DNS stays with your provider; the deploy creates only the API Gateway domain, from a certificate you already hold.
 
 **1. Get an ACM certificate** in the API's region that covers the domain: add its DNS validation record at your DNS provider, and wait for status **Issued**.
 
@@ -851,6 +957,8 @@ Then check that `curl https://mcp.example.com/healthz` returns `{"ok":true}`.
 **4. Move clients to the custom domain.** `PUBLIC_URL` now follows the custom domain unless you pin it, so a client still on the `execute-api` URL is rejected on its next request until it reconnects on the custom domain and consents once. To stage the cutover, pin `PUBLIC_URL` to the `execute-api` URL (a repo secret, or `~/.config/vault-cortex/.env` for a laptop deploy) until the CNAME resolves, then clear it and redeploy (`npm run deploy` and `npm run lightsail:up` for a laptop deploy).
 
 **5. Close the default hostname (optional)** once every client has moved: set `DISABLE_EXECUTE_API_ENDPOINT=true` in `~/.config/vault-cortex/.env` (a repo Variable for CI deploys) and redeploy the gateway (`npm run deploy` or a CI deploy). A client still on the `execute-api` URL then fails to connect until it is re-pointed.
+
+**To rename or remove the domain later,** clear its protection first, or the deploy stops: run `npm run pulumi -- state unprotect '<urn>'` with the URN that the deploy's error names, then deploy again.
 
 ### Refuse clients that skip the CDN (Optional)
 
@@ -924,16 +1032,27 @@ While the gateway requires the certificate:
 
 ## Troubleshooting
 
-- **Every request gets `403`, `<apiUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check both places that can refuse it:
+### Requests get `403`
+
+- **Every request gets `403`, `<publicUrl>/healthz` included** — `/healthz` needs no token, so the request is refused before it reaches the server. Check both places that can refuse it:
   - **The tunnel:** look in Zero Trust for an expired service token. To replace it, create and store a new one (step 5 of [Port 8000 Hardening](#port-8000-hardening-optional)) and choose it in the existing application's policy. Then redeploy the gateway (`npm run deploy` or a CI deploy) so that it sends the new token.
   - **The custom domain, if it requires a client certificate:** let a running deploy finish, because turning the requirement on refuses every client for about three minutes. Otherwise make the checks in step 5 of [Refuse clients that skip the CDN](#refuse-clients-that-skip-the-cdn-optional).
-- **Every MCP request gets `403` while `<apiUrl>/healthz` answers** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <apiUrl>/mcp`.
-  - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda derives its value at `sst deploy` (the `PUBLIC_URL` env var, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
-  - **`401` or `403` — the token is rejected too:** the `McpAuthToken` secret and the instance `.env` hold different tokens. Give all four copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value, then redeploy the gateway (`npm run deploy` or a CI deploy), because only a deploy copies the secret to the parameter the authorizer reads. If a `403` remains, the `auth_failed` lines in the authorizer's CloudWatch log say why.
+- **Every MCP request gets `403` while `<publicUrl>/healthz` answers** — the Lambda authorizer is rejecting every OAuth token. MCP clients refresh a token after a 401, not a 403, so the 403 itself never triggers a refresh. To find the cause, send `MCP_AUTH_TOKEN` itself: `curl -H "Authorization: Bearer <your-MCP_AUTH_TOKEN>" <publicUrl>/mcp`.
+  - **`405` — the token works:** the Lambda and Express disagree on `PUBLIC_URL`. The Lambda gets its value at `npm run deploy` (the `PUBLIC_URL` setting, else `CUSTOM_DOMAIN`, else the gateway URL). Express reads the instance `.env`, which CI and `npm run lightsail:up` write by the same rule, so a mismatch means that file was edited by hand or written by an older deploy. Re-run the deploy, or `npm run lightsail:up`, so both derive the same value, then reconnect each client that still gets `403`: its token was issued for the other URL.
+  - **`401` or `403` — the token is rejected too:** the authorizer's parameter and the instance `.env` hold different tokens. Give both copies listed under [Rotating `MCP_AUTH_TOKEN`](#rotating-mcp_auth_token) the same value, then redeploy the gateway and the instance (`npm run deploy` and `npm run lightsail:up`, or a CI deploy). If a `403` remains, the `auth_failed` lines in the authorizer's CloudWatch log say why.
+
+### `npm run deploy` stops
+
+- **`env-var: "<name>" is a required variable`** — that setting is missing or empty in `~/.config/vault-cortex/.env`, or in the repo secrets for a CI deploy.
+- **`Please choose a stack, or create a new one`, or `no stack selected` in CI** — the bucket in `PULUMI_BACKEND_URL` holds no stage named in `PULUMI_STACK`. Press Ctrl+C and correct the wrong one, or create the stage ([One-time setup](#one-time-setup) step 3).
+- **`incorrect passphrase`** — correct `PULUMI_CONFIG_PASSPHRASE`. If the error stays, delete `infra/Pulumi.<stage>.yaml`, which the run with the wrong passphrase wrote. If the right one is gone, follow [RECOVERY.md → When the Pulumi passphrase is lost](./RECOVERY.md#when-the-pulumi-passphrase-is-lost).
+- **`the stack is currently locked`** — another deploy is running, or one was stopped halfway. Once none is running, clear the lock with `npm run pulumi -- cancel` and deploy again.
+
+### The instance
+
 - **The container stops with `First sync failed with N file(s) still waiting to download` in its logs** — files in your Obsidian Sync vault haven't downloaded to the server yet, and two-way sync without them would delete them from your other devices. This usually follows a change to `SYNC_FILE_TYPES` or `SYNC_EXCLUDED_FOLDERS`, or an update that adds a type to the `SYNC_FILE_TYPES` default. Follow the remote guide's [Troubleshooting](./deploy/remote/README.md#troubleshooting) entry. On this deployment, set `SYNC_MODE` or `SYNC_FILE_TYPES` in `~/.config/vault-cortex/.env` (the repo Variables for CI deploys), then redeploy the instance (`npm run lightsail:up` or a CI deploy).
-- **`npm run deploy` errors with `SecretMissingError`** — set the secret first (one-time setup step 3).
 - **`curl <lightsailIp>` hangs** — use `:8000`. The firewall only allows ports 22 and 8000 by default (port 22 may be blocked if `SSH_CIDRS=none`, port 8000 may be blocked if `MCP_PORT_CIDRS=none`).
 - **`curl http://<lightsailIp>:8000/healthz` gets `Connection refused`** — `BIND_ADDRESS=127.0.0.1` publishes port 8000 on loopback only. Check the server over SSH with `curl http://localhost:8000/healthz`, or follow [Rollback](#rollback-1) under Port 8000 Hardening to publish the port on every address again.
-- **`scp` / `ssh` fails with `Permission denied (publickey)`** — your local SSH key doesn't match what SST deployed to the Lightsail KeyPair. Restore the matching `~/.ssh/vault-cortex` private key from your secure copy. Replacing the deployed key can replace the VM; follow [Rotating SSH keys](#rotating-ssh-keys) for a planned rotation. To also use your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.
+- **`scp` / `ssh` fails with `Permission denied (publickey)`** — your local SSH key doesn't match the one in the Lightsail KeyPair. Restore the matching `~/.ssh/vault-cortex` private key from your secure copy. Replacing the deployed key can replace the VM; follow [Rotating SSH keys](#rotating-ssh-keys) for a planned rotation. To also use your personal key, add it post-provision: `ssh -i ~/.ssh/vault-cortex ubuntu@<IP> "cat >> ~/.ssh/authorized_keys" < ~/.ssh/id_ed25519.pub`.
 - **`docker: command not found` on `lightsail:up`** — cloud-init hasn't finished installing Docker. The script waits up to 120s automatically; if it still times out, SSH in and check `tail /var/log/cloud-init-output.log`.
-- **Host key changed warning** — the Lightsail instance was replaced (e.g. `bundleId` changed in `sst.config.ts`). The deploy key convention prevents key-change replacements, but other properties can still trigger it. Run `ssh-keygen -R <lightsailIp>` and retry.
+- **Host key changed warning** — expected once after you replace the VM ([Rotating SSH keys](#rotating-ssh-keys) or [RECOVERY.md Option B](./RECOVERY.md#option-b--pulumi-replace-clean-provision)): run `ssh-keygen -R <lightsailIp>` and retry. If you didn't replace it, find out why before you connect, because a deploy never replaces a protected VM.

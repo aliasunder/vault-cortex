@@ -1,0 +1,12 @@
+# The state bucket files each stage under this name, so under another name Pulumi
+# finds no stage.
+name: vault-cortex
+description: The AWS reference deployment
+main: index.ts
+runtime:
+  name: nodejs
+  options:
+    # tsx runs the program, as it runs the repo's other scripts, in place of
+    # Pulumi's own TypeScript loader.
+    typescript: false
+    nodeargs: --import tsx

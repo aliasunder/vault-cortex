@@ -47,6 +47,15 @@ updates:
       # resolves, so markdown link targets decode character references as
       # Obsidian does. Bump it only together with remark-parse.
       - dependency-name: parse-entities
+      # A Pulumi provider update can change what a deploy does to the live AWS
+      # resources, so the packages move by hand with the CLI (see "Upgrading
+      # Pulumi" in CONTRIBUTING.md). Listing the update types keeps security
+      # updates coming, which a bare entry would stop too.
+      - dependency-name: "@pulumi/*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       # The types' major follows the server's Node.js major (package.json
       # engines). A newer one lets code use APIs the server's Node lacks.
       - dependency-name: "@types/node"

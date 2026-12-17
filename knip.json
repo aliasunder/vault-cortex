@@ -1,6 +1,7 @@
 {
   "entry": [
     "cli/src/bin.ts",
+    "infra/index.ts",
     "src/vault-mcp/setup/setup-server.ts",
     "src/vault-mcp/search/body-tag-worker.ts",
     "src/utils/glob-filter-worker.ts",
@@ -9,6 +10,6 @@
     "src/__tests__/docker/fixtures/ob-with-engine.ts",
     "src/__tests__/docker/fixtures/load-sync-engine.ts"
   ],
-  "project": ["src/**/*.ts", "cli/src/**/*.ts", "scripts/**/*.ts"],
-  "ignoreBinaries": ["optipng", "perl", "setpriv"]
+  "project": ["src/**/*.ts", "cli/src/**/*.ts", "scripts/**/*.ts", "infra/**/*.ts"],
+  "ignoreBinaries": ["jq", "optipng", "perl", "setpriv"]
 }

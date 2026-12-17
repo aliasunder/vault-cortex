@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# Both hold the stage name, which is private: Pulumi writes a settings file named after
+# it, and a checkout that deployed with SST still has its .sst/ folder
+infra/Pulumi.*.yaml
 .sst/
 .env
 *.db

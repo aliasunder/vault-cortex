@@ -15,8 +15,9 @@ to get started.
    **Windows:** work from
    [WSL](https://learn.microsoft.com/windows/wsl/install). Native Windows
    can't run the server outside Docker, because its path handling assumes
-   `/` separators. No ShellCheck build is pinned for Windows either, so
-   `npm run lint:shell` and commits that change a shell script fail there.
+   `/` separators. No ShellCheck or Pulumi build is pinned for Windows
+   either, so `npm run lint:shell`, commits that change a shell script and
+   deploys to AWS fail there.
 
 2. **Clone and install:**
 
@@ -24,7 +25,6 @@ to get started.
    git clone https://github.com/aliasunder/vault-cortex.git
    cd vault-cortex
    npm install
-   npx sst install
    ```
 
    **Linux (x64):** run the install as
@@ -38,9 +38,6 @@ to get started.
    `git config core.symlinks true` before cloning, or re-clone after
    setting it — otherwise Git checks out symlinks as plain text files
    containing the target path.
-
-   `npx sst install` fetches the SST platform types that `npm run build`
-   typechecks `sst.config.ts` against.
 
 3. **Run the checks:**
 
@@ -60,7 +57,7 @@ to get started.
    shell to Node 24, the version the Lambda runs, and run its tests:
 
    ```bash
-   npx vitest run src/functions
+   npx vitest run src/lambda-functions infra/__tests__/authorizer-bundle.test.ts
    ```
 
 `npm test` runs the default suite (the CLI PTY, remote-boot and embedding
@@ -160,10 +157,10 @@ In the Inspector, enter `http://localhost:8000/mcp` as the URL and
 Claude Code uses the committed session/worktree hook. Other clients can opt in
 through `.claude/hooks/prepare-command.sh`:
 
-| Operation     | Behavior                                          |
-| ------------- | ------------------------------------------------- |
-| `environment` | Select Node without writing install state         |
-| `prepare`     | Select Node and wait for dependency and SST setup |
+| Operation     | Behavior                                  |
+| ------------- | ----------------------------------------- |
+| `environment` | Select Node without writing install state |
+| `prepare`     | Select Node and wait for dependency setup |
 
 1. Invoke the entry point with the chosen operation. Send JSON with the
    checkout's `cwd` and `hook_event_name: "PreToolUse"` on stdin.
@@ -407,15 +404,16 @@ See the [DEPLOY.md CI/CD section](./DEPLOY.md#cicd) for details on each workflow
 
 ## Upgrading pinned dependencies
 
-Four pins track something outside this repo. Treat each bump as a potential
-regression and re-verify that package's contract below before merging.
+Treat each bump of these packages as a potential regression and re-verify the
+package's contract below before merging.
 
-| Package             | Pinned in                                                     | Tracks                                                                             | Dependabot       |
-| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------- |
-| `rrule`             | root `package.json`                                           | the version the Tasks plugin declares                                              | excluded         |
-| `remark-parse`      | root `package.json`, with `overrides` for its dependency tree | the release Obsidian's metadata cache forked                                       | excluded         |
-| `parse-entities`    | root `package.json`                                           | the version remark-parse 8 calls, which link destinations decode with              | excluded         |
-| `obsidian-headless` | `obsidian-headless/package.json` and its lockfile             | the Sync CLI whose observed behaviour the `:remote` image's init scripts depend on | a PR per release |
+| Package                         | Pinned in                                                     | Tracks                                                                             | Dependabot            |
+| ------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------- |
+| `rrule`                         | root `package.json`                                           | the version the Tasks plugin declares                                              | excluded              |
+| `remark-parse`                  | root `package.json`, with `overrides` for its dependency tree | the release Obsidian's metadata cache forked                                       | excluded              |
+| `parse-entities`                | root `package.json`                                           | the version remark-parse 8 calls, which link destinations decode with              | excluded              |
+| `obsidian-headless`             | `obsidian-headless/package.json` and its lockfile             | the Sync CLI whose observed behaviour the `:remote` image's init scripts depend on | a PR per release      |
+| `@pulumi/pulumi`, `@pulumi/aws` | root `package.json`, with the CLI in `scripts/run-pulumi.ts`  | each other: the packages and the CLI move together                                 | security updates only |
 
 ### Upgrading rrule (recurrence parity)
 
@@ -619,6 +617,21 @@ the pinned version:
 3. Boot the new image once against real Obsidian Sync. Confirm the first
    sync and continuous sync in the logs, and check that `local_files`, the
    table the guard counts, lists the synced files.
+
+### Upgrading Pulumi
+
+A new CLI or provider can change how it reads the state, or plan a change to a
+resource the program did not touch. Raise the packages and the CLI in one PR:
+
+1. Raise `@pulumi/pulumi` and `@pulumi/aws` in `package.json`.
+2. In `scripts/run-pulumi.ts`, set `PULUMI_VERSION` to the version of
+   `@pulumi/pulumi`, and replace the four hashes with the ones in the release's
+   `pulumi-<version>-checksums.txt` on
+   [GitHub](https://github.com/pulumi/pulumi/releases).
+3. Run `npm run pulumi -- preview`. It should plan no change; read the
+   provider's changelog for each one it does plan.
+4. Run the [Test Deploy](./DEPLOY.md#workflows) workflow on the branch before
+   merging.
 
 ## Railway template
 

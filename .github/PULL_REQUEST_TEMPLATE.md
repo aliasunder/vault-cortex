@@ -9,7 +9,7 @@
 - [ ] Refactoring
 - [ ] Documentation
 - [ ] CI / workflow change
-- [ ] Infrastructure (SST, Docker)
+- [ ] Infrastructure (Pulumi, Docker)
 - [ ] Other: <!-- specify -->
 
 ## Checklist
