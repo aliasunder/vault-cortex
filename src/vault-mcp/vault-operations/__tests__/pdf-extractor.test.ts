@@ -1018,6 +1018,28 @@ describe("PDF extraction ownership", () => {
     child.emit("exit", null, "SIGKILL")
   })
 
+  it("classifies readiness that was waiting unread at the deadline as a reader-start failure", async () => {
+    vi.useFakeTimers()
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.readText({ path: "late-start.pdf" }, logger)
+    const rejection = expect(request.catch(errorRecord)).resolves.toEqual({
+      name: "Error",
+      message: 'PDF reader could not start: "late-start.pdf"; retry later',
+      pdfFailure: "pdf-start",
+      cause: undefined,
+    })
+
+    // Both happen in one turn of the event loop, as after a blocked main
+    // thread: the deadline timer runs first, then `ready` is read
+    vi.advanceTimersByTime(20_000)
+    child.emit("message", { kind: "ready", oomPreference: "unsupported" })
+
+    await rejection
+    // The late readiness did reach the extractor, which sent the request
+    expect(child.send).toHaveBeenCalledTimes(1)
+    child.emit("exit", null, "SIGKILL")
+  })
+
   it("expires a read that waits sixty seconds behind earlier reads", async () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()

@@ -160,7 +160,7 @@ type ExtractionChild = {
 type RequestOutcome =
   | { kind: "reply"; reply: PdfReply }
   | { kind: "failed"; reason: string; failure: FailureCode; error?: unknown }
-  | { kind: "deadline" }
+  | { kind: "deadline"; failure: FailureCode }
   | { kind: "closed" }
 
 /** A child whose process exited or whose IPC channel closed cannot take a request. */
@@ -494,12 +494,16 @@ export const createPdfExtractor = (params: {
     const interruption = Promise.withResolvers<RequestOutcome>()
 
     const passDeadline = async (): Promise<void> => {
+      // Taken before the wait, because a child whose `ready` is read during the wait was not ready
+      // in time.
+      const failure = failureCodeFor(child)
+
       // A search's vector query can block the server past the deadline. This timer then fires
       // before the child's waiting reply is read, so one turn of the event loop lets that reply
       // answer the request first.
       await setImmediateAsync()
 
-      interruption.resolve({ kind: "deadline" })
+      interruption.resolve({ kind: "deadline", failure })
     }
 
     const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
@@ -555,7 +559,7 @@ export const createPdfExtractor = (params: {
           path: request.path,
           timeoutMs: ACTIVE_TIMEOUT_MS,
         })
-        queued.reply.reject(extractionError(request.path, failureCodeFor(child)))
+        queued.reply.reject(extractionError(request.path, outcome.failure))
         break
       case "failed":
         logger.warn("PDF extraction child failed", {
