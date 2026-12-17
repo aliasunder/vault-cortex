@@ -1,5 +1,5 @@
 /** The H2 sections of an About Me/ memory file, each headed "<name> (newest first)":
- *  - parses them with their dated entries;
+ *  - parses them with their dated entries, alone or with the file's H1;
  *  - finds one by a caller's name, with or without the suffix;
  *  - says why a hand-written heading without the suffix matches no name;
  *  - finds an existing section that a new name nearly matches. */

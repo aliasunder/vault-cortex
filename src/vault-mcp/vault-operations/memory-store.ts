@@ -1014,13 +1014,13 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         const lines = splitIntoLines(parsed.content)
         const leadingCallout = parseLeadingCallout(lines)
 
-        const headings: MemoryHeading[] = parseMemoryHeadings(lines).map((memoryHeading) => {
-          return memoryHeading.level === 1
-            ? { level: 1 as const, text: memoryHeading.heading }
+        const headings: MemoryHeading[] = parseMemoryHeadings(lines).map((parsedHeading) => {
+          return parsedHeading.level === 1
+            ? { level: 1 as const, text: parsedHeading.heading }
             : {
                 level: 2 as const,
-                text: memoryHeading.heading,
-                entry_count: memoryHeading.entries.length,
+                text: parsedHeading.heading,
+                entry_count: parsedHeading.entries.length,
               }
         })
 
