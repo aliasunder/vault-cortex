@@ -39,6 +39,7 @@ import {
   findSection,
   headingWithNewestFirstSuffix,
   listSectionHeadings,
+  parseMemoryHeadings,
   parseSections,
   type ParsedSection,
 } from "../obsidian-markdown/memory-sections.js"
@@ -1012,15 +1013,14 @@ export const createMemoryStore = (options: { memoryDir: string }): MemoryStore =
         const title = isString(parsed.data.title) ? parsed.data.title : name
         const lines = splitIntoLines(parsed.content)
         const leadingCallout = parseLeadingCallout(lines)
-        const sections = parseSections(lines)
 
-        const headings: MemoryHeading[] = sections.map((section) => {
-          return section.level === 1
-            ? { level: 1 as const, text: section.heading }
+        const headings: MemoryHeading[] = parseMemoryHeadings(lines).map((memoryHeading) => {
+          return memoryHeading.level === 1
+            ? { level: 1 as const, text: memoryHeading.heading }
             : {
                 level: 2 as const,
-                text: section.heading,
-                entry_count: section.entries.length,
+                text: memoryHeading.heading,
+                entry_count: memoryHeading.entries.length,
               }
         })
 

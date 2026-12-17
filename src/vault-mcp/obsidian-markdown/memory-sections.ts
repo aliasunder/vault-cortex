@@ -26,21 +26,25 @@ const sectionLookupKey = (sectionName: string): string => {
   return headingWithNewestFirstSuffix(sectionName).trimStart().toLowerCase()
 }
 
+/** The file's H1, which holds no entries. */
+type MemoryTitle = Readonly<{ level: 1; heading: string }>
+
+/** An H2 section, the only kind a caller can name. */
 export type ParsedSection = Readonly<{
+  level: 2
   /** The heading text parseHeadings returns, trimmed and without its # marks. */
   heading: string
-  level: 1 | 2
   bodyStartLine: number
   bodyEndLine: number
   /** The section's dated entries, from parseMemoryEntries. Every count,
    *  duplicate check, top insert point and delete span reads these, so the store
-   *  and the memory reads agree on where each entry starts and ends. Empty
-   *  for the H1, which holds no entries. */
+   *  and the memory reads agree on where each entry starts and ends. */
   entries: readonly MemoryEntry[]
 }>
 
 /**
- * Parses a memory file's H1/H2 sections, each with its dated entries.
+ * Parses a memory file's H1 and H2 headings in file order, each H2 with its
+ * dated entries.
  *
  * Section spans come from the shared heading parser (headings.ts), so memory
  * files resolve sections exactly the way vault_read_note and vault_patch_note do
@@ -49,24 +53,35 @@ export type ParsedSection = Readonly<{
  * so deeper headings are filtered out. Entries are matched to their H2 by its
  * line, so two H2s with the same text keep their own entries.
  */
-export const parseSections = (lines: readonly string[]): ParsedSection[] => {
+export const parseMemoryHeadings = (
+  lines: readonly string[],
+): Array<MemoryTitle | ParsedSection> => {
   // One lookup per heading; filtering every entry for each heading would
   // take time proportional to headings times entries.
   const entriesBySectionLine = Map.groupBy(parseMemoryEntries(lines), (entry) => {
     return entry.sectionStartLine
   })
-  const sections: ParsedSection[] = []
+  const memoryHeadings: Array<MemoryTitle | ParsedSection> = []
   for (const heading of parseHeadings(lines)) {
-    if (heading.level !== 1 && heading.level !== 2) continue
-    sections.push({
+    if (heading.level === 1) {
+      memoryHeadings.push({ level: 1, heading: heading.text })
+      continue
+    }
+    if (heading.level !== 2) continue
+    memoryHeadings.push({
+      level: 2,
       heading: heading.text,
-      level: heading.level,
       bodyStartLine: heading.bodyStartLine,
       bodyEndLine: heading.bodyEndLine,
       entries: entriesBySectionLine.get(heading.startLine) ?? [],
     })
   }
-  return sections
+  return memoryHeadings
+}
+
+/** Parses the H2 sections alone, so a section name never matches the H1. */
+export const parseSections = (lines: readonly string[]): ParsedSection[] => {
+  return parseMemoryHeadings(lines).filter((heading) => heading.level === 2)
 }
 
 /** Finds the H2 section a caller's name refers to. The name may omit the
@@ -79,9 +94,7 @@ export const findSection = (
   // Without the suffix added, an update by a short name such as "Code
   // patterns" would miss its heading and add a second section.
   const requestedKey = sectionLookupKey(sectionName)
-  return sections.find((section) => {
-    return section.level === 2 && section.heading.toLowerCase() === requestedKey
-  })
+  return sections.find((section) => section.heading.toLowerCase() === requestedKey)
 }
 
 /** The sentence a refusal adds for an H2 heading that would match the name if
@@ -95,9 +108,7 @@ export const describeHeadingMissingSuffix = (
   const requestedKey = sectionLookupKey(sectionName)
   const headingMissingSuffix = sections.find((section) => {
     return (
-      section.level === 2 &&
-      !hasNewestFirstSuffix(section.heading) &&
-      sectionLookupKey(section.heading) === requestedKey
+      !hasNewestFirstSuffix(section.heading) && sectionLookupKey(section.heading) === requestedKey
     )
   })
 
@@ -197,7 +208,6 @@ export const findNearMissSection = (
   const requestedForm = sectionComparisonForm(sectionName)
   const requestedFormWithoutDigits = requestedForm.replace(DIGIT_RUN_PATTERN, "")
   const isNearMissOfRequested = (section: ParsedSection): boolean => {
-    if (section.level !== 2) return false
     const existingForm = sectionComparisonForm(section.heading)
 
     // Catches what findSection's stricter normalization misses — e.g.
@@ -225,9 +235,6 @@ export const findNearMissSection = (
  *  it lists every section, since a memory file typically holds only a few H2
  *  sections. */
 export const listSectionHeadings = (sections: readonly ParsedSection[]): string => {
-  const sectionHeadings = sections
-    .filter((section) => section.level === 2)
-    .map((section) => section.heading)
-    .join(", ")
+  const sectionHeadings = sections.map((section) => section.heading).join(", ")
   return sectionHeadings || "(none)"
 }
