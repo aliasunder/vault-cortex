@@ -658,7 +658,8 @@ guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
      reads, or the value step 7 writes to the instance `.env` never reaches
      the container
    - `docker-compose.local.yml` builds the local image for contributors'
-     development (if applicable)
+     development: add the same passthrough for a server var a contributor may
+     set locally
 7. **Deploy workflows** (`.github/workflows/deploy.yml`,
    `.github/workflows/test_deploy.yml`) — write the Lightsail `.env` from
    repo Variables, and from repo Secrets for a credential. A var the
@@ -667,10 +668,11 @@ guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
      in the conditional block (unset Variable = no line written).
    - Each new Variable or Secret gets a row in its table under
      [DEPLOY.md → CI/CD configuration](./DEPLOY.md#cicd-configuration).
-8. **Hosted templates** (`render.yaml` and the [Railway template](#railway-template)
-   table below) — only for a var the image needs at boot or that has no
-   derivation; optional vars are documented in both guides' Configuration
-   sections by reference to the remote guide's table.
+8. **Hosted templates** (`render.yaml` and the
+   [Railway template](#railway-template) table below) — only for a var the
+   image needs at boot or that has no derivation; optional vars are documented
+   in both guides' Configuration sections by reference to the remote guide's
+   table.
 9. **Registry manifest** (`server.json`) — an `environmentVariables` entry
    for a setting the `:latest` image reads, container-internal vars excepted.
    No drift test checks it.
