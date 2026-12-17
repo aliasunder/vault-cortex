@@ -24,6 +24,10 @@ const latestWorker = (): Worker => {
  *  shortcut cannot answer it. */
 const SLOW_BODY = `${"a_b ".repeat(16_000)}#slow`
 
+/** A limit SLOW_BODY always passes, and a small note's parse never does, even
+ *  on a machine busy with other test files. */
+const SHORT_LIMIT_MS = 500
+
 /** Nesting deep enough to overflow the parser's stack inside the worker. */
 const THROWING_BODY = `${"> ".repeat(16_384)}#deep`
 
@@ -71,7 +75,7 @@ describe("createBodyTagParser", () => {
   })
 
   it("stops a note that passes the limit, logs it, and parses the next note in a fresh worker", async () => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     const requestLogger = createErrorLogger()
     await warmUp(parser)
     const slowWorker = latestWorker()
@@ -83,14 +87,14 @@ describe("createBodyTagParser", () => {
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
       "body-tag parsing passed its time limit; indexed without body tags",
-      { path: "slow.md", timeoutMs: 50 },
+      { path: "slow.md", timeoutMs: SHORT_LIMIT_MS },
     )
     expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
     expect(latestWorker()).not.toBe(slowWorker)
   })
 
   it("keeps a note over-limit when its reply arrives while the worker is stopping", async () => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     const requestLogger = createErrorLogger()
     await warmUp(parser)
     const slowWorker = latestWorker()
@@ -116,7 +120,7 @@ describe("createBodyTagParser", () => {
   })
 
   it("gives notes queued behind a slow one their tags, because the limit starts when a note is posted", async () => {
-    const parser = createTestParser(300)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
 
     const results = await Promise.all([
@@ -260,7 +264,7 @@ describe("createBodyTagParser", () => {
       reply: { kind: "parsed", requestId: 1, tags: ["stale", 7] },
     },
   ])("ignores $label and waits for the note's own reply", async ({ reply }) => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
 
     const slowParse = parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger())
@@ -299,7 +303,7 @@ describe("createBodyTagParser", () => {
   })
 
   it("drops a queued note whose signal aborted before it started", async () => {
-    const parser = createTestParser(200)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
     const abortedRequest = new AbortController()
 
