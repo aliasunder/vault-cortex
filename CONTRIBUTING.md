@@ -624,10 +624,11 @@ the pinned version:
 ## Environment variables
 
 When adding, removing, or changing an env var that the server or a `:remote`
-init script reads, update every downstream surface. Not every var goes in every file: container-internal vars (`HOST`,
-`INDEX_DB_PATH`) are hardcoded in compose and skip `.env.example` and the
-guides' Configuration tables, and remote-only vars (`OBSIDIAN_AUTH_TOKEN`,
-`PUID`, etc.) only go in the remote surfaces. Use existing entries as a pattern:
+init script reads, update every downstream surface. Not every var goes in
+every file: container-internal vars (`HOST`, `INDEX_DB_PATH`) are hardcoded in
+compose and skip `.env.example` and the guides' Configuration tables, and
+remote-only vars (`OBSIDIAN_AUTH_TOKEN`, `PUID`, etc.) only go in the remote
+surfaces. Use existing entries as a pattern:
 
 1. **Source** — where the image reads the var:
    - the server: an `env-var` definition in `src/vault-mcp/config.ts`,
