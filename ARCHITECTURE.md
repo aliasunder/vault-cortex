@@ -154,15 +154,20 @@ graph TB
 
 **Hybrid query:** MCP client → `vault_search` → FTS5 BM25 ranks (notes + file content) + sqlite-vec KNN ranks (notes + file content) → RRF fusion → cross-encoder reranking → response.
 
-### MCP sessions
+### MCP requests and sessions
 
-Each MCP `initialize` gets its own server instance and session in `mcp-core/mcp-router.ts`. A session ends when:
+`/mcp` speaks two MCP protocols, with the same tools, prompts and guards. After the guards, `mcp-core/mcp-router.ts` reads the protocol version a request names and hands it to that protocol's handler:
+
+- **2026-07-28** has no sessions. `mcp-core/sessionless-handler.ts` gives each request its own server instance and drops it once the answer is sent, so a client has nothing to reopen after a restart. The request acts under the sign-in its token names.
+- **2025-11-25 and earlier** open with `initialize`, which gets a server instance and a session in `mcp-core/session-handler.ts`.
+
+A session ends when:
 
 - **its client sends DELETE:** the server closes it and answers 200.
 - **it sits idle for 24 hours:** no request has started in that time.
 - **the server holds 300 sessions and admits another:** the session whose last request started earliest closes. A request still running on it gets no response, though a write it started still completes.
 
-A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the client whose token initialized it, with every raw-bearer request counting as one client; a request that names it with another client's token gets the same 404, and so does a request after a different secret approved the client. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
+A closed session's client gets `404 {"error":"session not found"}`, the same answer a restart gives, and starts a new session. A session answers only the sign-in whose token initialized it, with every raw-bearer request counting as one sign-in; a request that names it with another sign-in's token gets the same 404, even when the same client made both. A session idle for 24 hours closes at its next request or when a new session starts. No timer sweeps idle sessions, because sessions accumulate only when new ones start.
 
 ### Note-content parsers
 
@@ -558,7 +563,7 @@ Both tools parse the written line back (`diffTaskRoundTrip` in `tasks.ts`) and r
 
 Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts/get`) — user-initiated workflows, distinct from the model-driven tools:
 
-- **Registration:** mirrors the tools pattern — `prompt-definitions.ts` orchestrates group modules under `mcp-core/prompts/`, called per session in `mcp-router.ts`.
+- **Registration:** mirrors the tools pattern — `prompt-definitions.ts` orchestrates group modules under `mcp-core/prompts/`, called for every server instance `mcp-server-factory.ts` builds.
 - **Handlers degrade, never throw:** a failure returns a fallback message, so a prompt never hard-fails the client ([Error boundary](#error-boundary--info-leak-prevention)).
 - **No drift by construction:** handlers assemble live vault content at invocation time over the same data layer the tools use — live content plus thin, durable instruction, never an embedded procedure that can go stale.
 
@@ -868,12 +873,19 @@ healthchecks.
 
 **OAuth flow:**
 
-Dynamic registration issues a per-client secret and declares
-`client_secret_post` as the client's token-endpoint authentication method.
-Clients persist that secret and include it in the request body for token
-exchange, refresh, and revocation. S256 PKCE also protects the
-authorization-code exchange. The redirect that carries the code names the
-server in its `iss` parameter
+A client introduces itself in one of two ways:
+
+- **With a metadata document.** Its `client_id` is the `https` address of a
+  JSON document its maker publishes, a
+  [Client ID Metadata Document](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03).
+  Nothing is registered, and the client has no secret.
+- **By dynamic registration.** The server issues a per-client secret and
+  declares `client_secret_post` as the client's token-endpoint authentication
+  method. Clients persist that secret and include it in the request body for
+  token exchange, refresh, and revocation.
+
+S256 PKCE protects the authorization-code exchange for both. The redirect that
+carries the code names the server in its `iss` parameter
 ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)), so a client that signs in
 to several servers can check which one sent the code before redeeming it.
 
@@ -898,18 +910,22 @@ sequenceDiagram
     C->>E: GET /.well-known/oauth-authorization-server
     E-->>C: {authorization_endpoint, token_endpoint, registration_endpoint, ...}
 
-    C->>E: POST /register (dynamic client registration)
-    E->>DB: Store client credentials
-    E-->>C: {client_id, client_secret}
-
-    C->>E: GET /authorize (opens browser, code_challenge)
+    alt Client has a metadata document
+        C->>E: GET /authorize (opens browser, code_challenge, client_id = the document's address)
+        E->>E: Download and check the document
+    else Client registers
+        C->>E: POST /register (dynamic client registration)
+        E->>DB: Store client credentials
+        E-->>C: {client_id, client_secret}
+        C->>E: GET /authorize (opens browser, code_challenge)
+    end
     E-->>C: Consent page HTML
     Note over C: User enters MCP_AUTH_TOKEN<br/>or their member secret
     C->>E: POST /oauth/decide (token + approve)
     E-->>C: 302 redirect with auth code and iss
 
-    C->>E: POST /token (code + code_verifier + client_id + client_secret)
-    E->>DB: Store refresh token
+    C->>E: POST /token (code + code_verifier + client_id,<br/>+ client_secret when registered)
+    E->>DB: Store the sign-in and its refresh token
     E-->>C: {access_token: JWT, refresh_token}
 
     Note over C,E: Subsequent MCP Requests (dual-validated)
@@ -922,12 +938,23 @@ sequenceDiagram
     E-->>C: MCP response
 
     Note over C,E: Silent Token Refresh (6h cycle)
-    C->>E: POST /token (refresh_token + client_id + client_secret)
+    C->>E: POST /token (refresh_token + client_id,<br/>+ client_secret when registered)
     E->>DB: Consume old, store new refresh token
     E-->>C: {access_token: new JWT, refresh_token: new}
 ```
 
-**JWT payload:** `{ sub: clientId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
+**Clients with a metadata document:**
+
+- **The download** (`oauth/utils/fetch-public-json.ts`) happens only at
+  `/authorize`, where a stranger can name any address. It connects only to
+  public addresses it has checked, follows no redirect, and stops at 5 KB or
+  5 seconds.
+- **`CIMD_ENABLED`** decides how a new sign-in starts: with `false`, the discovery
+  document no longer offers this way, and clients register. `/token` never reads
+  it, so the server accepts a sign-in already made, with a document or by
+  registration, whether it is `true` or `false`.
+
+**JWT payload:** `{ sub: signInId, scope: "vault", iat: <unix>, exp: <unix>, iss, aud }`
 Signed with HMAC-SHA256 using `MCP_AUTH_TOKEN` as the key. Both the Lambda
 authorizer and Express independently verify the signature and binding claims.
 Express also enforces expiry and revocation. No shared state is needed for the
@@ -954,52 +981,40 @@ cryptographic or binding checks. The binding claims
 it at authorization time, whatever scope the client requests, so the access
 token and every refresh carry the same authority as the static token.
 
-**Token storage:** what each credential is and where it lives.
+**Registrations and sign-ins** are rows of the `clients` table in SQLite
+(`/data/oauth.db`), so active clients don't re-authenticate after a deploy:
 
-- **Registered clients** — persisted in SQLite (`/data/oauth.db`), so they
-  survive container restarts and active clients don't re-authenticate after a
-  deploy.
-- **Refresh tokens** — persisted in the same database, stored under an HMAC of
-  the token keyed by `MCP_AUTH_TOKEN`, never in plaintext. A row is only
-  reachable under the auth token that wrote it, and a copied `oauth.db` holds
-  no token a client could present.
-- **Refresh grants** — bound to the issuing client; may narrow scope but
-  never widen it. Reuse detection: each rotation records the consumed token,
-  and replaying one revokes the entire grant: every refresh token the client
-  holds and every access token issued strictly before the revocation.
-  Consumed records expire with their parent token's window.
-- **Consent requests** — held in memory for 10 minutes while the consent page
-  waits for the owner; a restart drops them all. `/authorize` needs no
-  sign-in, so the server bounds what anyone can make it hold:
-  - the per-client-IP rate limit bounds how many requests arrive in those
-    10 minutes, so the bound is only as strong as the client IP (**Rate
-    limiting** below);
-  - each new request first removes the held requests that have expired;
-  - a request whose parameters exceed 8 KB of JSON is refused with
-    `invalid_request`;
-  - a held request keeps its client's ID rather than a copy of the
-    registration, which can run to 9 KB.
+- **A registration** holds a client's ID, secret and redirect addresses.
+- **A sign-in** is one approval of one client. Its random ID is the access
+  token's `sub`. Several people or computers can use the same `client_id`, so
+  this row is what lets one sign-in end while the others stay connected.
 
+**Tokens and codes:**
+
+- **Refresh tokens** — in the same database, stored under an HMAC of the token
+  keyed by `MCP_AUTH_TOKEN`, so a copied `oauth.db` holds no token a client
+  could present. Each works once, and only for the client that made its
+  sign-in. A refresh may narrow the scope but never widen it.
+- **Access tokens** — JWTs, checked against the revoked tokens and the ended
+  sign-ins.
+- **Auth codes** — held in memory for 10 minutes and redeemable only by the
+  client they were issued to. Only an approved consent creates one, so they
+  cannot pile up from unauthenticated requests, and no sweep runs.
+- **Consent requests** — held in memory for 10 minutes while the page waits for
+  the owner. Starting one needs no sign-in, so the server limits them, as
   [SECURITY.md → OAuth consent requests](./SECURITY.md#oauth-consent-requests)
-  lists the same bounds for a reporter.
+  lists.
 
-- **Auth codes** — short-lived (10 minutes) and held in memory, so a restart
-  drops any code not yet redeemed. A code is redeemable only by the client
-  it was issued to. Only a consent approved with `MCP_AUTH_TOKEN` or a
-  member secret creates a code, so codes cannot pile up from
-  unauthenticated requests; no sweep runs, and expired codes stay until a
-  restart.
-- **Access tokens** — JWTs with an `iat` (issued-at) claim. Verification
-  checks per-token revocation and the client's grant-revocation cutoff
-  (see Revoked tokens). Tokens without `iat` are rejected whenever a grant
-  revocation exists for their client.
-- **Revoked tokens** — revoked access tokens are tracked in SQLite; a revoked
-  refresh token is simply deleted. Grant-level revocations (from reuse
-  detection, a member's removal, or a code approved with a different secret)
-  insert a per-client cutoff that rejects tokens minted strictly before the
-  revocation time. A revoked JWT outlives its revocation by at most the
-  access-token lifetime, so rows older than that are purged at boot and before
-  each new revocation.
+**Ending a sign-in** happens when its client signs out, a used refresh token is
+replayed, or the member who approved it is removed:
+
+- Its refresh tokens are deleted, and a cutoff stored under its ID rejects every
+  access token issued for it.
+- At `/revoke`, a client can end only its own sign-ins. A refresh token ends the
+  whole sign-in, even a used one, because someone else may have used it first.
+  An access token is revoked by itself.
+- Revoked tokens and cutoffs are deleted once they are older than an access
+  token can live, at boot and before each new one.
 
 **Refresh token expiry:** 60-day sliding (inactivity) window — each successful
 use rotates the token and restarts the window, so an active client never
@@ -1046,24 +1061,29 @@ its other validators still run. A tripped OAuth limiter emits an
 `oauth_rate_limited` warn log with the client IP and endpoint path before
 returning the 429.
 
-**Authorization errors:** `/authorize` answers a malformed request itself with
-a 400, never with a redirect to the client's registered address, because anyone
-can register one. A denied consent is answered with a page for the same reason:
-the denial needs no token, so a page anyone serves could submit it.
+**Authorization errors:** an error never redirects to the address the client
+gave, because anyone can register or publish one:
 
-**Registrations that never signed in:** every MCP client registers itself
-through `/register` on first connect, and some register more than once per
-connect, so the client store would grow with rows no client ever uses. A
-registration that never signed in (never had a refresh token saved for it)
-is deleted once it is older than an hour
+- **A malformed request** gets a 400 from `/authorize` itself.
+- **A denied consent** gets a page. The denial needs no token, so a page anyone
+  serves could submit it.
+- **An unusable metadata document** gets a page that names its host. The reason
+  goes only to the log (`oauth_authorize_rejected`), because it could reveal the
+  server's network.
+
+**Registrations that never signed in:** an MCP client without a metadata
+document registers itself through `/register` on first connect, and some
+register more than once per connect, so the client store would grow with rows
+no client ever uses. A registration that never signed in is deleted once it is
+older than an hour
 (`NEVER_SIGNED_IN_CLIENT_MAX_AGE_S`), at boot and before each new registration
 is stored:
 
 - The age cuts off only a late sign-in, because consent follows registration
   within minutes, and a consent request and an authorization code each live
   ten minutes
-- A client that has signed in is never swept, even after its grant is
-  revoked or its last refresh token expires, because it cannot recover from
+- A client that has signed in is never swept, even after its sign-ins have
+  ended or its last refresh token expires, because it cannot recover from
   a sweep on its own — it keeps presenting its `client_id`, and `/authorize`
   answers an unknown one in the browser, where the client never sees the
   error, with a page that tells the user how to clear the sign-in saved in
@@ -1098,12 +1118,11 @@ OAuth session:
 a member secret.
 
 - **Recording:** redeeming a code a member approved stores their name and an
-  HMAC of the secret on the client's row. A row holds one approval, so a code
-  from a different secret first revokes the client's earlier grant.
-- **Revoking:** at boot, a row matching no entry has its grant revoked.
-- **Using the name:** the JWT carries no name. Each MCP session looks it up
-  ([MCP sessions](#mcp-sessions) says when it stops answering) and logs it as
-  `approvedBy`, and `AUTHOR_PROPERTY` defaults to it on a new note.
+  HMAC of the secret with the sign-in.
+- **Revoking:** at boot, every sign-in whose approval matches no entry ends.
+- **Using the name:** the JWT carries no name. The server looks it up when a
+  session starts, or on each request without one, and logs it as `approvedBy`.
+  `AUTHOR_PROPERTY` defaults to it on a new note.
 
 ### Optional hardening + customization
 
@@ -1703,6 +1722,7 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Single image over a separate sync container | The two processes have shared fate through `/vault` — the MCP server without sync serves a stale vault; sync without the server serves nothing — so a single supervised container is the semantically honest packaging, not a convenience bundle. One image also means one repo, one CI, one version, and no Compose requirement for users (`docker run`/Podman/nerdctl all work).                                                                                                                                                                                                                                                                                                                                                                                                           |
 | OAuth 2.1 + static token                    | OAuth 2.1 (PKCE) for browser-capable clients — automatic token refresh, no `MCP_AUTH_TOKEN` in client config after consent. Static bearer token for CLI tools and scripts where a browser flow isn't practical. Both pass through independent Lambda and Express checks using the same HMAC key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Own OAuth endpoints over the MCP SDK's      | The SDK freezes its authorization server in v2 and removes it in v3. It points servers to a dedicated identity provider instead, which every self-hoster would run beside this one container, against the [personal-scale, zero-services](#design-constraints) constraint. The SDK still supplies the bearer check on `/mcp` and the registration schema.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Metadata documents beside registration      | MCP deprecated dynamic registration in July 2026, and clients that publish a document prefer it; the ones that don't still register. Any public `https` address is accepted, because the person approving holds the vault's token and the consent page names the document's host. Documents aren't cached: a sign-in happens a few times a month, so a cache would help only during a short outage of the client's site.                                                                                                                                                                                                                                                                                                                                                                     |
 | Custom JWT over JWT libraries               | Small HS256 implementation instead of a 200KB+ library, so neither the server nor the Lambda authorizer needs a JWT dependency. Constant-time comparison prevents timing attacks. Acceptable for a single-algorithm use case.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | JWT over opaque tokens                      | Verifiable at Lambda edge without shared state. HS256 with MCP_AUTH_TOKEN.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 60-day sliding refresh                      | Active clients never re-auth; leaked tokens bounded. Standard OAuth practice.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -1712,7 +1732,8 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | SQLite FTS5                                 | The [personal-scale, zero-services](#design-constraints) constraint applied to search — embedded in-process, no search service to run.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | sqlite-vec over pgvector/Pinecone           | Vectors live alongside FTS5 in the same SQLite database — loaded as an extension into the same connection (`sqliteVec.load(db)`), not a separate datastore or service. No network hop, no second process, no API key. Keeps vector search inside the [personal-scale, zero-services](#design-constraints) constraint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | chokidar                                    | Node-native, same process as SQLite. Embedding hook for vector index updates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Streamable HTTP                             | The transport of the MCP spec version this server speaks (2025-11-25). SSE is deprecated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Streamable HTTP                             | The transport of both MCP protocols this server speaks. SSE is deprecated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Two MCP protocols side by side              | Clients move at their own pace: some use 2026-07-28 as soon as a server offers it, and others still speak only the 2025 protocol. Both run on the MCP SDK's own implementation and share one set of tools, prompts and guards. Sessions stay for 2025 clients, so nothing changes for them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 405 on `GET /mcp` (no standalone stream)    | The server never sends server-initiated messages, so the optional GET-opened SSE stream would only ever sit idle until an upstream proxy timeout kills it — surfacing as gateway 5xx noise in monitoring. The Streamable HTTP spec explicitly allows servers that don't offer the stream to reject the GET with 405 (`Allow: POST, DELETE`). Clients fall back cleanly; POST responses still stream per request.                                                                                                                                                                                                                                                                                                                                                                             |
 | GHCR over ECR                               | GITHUB_TOKEN auth, no AWS IAM for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |

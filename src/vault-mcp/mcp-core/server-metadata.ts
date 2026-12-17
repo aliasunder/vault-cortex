@@ -4,7 +4,7 @@
 import type { VaultConfig } from "../config.js"
 import { TOOL_REGISTRY } from "./tool-registry.js"
 import type { ToolName } from "./tool-registry.js"
-import { createToolAvailability } from "./tool-availability.js"
+import { createToolAvailability } from "./utils/tool-availability.js"
 
 /** Metadata names only served tools; memory and search framing follow config. */
 export const buildServerMetadata = (
@@ -15,7 +15,7 @@ export const buildServerMetadata = (
 
   const searchDescription = config.embeddingEnabled ? "hybrid search" : "full-text search"
   // Keyed on the enabled set, not config.readOnlyMode — the lint rule
-  // enforces this; see tool-availability.ts.
+  // enforces this; see utils/tool-availability.ts.
   const servesWriteTools = TOOL_REGISTRY.some(
     (entry) => enabledToolNames.has(entry.name) && !entry.annotations.readOnlyHint,
   )

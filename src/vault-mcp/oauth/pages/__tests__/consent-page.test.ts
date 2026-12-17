@@ -1,0 +1,448 @@
+import { runInNewContext } from "node:vm"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
+import { renderAccessDeniedPage, renderConsentPage } from "../consent-page.js"
+
+const baseParams = {
+  clientName: "Test Client",
+  clientId: "client-123",
+  publishedBy: undefined,
+  redirectUri: "https://claude.ai/api/mcp/auth_callback",
+  requestId: "req-abc",
+}
+
+const GRANT_TEXT = "Everything this server's tools can do in your vault"
+
+/** Matches a field's label div followed by its value div, capturing both texts. */
+const FIELD_ROW_PATTERN = /<div class="label">([^<]*)<\/div>\s*<div class="value">([^<]*)<\/div>/g
+
+/** Matches the masked token input, capturing its id. */
+const TOKEN_INPUT_ID_PATTERN = /<input type="password" id="([^"]+)" name="token"/
+
+/** Matches the reveal button, capturing its onclick handler. */
+const REVEAL_ONCLICK_PATTERN = /class="reveal"[^>]*onclick="([^"]+)"/
+
+/** Every label and value row on the page, in page order. */
+const readFieldRows = (html: string) => {
+  return [...html.matchAll(FIELD_ROW_PATTERN)].map((match) => ({
+    label: match[1],
+    value: match[2],
+  }))
+}
+
+const expectedRows = (destination: string): Array<{ label: string; value: string }> => [
+  { label: "Application", value: "Test Client" },
+  { label: "Client ID", value: "client-123" },
+  { label: "Sends access to", value: destination },
+  { label: "Access", value: GRANT_TEXT },
+]
+
+describe("consent page rows", () => {
+  it.each([
+    {
+      label: "a web address as its origin",
+      redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      destination: "https://claude.ai",
+    },
+    {
+      label: "a loopback address with its port",
+      redirectUri: "http://127.0.0.1:19876/callback",
+      destination: "http://127.0.0.1:19876",
+    },
+    {
+      label: "an IPv6 loopback address with its port",
+      redirectUri: "http://[::1]:9000/cb",
+      destination: "http://[::1]:9000",
+    },
+    {
+      label: "an app scheme with a host as scheme and host",
+      redirectUri: "claude://claude.ai/cb",
+      destination: "claude://claude.ai",
+    },
+    {
+      label: "an app link with no host as written",
+      redirectUri: "claude.ai:callback",
+      destination: "claude.ai:callback",
+    },
+    {
+      label: "a native app callback with no host as written",
+      redirectUri: "com.example.app:/oauth/callback",
+      destination: "com.example.app:/oauth/callback",
+    },
+    {
+      label: "blank characters in an app link with no host as codes",
+      redirectUri: `web+x:${String.fromCodePoint(0xa0, 0x2800)}https://claude.ai`,
+      destination: "web+x:%C2%A0%E2%A0%80https://claude.ai",
+    },
+    {
+      label: "the host after the userinfo, not the userinfo",
+      redirectUri: "https://claude.ai@other.example/cb",
+      destination: "https://other.example",
+    },
+    {
+      label: "a host with a lookalike letter as punycode",
+      redirectUri: "https://clаude.ai/cb",
+      destination: "https://xn--clude-5ve.ai",
+    },
+    {
+      label: "a lookalike subdomain in full",
+      redirectUri: "https://claude.ai.other.example/cb",
+      destination: "https://claude.ai.other.example",
+    },
+    {
+      label: "a host holding & escaped",
+      redirectUri: "https://a&b.example/cb",
+      destination: "https://a&amp;b.example",
+    },
+    {
+      label: "an unparseable address as written, escaped",
+      redirectUri: "not a url <b>",
+      destination: "not a url &lt;b&gt;",
+    },
+  ])("shows $label", ({ redirectUri, destination }) => {
+    const html = renderConsentPage({ ...baseParams, redirectUri })
+
+    expect(readFieldRows(html)).toEqual(expectedRows(destination))
+  })
+
+  it("shows a 300-character host whole", () => {
+    const longHost = `${"a".repeat(292)}.example`
+
+    const html = renderConsentPage({ ...baseParams, redirectUri: `https://${longHost}/cb` })
+
+    expect(longHost).toHaveLength(300)
+    expect(readFieldRows(html)).toEqual(expectedRows(`https://${longHost}`))
+  })
+
+  it.each([
+    { label: "no name", clientName: undefined },
+    { label: "an empty name", clientName: "" },
+  ])("shows the client ID as the application when the client has $label", ({ clientName }) => {
+    const html = renderConsentPage({ ...baseParams, clientName })
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "client-123" },
+      ...expectedRows("https://claude.ai").slice(1),
+    ])
+  })
+})
+
+describe("consent page for an app with a metadata document", () => {
+  const documentAppParams = {
+    ...baseParams,
+    clientId: "https://app.example/oauth/client.json",
+    publishedBy: "app.example",
+  }
+
+  /** The line below the address access is sent to. */
+  const NOTE_PATTERN = /<div class="note">([^<]*)<\/div>/
+  const LOOPBACK_NOTE =
+    "An app on the computer you're using. Approve only if you started this sign-in there."
+
+  it("names the document's host above the client ID", () => {
+    const html = renderConsentPage(documentAppParams)
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "Test Client" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/oauth/client.json" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
+  it("escapes the app's name and ID", () => {
+    const html = renderConsentPage({
+      ...documentAppParams,
+      clientName: "<b>App</b>",
+      clientId: "https://app.example/client.json?a=1&b=2",
+    })
+
+    expect(readFieldRows(html)).toEqual([
+      { label: "Application", value: "&lt;b&gt;App&lt;/b&gt;" },
+      { label: "Published by", value: "app.example" },
+      { label: "Client ID", value: "https://app.example/client.json?a=1&amp;b=2" },
+      { label: "Sends access to", value: "https://claude.ai" },
+      { label: "Access", value: GRANT_TEXT },
+    ])
+  })
+
+  it.each([
+    {
+      label: "text direction and zero-width characters",
+      clientName: `Cla${String.fromCodePoint(0x202e)}u${String.fromCodePoint(0x200b)}de`,
+      shownName: "Cla u de",
+    },
+    {
+      label: "runs of no-break spaces and line breaks",
+      clientName: `App${String.fromCodePoint(0xa0).repeat(70)}Published by\n\nclaude.ai`,
+      shownName: "App Published by claude.ai",
+    },
+    {
+      label: "blank Braille patterns",
+      clientName: `App${String.fromCodePoint(0x2800).repeat(60)}Published by claude.ai`,
+      shownName: "App Published by claude.ai",
+    },
+    { label: "another script", clientName: "دستیار 助手", shownName: "دستیار 助手" },
+  ])("shows a name with $label as plain text", ({ clientName, shownName }) => {
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
+
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: shownName },
+      { label: "Application", value: shownName },
+    ])
+  })
+
+  it.each([
+    { label: "a zero-width space", codePoint: 0x200b },
+    { label: "a blank Korean letter", codePoint: 0x3164 },
+    { label: "a blank Braille pattern", codePoint: 0x2800 },
+    { label: "the placeholder for an embedded object", codePoint: 0xfffc },
+  ])("shows the client ID for a name that is only $label", ({ codePoint }) => {
+    const clientName = String.fromCodePoint(codePoint)
+    const pages = [baseParams, documentAppParams].map((params) => {
+      return renderConsentPage({ ...params, clientName })
+    })
+
+    expect(pages.map((html) => readFieldRows(html)[0])).toEqual([
+      { label: "Application", value: "client-123" },
+      { label: "Application", value: "https://app.example/oauth/client.json" },
+    ])
+  })
+
+  it("keeps a name of any length on one line, so it can't look like other rows", () => {
+    const html = renderConsentPage({ ...baseParams, clientName: "a".repeat(4500) })
+
+    expect(html).toContain(
+      ".app-name .value{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    )
+    expect(html).toContain(`<div class="field app-name">
+    <div class="label">Application</div>
+    <div class="value">${"a".repeat(4500)}</div>`)
+  })
+
+  // Wrapped between words, a host such as account-claude.ai could show
+  // "claude.ai" alone on a line.
+  it("wraps between words only in the row that holds a sentence", () => {
+    const html = renderConsentPage(documentAppParams)
+
+    expect(html).toContain(".value{font-size:.9rem;color:#e4e4e7;word-break:break-all}")
+    expect(html).toContain(".access .value{word-break:normal}")
+    expect(html).toContain(`<div class="field access">
+    <div class="label">Access</div>`)
+    expect(html.match(/class="field access"/g)).toHaveLength(1)
+  })
+
+  it("escapes the document's host", () => {
+    const html = renderConsentPage({ ...documentAppParams, publishedBy: "a&b.example" })
+
+    expect(readFieldRows(html)[1]).toEqual({
+      label: "Published by",
+      value: "a&amp;b.example",
+    })
+  })
+
+  it.each([
+    "http://localhost:4100/callback",
+    "http://127.0.0.1:4100/callback",
+    "http://[::1]:4100/callback",
+  ])("warns that %s is an app on the person's own computer", (redirectUri) => {
+    const html = renderConsentPage({ ...documentAppParams, redirectUri })
+
+    expect(NOTE_PATTERN.exec(html)?.[1]).toBe(LOOPBACK_NOTE)
+  })
+
+  it.each([
+    { label: "an app with a web address", params: documentAppParams },
+    {
+      label: "a registered app on the person's own computer",
+      params: { ...baseParams, redirectUri: "http://localhost:4100/callback" },
+    },
+  ])("shows no such warning for $label", ({ params }) => {
+    expect(NOTE_PATTERN.exec(renderConsentPage(params))).toBeNull()
+  })
+})
+
+describe("consent page reveal toggle", () => {
+  it("renders the token field masked by default", () => {
+    const html = renderConsentPage(baseParams)
+    // The token is a credential — it must start hidden, not in plaintext.
+    expect(html).toContain('<input type="password" id="token" name="token"')
+  })
+
+  it("wires the reveal button to the token input's id", () => {
+    const html = renderConsentPage(baseParams)
+    const tokenId = TOKEN_INPUT_ID_PATTERN.exec(html)?.[1]
+    const onclick = REVEAL_ONCLICK_PATTERN.exec(html)?.[1]
+    expect(tokenId).toBe("token")
+    // The toggle must target the input by its id and flip it to a visible
+    // type — otherwise "Show" silently does nothing.
+    expect(onclick).toBe(
+      "var tokenInput=document.getElementById('token');var hidden=tokenInput.type==='password';tokenInput.type=hidden?'text':'password';this.textContent=hidden?'Hide':'Show'",
+    )
+  })
+})
+
+/** Matches the opening tag of the Deny submit button. */
+const DENY_BUTTON_PATTERN = /<button[^>]*value="deny"[^>]*>/
+
+/** Matches the opening tag of the Approve submit button. */
+const APPROVE_BUTTON_PATTERN = /<button[^>]*value="approve"[^>]*>/
+
+describe("consent page actions", () => {
+  it("lets Deny submit without a token while Approve requires one", () => {
+    const html = renderConsentPage(baseParams)
+
+    // The token field is required, so the browser blocks a submit button that
+    // does not skip validation. A person must be able to deny without the token.
+    expect({
+      tokenRequired: html.includes('name="token" placeholder="Your token or secret" required'),
+      denyButton: DENY_BUTTON_PATTERN.exec(html)?.[0],
+      approveButton: APPROVE_BUTTON_PATTERN.exec(html)?.[0],
+    }).toEqual({
+      tokenRequired: true,
+      denyButton: '<button type="submit" name="action" value="deny" class="deny" formnovalidate>',
+      approveButton: '<button type="submit" name="action" value="approve" class="approve">',
+    })
+  })
+})
+
+/** The code of the script element after the form. The script looks the form up as
+ *  soon as it runs, so one placed before it would find nothing. */
+const readScript = (html: string): string => {
+  const afterForm = html.split("</form>")[1]
+  const script = afterForm?.split("<script>")[1]?.split("</script>")[0]
+
+  if (!script) throw new Error("the page has no script after its form")
+  return script
+}
+
+/** Runs the page's script against a stand-in for its form and buttons. */
+const loadPageScript = () => {
+  const formClasses = new Set<string>()
+  const form = Object.assign(new EventTarget(), {
+    classList: {
+      add: (className: string) => formClasses.add(className),
+      remove: (className: string) => formClasses.delete(className),
+      contains: (className: string) => formClasses.has(className),
+    },
+  })
+  runInNewContext(readScript(renderConsentPage(baseParams)), {
+    document: { querySelector: (selector: string) => (selector === "form" ? form : null) },
+    setTimeout,
+  })
+  const approve = { value: "approve", textContent: "Approve", disabled: false }
+  const deny = { value: "deny", textContent: "Deny", disabled: false }
+
+  /** Submits the form as a press of `button` does. Returns whether the browser
+   *  would send it. */
+  const press = (button: typeof approve): boolean => {
+    const submitEvent = new Event("submit", { cancelable: true })
+    return form.dispatchEvent(Object.assign(submitEvent, { submitter: button }))
+  }
+
+  const readPage = () => ({
+    approveText: approve.textContent,
+    denyText: deny.textContent,
+    formClasses: [...formClasses],
+  })
+
+  return { approve, deny, press, readPage }
+}
+
+describe("consent page after a press", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    { button: "approve", approveText: "Approving…", denyText: "Deny" },
+    { button: "deny", approveText: "Approve", denyText: "Denying…" },
+  ] as const)("sends a press of $button and shows it", ({ button, approveText, denyText }) => {
+    const page = loadPageScript()
+
+    const isSent = page.press(page[button])
+
+    expect(isSent).toBe(true)
+    expect(page.readPage()).toEqual({ approveText, denyText, formClasses: ["sent"] })
+  })
+
+  // A browser leaves a disabled button's `action` out of the form, and the
+  // server refuses a form without one.
+  it("never disables the pressed button", () => {
+    const page = loadPageScript()
+
+    page.press(page.approve)
+
+    expect(page.approve).toEqual({
+      value: "approve",
+      textContent: "Approving…",
+      disabled: false,
+    })
+  })
+
+  it("ignores every press in the ten seconds after the first", () => {
+    const page = loadPageScript()
+    const isFirstSent = page.press(page.approve)
+    const pressesAtOnce = [page.press(page.approve), page.press(page.deny)]
+
+    vi.advanceTimersByTime(9_999)
+    const pressesAtTheEnd = [page.press(page.approve), page.press(page.deny)]
+
+    expect({ isFirstSent, pressesAtOnce, pressesAtTheEnd }).toEqual({
+      isFirstSent: true,
+      pressesAtOnce: [false, false],
+      pressesAtTheEnd: [false, false],
+    })
+    expect(page.readPage()).toEqual({
+      approveText: "Approving…",
+      denyText: "Deny",
+      formClasses: ["sent"],
+    })
+  })
+
+  it("turns the buttons back on after ten seconds, for a page that is still in view", () => {
+    const page = loadPageScript()
+    page.press(page.approve)
+
+    vi.advanceTimersByTime(10_000)
+
+    expect(page.readPage()).toEqual({ approveText: "Approve", denyText: "Deny", formClasses: [] })
+    expect(page.press(page.deny)).toBe(true)
+    expect(page.readPage()).toEqual({
+      approveText: "Approve",
+      denyText: "Denying…",
+      formClasses: ["sent"],
+    })
+  })
+})
+
+describe("access-denied page", () => {
+  const TITLE_PATTERN = /<title>([^<]*)<\/title>/
+  const HEADING_PATTERN = /<h1>([^<]*)<\/h1>/
+  const PARAGRAPH_PATTERN = /<p>([^<]*)<\/p>/g
+
+  it("tells the person the sign-in was denied and that the window can close", () => {
+    const html = renderAccessDeniedPage()
+
+    expect({
+      title: TITLE_PATTERN.exec(html)?.[1],
+      heading: HEADING_PATTERN.exec(html)?.[1],
+      paragraphs: [...html.matchAll(PARAGRAPH_PATTERN)].map((match) => match[1]),
+      hasForm: html.includes("<form"),
+      hasLink: html.includes("<a "),
+    }).toEqual({
+      title: "Access denied — Vault Cortex",
+      heading: "Access denied",
+      paragraphs: [
+        "This sign-in was denied and the application was not given access. You can close this window.",
+      ],
+      hasForm: false,
+      hasLink: false,
+    })
+  })
+})

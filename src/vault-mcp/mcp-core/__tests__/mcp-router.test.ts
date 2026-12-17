@@ -6,6 +6,7 @@ import { DateTime } from "luxon"
 import type { Server } from "node:http"
 import { createClientIpResolver } from "../../../client-ip.js"
 import { createMcpRouter } from "../mcp-router.js"
+import { createSessionlessHandler } from "../sessionless-handler.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
 import { stubSearchIndex } from "./helpers/stub-search-index.js"
@@ -28,12 +29,12 @@ import { logger } from "../../../logger.js"
 // typed access to the spy state — at runtime, mockedLogger === logger.
 const mockedLogger = vi.mocked(logger)
 
-// We stub the MCP SDK so tests focus on the router's own logic — the
-// session map and the route dispatch — rather than the SDK's transport
-// state machine. Each mocked module captures real
-// router-side calls; none short-circuits a code path the router would
-// otherwise execute, so a test cannot pass because of an impossible
-// mock condition.
+// We stub the MCP SDK so tests focus on the /mcp routes — the guards, the
+// choice of handler for each protocol and the 2025 sessions in
+// session-handler.ts — rather than the SDK's transport state machine. Each
+// mocked module captures the calls the router and the session handler make;
+// none short-circuits a code path they would otherwise execute, so a test
+// cannot pass because of an impossible mock condition.
 vi.mock("@modelcontextprotocol/node", () => ({
   NodeStreamableHTTPServerTransport: vi.fn(),
 }))
@@ -53,6 +54,8 @@ vi.mock("../tool-definitions.js", async (importOriginal) => {
   return { ...actual, registerTools: vi.fn() }
 })
 vi.mock("../prompt-definitions.js", () => ({ registerPrompts: vi.fn() }))
+// Real unless a test stubs it, to see which handler a POST reaches.
+vi.mock("../sessionless-handler.js", { spy: true })
 
 const FORWARDED_IP = "192.0.2.10"
 const VAULT_PATH = "/test-vault"
@@ -345,12 +348,17 @@ beforeEach(() => {
 })
 
 it.each([
-  { method: "POST", status: 404 },
-  { method: "GET", status: 405 },
-  { method: "DELETE", status: 404 },
+  {
+    method: "POST",
+    status: 404,
+    bodyFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
+    sourcePattern: /^session-handler\.ts:\d+$/,
+  },
+  { method: "GET", status: 405, bodyFields: {}, sourcePattern: /^session-handler\.ts:\d+$/ },
+  { method: "DELETE", status: 404, bodyFields: {}, sourcePattern: /^session-handler\.ts:\d+$/ },
 ])(
   "caps session IDs and client IPs in $method request and response logs",
-  async ({ method, status }) => {
+  async ({ method, status, bodyFields, sourcePattern }) => {
     mockedLogger.info.mockRestore()
     mockedLogger.warn.mockRestore()
     const records: Record<string, unknown>[] = []
@@ -380,17 +388,18 @@ it.each([
         level: "info",
         name: "vault-cortex",
         message: "mcp_request",
-        source: expect.stringMatching(/^mcp-router\.ts:\d+$/),
+        source: expect.stringMatching(sourcePattern),
         sessionId: "s".repeat(255) + "…",
         clientIp: "x".repeat(255) + "…",
         method,
+        ...bodyFields,
       },
       {
         timestamp: expect.any(String),
         level: method === "GET" ? "info" : "warn",
         name: "vault-cortex",
         message: "mcp_response",
-        source: expect.stringMatching(/^mcp-router\.ts:\d+$/),
+        source: expect.stringMatching(sourcePattern),
         sessionId: "s".repeat(255) + "…",
         clientIp: "x".repeat(255) + "…",
         status,
@@ -915,7 +924,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         ])
       })
 
-      it("serves a follow-up request while the client's row names the same member", async () => {
+      it("looks the name up once, when the session starts", async () => {
         const resolveApprovedBy = vi.fn(resolveAliceOnly)
         const harness = await setupHarness({
           config: TRUSTED_PROXY_CONFIG,
@@ -933,41 +942,10 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         await response.arrayBuffer()
 
         expect(response.status).toBe(202)
-        expect(resolveApprovedBy).toHaveBeenCalledTimes(2)
-        expect(resolveApprovedBy).toHaveBeenNthCalledWith(2, "alice-client")
+        expect(resolveApprovedBy).toHaveBeenCalledExactlyOnceWith("alice-client")
       })
 
-      it("gets the 404 an unknown session gets once another member approved the client", async () => {
-        // The client's row names alice when the session starts, then bob.
-        const resolveApprovedBy = vi.fn<(clientId: string) => string | undefined>()
-        resolveApprovedBy.mockReturnValueOnce("alice").mockReturnValue("bob")
-        const harness = await setupHarness({
-          config: TRUSTED_PROXY_CONFIG,
-          authMiddleware: authenticateAs("alice-client"),
-          resolveApprovedBy,
-        })
-        const { sessionId } = await createSession(harness)
-        vi.mocked(isInitializeRequest).mockReturnValue(false)
-
-        const response = await fetch(harness.url(), {
-          method: "POST",
-          headers: { ...baseHeaders, "mcp-session-id": sessionId },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
-        })
-
-        expect({ status: response.status, body: await response.text() }).toEqual({
-          status: 404,
-          body: '{"error":"session not found"}',
-        })
-        expect(mockedLogger.warn).toHaveBeenCalledWith("mcp_response", {
-          sessionId,
-          clientIp: FORWARDED_IP,
-          status: 404,
-          outcome: "approval changed since the session started",
-        })
-      })
-
-      describe("a request on the session from another client", () => {
+      describe("a request on the session from another sign-in", () => {
         /** Sets req.auth from a test header, so one harness serves two
          *  clients' tokens. */
         const authenticateFromHeader: express.RequestHandler = (req, _res, next) => {
@@ -993,7 +971,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           return { status: response.status, body: await response.text() }
         }
 
-        it("gets the 404 an unknown session gets, and the session keeps serving its own client", async () => {
+        it("gets the 404 an unknown session gets, and the session keeps serving its own sign-in", async () => {
           const harness = await setupHarness({
             config: TRUSTED_PROXY_CONFIG,
             authMiddleware: authenticateFromHeader,
@@ -1020,7 +998,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             sessionId,
             clientIp: FORWARDED_IP,
             status: 404,
-            outcome: "session started by another client",
+            outcome: "session started by another sign-in",
           })
           expect(fromAlice.status).toBe(202)
         })
@@ -1052,7 +1030,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             sessionId,
             clientIp: FORWARDED_IP,
             status: 404,
-            outcome: "session started by another client",
+            outcome: "session started by another sign-in",
           })
           expect(fromAlice.status).toBe(202)
         })
@@ -1081,7 +1059,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       })
     })
 
-    it("logs the 'session created' response with the status the transport sent", async () => {
+    it("logs the 'session created' response with the status the transport sent and the client's name", async () => {
       const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
       const { sessionId } = await createSession(harness)
 
@@ -1092,6 +1070,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         clientIp: FORWARDED_IP,
         status: 202,
         outcome: "session created",
+        clientName: "test-client",
+        clientVersion: "0.0.0",
       })
     })
 
@@ -1101,6 +1081,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: FORWARDED_IP,
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
 
@@ -1118,6 +1100,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: "198.51.100.9",
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
 
@@ -1136,6 +1120,8 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
         sessionId: undefined,
         clientIp: "127.0.0.1",
         method: "POST",
+        rpcMethod: "initialize",
+        protocolVersion: "2024-11-05",
       })
     })
   })
@@ -1198,6 +1184,31 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
       clientIp: FORWARDED_IP,
       status: 202,
       outcome: "routed to existing session",
+    })
+  })
+
+  it("logs a request on a session with its method and the version its header names", async () => {
+    const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+    const { sessionId } = await createSession(harness)
+    mockedLogger.info.mockClear()
+
+    const response = await fetch(harness.url(), {
+      method: "POST",
+      headers: {
+        ...baseHeaders,
+        "mcp-session-id": sessionId,
+        "mcp-protocol-version": "2025-11-25",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    })
+    await response.arrayBuffer()
+
+    expect(mockedLogger.info).toHaveBeenCalledWith("mcp_request", {
+      sessionId,
+      clientIp: FORWARDED_IP,
+      method: "POST",
+      rpcMethod: "tools/list",
+      protocolVersion: "2025-11-25",
     })
   })
 
@@ -1321,27 +1332,154 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
     },
   )
 
-  it("checks the token again once the body has arrived, so a token revoked meanwhile runs nothing", async () => {
-    // Accepts the token while the body is unread, then refuses it, as when
-    // the token is revoked while a slow body arrives.
-    const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
-      if (!req.body) {
-        next()
-        return
+  it.each([
+    { protocol: "2025", body: initializeBody },
+    {
+      protocol: "2026-07-28",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+    },
+  ])(
+    "checks the token again once a $protocol request's body has arrived, so a token revoked meanwhile runs nothing",
+    async ({ body }) => {
+      // Accepts the token while the body is unread, then refuses it, as when
+      // the token is revoked while a slow body arrives.
+      const revokedDuringUpload: express.RequestHandler = (req, res, next) => {
+        if (!req.body) {
+          next()
+          return
+        }
+        res.status(401).json({ error: "unauthorized" })
       }
-      res.status(401).json({ error: "unauthorized" })
-    }
-    const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
+      const harness = await setupHarness({ authMiddleware: revokedDuringUpload })
+
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: baseHeaders,
+        body: JSON.stringify(body),
+      })
+
+      expect(response.status).toBe(401)
+      expect(harness.serverInstances).toEqual([])
+      expect(harness.transportInstances).toEqual([])
+      expect(mockedLogger.info).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe("createMcpRouter — the handler for each protocol", () => {
+  /** Makes the next router's sessionless handler a stub that answers 299, so a
+   *  test can tell which handler answered. */
+  const stubSessionlessHandlerOnce = () => {
+    const sessionlessHandler = vi.fn(async (_req: express.Request, res: express.Response) => {
+      res.status(299).json({ answeredBy: "the sessionless handler" })
+    })
+    vi.mocked(createSessionlessHandler).mockReturnValueOnce(sessionlessHandler)
+    return sessionlessHandler
+  }
+
+  it.each([
+    {
+      label: "an initialize",
+      body: initializeBody,
+      headers: {},
+      requestLogFields: { rpcMethod: "initialize", protocolVersion: "2024-11-05" },
+    },
+    {
+      label: "a call on a session",
+      body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      headers: { "mcp-protocol-version": "2025-11-25", "mcp-session-id": "a-session" },
+      requestLogFields: {
+        sessionId: "a-session",
+        rpcMethod: "tools/list",
+        protocolVersion: "2025-11-25",
+      },
+    },
+    {
+      label: "a notification",
+      body: { jsonrpc: "2.0", method: "notifications/initialized" },
+      headers: {},
+      requestLogFields: { rpcMethod: "notifications/initialized" },
+    },
+    {
+      label: "a batch",
+      body: [{ jsonrpc: "2.0", id: 3, method: "tools/list" }],
+      headers: {},
+      requestLogFields: {},
+    },
+  ])(
+    "hands $label of the 2025 protocol to the session handler",
+    async ({ body, headers, requestLogFields }) => {
+      const sessionlessHandler = stubSessionlessHandlerOnce()
+      const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
+
+      const response = await fetch(harness.url(), {
+        method: "POST",
+        headers: { ...baseHeaders, ...headers },
+        body: JSON.stringify(body),
+      })
+      await response.arrayBuffer()
+
+      expect(sessionlessHandler).not.toHaveBeenCalled()
+      // Only the session handler writes this line through the root logger.
+      expect(mockedLogger.info).toHaveBeenCalledWith("mcp_request", {
+        sessionId: undefined,
+        clientIp: FORWARDED_IP,
+        method: "POST",
+        rpcMethod: undefined,
+        protocolVersion: undefined,
+        ...requestLogFields,
+      })
+    },
+  )
+
+  it.each([
+    {
+      label: "a request of the 2026-07-28 protocol",
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+      headers: {},
+    },
+    {
+      label: "a request whose version header alone names the 2026-07-28 protocol",
+      body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      headers: { "mcp-protocol-version": "2026-07-28" },
+    },
+    { label: "a body neither protocol accepts", body: {}, headers: {} },
+  ])("hands $label to the sessionless handler and starts no session", async ({ body, headers }) => {
+    const sessionlessHandler = stubSessionlessHandlerOnce()
+    const harness = await setupHarness()
 
     const response = await fetch(harness.url(), {
       method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify(initializeBody),
+      headers: { ...baseHeaders, ...headers },
+      body: JSON.stringify(body),
     })
 
-    expect(response.status).toBe(401)
-    expect(harness.transportInstances).toHaveLength(0)
-    expect(mockedLogger.info).not.toHaveBeenCalled()
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 299,
+      body: { answeredBy: "the sessionless handler" },
+    })
+    expect(sessionlessHandler).toHaveBeenCalledTimes(1)
+    expect(harness.transportInstances).toEqual([])
   })
 })
 

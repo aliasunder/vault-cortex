@@ -212,7 +212,7 @@ const bootedStartedAt = async (name: string): Promise<string> => {
 }
 
 const readSyncedNoteOverMcp = async (port: number): Promise<string> => {
-  const client = await createTestClient(port, FAKE_MCP_TOKEN)
+  const client = await createTestClient(port, { bearer: FAKE_MCP_TOKEN })
   try {
     const result = await callTool({
       client,
@@ -348,7 +348,7 @@ describe("remote image boot — three-volume layout (anonymous /vault, /data, /h
   })
 
   it("indexes the first-sync notes before reporting healthy", async () => {
-    const client = await createTestClient(port, FAKE_MCP_TOKEN)
+    const client = await createTestClient(port, { bearer: FAKE_MCP_TOKEN })
     try {
       const result = await callTool({
         client,
@@ -696,7 +696,7 @@ describe("remote image boot — first sync keeps failing (OB_STUB_SYNC_FAIL=1)",
     })
 
     it("serves an empty vault over MCP rather than refusing requests", async () => {
-      const client = await createTestClient(port, FAKE_MCP_TOKEN)
+      const client = await createTestClient(port, { bearer: FAKE_MCP_TOKEN })
       try {
         const result = await callTool({
           client,

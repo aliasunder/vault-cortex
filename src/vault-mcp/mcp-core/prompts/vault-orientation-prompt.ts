@@ -125,7 +125,7 @@ export const registerVaultOrientationPrompt = ({
   server,
   vaultPath,
   search,
-  logger: sessionLogger,
+  logger: parentLogger,
   config,
   isToolEnabled,
   whenToolEnabledText,
@@ -147,7 +147,7 @@ export const registerVaultOrientationPrompt = ({
         : `Survey this vault's structure and health — stats, folders, tags, properties (with adoption rates), orphans, and recent notes.`,
     },
     trackedPromptHandler(search, async (requestContext) => {
-      const reqLogger = sessionLogger.child({
+      const reqLogger = parentLogger.child({
         requestId: requestContext.mcpReq.id,
         prompt: PROMPT_NAMES.VAULT_ORIENTATION,
       })
