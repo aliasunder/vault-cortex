@@ -122,9 +122,10 @@ export const createBodyTagParser = (params: { timeoutMs: number }): BodyTagParse
     worker = startingWorker
 
     // Attached for the worker's whole life, so that no note is posted to a
-    // worker that has stopped. A worker that dies on an uncaught error, such as
-    // running out of memory, also needs a listener for "error": with none, Node
-    // rethrows it on the main thread and the server exits.
+    // worker that has stopped, and the note after a failed start gets a fresh
+    // worker. A worker that dies on an uncaught error, such as running out of
+    // memory, also needs a listener for "error": with none, Node rethrows it on
+    // the main thread and the server exits.
     const forgetStoppedWorker = (): void => {
       if (worker !== startingWorker) return
 
