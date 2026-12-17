@@ -595,8 +595,8 @@ const collectTableLines = (value: string): string[] => {
  *  alignment row starts with `|` exactly when the header row does, and so
  *  must each body row, the first that does not ending the table. So a `|`
  *  inside a wikilink or code span never makes a table on its own. remark's
- *  own rules stay: every row needs a `|` after its first character, and it
- *  refuses a block with fewer than two rows. */
+ *  own rules stay: every row needs a `|` after its first character, and a
+ *  table needs at least two rows. */
 const withLeadingPipesAgreeing = (table: Tokenizer): Tokenizer => {
   return function (eat, value, silent) {
     return table.call(this, eat, collectTableLines(value).join("\n"), silent)

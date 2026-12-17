@@ -32,7 +32,8 @@
  *   HTML block or indented code, and the type is never read), so a plain
  *   blockquote cannot stand in.
  * - `String.prototype.trim` replaces the `trim` package.
- * - The `inBlock` flag is not set, because nothing reads it.
+ * - The `inBlock` flag is not set, because `tokenizer.ts` drops the only check
+ *   that reads it.
  */
 
 import { interrupt } from "./interrupt.js"

@@ -29,7 +29,7 @@
  * - `String.prototype.trim` and `String.prototype.repeat` replace the `trim`
  *   and `repeat-string` packages, and a character test (`isAsciiDigit`,
  *   exported for the Obsidian tokenizers) replaces `is-decimal`.
- * - The pedantic list-item path is dropped, because the parser never runs in
+ * - Every pedantic branch is dropped, because the parser never runs in
  *   pedantic mode.
  * - The bullet rule is written once: the per-line scan reads a line's bullet
  *   through the same `readBulletMarker` as the list's opening check, where
@@ -37,7 +37,8 @@
  * - A list and its items are kept as positions in `value`, where upstream
  *   collects their lines in arrays it copies for every line. The lines a list
  *   keeps are never interrupted by one it drops, so each text is one slice.
- * - The `inList` and `inBlock` flags are not set, because nothing reads them.
+ * - The `inList` and `inBlock` flags are not set, because `tokenizer.ts` drops
+ *   the only checks that read them.
  */
 
 import { getIndentation } from "./get-indentation.js"
