@@ -297,7 +297,7 @@ describe("docker run arguments in the MCP registry manifest", () => {
       type: "named",
       name: "--mount",
       description:
-        "Bind-mount your Obsidian vault into the container at /vault. Docker refuses to start when the folder is missing, instead of creating an empty one.",
+        "Bind-mount your Obsidian vault into the container at /vault. Docker refuses to create the container when the folder is missing, instead of creating an empty one.",
       value: "type=bind,src={VAULT_PATH},dst=/vault",
       isRequired: true,
       variables: {
