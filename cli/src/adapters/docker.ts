@@ -117,6 +117,11 @@ export type FoundContainer = { id: string; image: string }
 
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
+  /**
+   * Whether a run is in progress. False while Docker waits to restart the
+   * container: restartCount already counts the exit, but startedAt still
+   * names the run that exited.
+   */
   running: boolean
   /** How many times Docker has restarted the container since `docker run`. */
   restartCount: number
@@ -301,8 +306,13 @@ export const buildEarlierRunLogsArgs = (params: {
   return ["logs", "--timestamps", "--until", until, "--tail", EARLIER_RUN_LOG_TAIL, instanceName]
 }
 
-/** Go template that prints a container's run state: "true 2 2026-12-19T14:33:43.629243585Z". */
-const CONTAINER_STATE_FORMAT = "{{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}"
+/**
+ * Go template that prints a container's run state: "true 2 2026-12-19T14:33:43.629243585Z".
+ * The first field reads Status, not State.Running, which Docker keeps true
+ * while the container waits to restart.
+ */
+const CONTAINER_STATE_FORMAT =
+  '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}}'
 
 /** Reads CONTAINER_STATE_FORMAT output, or undefined when it has another shape. */
 export const parseContainerState = (inspectOutput: string): ContainerState | undefined => {

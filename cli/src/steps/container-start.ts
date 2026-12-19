@@ -119,7 +119,8 @@ const printExitReason = async (
 
 /**
  * Asks Docker about the container after /healthz did not answer. Undefined
- * ("no news") when the inspect fails, outlasts its bound or finds nothing.
+ * ("no news") when the inspect fails, outlasts its bound, finds nothing or
+ * finds no run in progress.
  */
 const readContainerState = async (
   context: WaitContext,
@@ -128,7 +129,13 @@ const readContainerState = async (
   const timeoutMs = Math.min(DOCKER_READ_TIMEOUT_MS, timeLeftMs(context.deadline))
 
   if (timeoutMs === 0) return undefined
-  return docker.containerState({ instanceName: context.instanceName, timeoutMs })
+  const containerState = await docker.containerState({
+    instanceName: context.instanceName,
+    timeoutMs,
+  })
+  // Between two runs, startedAt still names the run that exited, so a log
+  // read up to it would miss that run's lines; the next tick sees the new run.
+  return containerState?.running ? containerState : undefined
 }
 
 /**
