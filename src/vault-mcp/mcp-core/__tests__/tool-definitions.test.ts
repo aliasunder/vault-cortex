@@ -2005,7 +2005,7 @@ describe("UPLOAD_LINKS_ENABLED", () => {
       })
     }
     const sharedStart =
-      "Behavior: For an image (.png, .jpg, .jpeg, .gif, .webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first."
+      "Behavior: For an image (.png/.jpg/.jpeg/.gif/.webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first."
     const sharedEnd = " An overwrite keeps no copy of the replaced file."
 
     expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
