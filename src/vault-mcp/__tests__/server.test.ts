@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from "vitest"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import {
@@ -243,6 +243,46 @@ describe("startServer", () => {
         false,
         false,
       ])
+    })
+  })
+
+  describe("vault folder", () => {
+    it("refuses a VAULT_PATH that does not exist, and creates nothing there", async () => {
+      const parentFolder = await stubStartupEnvironment()
+      const movedVaultPath = join(parentFolder, "moved-vault")
+      vi.stubEnv("VAULT_PATH", movedVaultPath)
+      // With memory on, the templates' mkdir would create the folder if the check let startup run.
+      vi.stubEnv("MEMORY_ENABLED", "true")
+
+      await expect(startServer()).rejects.toThrow(
+        new Error(
+          `VAULT_PATH names a folder that does not exist: ${movedVaultPath}. In Docker, mount your vault folder at that path.`,
+        ),
+      )
+      expect(createSearchModels).not.toHaveBeenCalled()
+      expect(await readdir(parentFolder)).toEqual([])
+    })
+
+    it("refuses a VAULT_PATH that names a file", async () => {
+      const parentFolder = await stubStartupEnvironment()
+      const notePath = join(parentFolder, "Note.md")
+      await writeFile(notePath, "# Note\n")
+      vi.stubEnv("VAULT_PATH", notePath)
+
+      await expect(startServer()).rejects.toThrow(
+        new Error(`VAULT_PATH names a file, not a folder: ${notePath}`),
+      )
+      expect(createSearchModels).not.toHaveBeenCalled()
+    })
+
+    it("starts with an empty vault folder, as a new vault or a first sync has", async () => {
+      await stubStartupEnvironment()
+      const stopStartup = new Error("controlled stop")
+      vi.mocked(createSearchModels).mockRejectedValue(stopStartup)
+      vi.spyOn(logger, "info").mockImplementation(() => {})
+
+      await expect(startServer()).rejects.toBe(stopStartup)
+      expect(createSearchModels).toHaveBeenCalledOnce()
     })
   })
 })

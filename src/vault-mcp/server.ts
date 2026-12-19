@@ -30,6 +30,7 @@ import { logger } from "../logger.js"
 import { createClientIpResolver } from "../client-ip.js"
 import { createErrorMiddleware } from "../http-error-middleware.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
+import { statOrNull } from "../utils/fs.js"
 import { securityHeaders } from "../utils/security-headers.js"
 import env from "env-var"
 
@@ -120,6 +121,26 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 /** Matches `*`, `?`, or `[`, which the `:remote` init scripts' `find -path` reads as wildcards. */
 const GLOB_CHARS = /[*?[]/
 
+/**
+ * Refuses a VAULT_PATH that is missing or names a file. Without this, the
+ * memory templates' mkdir creates the folder and the server serves an empty
+ * vault, as a run outside Docker with a wrong path or a `:latest` container
+ * with no vault mount would. An empty folder passes: a new vault and the
+ * `:remote` image's first sync both start empty.
+ */
+const assertVaultFolder = async (vaultPath: string): Promise<void> => {
+  const vaultStats = await statOrNull(vaultPath)
+
+  if (!vaultStats) {
+    throw new Error(
+      `VAULT_PATH names a folder that does not exist: ${vaultPath}. In Docker, mount your vault folder at that path.`,
+    )
+  }
+  if (!vaultStats.isDirectory()) {
+    throw new Error(`VAULT_PATH names a file, not a folder: ${vaultPath}`)
+  }
+}
+
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
@@ -139,6 +160,7 @@ export const startServer = async (): Promise<void> => {
   if (GLOB_CHARS.test(vaultPath)) {
     throw new Error("VAULT_PATH must not contain glob characters (*, ?, [)")
   }
+  await assertVaultFolder(vaultPath)
 
   const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
   const { searchDbPath, oauthDbPath, modelCacheDir } = resolveDataPaths(
