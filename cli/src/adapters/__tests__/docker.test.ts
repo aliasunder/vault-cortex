@@ -728,20 +728,24 @@ describe("isVaultCortexImage", () => {
   })
 })
 
+/** Puts a stand-in docker binary with the given sh body first, and only, on PATH. */
+const installFakeDocker = (scriptBody: string): void => {
+  const binDir = mkdtempSync(join(tmpdir(), "vault-cli-docker-"))
+  onTestFinished(() => {
+    rmSync(binDir, { recursive: true, force: true })
+  })
+  const fakeDockerPath = join(binDir, "docker")
+  writeFileSync(fakeDockerPath, `#!/bin/sh\n${scriptBody}\n`)
+  chmodSync(fakeDockerPath, 0o755)
+  vi.stubEnv("PATH", binDir)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+}
+
 describe("streamLogs", () => {
   it("removes its ctrl-C keep-alive listener once the stream ends", async () => {
-    // A stand-in docker binary on PATH that exits at once with code 3.
-    const binDir = mkdtempSync(join(tmpdir(), "vault-cli-docker-"))
-    onTestFinished(() => {
-      rmSync(binDir, { recursive: true, force: true })
-    })
-    const fakeDockerPath = join(binDir, "docker")
-    writeFileSync(fakeDockerPath, "#!/bin/sh\nexit 3\n")
-    chmodSync(fakeDockerPath, 0o755)
-    vi.stubEnv("PATH", binDir)
-    onTestFinished(() => {
-      vi.unstubAllEnvs()
-    })
+    installFakeDocker("exit 3")
     const sigintListenersBefore = process.listenerCount("SIGINT")
 
     const logsStream = createDockerRunner().streamLogs({
@@ -756,6 +760,75 @@ describe("streamLogs", () => {
     expect(sigintListenersWhileStreaming).toBe(sigintListenersBefore + 1)
     expect(exitCode).toBe(3)
     expect(process.listenerCount("SIGINT")).toBe(sigintListenersBefore)
+  })
+})
+
+describe("the start wait's docker reads", () => {
+  it("reads the container state docker prints", async () => {
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43.629243585Z"')
+
+    const containerState = await createDockerRunner().containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 5_000,
+    })
+
+    expect(containerState).toEqual({
+      running: true,
+      restartCount: 2,
+      startedAt: "2026-12-19T14:33:43.629243585Z",
+    })
+  })
+
+  it("reads the earlier run's lines from both streams in time order", async () => {
+    installFakeDocker(
+      'echo "2026-12-19T14:33:40.1Z first"\necho "2026-12-19T14:33:40.2Z second" >&2',
+    )
+
+    const reasonLines = await createDockerRunner().earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 5_000,
+    })
+
+    expect(reasonLines).toEqual(["first", "second"])
+  })
+
+  it("answers undefined for both reads when docker exits non-zero", async () => {
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z"\nexit 1')
+    const dockerRunner = createDockerRunner()
+
+    const containerState = await dockerRunner.containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 5_000,
+    })
+    const reasonLines = await dockerRunner.earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 5_000,
+    })
+
+    expect(containerState).toBeUndefined()
+    expect(reasonLines).toBeUndefined()
+  })
+
+  it("answers undefined for both reads when docker outlasts the time limit", async () => {
+    // PATH holds only the stand-in, so sleep is named by its full path; exec
+    // replaces the shell, so the kill on timeout reaches the sleeping process.
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z"\nexec /bin/sleep 5')
+    const dockerRunner = createDockerRunner()
+
+    const containerState = await dockerRunner.containerState({
+      instanceName: "vault-cortex",
+      timeoutMs: 200,
+    })
+    const reasonLines = await dockerRunner.earlierRunLogLines({
+      instanceName: "vault-cortex",
+      until: "2026-12-19T14:33:43Z",
+      timeoutMs: 200,
+    })
+
+    expect(containerState).toBeUndefined()
+    expect(reasonLines).toBeUndefined()
   })
 })
 
