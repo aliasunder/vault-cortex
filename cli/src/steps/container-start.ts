@@ -189,8 +189,11 @@ const waitForServer = async (
     const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, timeLeftMs(deadline))
     const healthAnswer = await probeHealth({ url, timeoutMs: attemptTimeoutMs }, fetchFn)
 
-    if (healthAnswer === "serving") return { kind: "running" }
-    if (healthAnswer === "setup") return { kind: "setup" }
+    // Naming "serving" alone keeps the compiler checking every other answer
+    // against WaitOutcome, so a new HealthAnswer value cannot pass as "down".
+    if (healthAnswer !== "down") {
+      return { kind: healthAnswer === "serving" ? "running" : healthAnswer }
+    }
     const containerState = await readContainerState(context, docker)
     const restartCount = containerState?.restartCount ?? 0
 
