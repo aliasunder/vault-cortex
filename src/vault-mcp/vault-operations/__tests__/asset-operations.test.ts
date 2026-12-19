@@ -1792,6 +1792,31 @@ describe("writeAssetContent — images and PDFs", () => {
     expect(await readdir(vaultPath)).toEqual(["photo.jpg"])
     expect(await readFile(join(vaultPath, "photo.jpg"))).toEqual(jpegBytes)
   })
+
+  it("refuses an image whose stored name is a text file and leaves the file", async () => {
+    const vaultPath = await makeTempVault()
+    await writeFile(join(vaultPath, "data.dat"), "plain text")
+    stubLstatAliases(new Map([[join(vaultPath, "alias-of-data.png"), join(vaultPath, "data.dat")]]))
+
+    await expect(
+      assetOperations.writeAssetContent(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "alias-of-data.png",
+          content: pngBytes.toString("base64"),
+          overwrite: true,
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        'cannot write "alias-of-data.png" as PNG: the name it is stored under is not a PNG file',
+      ),
+    )
+    expect(await readdir(vaultPath)).toEqual(["data.dat"])
+    expect(await readFile(join(vaultPath, "data.dat"), "utf8")).toBe("plain text")
+  })
 })
 
 describe("writeAssetContent — overwriting", () => {
