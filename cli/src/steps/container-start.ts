@@ -74,9 +74,6 @@ const reportPublicUrlProbe = async (
   )
 }
 
-/** How the wait for /healthz ended. */
-type WaitOutcome = "serving" | "setup" | "restarting" | "timed-out"
-
 type WaitContext = {
   url: string
   instanceName: string
@@ -92,26 +89,36 @@ const pause = (pauseMs: number): Promise<void> => {
 }
 
 /**
- * Prints why the container's runs before `until` ended, stopping the spinner
- * around the lines so they don't interleave with its frames. The log read is
- * bounded by the time the wait has left.
+ * The lines that say why the run that exited just before `until` ended: the
+ * log up to `until` ends with that run's last lines, which
+ * selectExitReasonLines keeps. Empty when the read fails or the time left
+ * runs out first.
  */
-const printExitReason = async (
-  params: { context: WaitContext; until: string; headline: string },
-  deps: ContainerStartDeps,
-): Promise<void> => {
-  const { context, until, headline } = params
-  const { prompts, docker } = deps
+const readExitReasonLines = async (
+  params: { context: WaitContext; until: string },
+  docker: DockerRunner,
+): Promise<ReadonlyArray<string>> => {
+  const { context, until } = params
   const timeoutMs = Math.min(DOCKER_READ_TIMEOUT_MS, timeLeftMs(context.deadline))
-  const logLines =
-    timeoutMs > 0
-      ? await docker.earlierRunLogLines({ instanceName: context.instanceName, until, timeoutMs })
-      : undefined
-  const reasonLines = selectExitReasonLines(logLines ?? [])
 
-  context.spinner.stop(headline)
+  if (timeoutMs === 0) return []
+  const logLines = await docker.earlierRunLogLines({
+    instanceName: context.instanceName,
+    until,
+    timeoutMs,
+  })
+  return selectExitReasonLines(logLines ?? [])
+}
+
+/** Prints the reason lines, or where to find them when there are none. */
+const printExitReason = (
+  params: { reasonLines: ReadonlyArray<string>; instanceName: string },
+  prompts: Prompts,
+): void => {
+  const { reasonLines, instanceName } = params
+
   if (reasonLines.length === 0) {
-    prompts.warn(unreadableReasonLine(context.instanceName))
+    prompts.warn(unreadableReasonLine(instanceName))
     return
   }
   prompts.print(reasonLines.join("\n"))
@@ -133,29 +140,41 @@ const readContainerState = async (
     instanceName: context.instanceName,
     timeoutMs,
   })
-  // Between two runs, startedAt still names the run that exited, so a log
-  // read up to it would miss that run's lines; the next tick sees the new run.
+  // While Docker waits to restart the container, running is false and
+  // startedAt still names the run that exited, so a log read up to it would
+  // miss that run's lines; the next tick reads the new run.
   return containerState?.running ? containerState : undefined
 }
 
+/** How the wait ended; a restart loop carries the latest failed run's reason. */
+type WaitOutcome =
+  | { kind: "serving" }
+  | { kind: "setup" }
+  | { kind: "timed-out" }
+  | { kind: "restarting"; reasonLines: ReadonlyArray<string>; firstExitReasonPrinted: boolean }
+
 /**
  * Waits for /healthz, reading the container's restart count whenever the
- * server does not answer:
+ * server does not answer. docker run sets `--restart unless-stopped`, so
+ * Docker restarts the container after each exit, and the count says how often
+ * it exited:
  * - a serving or setup answer ends the wait at once, whatever the count;
  * - the first restart seen prints why the earlier run exited, and the wait
  *   goes on, since some of the image's exits are retries it designed;
- * - a count of two or more ends the wait, after printing the latest failed
- *   run's reason;
+ * - a count of two or more ends the wait with the latest failed run's reason,
+ *   which the caller prints;
  * - the deadline ends it as timed out.
+ * The spinner stops here only to print the first restart's reason; the
+ * caller stops it for every outcome.
  *
  * Each health request is bounded by the per-request cap AND the time left
  * (a bare remaining-budget bound would let one black-holed request consume
  * the whole window), and no pause or Docker read runs past the deadline, so
  * the caller's "did not respond within N minutes" message stays accurate.
  *
- * Native Date.now() rather than the server's Luxon convention: the published
- * CLI keeps its dependency set small, and this is an elapsed-time deadline,
- * not date manipulation.
+ * It uses Date.now(), not Luxon as the server code does, because the
+ * published CLI keeps its dependencies few and this deadline only measures
+ * elapsed time.
  */
 const waitForServer = async (
   context: WaitContext,
@@ -171,21 +190,21 @@ const waitForServer = async (
     const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, timeLeftMs(deadline))
     const healthAnswer = await probeHealth({ url, timeoutMs: attemptTimeoutMs }, fetchFn)
 
-    if (healthAnswer !== "down") return healthAnswer
+    if (healthAnswer !== "down") return { kind: healthAnswer }
     const containerState = await readContainerState(context, docker)
     const restartCount = containerState?.restartCount ?? 0
 
     if (containerState && restartCount >= 2) {
-      const headline = firstExitReasonPrinted ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE
-      await printExitReason({ context, until: containerState.startedAt, headline }, deps)
-      return "restarting"
+      const until = containerState.startedAt
+      const reasonLines = await readExitReasonLines({ context, until }, docker)
+      return { kind: "restarting", reasonLines, firstExitReasonPrinted }
     }
 
     if (containerState && restartCount === 1 && !firstExitReasonPrinted) {
-      await printExitReason(
-        { context, until: containerState.startedAt, headline: FIRST_RESTART_LINE },
-        deps,
-      )
+      const until = containerState.startedAt
+      const reasonLines = await readExitReasonLines({ context, until }, docker)
+      spinner.stop(FIRST_RESTART_LINE)
+      printExitReason({ reasonLines, instanceName: context.instanceName }, deps.prompts)
       firstExitReasonPrinted = true
       deps.prompts.log(STILL_WAITING_LINE)
       spinner.start(spinnerLabel)
@@ -194,7 +213,7 @@ const waitForServer = async (
 
     if (pauseMs > 0) await pause(pauseMs)
   }
-  return "timed-out"
+  return { kind: "timed-out" }
 }
 
 /** The pause before a taken port is tested again, so a container that just stopped can release it. */
@@ -203,8 +222,8 @@ const PORT_RELEASE_WAIT_MS = 2_000
 /**
  * Whether a program outside the install holds the host port. The install's
  * own running container publishing the port is the holder a start replaces,
- * and a holder the runtime can't name (its port list failed) is let through,
- * as before this check. Anything else gets one more test after a pause.
+ * and a holder the runtime can't name (its port list failed) is let through.
+ * Anything else gets one more test after a pause.
  */
 const isPortHeldOutsideInstall = async (params: {
   address: string
@@ -214,8 +233,8 @@ const isPortHeldOutsideInstall = async (params: {
 }): Promise<boolean> => {
   const { address, port, instanceName, publishedPorts } = params
 
-  if (!(await hostPort.isInUse({ address, port }))) return false
   if (!publishedPorts) return false
+  if (!(await hostPort.isInUse({ address, port }))) return false
   if (ownContainerHoldsPort({ publishedPorts, instanceName, port })) return false
   await pause(PORT_RELEASE_WAIT_MS)
   return hostPort.isInUse({ address, port })
@@ -256,12 +275,13 @@ const checkPort = async (
 
 /**
  * Waits for the started server and reports how the wait ended: the spinner's
- * last line, and for a restart loop the fix-or-wait message.
+ * last line, and for a restart loop the latest failed run's reason and the
+ * fix-or-wait message.
  */
 const waitAndReport = async (
   params: { deployment: Deployment; healthWaitLabel: string },
   deps: ContainerStartDeps,
-): Promise<WaitOutcome> => {
+): Promise<WaitOutcome["kind"]> => {
   const { deployment, healthWaitLabel } = params
   const { mode, instanceName, port, bindAddress, targetDir } = deployment
   const spinner = deps.prompts.spinner()
@@ -278,11 +298,13 @@ const waitAndReport = async (
     deps,
   )
 
-  switch (waitOutcome) {
+  switch (waitOutcome.kind) {
     case "timed-out":
       spinner.stop(healthTimeoutMessage({ mode, timeoutMs, instanceName }))
       break
     case "restarting":
+      spinner.stop(waitOutcome.firstExitReasonPrinted ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE)
+      printExitReason({ reasonLines: waitOutcome.reasonLines, instanceName }, deps.prompts)
       deps.prompts.warn(
         buildRestartLoopMessage({
           instanceName,
@@ -297,7 +319,7 @@ const waitAndReport = async (
       spinner.stop("Server is up — health check passed.")
       break
   }
-  return waitOutcome
+  return waitOutcome.kind
 }
 
 /**

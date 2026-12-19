@@ -102,8 +102,11 @@ const addressFamily = (hostAddress: string): "ipv4" | "ipv6" => {
 }
 
 /**
- * Whether two host addresses can't both publish one port: the same address,
- * or every address on one side over the other side's family.
+ * Whether two host addresses can't both publish one port:
+ * - an empty address (every IPv4 and IPv6 address) overlaps any address;
+ * - 0.0.0.0 overlaps every IPv4 address, and :: (or [::]) every IPv6 address,
+ *   so 0.0.0.0 and :: do not overlap each other;
+ * - two specific addresses overlap only when they are the same, brackets aside.
  */
 const addressesOverlap = (firstAddress: string, secondAddress: string): boolean => {
   const firstEvery = EVERY_ADDRESS_FAMILY.get(firstAddress)

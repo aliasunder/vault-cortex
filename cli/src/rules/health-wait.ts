@@ -67,8 +67,9 @@ export const unreadableReasonLine = (instanceName: string): string => {
 }
 
 /**
- * The end of a wait cut short by a second restart. It never names `start`,
- * which would re-create a container that may be retrying a first sync.
+ * The end of a wait cut short by a second restart. It names `restart` only
+ * for a setting fixed in .env: re-creating a container that is retrying on
+ * its own, a first sync included, would start that work over.
  */
 export const buildRestartLoopMessage = (params: {
   instanceName: string

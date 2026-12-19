@@ -360,14 +360,14 @@ describe("containerStart.start port checks", () => {
     expect(calls).toEqual(["rm:3f9c2b", "run"])
   })
 
-  it("lets the start go on when the runtime cannot list its ports and the port is held", async () => {
-    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true)
+  it("lets the start go on without a test listen when the runtime cannot list its ports", async () => {
     const { docker, calls } = createPortDocker(undefined)
 
     const { startStatus } = await runStart({ docker, fetchFn: fetchReplying(["serving"]) })
 
     expect(startStatus).toBe("running")
     expect(calls).toEqual(["run"])
+    expect(vi.mocked(hostPort.isInUse)).not.toHaveBeenCalled()
   })
 
   it("tests an IPv6 BIND_ADDRESS without its brackets", async () => {
