@@ -38,7 +38,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
-import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
+import { MALFORMED_GIF_BYTES, ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -3758,10 +3758,7 @@ describe("vault_write_file refusals", () => {
     {
       label: "a GIF with an unknown block",
       path: "broken.gif",
-      content: Buffer.concat([
-        Buffer.from("GIF89a", "latin1"),
-        Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x99]),
-      ]).toString("base64"),
+      content: MALFORMED_GIF_BYTES.toString("base64"),
       message: 'content for "broken.gif" is not a valid GIF file',
     },
   ])("refuses $label", async ({ path, content, message }) => {

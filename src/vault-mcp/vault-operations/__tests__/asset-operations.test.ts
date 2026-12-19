@@ -73,7 +73,10 @@ import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { fitImageToByteBudget } from "../../../utils/fit-image-to-byte-budget.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
-import { MINIMAL_PDF_TEXT } from "../../../__tests__/helpers/binary-file-fixtures.js"
+import {
+  MALFORMED_GIF_BYTES,
+  MINIMAL_PDF_TEXT,
+} from "../../../__tests__/helpers/binary-file-fixtures.js"
 
 const mockedReadAsset = vi.mocked(vaultFs.readAsset)
 const mockedListAssets = vi.mocked(vaultFs.listAssets)
@@ -1640,6 +1643,18 @@ describe("writeAssetContent — images and PDFs", () => {
     },
   )
 
+  it("accepts base64 with line breaks inside a group of four", async () => {
+    const vaultPath = await makeTempVault()
+    const breakEveryFiveCharacters = pngBytes.toString("base64").replace(/(.{5})/g, "$1\n")
+
+    await assetOperations.writeAssetContent(
+      { ...writeDefaults, vaultPath, path: "chart.png", content: breakEveryFiveCharacters },
+      logger,
+    )
+
+    expect(await readFile(join(vaultPath, "chart.png"))).toEqual(pngBytes)
+  })
+
   it("accepts a data: URL prefix and base64 wrapped at 76 columns", async () => {
     const vaultPath = await makeTempVault()
     const wrappedBase64 = pngBytes.toString("base64").replace(/(.{76})/g, "$1\n")
@@ -1748,11 +1763,7 @@ describe("writeAssetContent — images and PDFs", () => {
     {
       label: "a GIF with an unknown block",
       path: "anim.gif",
-      content: Buffer.concat([
-        Buffer.from("GIF89a", "latin1"),
-        Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]),
-        Buffer.from([0x99]),
-      ]).toString("base64"),
+      content: MALFORMED_GIF_BYTES.toString("base64"),
       message: 'content for "anim.gif" is not a valid GIF file',
     },
   ])("refuses $label and writes nothing", async ({ path, content, message }) => {

@@ -15,7 +15,7 @@ export const BINARY_FILE_FORMAT_NAMES: Readonly<Record<BinaryFileFormat, string>
  *  - `cut-short`: the bytes stop before it;
  *  - `malformed`: a byte stands where the format allows none, so the file is
  *    not that format past its signature. */
-export type BinaryFileCompleteness = "complete" | "cut-short" | "malformed"
+type BinaryFileCompleteness = "complete" | "cut-short" | "malformed"
 
 const asciiEncoder = new TextEncoder()
 
