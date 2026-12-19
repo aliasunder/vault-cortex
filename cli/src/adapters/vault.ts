@@ -44,11 +44,11 @@ export const toAbsoluteVaultPath = (input: string): string => {
 }
 
 /**
- * Checks that an absolute vault path names a folder. A missing path or a
+ * Validates that an absolute vault path names a folder. A missing path or a
  * file is an error; a folder without a `.obsidian/` folder is only a
  * warning — vault-cortex works on any folder of Markdown files.
  */
-export const checkVaultFolder = (absolutePath: string): VaultPathValidation => {
+export const validateVaultFolder = (absolutePath: string): VaultPathValidation => {
   // Each message below prints the path, and a terminal acts on a control
   // character instead of showing it.
   if (CONTROL_CHARACTER.test(absolutePath)) {
@@ -74,7 +74,7 @@ export const checkVaultFolder = (absolutePath: string): VaultPathValidation => {
 }
 
 /**
- * Validates a vault path typed at init. Beyond checkVaultFolder, it refuses:
+ * Validates a vault path typed at init. Beyond validateVaultFolder, it refuses:
  * - an empty answer;
  * - a line break, because the path is written into .env as one line;
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
@@ -98,5 +98,5 @@ export const validateVaultPath = (input: string): VaultPathValidation => {
       message: "Vault path must not contain glob characters (*, ?, [).",
     }
   }
-  return checkVaultFolder(absolutePath)
+  return validateVaultFolder(absolutePath)
 }

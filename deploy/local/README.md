@@ -261,9 +261,9 @@ docker restart vault-cortex
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot. Set up with the CLI? Then a
-vault folder missing at that restart keeps the container stopped, such as one on
-a drive that isn't connected yet. To start it again, follow **the server isn't
-running after a reboot** under [Troubleshooting](#troubleshooting).
+vault folder missing at that restart, such as one on a drive that isn't
+connected yet, keeps the container stopped. To start it again, follow **the
+server isn't running after a reboot** under [Troubleshooting](#troubleshooting).
 
 ## Stop
 

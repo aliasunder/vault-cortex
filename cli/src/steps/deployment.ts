@@ -8,7 +8,7 @@ import {
 } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { checkVaultFolder, expandTilde, toAbsoluteVaultPath } from "../adapters/vault.js"
+import { validateVaultFolder, expandTilde, toAbsoluteVaultPath } from "../adapters/vault.js"
 import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
@@ -150,13 +150,13 @@ const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
       message: "VAULT_PATH is empty or missing — the container cannot start without it.",
     }
   }
-  const folderCheck = checkVaultFolder(toAbsoluteVaultPath(envVaultPath))
+  const folderValidation = validateVaultFolder(toAbsoluteVaultPath(envVaultPath))
 
-  if (folderCheck.kind === "error") {
-    return { kind: "invalid", message: `VAULT_PATH can't be used: ${folderCheck.message}` }
+  if (folderValidation.kind === "error") {
+    return { kind: "invalid", message: `VAULT_PATH can't be used: ${folderValidation.message}` }
   }
   // A folder without .obsidian was accepted at init, so it starts unannounced.
-  return { kind: "ok", vaultPath: folderCheck.path }
+  return { kind: "ok", vaultPath: folderValidation.path }
 }
 
 /**
