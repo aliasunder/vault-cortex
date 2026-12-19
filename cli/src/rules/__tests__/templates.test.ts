@@ -219,7 +219,7 @@ describe("port publishing in the compose templates", () => {
   })
 })
 
-describe("container log rotation", () => {
+describe("container log rotation in the compose files", () => {
   it.each([
     { composePath: "deploy/local/docker-compose.yml" },
     { composePath: "deploy/remote/docker-compose.yml" },
@@ -234,24 +234,28 @@ describe("container log rotation", () => {
       options: { "max-size": "10m", "max-file": "3" },
     })
   })
+})
 
-  it("server.json's registry install keeps at most three log files of 10 MB", () => {
+describe("docker run arguments in the MCP registry manifest", () => {
+  it("server.json's registry install mounts the vault and data volume and keeps at most three log files of 10 MB", () => {
     const serverJson: {
       packages: Array<{ runtimeArguments: Array<{ name: string; value: string }> }>
     } = JSON.parse(readRepoFile("server.json"))
-    const logArguments = serverJson.packages[0].runtimeArguments
-      .filter((argument) => argument.name.startsWith("--log-"))
-      .map(({ name, value }) => [name, value])
+    const runtimeArguments = serverJson.packages[0].runtimeArguments.map(({ name, value }) => [
+      name,
+      value,
+    ])
 
-    expect(logArguments).toEqual([
+    expect(runtimeArguments).toEqual([
+      ["-p", "127.0.0.1:8000:8000"],
+      ["-v", "{VAULT_PATH}:/vault:rw"],
+      ["-v", "vault-cortex-data:/data"],
       ["--log-driver", "json-file"],
       ["--log-opt", "max-size=10m"],
       ["--log-opt", "max-file=3"],
     ])
   })
-})
 
-describe("port publishing in the MCP registry manifest", () => {
   it("server.json publishes the registry install's port on loopback", () => {
     const serverJson: { packages: Array<{ runtimeArguments: unknown[] }> } = JSON.parse(
       readRepoFile("server.json"),
