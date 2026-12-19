@@ -49,6 +49,8 @@ export type InitDeps = {
   prompts: Prompts
   docker: DockerRunner
   fetchFn: typeof fetch
+  /** The platform init runs on. Defaults to this process's platform. */
+  platform?: NodeJS.Platform
 }
 
 const isMode = (value: string): value is Mode => value === "local" || value === "remote"
@@ -99,20 +101,20 @@ const offerSyncTokenCapture = async (
  * works on any folder of Markdown files — the confirm (defaulting to yes)
  * exists to catch mistyped paths, not to block non-Obsidian folders.
  */
-const askVaultPath = async (prompts: Prompts): Promise<string> => {
+const askVaultPath = async (prompts: Prompts, platform: NodeJS.Platform): Promise<string> => {
   const answer = await prompts.text("Path to your Obsidian vault:", {
     placeholder: "/Users/you/Documents/MyVault",
   })
-  const validation = validateVaultPath(answer)
+  const validation = validateVaultPath(answer, platform)
 
   if (validation.kind === "error") {
     prompts.error(validation.message)
-    return askVaultPath(prompts)
+    return askVaultPath(prompts, platform)
   }
   if (validation.kind === "warn") {
     const useAnyway = await prompts.confirm(`${validation.message} Use it anyway?`, true)
 
-    if (!useAnyway) return askVaultPath(prompts)
+    if (!useAnyway) return askVaultPath(prompts, platform)
   }
   return validation.path
 }
@@ -125,10 +127,12 @@ const askVaultPath = async (prompts: Prompts): Promise<string> => {
  */
 const resolveVaultPath = async (
   flags: InitFlags,
-  prompts: Prompts,
+  context: { prompts: Prompts; platform: NodeJS.Platform },
 ): Promise<string | undefined> => {
-  if (flags.vaultPath === undefined) return askVaultPath(prompts)
-  const validation = validateVaultPath(flags.vaultPath)
+  const { prompts, platform } = context
+
+  if (flags.vaultPath === undefined) return askVaultPath(prompts, platform)
+  const validation = validateVaultPath(flags.vaultPath, platform)
 
   // A warn-level flag path (no .obsidian/) is accepted without the confirm a
   // prompted path gets — passing the flag is already an explicit choice.
@@ -140,7 +144,7 @@ const resolveVaultPath = async (
 
   // Reported before the prompt, or the flag would look silently ignored.
   prompts.error(`--vault-path: ${validation.message}`)
-  return askVaultPath(prompts)
+  return askVaultPath(prompts, platform)
 }
 
 const askTargetDir = async (prompts: Prompts): Promise<string> => {
@@ -330,7 +334,8 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
 // Returns a process exit code.
 const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> => {
   const { prompts } = deps
-  const vaultPath = await resolveVaultPath(flags, prompts)
+  const platform = deps.platform ?? process.platform
+  const vaultPath = await resolveVaultPath(flags, { prompts, platform })
 
   if (!vaultPath) return 1
   const requestedTargetDir =
@@ -357,8 +362,11 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (identityResult.kind === "exit") return 1
 
   const token = generateToken()
+  // Docker Desktop reaches a vault on a Windows drive only with WINDOWS_MODE.
+  // Under WSL, Node reports linux, so a WSL user sets it by hand.
+  const windowsMode = platform === "win32"
   const identityEnv = applyInstanceIdentity(
-    buildLocalEnv({ mcpAuthToken: token, vaultPath }),
+    buildLocalEnv({ mcpAuthToken: token, vaultPath, windowsMode }),
     identityResult.identity,
   )
 
@@ -392,6 +400,12 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (flags.yes && !tokenWritten) {
     prompts.error("The existing .env differs — refusing to overwrite in --yes mode.")
     return 1
+  }
+  // A kept .env holds its own WINDOWS_MODE, so only a written one is reported.
+  if (windowsMode && tokenWritten) {
+    prompts.log(
+      "Running on Windows: set WINDOWS_MODE=true in .env, so a vault on a C: drive works through Docker Desktop.",
+    )
   }
 
   // The .env on disk decides what starts, with start's own checks: a kept

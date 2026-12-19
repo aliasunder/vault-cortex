@@ -411,7 +411,7 @@ describe("env var consistency across deploy surfaces", () => {
   }> = [
     {
       mode: "local",
-      buildEnv: () => buildLocalEnv({ mcpAuthToken: "t", vaultPath: "/v" }),
+      buildEnv: () => buildLocalEnv({ mcpAuthToken: "t", vaultPath: "/v", windowsMode: false }),
       conditionalVars: [],
     },
     {
