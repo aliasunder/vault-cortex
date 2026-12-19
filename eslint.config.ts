@@ -158,7 +158,7 @@ const NON_MIDDLEWARE_PATTERNS = FILE_KIND_RULES.flatMap((rule) => rule.allowedIn
  * two patterns takes the later block's restrictions, and a -handler.ts file in
  * middleware/ keeps middleware's wider exemption.
  */
-const ALLOWED_PATTERNS = [...new Set(NON_MIDDLEWARE_PATTERNS), MIDDLEWARE_FOLDER]
+const ALLOWED_PATTERNS = [...NON_MIDDLEWARE_PATTERNS, MIDDLEWARE_FOLDER]
 
 /**
  * The no-restricted-syntax blocks for one set of files and its own selectors:
@@ -325,7 +325,7 @@ export default defineConfig(
     // Env access goes through the env-var package at the sanctioned read
     // site (config.ts) — never raw process.env scattered through the code.
     files: ["src/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts", "src/vault-mcp/config.ts"],
+    ignores: [...TEST_FILES, "src/vault-mcp/config.ts"],
     rules: {
       "no-restricted-properties": [
         "error",
@@ -508,7 +508,7 @@ export default defineConfig(
     // Adapters wrap the outside world (Docker, the terminal, files) and import
     // nothing internal, not even another adapter.
     files: ["cli/src/adapters/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -528,7 +528,7 @@ export default defineConfig(
     // Rules are pure decisions and text: other rules at runtime, and adapters
     // for their types only.
     files: ["cli/src/rules/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -551,7 +551,7 @@ export default defineConfig(
     // Steps are the shared workflow pieces commands compose; they never
     // reach up into a command, and they reach the outside world through adapters.
     files: ["cli/src/steps/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -576,7 +576,7 @@ export default defineConfig(
     // a step, so a fix lands in one place. Commands reach the outside world
     // through adapters.
     files: ["cli/src/commands/**/*.ts"],
-    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    ignores: TEST_FILES,
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",

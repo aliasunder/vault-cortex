@@ -355,8 +355,6 @@ export const createSetupRoutes = ({
     body: Record<string, unknown>
     requestLogger: Logger
   }): Promise<void> => {
-    // Whitespace-tolerant like the consent page: a token copied from a
-    // dashboard or terminal can pick up a wrapped newline.
     const submittedToken = removeTypedTokenWhitespace(formField(body, "token"))
 
     if (!submittedToken || !safeEqual(submittedToken, authToken)) {
