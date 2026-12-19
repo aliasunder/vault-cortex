@@ -1794,6 +1794,96 @@ describe("writeAssetContent — images and PDFs", () => {
   })
 })
 
+describe("writeAssetBytes", () => {
+  it("saves an image's bytes as received and reports its size and SHA-256", async () => {
+    const vaultPath = await makeTempVault()
+
+    const result = await assetOperations.writeAssetBytes(
+      { ...writeDefaults, vaultPath, path: "attachments/chart.png", bytes: pngBytes },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "binary", bytes: pngBytes.length, sha256: sha256Of(pngBytes) })
+    expect(await readFile(join(vaultPath, "attachments/chart.png"))).toEqual(pngBytes)
+  })
+
+  it("saves a text file's UTF-8 bytes as received, byte-order mark included", async () => {
+    const vaultPath = await makeTempVault()
+    const csvBytes = Buffer.from("\uFEFFa,b\r\n1,2\r\n", "utf8")
+
+    const result = await assetOperations.writeAssetBytes(
+      { ...writeDefaults, vaultPath, path: "data/rows.csv", bytes: csvBytes },
+      logger,
+    )
+
+    expect(result).toEqual({ kind: "text" })
+    expect(await readFile(join(vaultPath, "data/rows.csv"))).toEqual(csvBytes)
+  })
+
+  it("refuses a text file whose bytes are not UTF-8 and writes nothing", async () => {
+    const vaultPath = await makeTempVault()
+
+    const rejectionMessage = await findRejectionMessage(
+      assetOperations.writeAssetBytes(
+        {
+          ...writeDefaults,
+          vaultPath,
+          path: "data/latin1.csv",
+          bytes: Buffer.from([0x63, 0x61, 0x66, 0xe9]),
+        },
+        logger,
+      ),
+    )
+
+    expect(rejectionMessage).toBe('Error: content for "data/latin1.csv" is not valid UTF-8 text')
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("runs a text format's syntax check on uploaded bytes", async () => {
+    const vaultPath = await makeTempVault()
+
+    const rejectionMessage = await findRejectionMessage(
+      assetOperations.writeAssetBytes(
+        { ...writeDefaults, vaultPath, path: "Boards/Plan.canvas", bytes: Buffer.from("[]") },
+        logger,
+      ),
+    )
+
+    expect(rejectionMessage).toBe("Error: invalid .canvas JSON: the top level must be an object")
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("refuses an image cut short, with the base64 write's message", async () => {
+    const vaultPath = await makeTempVault()
+
+    const rejectionMessage = await findRejectionMessage(
+      assetOperations.writeAssetBytes(
+        { ...writeDefaults, vaultPath, path: "chart.png", bytes: pngBytes.subarray(0, 40) },
+        logger,
+      ),
+    )
+
+    expect(rejectionMessage).toBe(
+      'Error: "chart.png" ends early: the PNG data stops before its end',
+    )
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+
+  it("refuses a markdown note path, in any letter case", async () => {
+    const vaultPath = await makeTempVault()
+
+    const rejectionMessage = await findRejectionMessage(
+      assetOperations.writeAssetBytes(
+        { ...writeDefaults, vaultPath, path: "Plan.MD", bytes: Buffer.from("text") },
+        logger,
+      ),
+    )
+
+    expect(rejectionMessage).toBe('Error: not a file: "Plan.MD" is a markdown note')
+    expect(await readdir(vaultPath)).toEqual([])
+  })
+})
+
 describe("writeAssetContent — overwriting", () => {
   it("replaces an existing file with overwrite", async () => {
     const vaultPath = await makeTempVault()

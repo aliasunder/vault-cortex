@@ -15,6 +15,7 @@ import { mover } from "../../vault-operations/mover.js"
 import type { FittedImage } from "../../../utils/fit-image-to-byte-budget.js"
 import { TOOL_NAMES } from "../tool-registry.js"
 import type { ToolRegistrationContext } from "./tool-helpers.js"
+import type { UploadLink } from "../../uploads/upload-links.js"
 import {
   formatDeleteResult,
   formatTextWindow,
@@ -112,6 +113,28 @@ const formatAssetWriteResult = (params: {
   }
 }
 
+/** The link as JSON for the calling agent, with a ready curl command. The
+ *  code travels in a header, never the URL, so no proxy or access log on the
+ *  way records it. --retry re-sends after a 503 (both upload slots busy),
+ *  honouring Retry-After. */
+const formatUploadLink = (params: { link: UploadLink; maxBytes: number }): string => {
+  const { link, maxBytes } = params
+  const authorization = `Bearer ${link.code}`
+
+  return JSON.stringify(
+    {
+      url: link.url,
+      method: "PUT",
+      headers: { Authorization: authorization },
+      expires_at: link.expiresAt.toISO(),
+      max_bytes: maxBytes,
+      command: `curl --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: ${authorization}' '${link.url}'`,
+    },
+    null,
+    2,
+  )
+}
+
 export const registerAssetTools = ({
   registerTool,
   safeHandler,
@@ -122,6 +145,8 @@ export const registerAssetTools = ({
   search,
   config,
   pdfExtractor,
+  uploadLinks,
+  approvedBy,
 }: ToolRegistrationContext): void => {
   // The contrast with the note tools names three of them, so it is kept only
   // while all three are served; otherwise the plain purpose stands.
@@ -288,7 +313,7 @@ Example: vault_write_file({ path: "attachments/chart.png", content: "<the PNG's 
 
 When to use: Editing a canvas, a Base or a data file (.json, .csv, .svg, .txt, a script), or saving a small image or PDF, from a client without local file tools.${whenToolEnabledText("vault_read_file", " Read the current source first with vault_read_file (raw: true for a canvas), then write the whole file back with overwrite: true.")}${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first. An overwrite keeps no copy of the replaced file.
+Behavior: For an image (${imageExtensions}) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first.${whenToolEnabledText("vault_get_upload_link", " For a larger file, use vault_get_upload_link.")} An overwrite keeps no copy of the replaced file.
 
 Errors:
 - "file already exists" — set overwrite: true to replace it
@@ -338,6 +363,52 @@ Returns: "Wrote <path>"; for an image or PDF, "Wrote <path> (<bytes> bytes, SHA-
         (writeResult) => {
           reqLogger.info("tool_result", { outcome: "written" })
           return formatAssetWriteResult({ path, writeResult })
+        },
+      )
+    },
+  )
+
+  registerTool(
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    {
+      title: "Get Upload Link",
+      description: `Get a one-time link that uploads a file's bytes straight to the vault, so a large image, PDF or other file never passes through the conversation.
+
+Example: vault_get_upload_link({ path: "attachments/scan.pdf" })
+Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true })
+
+When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
+
+Behavior: The link writes one file at path, once, within 10 minutes, up to ${config.maxFileBytes} bytes. The upload gets the checks of a write: an image (.png, .jpg, .jpeg, .gif, .webp) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; the third failure ends the link. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+
+Errors:
+- "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
+${PATH_SAFETY_ERROR_ENTRY}
+- "… upload links are already waiting to be used" — use one, or wait for one to expire
+
+Returns: JSON with url, headers (the Authorization header the upload needs), expires_at, max_bytes, and command: a curl command to run after replacing <local file> with the file's path. curl prints the upload's answer: "Wrote <path>", with bytes and SHA-256 for an image or PDF, or the reason it was refused.`,
+      inputSchema: {
+        path: z
+          .string()
+          .min(1)
+          .describe(
+            'Vault-relative path the upload writes, including the extension (e.g. "attachments/scan.pdf"). Must NOT end in ".md". Parent folders are created as needed. Use the exact letter case.',
+          ),
+        overwrite: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Allow the upload to replace an existing file (default: false)."),
+      },
+    },
+    async ({ path, overwrite }, reqLogger) => {
+      reqLogger.info("tool_call", { path, overwrite })
+      return safeHandler(
+        reqLogger,
+        async () => uploadLinks.createLink({ path, overwrite, approvedBy }, reqLogger),
+        (link) => {
+          reqLogger.info("tool_result", { outcome: "link_created" })
+          return formatUploadLink({ link, maxBytes: config.maxFileBytes })
         },
       )
     },

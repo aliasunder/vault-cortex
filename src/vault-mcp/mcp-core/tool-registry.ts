@@ -41,6 +41,7 @@ export const TOOL_NAMES = {
   VAULT_UPDATE_TASK: "vault_update_task",
   VAULT_READ_FILE: "vault_read_file",
   VAULT_WRITE_FILE: "vault_write_file",
+  VAULT_GET_UPLOAD_LINK: "vault_get_upload_link",
   VAULT_DELETE_FILE: "vault_delete_file",
   VAULT_MOVE_FILE: "vault_move_file",
   VAULT_LIST_FILES: "vault_list_files",
@@ -286,6 +287,14 @@ export const TOOL_REGISTRY: readonly RegistryEntry[] = [
   },
   {
     name: TOOL_NAMES.VAULT_WRITE_FILE,
+    group: "asset",
+    annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
+  },
+  {
+    // Mints a code that lets a later upload write or, with overwrite, replace
+    // a file, so it carries the write tool's annotations; each call mints a
+    // new code, so it is not idempotent.
+    name: TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     group: "asset",
     annotations: DESTRUCTIVE_WRITE_ANNOTATIONS,
   },

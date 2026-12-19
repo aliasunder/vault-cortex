@@ -11,6 +11,7 @@ import { loadConfig } from "../src/vault-mcp/config.js"
 import { createSearchIndex } from "../src/vault-mcp/search/search-index.js"
 import { createMcpServerFactory } from "../src/vault-mcp/mcp-core/mcp-server-factory.js"
 import type { Logger } from "../src/logger.js"
+import { createUploadLinks } from "../src/vault-mcp/uploads/upload-links.js"
 
 type SurfaceAxis = {
   envVar: string
@@ -135,6 +136,10 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
       close: async () => {},
       startIndexing: () => {},
     },
+    uploadLinks: createUploadLinks({
+      vaultPath: "/vault",
+      uploadUrl: "http://localhost:8000/upload",
+    }),
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,
     }),

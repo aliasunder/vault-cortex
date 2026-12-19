@@ -22,6 +22,9 @@ import { mover } from "../../vault-operations/mover.js"
 import { vaultFs } from "../../vault-operations/vault-filesystem.js"
 import { logger, type Logger } from "../../../logger.js"
 import { withBodyTags } from "../../search/__tests__/body-tag-test-helpers.js"
+import { createUploadLinks, type UploadLinks } from "../../uploads/upload-links.js"
+
+const TEST_UPLOAD_URL = "http://localhost:8000/upload"
 
 // Description checks assert fragments because the tool-surface snapshots pin
 // each description's full text, so a fragment check here tests only that a
@@ -113,13 +116,19 @@ const toToolResult = (handlerResult: unknown): ToolResult => {
 }
 
 /** Registers every tool on a real SDK server and returns the registerTool
- *  calls it received, so a test reads each tool's config and handler. */
+ *  calls it received, so a test reads each tool's config and handler. A test
+ *  that names no upload link store gets a fresh one. */
 const registerToolsCaptured = (
-  params: Omit<Parameters<typeof registerTools>[0], "server">,
+  params: Omit<Parameters<typeof registerTools>[0], "server" | "uploadLinks"> & {
+    uploadLinks?: UploadLinks
+  },
 ): RegisterToolCall[] => {
   const server = new McpServer({ name: "tool-definitions-test", version: "0.0.0" })
   const registerToolSpy = vi.spyOn(server, "registerTool")
-  registerTools({ ...params, server })
+  const uploadLinks =
+    params.uploadLinks ??
+    createUploadLinks({ vaultPath: params.vaultPath, uploadUrl: TEST_UPLOAD_URL })
+  registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
     if (!isRegisterToolCall(call))
@@ -132,12 +141,17 @@ const registerToolsCaptured = (
 const parseTasksPayload = (payload: unknown): { tasks: Array<Record<string, unknown>> } =>
   z.object({ tasks: z.array(z.record(z.string(), z.unknown())) }).parse(payload)
 
+// UPLOAD_LINKS_ENABLED is off by default, and it is the only setting that hides
+// a tool by default. These tests turn it on so every registry tool registers;
+// describe("UPLOAD_LINKS_ENABLED") covers the surface without it.
+const EVERY_TOOL_ENV = { UPLOAD_LINKS_ENABLED: "true" }
+
 const calls = registerToolsCaptured({
   vaultPath: "/test-vault",
   pdfExtractor: unusedPdfExtractor,
   search: stubSearchIndex(),
   logger,
-  config: loadConfig({}),
+  config: loadConfig(EVERY_TOOL_ENV),
   approvedBy: undefined,
 })
 
@@ -156,7 +170,7 @@ const registerWithConfig = (
     pdfExtractor: unusedPdfExtractor,
     search: context.search ?? stubSearchIndex(),
     logger: context.logger ?? logger,
-    config: loadConfig(env),
+    config: loadConfig({ ...EVERY_TOOL_ENV, ...env }),
     approvedBy: context.approvedBy,
   })
 
@@ -1892,6 +1906,7 @@ describe("FILE_TOOLS_ENABLED=false", () => {
   const FILE_TOOLS = [
     TOOL_NAMES.VAULT_READ_FILE,
     TOOL_NAMES.VAULT_WRITE_FILE,
+    TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
     TOOL_NAMES.VAULT_DELETE_FILE,
     TOOL_NAMES.VAULT_MOVE_FILE,
     TOOL_NAMES.VAULT_LIST_FILES,
@@ -1925,6 +1940,192 @@ describe("FILE_TOOLS_ENABLED=false", () => {
         expect(description).not.toContain(fileToolName)
       }
     }
+  })
+})
+
+describe("UPLOAD_LINKS_ENABLED", () => {
+  const registeredNamesFor = (env: Record<string, string>): string[] => {
+    return registerToolsCaptured({
+      vaultPath: "/test-vault",
+      pdfExtractor: unusedPdfExtractor,
+      search: stubSearchIndex(),
+      logger,
+      config: loadConfig(env),
+      approvedBy: undefined,
+    }).map(([toolName]) => toolName)
+  }
+  const namesWithoutUploadLink = ALL_TOOL_NAMES.filter(
+    (toolName) => toolName !== TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+  )
+
+  it("is off by default, which registers every tool but vault_get_upload_link", () => {
+    expect(registeredNamesFor({}).toSorted()).toEqual(namesWithoutUploadLink.toSorted())
+  })
+
+  it("serves vault_get_upload_link when on", () => {
+    expect(registeredNamesFor({ UPLOAD_LINKS_ENABLED: "true" })).toContain(
+      TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    )
+  })
+
+  it("does not serve vault_get_upload_link while vault_write_file is disabled", () => {
+    const registeredNames = registeredNamesFor({
+      UPLOAD_LINKS_ENABLED: "true",
+      DISABLED_TOOLS: "vault_write_file",
+    })
+    expect(registeredNames.toSorted()).toEqual(
+      namesWithoutUploadLink
+        .filter((toolName) => toolName !== TOOL_NAMES.VAULT_WRITE_FILE)
+        .toSorted(),
+    )
+  })
+
+  it("does not serve vault_get_upload_link in read-only mode", () => {
+    const registeredNames = registeredNamesFor({
+      UPLOAD_LINKS_ENABLED: "true",
+      READONLY_MODE: "true",
+    })
+    expect(registeredNames).toEqual(expect.not.arrayContaining([TOOL_NAMES.VAULT_GET_UPLOAD_LINK]))
+    expect(registeredNames.toSorted()).toEqual([...READ_ONLY_TOOLS].toSorted())
+  })
+
+  it("names vault_get_upload_link in vault_write_file's Behavior only while it is served", () => {
+    const behaviorLineFor = (env: Record<string, string>): string | undefined => {
+      return findDescriptionLine({
+        registeredCalls: registerToolsCaptured({
+          vaultPath: "/test-vault",
+          pdfExtractor: unusedPdfExtractor,
+          search: stubSearchIndex(),
+          logger,
+          config: loadConfig(env),
+          approvedBy: undefined,
+        }),
+        toolName: TOOL_NAMES.VAULT_WRITE_FILE,
+        linePrefix: "Behavior:",
+      })
+    }
+    const sharedStart =
+      "Behavior: For an image (.png, .jpg, .jpeg, .gif, .webp) or a PDF, content is its bytes in standard base64; other files are text, saved as UTF-8. Each base64 character costs the calling model about one output token and a request is limited to 5 MB, so shrink a large image first."
+    const sharedEnd = " An overwrite keeps no copy of the replaced file."
+
+    expect(behaviorLineFor({})).toBe(`${sharedStart}${sharedEnd}`)
+    expect(behaviorLineFor({ UPLOAD_LINKS_ENABLED: "true" })).toBe(
+      `${sharedStart} For a larger file, use vault_get_upload_link.${sharedEnd}`,
+    )
+  })
+})
+
+describe("vault_get_upload_link", () => {
+  const uploadLinkCallWith = (params: {
+    uploadLinks: UploadLinks
+    logs?: LogCall[]
+  }): RegisterToolCall => {
+    const registeredCalls = registerToolsCaptured({
+      vaultPath: "/test-vault",
+      pdfExtractor: unusedPdfExtractor,
+      search: stubSearchIndex(),
+      logger: params.logs ? recordingLogger(params.logs) : logger,
+      config: loadConfig(EVERY_TOOL_ENV),
+      approvedBy: "Robin",
+      uploadLinks: params.uploadLinks,
+    })
+    const uploadLinkCall = registeredCalls.find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_GET_UPLOAD_LINK,
+    )
+
+    if (!uploadLinkCall) throw new Error("vault_get_upload_link was not registered")
+    return uploadLinkCall
+  }
+  const uploadLinkPayloadSchema = z.strictObject({
+    url: z.string(),
+    method: z.string(),
+    headers: z.strictObject({ Authorization: z.string() }),
+    expires_at: z.string(),
+    max_bytes: z.number(),
+    command: z.string(),
+  })
+
+  it("returns the address, header, expiry, size limit and curl command of a link the store holds", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-19T12:00:00.000Z"), toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const uploadLinks = createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
+
+    const result = toToolResult(
+      await handler(
+        { path: "attachments/scan.pdf", overwrite: true },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(/^Bearer /, "")
+    const claim = uploadLinks.claimUpload(code)
+
+    expect(payload).toEqual({
+      url: TEST_UPLOAD_URL,
+      method: "PUT",
+      headers: { Authorization: `Bearer ${code}` },
+      expires_at: DateTime.fromISO("2026-12-19T12:10:00.000Z").toISO(),
+      max_bytes: 52428800,
+      command: `curl --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
+    })
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(claim).toEqual({
+      status: "claimed",
+      upload: expect.objectContaining({
+        path: "attachments/scan.pdf",
+        overwrite: true,
+        approvedBy: "Robin",
+      }),
+    })
+  })
+
+  it("refuses a markdown note path and records no link", async () => {
+    const createLink = vi.fn()
+    const [, , handler] = uploadLinkCallWith({
+      uploadLinks: { createLink, claimUpload: vi.fn(), settleUpload: vi.fn() },
+    })
+    createLink.mockImplementation(() => {
+      throw new Error('not a file: "Plan.md" is a markdown note')
+    })
+
+    const result = toToolResult(
+      await handler(
+        { path: "Plan.md", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+
+    expect(result).toEqual({
+      content: [{ type: "text", text: '[Error]: not a file: "Plan.md" is a markdown note' }],
+      isError: true,
+    })
+  })
+
+  it("logs the call without the link's code", async () => {
+    const logs: LogCall[] = []
+    const uploadLinks = createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
+    const registrationLogCount = logs.length
+
+    const result = toToolResult(
+      await handler(
+        { path: "attachments/scan.pdf", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+    const code = payload.headers.Authorization.replace(/^Bearer /, "")
+    const callLogs = logs.slice(registrationLogCount)
+
+    expect(callLogs.map((logCall) => logCall.message)).toEqual([
+      "tool_call",
+      "upload_link_created",
+      "tool_result",
+    ])
+    expect(JSON.stringify(logs)).not.toContain(code)
   })
 })
 

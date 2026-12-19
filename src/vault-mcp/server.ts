@@ -18,6 +18,10 @@ import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
 import { createMcpRouter } from "./mcp-core/mcp-router.js"
+import { computeEnabledToolNames } from "./mcp-core/tool-definitions.js"
+import { TOOL_NAMES } from "./mcp-core/tool-registry.js"
+import { createUploadLinks } from "./uploads/upload-links.js"
+import { createUploadRoutes, UPLOAD_ROUTE_PATH } from "./uploads/upload-routes.js"
 import { renderSetupPage } from "./setup/setup-page.js"
 import {
   loadConfig,
@@ -339,11 +343,32 @@ export const startServer = async (): Promise<void> => {
         `MCP_AUTH_TOKEN is shorter than ${MIN_UNGUESSABLE_TOKEN_LENGTH} characters, so failed sign-in attempts on /mcp are rate-limited; a generated token needs no limiter`,
       )
     }
+    const uploadLinks = createUploadLinks({
+      vaultPath,
+      uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,
+    })
+
+    // Mounted only when the link tool is served, so with links off, in
+    // read-only mode or with vault_write_file disabled, PUT /upload is a 404
+    // like any unknown address.
+    if (computeEnabledToolNames(config).has(TOOL_NAMES.VAULT_GET_UPLOAD_LINK)) {
+      app.use(
+        createUploadRoutes({
+          vaultPath,
+          maxFileBytes: config.maxFileBytes,
+          windowsBindMount: config.windowsBindMount,
+          uploadLinks,
+          resolveClientIp,
+          logger,
+        }),
+      )
+    }
     app.use(
       createMcpRouter({
         vaultPath,
         search,
         pdfExtractor,
+        uploadLinks,
         serverUrl,
         tokenVerifier: oauthProvider,
         resolveApprovedBy: oauthProvider.resolveApprovedBy,

@@ -1,0 +1,175 @@
+/** Holds the one-time upload links vault_get_upload_link hands out, in memory
+ *  only, so a restart ends them. A link's code is the only credential PUT
+ *  /upload takes, so the store keeps its SHA-256, never the code, and logs name
+ *  a link by the first characters of that hash. */
+
+import { createHash, randomBytes } from "node:crypto"
+import { DateTime } from "luxon"
+import type { Logger } from "../../logger.js"
+import { assetOperations } from "../vault-operations/asset-operations.js"
+
+// 10 minutes covers an agent running the returned command right away, and
+// keeps a leaked code useful for no longer than a pending sign-in.
+const UPLOAD_LINK_TTL_S = 10 * 60
+// A refused upload (a wrong format, a cut file, a body over the limit) can be
+// sent again after a fix; the third failure ends the link.
+const MAX_UPLOAD_ATTEMPTS = 3
+// Bodies are held in memory while they arrive, so this many uploads at once
+// hold up to this many times MAX_FILE_BYTES.
+const MAX_CONCURRENT_UPLOADS = 2
+// Only keeps a looping client from growing the map without bound: a record
+// holds a path of at most 4,095 bytes, and 100 links in 10 minutes is beyond
+// any batch the tool's use calls for.
+const MAX_PENDING_LINKS = 100
+// 32 random bytes cannot be guessed, so the route needs no rate limit.
+const CODE_BYTES = 32
+// Long enough to tell links apart in a log, too short to rebuild a code from.
+const LINK_ID_HEX_CHARS = 12
+
+type UploadLinkRecord = {
+  path: string
+  overwrite: boolean
+  approvedBy: string | undefined
+  expiresAt: DateTime
+  attempts: number
+  state: "pending" | "uploading"
+}
+
+/** What an upload may write, handed to the route once its code is claimed. */
+export type ClaimedUpload = Readonly<{
+  codeHash: string
+  linkId: string
+  path: string
+  overwrite: boolean
+  approvedBy: string | undefined
+}>
+
+/** The result of presenting a code: claimed for this request, unknown (or used,
+ *  expired, or claimed by another request that is still running), or valid with
+ *  both upload slots busy. */
+type ClaimOutcome =
+  | Readonly<{ status: "claimed"; upload: ClaimedUpload }>
+  | Readonly<{ status: "not_found" }>
+  | Readonly<{ status: "busy" }>
+
+export type UploadLink = Readonly<{
+  code: string
+  /** The address PUT /upload answers at, on this server's PUBLIC_URL. */
+  url: string
+  path: string
+  expiresAt: DateTime
+}>
+
+export type UploadLinks = {
+  createLink: (
+    params: { path: string; overwrite: boolean; approvedBy: string | undefined },
+    logger: Logger,
+  ) => UploadLink
+  claimUpload: (code: string) => ClaimOutcome
+  settleUpload: (params: { upload: ClaimedUpload; written: boolean }) => void
+}
+
+const hashCode = (code: string): string => {
+  return createHash("sha256").update(code).digest("hex")
+}
+
+export const createUploadLinks = ({
+  vaultPath,
+  uploadUrl,
+}: {
+  vaultPath: string
+  uploadUrl: string
+}): UploadLinks => {
+  const records = new Map<string, UploadLinkRecord>()
+  // Changed by every claim and settle: each claim takes one slot and each
+  // settle releases one.
+  let activeUploads = 0
+
+  const isExpired = (record: UploadLinkRecord): boolean => record.expiresAt <= DateTime.now()
+
+  /** Deletes expired records that no request holds. A record being uploaded
+   *  stays: its upload was admitted before expiry and finishes. */
+  const purgeExpiredLinks = (): void => {
+    for (const [codeHash, record] of records) {
+      if (record.state === "pending" && isExpired(record)) records.delete(codeHash)
+    }
+  }
+
+  /** Records a link for one write of a path, after the checks a write of that
+   *  path runs before it has content: a safe, visible path that is not a note. */
+  const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
+    assetOperations.resolveWritableFilePath({ vaultPath, path })
+    purgeExpiredLinks()
+
+    if (records.size >= MAX_PENDING_LINKS) {
+      throw new Error(
+        `${MAX_PENDING_LINKS} upload links are already waiting to be used; use one, or wait for one to expire`,
+      )
+    }
+
+    const code = randomBytes(CODE_BYTES).toString("base64url")
+    const codeHash = hashCode(code)
+    const expiresAt = DateTime.now().plus({ seconds: UPLOAD_LINK_TTL_S })
+
+    records.set(codeHash, { path, overwrite, approvedBy, expiresAt, attempts: 0, state: "pending" })
+    logger.info("upload_link_created", {
+      linkId: codeHash.slice(0, LINK_ID_HEX_CHARS),
+      path,
+      overwrite,
+      approvedBy,
+    })
+    return { code, url: uploadUrl, path, expiresAt }
+  }
+
+  /** Looks a code up and claims it in one synchronous step, so two requests
+   *  with one code cannot both be admitted. Expiry is judged here only: an
+   *  admitted upload finishes even when its link expires while the body
+   *  arrives. A valid code that finds both slots busy is not admitted and
+   *  costs no attempt. */
+  const claimUpload: UploadLinks["claimUpload"] = (code) => {
+    const codeHash = hashCode(code)
+    const record = records.get(codeHash)
+
+    if (!record || record.state === "uploading") return { status: "not_found" }
+    if (isExpired(record)) {
+      records.delete(codeHash)
+      return { status: "not_found" }
+    }
+    if (activeUploads >= MAX_CONCURRENT_UPLOADS) return { status: "busy" }
+
+    activeUploads += 1
+    record.state = "uploading"
+    record.attempts += 1
+    return {
+      status: "claimed",
+      upload: {
+        codeHash,
+        linkId: codeHash.slice(0, LINK_ID_HEX_CHARS),
+        path: record.path,
+        overwrite: record.overwrite,
+        approvedBy: record.approvedBy,
+      },
+    }
+  }
+
+  /** Ends a claimed upload. A written file uses the link up; a failure returns
+   *  it to pending while it has attempts left and has not expired. Called only
+   *  after the save has resolved, so a save still running never frees the link
+   *  for another request. */
+  const settleUpload: UploadLinks["settleUpload"] = ({ upload, written }) => {
+    const record = records.get(upload.codeHash)
+
+    activeUploads -= 1
+    if (!record) return
+
+    const linkUsable = !written && record.attempts < MAX_UPLOAD_ATTEMPTS && !isExpired(record)
+
+    if (!linkUsable) {
+      records.delete(upload.codeHash)
+      return
+    }
+    record.state = "pending"
+  }
+
+  return { createLink, claimUpload, settleUpload }
+}

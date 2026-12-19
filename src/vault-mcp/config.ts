@@ -370,6 +370,12 @@ export type VaultConfig = Readonly<{
    *  DISABLED_TOOLS (comma-separated tool names; unknown names fail the
    *  boot). */
   disabledTools: ReadonlySet<ToolName>
+  /** When true, vault_get_upload_link hands out one-time upload links and the
+   *  server answers PUT /upload, so an agent with curl can send a file whose
+   *  bytes never pass through its context. Off by default because the route
+   *  takes requests without a bearer token: the link's code is the credential.
+   *  Set via UPLOAD_LINKS_ENABLED. */
+  uploadLinksEnabled: boolean
   /** When true, an app can sign in with a Client ID Metadata Document in place
    *  of registering, and the server downloads that document from the address
    *  the app sends. When false, a new sign-in registers the app. Sign-ins
@@ -448,8 +454,9 @@ export type VaultConfig = Readonly<{
    *  links aren't supported there).
    *  Set via WINDOWS_MODE; safe to leave on for any Windows setup. */
   windowsBindMount: boolean
-  /** Per-read byte cap for vault_read_file (memory guard); a PDF above it is found in search
-   *  by name only. Set via MAX_FILE_BYTES. */
+  /** Per-read byte cap for vault_read_file (memory guard), and the largest
+   *  file an upload link takes; a PDF above it is found in search by name only.
+   *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** Byte budget for image output after downscale/recompress, in binary bytes
    *  BEFORE base64 encoding. The default fits Claude Code's MCP output token
@@ -499,6 +506,8 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
   const readOnlyMode = envVar.from(env).get("READONLY_MODE").default("false").asBool()
 
   const cimdEnabled = envVar.from(env).get("CIMD_ENABLED").default("true").asBool()
+
+  const uploadLinksEnabled = envVar.from(env).get("UPLOAD_LINKS_ENABLED").default("false").asBool()
 
   // Unknown names are rejected at boot: a typo that silently disabled
   // nothing would leave the operator believing a tool is off when it isn't.
@@ -596,6 +605,7 @@ export const loadConfig = (env: Record<string, string | undefined> = process.env
     fileToolsEnabled,
     readOnlyMode,
     disabledTools,
+    uploadLinksEnabled,
     cimdEnabled,
     trustProxyHops,
     trustForwardedHops,

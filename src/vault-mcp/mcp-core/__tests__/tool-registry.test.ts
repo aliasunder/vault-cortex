@@ -131,6 +131,7 @@ describe("TOOL_REGISTRY", () => {
     ])
     expect(assetTools.toSorted()).toEqual([
       "vault_delete_file",
+      "vault_get_upload_link",
       "vault_list_files",
       "vault_move_file",
       "vault_read_file",

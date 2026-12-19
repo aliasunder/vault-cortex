@@ -1,0 +1,286 @@
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { createUploadLinks, type ClaimedUpload, type UploadLinks } from "../upload-links.js"
+import {
+  recordingLogger,
+  type LogCall,
+} from "../../mcp-core/prompts/__tests__/prompt-test-harness.js"
+import { logger } from "../../../logger.js"
+
+const UPLOAD_URL = "https://vault.example.com/upload"
+
+const createTestLinks = (): UploadLinks => {
+  return createUploadLinks({ vaultPath: "/test-vault", uploadUrl: UPLOAD_URL })
+}
+
+const createTestLink = (uploadLinks: UploadLinks, path = "attachments/scan.pdf"): string => {
+  return uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger).code
+}
+
+/** Claims a code and fails the test unless the claim succeeds. */
+const requireClaim = (uploadLinks: UploadLinks, code: string): ClaimedUpload => {
+  const claim = uploadLinks.claimUpload(code)
+
+  if (claim.status !== "claimed") throw new Error(`expected a claim, got ${claim.status}`)
+  return claim.upload
+}
+
+/** Fakes only Date, which Luxon's clock reads, from a fixed start. */
+const useFakeClock = (): void => {
+  vi.useFakeTimers({ now: new Date("2026-12-19T12:00:00.000Z"), toFake: ["Date"] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+describe("createLink", () => {
+  it("returns a 43-character base64url code, the upload address and the path, expiring in 10 minutes", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+
+    const link = uploadLinks.createLink(
+      { path: "attachments/scan.pdf", overwrite: false, approvedBy: undefined },
+      logger,
+    )
+
+    expect(link.code).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect({ url: link.url, path: link.path, expiresAt: link.expiresAt.toUTC().toISO() }).toEqual({
+      url: UPLOAD_URL,
+      path: "attachments/scan.pdf",
+      expiresAt: "2026-12-19T12:10:00.000Z",
+    })
+  })
+
+  it("gives each link a different code", () => {
+    const uploadLinks = createTestLinks()
+
+    expect(createTestLink(uploadLinks)).not.toBe(createTestLink(uploadLinks))
+  })
+
+  it("refuses a markdown note path, in any letter case, and records nothing", () => {
+    const uploadLinks = createTestLinks()
+
+    expect(() => createTestLink(uploadLinks, "Projects/Plan.MD")).toThrow(
+      new Error('not a file: "Projects/Plan.MD" is a markdown note'),
+    )
+  })
+
+  it("refuses a path outside the vault", () => {
+    const uploadLinks = createTestLinks()
+
+    expect(() => createTestLink(uploadLinks, "../outside.png")).toThrow(/^path traversal blocked/)
+  })
+
+  it("refuses a path inside a hidden folder", () => {
+    const uploadLinks = createTestLinks()
+
+    expect(() => createTestLink(uploadLinks, ".obsidian/plugin.json")).toThrow(
+      /^hidden path blocked/,
+    )
+  })
+
+  it("refuses the 101st pending link", () => {
+    const uploadLinks = createTestLinks()
+
+    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+    }
+
+    expect(() => createTestLink(uploadLinks)).toThrow(
+      new Error(
+        "100 upload links are already waiting to be used; use one, or wait for one to expire",
+      ),
+    )
+  })
+
+  it("does not count used links toward the cap of 100", () => {
+    const uploadLinks = createTestLinks()
+    const firstCode = createTestLink(uploadLinks, "attachments/first.png")
+
+    for (let linkIndex = 1; linkIndex < 100; linkIndex += 1) {
+      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+    }
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, firstCode), written: true })
+
+    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  })
+
+  it("does not count expired links toward the cap of 100", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+
+    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+      createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
+    }
+    vi.advanceTimersByTime(10 * 60 * 1000)
+
+    expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  })
+
+  it("logs the link's path, overwrite and approver under an ID that is not the code", () => {
+    const logs: LogCall[] = []
+    const uploadLinks = createTestLinks()
+
+    const { code } = uploadLinks.createLink(
+      { path: "attachments/scan.pdf", overwrite: true, approvedBy: "Robin" },
+      recordingLogger(logs),
+    )
+
+    expect(logs).toEqual([
+      {
+        level: "info",
+        message: "upload_link_created",
+        data: {
+          linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
+          path: "attachments/scan.pdf",
+          overwrite: true,
+          approvedBy: "Robin",
+        },
+      },
+    ])
+    expect(JSON.stringify(logs)).not.toContain(code)
+  })
+})
+
+describe("claimUpload", () => {
+  it("claims a pending link for the path, overwrite and approver it was made for", () => {
+    const uploadLinks = createTestLinks()
+    const { code } = uploadLinks.createLink(
+      { path: "attachments/photo.jpg", overwrite: true, approvedBy: "Robin" },
+      logger,
+    )
+
+    expect(uploadLinks.claimUpload(code)).toEqual({
+      status: "claimed",
+      upload: {
+        codeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
+        path: "attachments/photo.jpg",
+        overwrite: true,
+        approvedBy: "Robin",
+      },
+    })
+  })
+
+  it("does not find an unknown code", () => {
+    const uploadLinks = createTestLinks()
+    createTestLink(uploadLinks)
+
+    expect(uploadLinks.claimUpload("not-a-code")).toEqual({ status: "not_found" })
+  })
+
+  it("does not find a code another request holds", () => {
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+    requireClaim(uploadLinks, code)
+
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+  })
+
+  it("does not find a code once its upload is written", () => {
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: true })
+
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+  })
+
+  it("does not find a code at its expiry", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    vi.advanceTimersByTime(10 * 60 * 1000)
+
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+  })
+
+  it("claims a code a second before its expiry", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    vi.advanceTimersByTime(10 * 60 * 1000 - 1000)
+
+    expect(uploadLinks.claimUpload(code).status).toBe("claimed")
+  })
+
+  it("answers busy for a third upload while two are claimed, and charges it no attempt", () => {
+    const uploadLinks = createTestLinks()
+    const firstUpload = requireClaim(uploadLinks, createTestLink(uploadLinks, "a.png"))
+    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
+    const thirdCode = createTestLink(uploadLinks, "c.png")
+
+    const busyClaim = uploadLinks.claimUpload(thirdCode)
+    uploadLinks.settleUpload({ upload: firstUpload, written: true })
+    // Three failures end a link; had the busy answer counted, the third
+    // claim below would find nothing.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, thirdCode), written: false })
+    }
+
+    expect(busyClaim).toEqual({ status: "busy" })
+    expect(uploadLinks.claimUpload(thirdCode).status).toBe("claimed")
+  })
+
+  it("frees a slot when an upload settles", () => {
+    const uploadLinks = createTestLinks()
+    const firstUpload = requireClaim(uploadLinks, createTestLink(uploadLinks, "a.png"))
+    requireClaim(uploadLinks, createTestLink(uploadLinks, "b.png"))
+    const thirdCode = createTestLink(uploadLinks, "c.png")
+
+    uploadLinks.settleUpload({ upload: firstUpload, written: false })
+
+    expect(uploadLinks.claimUpload(thirdCode).status).toBe("claimed")
+  })
+})
+
+describe("settleUpload", () => {
+  it("returns a link to pending after a failed upload", () => {
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: false })
+
+    expect(uploadLinks.claimUpload(code).status).toBe("claimed")
+  })
+
+  it("ends a link at its third failed upload", () => {
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      uploadLinks.settleUpload({ upload: requireClaim(uploadLinks, code), written: false })
+    }
+
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+  })
+
+  it("ends a link whose upload failed after it expired", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+    const upload = requireClaim(uploadLinks, code)
+
+    vi.advanceTimersByTime(10 * 60 * 1000)
+    uploadLinks.settleUpload({ upload, written: false })
+    vi.setSystemTime(new Date("2026-12-19T12:00:00.000Z"))
+
+    // With the clock back inside the window, only a deleted record can answer
+    // not_found here.
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+  })
+
+  it("keeps a link's upload admitted before expiry: it settles as written after the 10 minutes pass", () => {
+    useFakeClock()
+    const uploadLinks = createTestLinks()
+    const code = createTestLink(uploadLinks)
+    const upload = requireClaim(uploadLinks, code)
+
+    vi.advanceTimersByTime(15 * 60 * 1000)
+    uploadLinks.settleUpload({ upload, written: true })
+
+    expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
+    expect(uploadLinks.claimUpload(createTestLink(uploadLinks)).status).toBe("claimed")
+  })
+})

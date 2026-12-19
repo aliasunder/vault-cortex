@@ -4,6 +4,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { UploadLinks } from "../uploads/upload-links.js"
 import type { SearchIndex } from "../search/search-index.js"
 import type { VaultConfig } from "../config.js"
 import type { Logger } from "../../logger.js"
@@ -45,6 +46,7 @@ type McpServerFactoryOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  uploadLinks: UploadLinks
   config: VaultConfig
 }
 
@@ -60,6 +62,7 @@ export const createMcpServerFactory = ({
   vaultPath,
   search,
   pdfExtractor,
+  uploadLinks,
   config,
 }: McpServerFactoryOptions): CreateMcpServer => {
   const { instructions, description } = buildServerMetadata(config, computeEnabledToolNames(config))
@@ -77,7 +80,16 @@ export const createMcpServerFactory = ({
       { instructions, capabilities: SERVER_CAPABILITIES },
     )
 
-    registerTools({ server, vaultPath, search, pdfExtractor, logger, config, approvedBy })
+    registerTools({
+      server,
+      vaultPath,
+      search,
+      pdfExtractor,
+      uploadLinks,
+      logger,
+      config,
+      approvedBy,
+    })
     registerPrompts({ server, vaultPath, search, logger, config })
     return server
   }

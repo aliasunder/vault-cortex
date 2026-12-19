@@ -5,6 +5,7 @@ import express, { Router } from "express"
 import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import type { PdfExtractor } from "../vault-operations/pdf-extractor.js"
+import type { UploadLinks } from "../uploads/upload-links.js"
 import { requireBearerAuth } from "@modelcontextprotocol/express"
 import {
   classifyInboundRequest,
@@ -26,6 +27,7 @@ type McpRouterOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
+  uploadLinks: UploadLinks
   tokenVerifier: OAuthTokenVerifier
   /** The name of the MEMBER_SECRETS entry that approved a sign-in, or undefined
    *  when MCP_AUTH_TOKEN approved it or is itself the bearer token. */
@@ -53,6 +55,7 @@ export const createMcpRouter = ({
   vaultPath,
   search,
   pdfExtractor,
+  uploadLinks,
   tokenVerifier,
   resolveApprovedBy,
   config,
@@ -61,7 +64,13 @@ export const createMcpRouter = ({
   failedAuthLimiterEnabled,
 }: McpRouterOptions): Router => {
   const router = Router()
-  const createMcpServer = createMcpServerFactory({ vaultPath, search, pdfExtractor, config })
+  const createMcpServer = createMcpServerFactory({
+    vaultPath,
+    search,
+    pdfExtractor,
+    uploadLinks,
+    config,
+  })
 
   /** Checks a token, and logs a failure that is not a refusal, such as an
    *  unreadable sign-in database. requireBearerAuth answers that failure with
