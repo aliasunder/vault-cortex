@@ -23,12 +23,15 @@ const LINE_BREAK = /[\r\n\u2028\u2029]/
 /** Matches a control character, such as an escape or a tab. */
 const CONTROL_CHARACTER = /\p{Cc}/u
 
+/** Matches a glob character: `*`, `?` or `[`. */
+const GLOB_CHARACTER = /[*?[]/
+
 /**
  * The absolute folder a vault path names: trimmed, `~` expanded, and a
  * relative path resolved against the working folder, as Docker resolves a
  * relative bind source.
  */
-export const resolveVaultPath = (input: string): string => {
+export const toAbsoluteVaultPath = (input: string): string => {
   return resolve(expandTilde(input.trim()))
 }
 
@@ -69,17 +72,17 @@ export const checkVaultFolder = (absolutePath: string): VaultPathValidation => {
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
  */
 export const validateVaultPath = (input: string): VaultPathValidation => {
-  const trimmed = input.trim()
+  const typedPath = input.trim()
 
-  if (trimmed === "") return { kind: "error", message: "Vault path is required." }
+  if (typedPath === "") return { kind: "error", message: "Vault path is required." }
   // The checks below read the resolved path, which is what .env and the
   // messages hold, so a relative path is checked along with the working folder.
-  const absolutePath = resolveVaultPath(trimmed)
+  const absolutePath = toAbsoluteVaultPath(typedPath)
 
   if (LINE_BREAK.test(absolutePath)) {
     return { kind: "error", message: "Vault path must not contain a line break." }
   }
-  if (/[*?[]/.test(trimmed)) {
+  if (GLOB_CHARACTER.test(typedPath)) {
     return {
       kind: "error",
       message: "Vault path must not contain glob characters (*, ?, [).",

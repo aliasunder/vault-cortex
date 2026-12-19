@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { checkVaultFolder, expandTilde, resolveVaultPath } from "../adapters/vault.js"
+import { checkVaultFolder, expandTilde, toAbsoluteVaultPath } from "../adapters/vault.js"
 import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
@@ -130,7 +130,7 @@ const missingPublicUrlFix = (mode: Mode, port: number): string => {
   return "Set it to the address your MCP clients reach this server at, for example:\n  PUBLIC_URL=https://vault.example.com"
 }
 
-type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid"; problem: string }
+type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid"; message: string }
 
 /**
  * The vault folder a local install mounts: VAULT_PATH resolved to an absolute
@@ -141,21 +141,21 @@ type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid";
  */
 const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
   // A quoted value of only spaces would resolve to the working folder.
-  const rawVaultPath = readEnvVaultPath(envValues)?.trim()
+  const envVaultPath = readEnvVaultPath(envValues)?.trim()
 
-  if (!rawVaultPath) {
+  if (!envVaultPath) {
     return {
       kind: "invalid",
-      problem: "VAULT_PATH is empty or missing — the container cannot start without it.",
+      message: "VAULT_PATH is empty or missing — the container cannot start without it.",
     }
   }
-  const folderCheck = checkVaultFolder(resolveVaultPath(rawVaultPath))
+  const folderCheck = checkVaultFolder(toAbsoluteVaultPath(envVaultPath))
 
   if (folderCheck.kind === "error") {
     // A message that ends with a path has no period of its own.
     const { message } = folderCheck
     const sentence = message.endsWith(".") ? message : `${message}.`
-    return { kind: "invalid", problem: `VAULT_PATH can't be used: ${sentence}` }
+    return { kind: "invalid", message: `VAULT_PATH can't be used: ${sentence}` }
   }
   // A folder without .obsidian was accepted at init, so it starts unannounced.
   return { kind: "ok", vaultPath: folderCheck.path }
@@ -195,7 +195,7 @@ export const resolveDeployment = (
   const vaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
 
   if (vaultPathRead?.kind === "invalid") {
-    prompts.error(describeEnvFix({ problem: vaultPathRead.problem, targetDir }))
+    prompts.error(describeEnvFix({ problem: vaultPathRead.message, targetDir }))
     return undefined
   }
   const vaultPath = vaultPathRead?.vaultPath

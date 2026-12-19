@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runsAsRoot } from "../../../../src/__tests__/runs-as-root.js"
-import { checkVaultFolder, expandTilde, resolveVaultPath, validateVaultPath } from "../vault.js"
+import { checkVaultFolder, expandTilde, toAbsoluteVaultPath, validateVaultPath } from "../vault.js"
 
 // Creates a temp folder and registers its removal at creation time, so the
 // suite self-cleans even when an assertion throws mid-test.
@@ -42,14 +42,14 @@ describe("expandTilde", () => {
   })
 })
 
-describe("resolveVaultPath", () => {
+describe("toAbsoluteVaultPath", () => {
   it("trims, expands ~/ and returns an absolute path", () => {
     vi.stubEnv("HOME", "/Users/somebody")
     onTestFinished(() => {
       vi.unstubAllEnvs()
     })
 
-    expect(resolveVaultPath("  ~/Notes  ")).toBe("/Users/somebody/Notes")
+    expect(toAbsoluteVaultPath("  ~/Notes  ")).toBe("/Users/somebody/Notes")
   })
 
   it("resolves a relative path against the working folder", () => {
@@ -58,7 +58,7 @@ describe("resolveVaultPath", () => {
       vi.restoreAllMocks()
     })
 
-    expect(resolveVaultPath("./notes")).toBe("/home/user/work/notes")
+    expect(toAbsoluteVaultPath("./notes")).toBe("/home/user/work/notes")
   })
 })
 
