@@ -11,6 +11,7 @@ import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
+  mountedVaultPath,
   createScriptedPrompts,
   dockerDown,
   dockerNotInstalled,
@@ -30,10 +31,18 @@ const makeTempTargetDir = (prefix: string): string => {
   return targetDir
 }
 
+// Start refuses a VAULT_PATH that names no folder, so each install gets a real
+// one inside its temp target dir, removed with it.
+const makeVaultDir = (targetDir: string, folderName = "MyVault"): string => {
+  const vaultDir = join(targetDir, folderName)
+  mkdirSync(vaultDir)
+  return vaultDir
+}
+
 const writeLocalEnv = (targetDir: string): void => {
   writeFileSync(
     join(targetDir, ".env"),
-    "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=http://localhost:8000\n",
+    `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir)}\nPUBLIC_URL=http://localhost:8000\n`,
   )
 }
 
@@ -476,11 +485,33 @@ describe("runRestart", () => {
     ])
   })
 
-  it("exits 1 when local .env has an empty PUBLIC_URL line", async () => {
+  it("exits 1 without mounting the working folder when a quoted VAULT_PATH holds only spaces", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=\n",
+      'MCP_AUTH_TOKEN=abc123\nVAULT_PATH="  "\nPUBLIC_URL=http://localhost:8000\n',
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH is empty or missing — the container cannot start without it. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(recording.calls).toEqual([])
+  })
+
+  it("exits 1 when local .env has an empty PUBLIC_URL line", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=\n`,
     )
     const scripted = createScriptedPrompts()
 
@@ -498,7 +529,8 @@ describe("runRestart", () => {
 
   it("exits 1 when local .env has no PUBLIC_URL", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
-    writeFileSync(join(targetDir, ".env"), "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\n")
+    const vaultDir = makeVaultDir(targetDir)
+    writeFileSync(join(targetDir, ".env"), `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\n`)
     const scripted = createScriptedPrompts()
 
     const exitCode = await runRestart(
@@ -538,9 +570,10 @@ describe("runRestart", () => {
 
   it("exits 1 when .env's PORT is not a port", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPORT=80a\nPUBLIC_URL=http://localhost:8000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPORT=80a\nPUBLIC_URL=http://localhost:8000\n`,
     )
     const scripted = createScriptedPrompts()
     const recording = createRecordingDocker()
@@ -621,9 +654,11 @@ describe("runRestart", () => {
           mode: "local",
           instanceName: "vault-cortex",
           envFilePath: join(targetDir, ".env"),
+          targetDir,
+          publicUrl: "http://localhost:8000",
           port: 8000,
           bindAddress: "127.0.0.1",
-          vaultPath: "/home/user/MyVault",
+          vaultPath: join(targetDir, "MyVault"),
         },
       ],
     ])
@@ -633,9 +668,10 @@ describe("runRestart", () => {
 
   it("strips quoted values from .env before docker run", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir, "My Vault")
     writeFileSync(
       join(targetDir, ".env"),
-      'MCP_AUTH_TOKEN=abc123\nVAULT_PATH="/home/user/My Vault"\nPORT="9000"\nPUBLIC_URL=http://localhost:9000\n',
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH="${vaultDir}"\nPORT="9000"\nPUBLIC_URL=http://localhost:9000\n`,
     )
     const scripted = createScriptedPrompts()
 
@@ -645,7 +681,7 @@ describe("runRestart", () => {
     )
 
     expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/My Vault\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n`,
     )
   })
 
@@ -702,6 +738,8 @@ describe("runRestart", () => {
           mode: "remote",
           instanceName: "vault-cortex",
           envFilePath: join(targetDir, ".env"),
+          targetDir,
+          publicUrl: "https://vault.example.com",
           port: 8000,
           bindAddress: "",
           vaultPath: undefined,
@@ -886,9 +924,10 @@ describe("runRestart", () => {
 
   it("uses the PORT from .env for health polling", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n`,
     )
     const fetchedUrls: string[] = []
     const fetchRecorder: typeof fetch = async (url) => {
@@ -912,9 +951,10 @@ describe("runRestart", () => {
 
   it("publishes on the BIND_ADDRESS from .env and polls health there", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const recording = createRecordingDocker()
     const fetchedUrls: string[] = []
@@ -935,9 +975,11 @@ describe("runRestart", () => {
         mode: "local",
         instanceName: "vault-cortex",
         envFilePath: join(targetDir, ".env"),
+        targetDir,
+        publicUrl: "https://vault.home.example",
         port: 8000,
         bindAddress: "192.168.1.20",
-        vaultPath: "/vault",
+        vaultPath: vaultDir,
       },
     ])
     expect(fetchedUrls).toEqual(["http://192.168.1.20:8000/healthz"])
@@ -945,9 +987,10 @@ describe("runRestart", () => {
 
   it("exits 1 when .env's BIND_ADDRESS is not an address", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=localhost\nPUBLIC_URL=http://localhost:8000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=localhost\nPUBLIC_URL=http://localhost:8000\n`,
     )
     const scripted = createScriptedPrompts()
     const recording = createRecordingDocker()
@@ -1003,9 +1046,10 @@ describe("runRestart", () => {
     "exits 1 before running Docker when .env's PUBLIC_URL has $label",
     async ({ publicUrl, message }) => {
       const targetDir = makeTempTargetDir("vault-cli-restart-")
+      const vaultDir = makeVaultDir(targetDir)
       writeFileSync(
         join(targetDir, ".env"),
-        `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nPUBLIC_URL=${publicUrl}\n`,
+        `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=${publicUrl}\n`,
       )
       const scripted = createScriptedPrompts()
       const recording = createRecordingDocker()
@@ -1030,9 +1074,10 @@ describe("runRestart", () => {
     },
   ])("starts with $label as PUBLIC_URL", async ({ bindAddress, publicUrl }) => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=${bindAddress}\nPUBLIC_URL=${publicUrl}\n`,
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=${bindAddress}\nPUBLIC_URL=${publicUrl}\n`,
     )
     const scripted = createScriptedPrompts()
     const recording = createRecordingDocker()
@@ -1049,9 +1094,10 @@ describe("runRestart", () => {
 
   it("warns and still starts when a network BIND_ADDRESS leaves a localhost PUBLIC_URL unreachable", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://localhost:8000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=http://localhost:8000\n`,
     )
     const recording = createRecordingDocker()
     const scripted = createScriptedPrompts()
@@ -1072,9 +1118,10 @@ describe("runRestart", () => {
 
   it("does not warn about an https PUBLIC_URL beside a network BIND_ADDRESS", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nBIND_ADDRESS=192.168.1.20\nPUBLIC_URL=https://vault.home.example\n`,
     )
     const recording = createRecordingDocker()
     const scripted = createScriptedPrompts()
@@ -1094,7 +1141,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
   const writeNamedLocalEnv = (targetDir: string): void => {
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/WorkVault\nPORT=8001\nPUBLIC_URL=http://localhost:8001\nINSTANCE_NAME=work\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${makeVaultDir(targetDir, "WorkVault")}\nPORT=8001\nPUBLIC_URL=http://localhost:8001\nINSTANCE_NAME=work\n`,
     )
   }
 
@@ -1224,9 +1271,11 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
         mode: "local",
         instanceName: "work",
         envFilePath: join(targetDir, ".env"),
+        targetDir,
+        publicUrl: "http://localhost:8001",
         port: 8001,
         bindAddress: "127.0.0.1",
-        vaultPath: "/home/user/WorkVault",
+        vaultPath: join(targetDir, "WorkVault"),
       },
     ])
   })
@@ -1255,9 +1304,10 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
     { label: "start", run: runStart },
   ])("$label stops on an invalid INSTANCE_NAME before any docker call", async ({ run }) => {
     const targetDir = makeTempTargetDir("vault-cli-named-")
+    const vaultDir = makeVaultDir(targetDir)
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/WorkVault\nPUBLIC_URL=http://localhost:8000\nINSTANCE_NAME=Work Vault\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\nINSTANCE_NAME=Work Vault\n`,
     )
     const recording = createRecordingDocker()
     const scripted = createScriptedPrompts()
@@ -1346,5 +1396,166 @@ describe("a container under the install's name that runs another image", () => {
         `To keep this install's data, rename that container: docker rename vault-cortex <new-name>\n` +
         `Or change INSTANCE_NAME in ${targetDir}/.env: the install then starts on new, empty volumes.`,
     ])
+  })
+})
+
+describe("commands on a local install whose VAULT_PATH names no folder", () => {
+  const writeEnvWithVaultLine = (targetDir: string, vaultLine: string): void => {
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\n${vaultLine}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+  }
+
+  it("start exits 1 before touching the running container when the vault folder is missing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const missingVaultDir = join(targetDir, "moved-away")
+    writeEnvWithVaultLine(targetDir, `VAULT_PATH=${missingVaultDir}`)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH can't be used: Path does not exist: ${missingVaultDir}. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(recording.calls).toEqual([])
+  })
+
+  it("restart exits 1 when VAULT_PATH names a file", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const notePath = join(targetDir, "note.md")
+    writeFileSync(notePath, "# hi")
+    writeEnvWithVaultLine(targetDir, `VAULT_PATH=${notePath}`)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH can't be used: Path is not a directory: ${notePath}. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(recording.calls).toEqual([])
+  })
+
+  it("logs still streams when the vault folder is missing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    writeEnvWithVaultLine(targetDir, `VAULT_PATH=${join(targetDir, "moved-away")}`)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runLogs(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(recording.calls).toEqual(["inspect:vault-cortex", "logs:vault-cortex"])
+  })
+
+  it("down still removes the container when the vault folder is missing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    writeEnvWithVaultLine(targetDir, `VAULT_PATH=${join(targetDir, "moved-away")}`)
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runDown(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(recording.calls).toEqual(["inspect:vault-cortex", "rm:vault-cortex"])
+  })
+})
+
+describe("the vault folder a local start mounts", () => {
+  const startAndReadMountedVault = async (
+    targetDir: string,
+    vaultLine: string,
+  ): Promise<{ mountedVaultPaths: Array<string | undefined>; warnings: string[] }> => {
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\n${vaultLine}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    return {
+      mountedVaultPaths: recording.runParams.map(mountedVaultPath),
+      warnings: scripted.warnings,
+    }
+  }
+
+  // Glob characters are refused at init, but the container never sees the
+  // host path, so a .env that names such a folder still starts.
+  it("mounts a folder whose name holds a glob character", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const vaultDir = makeVaultDir(targetDir, "Notes [old]")
+
+    const started = await startAndReadMountedVault(targetDir, `VAULT_PATH=${vaultDir}`)
+
+    expect(started.mountedVaultPaths).toEqual([vaultDir])
+  })
+
+  it("mounts a folder without .obsidian and warns about nothing", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const vaultDir = makeVaultDir(targetDir, "Plain Markdown")
+
+    const started = await startAndReadMountedVault(targetDir, `VAULT_PATH=${vaultDir}`)
+
+    expect(started).toEqual({ mountedVaultPaths: [vaultDir], warnings: [] })
+  })
+
+  it("mounts the trimmed folder when a quoted VAULT_PATH ends with a space", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const vaultDir = makeVaultDir(targetDir)
+
+    const started = await startAndReadMountedVault(targetDir, `VAULT_PATH="${vaultDir} "`)
+
+    expect(started.mountedVaultPaths).toEqual([vaultDir])
+  })
+
+  it("resolves a relative VAULT_PATH against the working folder, not the install folder", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    makeVaultDir(targetDir, "notes")
+    const workingDir = makeTempTargetDir("vault-cli-cwd-")
+    const workingVaultDir = makeVaultDir(workingDir, "notes")
+    vi.spyOn(process, "cwd").mockReturnValue(workingDir)
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    const started = await startAndReadMountedVault(targetDir, "VAULT_PATH=./notes")
+
+    expect(started.mountedVaultPaths).toEqual([workingVaultDir])
+  })
+
+  it("mounts the absolute folder a VAULT_PATH starting with ~/ names", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-vault-")
+    const homeDir = makeTempTargetDir("vault-cli-home-")
+    const vaultDir = makeVaultDir(homeDir, "Notes")
+    vi.stubEnv("HOME", homeDir)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+
+    const started = await startAndReadMountedVault(targetDir, "VAULT_PATH=~/Notes")
+
+    expect(started.mountedVaultPaths).toEqual([vaultDir])
   })
 })

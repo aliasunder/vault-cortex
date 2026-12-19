@@ -1,9 +1,14 @@
 import { join, resolve } from "node:path"
 
-import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/docker.js"
+import {
+  isVaultCortexImage,
+  type DockerRunner,
+  type DockerRunParams,
+  type Mode,
+} from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { expandTilde } from "../adapters/vault.js"
+import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
 import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
@@ -26,18 +31,12 @@ import {
   vaultCortexCommand,
 } from "../rules/messages.js"
 
-/** An init'd deployment on disk, reconstructed from its .env file. */
-export type Deployment = {
-  mode: Mode
-  /** The .env's INSTANCE_NAME: the container this deployment owns and its volume prefix. */
-  instanceName: string
+/**
+ * An init'd deployment on disk, reconstructed from its .env file: the
+ * container it runs, plus where it lives and the address clients reach.
+ */
+export type Deployment = DockerRunParams & {
   targetDir: string
-  envFilePath: string
-  port: number
-  /** The host address Docker publishes the port on; empty publishes on every address. */
-  bindAddress: string
-  /** Present only in local mode. */
-  vaultPath?: string
   /** PUBLIC_URL without trailing slashes, so a path appends to it directly. */
   publicUrl: string
 }
@@ -130,10 +129,40 @@ const missingPublicUrlFix = (mode: Mode, port: number): string => {
   return "Set it to the address your MCP clients reach this server at, for example:\n  PUBLIC_URL=https://vault.example.com"
 }
 
+type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid"; message: string }
+
+/**
+ * The vault folder a local install mounts: VAULT_PATH resolved to an absolute
+ * path, or why it can't be mounted.
+ * - A missing path or a file is refused here, before any command stops the
+ *   old container, with a message that names VAULT_PATH and the .env to fix;
+ *   Docker's own refusal of a missing source names only the path.
+ * - Init's rules on typed text (line breaks, glob characters) are left out,
+ *   because start writes no .env line and the container sees the vault only
+ *   as /vault.
+ */
+const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
+  const envVaultPath = readEnvVaultPath(envValues)
+
+  if (!envVaultPath) {
+    return {
+      kind: "invalid",
+      message: "VAULT_PATH is empty or missing — the container cannot start without it.",
+    }
+  }
+  const folderValidation = validateVaultFolder(toAbsoluteVaultPath(envVaultPath))
+
+  if (folderValidation.kind === "error") {
+    return { kind: "invalid", message: `VAULT_PATH can't be used: ${folderValidation.message}` }
+  }
+  // A folder without .obsidian was accepted at init, so it starts unannounced.
+  return { kind: "ok", vaultPath: folderValidation.path }
+}
+
 /**
  * Resolves --dir to the on-disk deployment and validates its .env for a
- * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local), and
- * PUBLIC_URL (present, and one the server accepts).
+ * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local: a
+ * folder that exists), and PUBLIC_URL (present, and one the server accepts).
  * Reports each failure via prompts.error and returns undefined, and warns
  * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
  * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
@@ -161,15 +190,10 @@ export const resolveDeployment = (
     return undefined
   }
   const { bindAddress } = bindAddressRead
-  const vaultPath = mode === "local" ? readEnvVaultPath(envValues) : undefined
+  const vaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
 
-  if (mode === "local" && !vaultPath) {
-    prompts.error(
-      describeEnvFix({
-        problem: "VAULT_PATH is empty or missing — the container cannot start without it.",
-        targetDir,
-      }),
-    )
+  if (vaultPathRead?.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: vaultPathRead.message, targetDir }))
     return undefined
   }
   const publicUrl = readEnvPublicUrl(envValues)
@@ -198,7 +222,11 @@ export const resolveDeployment = (
   })
 
   if (unreachablePublicUrlWarning) prompts.warn(unreachablePublicUrlWarning)
-  return { mode, instanceName, targetDir, envFilePath, port, bindAddress, vaultPath, publicUrl }
+  const settings = { instanceName, targetDir, envFilePath, port, bindAddress, publicUrl }
+
+  // vaultPathRead exists exactly when the mode is local.
+  if (vaultPathRead) return { ...settings, mode: "local", vaultPath: vaultPathRead.vaultPath }
+  return { ...settings, mode: "remote" }
 }
 
 /**
