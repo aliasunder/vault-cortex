@@ -110,6 +110,7 @@ const isStandaloneJpegMarker = (marker: number): boolean => {
  *  is followed by a stuffed zero, a restart marker or more 0xFF fill bytes,
  *  none of which ends the scan. */
 const findJpegScanEnd = (bytes: Uint8Array, dataOffset: number): number => {
+  const view = dataViewOf(bytes)
   // Where the next search for 0xFF starts
   let searchOffset = dataOffset
 
@@ -118,7 +119,7 @@ const findJpegScanEnd = (bytes: Uint8Array, dataOffset: number): number => {
 
     if (prefixOffset === -1 || prefixOffset + 1 >= bytes.byteLength) return -1
 
-    const nextByte = dataViewOf(bytes).getUint8(prefixOffset + 1)
+    const nextByte = view.getUint8(prefixOffset + 1)
     const continuesScan =
       nextByte === JPEG_STUFFED_ZERO ||
       nextByte === JPEG_MARKER_PREFIX ||
