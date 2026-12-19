@@ -318,7 +318,7 @@ describe("validateVaultPath with a pasted or dragged path", () => {
     })
   })
 
-  it("refuses a quoted path that starts with a space, which .env cannot hold", () => {
+  it("refuses a quoted path that starts with a space", () => {
     const { vaultDir } = makeNamedVault("My Vault")
 
     expect(validateVaultPath(`" ${vaultDir}"`, "linux")).toEqual({
