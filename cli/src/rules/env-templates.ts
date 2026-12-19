@@ -570,6 +570,8 @@ VAULT_PATH=${answers.vaultPath}
 
 ${LOCAL_OPTIONAL_BLOCK}`
 
+  // WINDOWS_MODE sits inside the block synced from deploy/local/.env.example,
+  // so its line is rewritten here instead of interpolated.
   return applyEnvValues(envContent, { WINDOWS_MODE: String(answers.windowsMode) })
 }
 

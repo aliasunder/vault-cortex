@@ -80,24 +80,30 @@ const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 /** Matches a backslash and the one character it escapes. */
 const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
+/** Matches trailing whitespace that no backslash escapes. */
+const UNESCAPED_TRAILING_WHITESPACE = /(?<!\\)\s+$/
+
 /**
- * The path a terminal paste or drag meant, or the input unchanged. The two
- * forms are never combined, so a backslash inside quotes stays literal:
+ * The path a terminal paste or drag meant, or the input unchanged:
  * - a quoted path (a Windows "Copy as path", a GNOME or KDE drag) loses its
- *   quotes;
+ *   quotes and keeps any backslash inside them;
  * - off Windows, an unquoted absolute path (a macOS Terminal or iTerm2 drag)
- *   loses its backslash escapes. Only an absolute path is unescaped, so an
- *   escaped leading `\~` never becomes the home folder. On Windows a
- *   backslash is a folder separator.
+ *   loses its backslash escapes.
  */
 const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
+  const trimmedInput = input.trim()
   // An empty pair ("") is a quoted path too, so the check is for undefined.
-  const quotedPath = QUOTED_PATH.exec(input)?.groups?.path
+  const quotedPath = QUOTED_PATH.exec(trimmedInput)?.groups?.path
 
   if (quotedPath !== undefined) return quotedPath
-  if (platform === "win32") return input
-  if (!input.startsWith("/")) return input
-  return input.replace(BACKSLASH_ESCAPE, "$<escaped>")
+  // On Windows a backslash is a folder separator, never an escape.
+  if (platform === "win32") return trimmedInput
+  // A relative path keeps its escapes, so a typed `\~` never becomes the home folder.
+  if (!trimmedInput.startsWith("/")) return trimmedInput
+  // A dragged folder name can end in an escaped space, which trimming would
+  // cut down to a lone backslash.
+  const draggedPath = input.trimStart().replace(UNESCAPED_TRAILING_WHITESPACE, "")
+  return draggedPath.replace(BACKSLASH_ESCAPE, "$<escaped>")
 }
 
 /**
@@ -142,7 +148,7 @@ export const validateVaultPath = (
   const typedValidation = validateVaultPathCandidate(typedPath)
 
   if (typedValidation.kind !== "error") return typedValidation
-  const pastedPath = unwrapPastedPath(typedPath, platform)
+  const pastedPath = unwrapPastedPath(input, platform)
 
   if (pastedPath === typedPath) return typedValidation
   return validateVaultPathCandidate(pastedPath)

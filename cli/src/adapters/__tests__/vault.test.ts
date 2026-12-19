@@ -278,6 +278,13 @@ describe("validateVaultPath with a pasted or dragged path", () => {
     expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
   })
 
+  it("keeps an escaped trailing space in a dragged folder name", () => {
+    const { vaultDir } = makeNamedVault("My Vault ")
+    const draggedPath = `${vaultDir.replaceAll(" ", "\\ ")} `
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
   it("keeps backslashes on Windows, where they separate folders", () => {
     const { vaultDir } = makeNamedVault("Mobile Documents")
     const draggedPath = vaultDir.replaceAll(" ", "\\ ")

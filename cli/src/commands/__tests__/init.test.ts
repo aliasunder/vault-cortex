@@ -310,7 +310,7 @@ describe("runInit pasted vault paths", () => {
 
 describe("runInit WINDOWS_MODE", () => {
   const WINDOWS_MODE_LOG =
-    "Running on Windows: set WINDOWS_MODE=true in .env, so a vault on a C: drive works through Docker Desktop."
+    "Wrote WINDOWS_MODE=true to .env, because init is running on Windows: a vault on a C: drive needs it for file watching and moves through Docker Desktop."
 
   it("writes WINDOWS_MODE=true on Windows and says so", async () => {
     const targetDir = makeTargetDir()

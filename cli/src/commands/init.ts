@@ -104,7 +104,8 @@ const offerSyncTokenCapture = async (
  */
 const askVaultPath = async (prompts: Prompts, platform: NodeJS.Platform): Promise<string> => {
   const answer = await prompts.text("Path to your Obsidian vault:", {
-    placeholder: "/Users/you/Documents/MyVault",
+    placeholder:
+      platform === "win32" ? "C:\\Users\\you\\Documents\\MyVault" : "/Users/you/Documents/MyVault",
   })
   const validation = validateVaultPath(answer, platform)
 
@@ -372,7 +373,8 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   if (identityResult.kind === "exit") return 1
 
   const token = generateToken()
-  // Docker Desktop reaches a vault on a Windows drive only with WINDOWS_MODE.
+  // A vault on a Windows drive needs WINDOWS_MODE for re-indexing and for
+  // creating and moving files through Docker Desktop.
   // Under WSL, Node reports linux, so a WSL user sets it by hand.
   const windowsMode = platform === "win32"
   const identityEnv = applyInstanceIdentity(
@@ -414,7 +416,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
   // A kept .env holds its own WINDOWS_MODE, so only a written one is reported.
   if (windowsMode && envWritten) {
     prompts.log(
-      "Running on Windows: set WINDOWS_MODE=true in .env, so a vault on a C: drive works through Docker Desktop.",
+      "Wrote WINDOWS_MODE=true to .env, because init is running on Windows: a vault on a C: drive needs it for file watching and moves through Docker Desktop.",
     )
   }
 
