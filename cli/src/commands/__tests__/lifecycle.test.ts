@@ -484,6 +484,27 @@ describe("runRestart", () => {
     ])
   })
 
+  it("exits 1 without mounting the working folder when a quoted VAULT_PATH holds only spaces", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeFileSync(
+      join(targetDir, ".env"),
+      'MCP_AUTH_TOKEN=abc123\nVAULT_PATH="  "\nPUBLIC_URL=http://localhost:8000\n',
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH is empty or missing — the container cannot start without it. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(recording.calls).toEqual([])
+  })
+
   it("exits 1 when local .env has an empty PUBLIC_URL line", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     const vaultDir = makeVaultDir(targetDir)

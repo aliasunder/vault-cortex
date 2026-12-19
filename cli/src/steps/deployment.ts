@@ -140,7 +140,8 @@ type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid";
  * never sees the host path.
  */
 const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
-  const rawVaultPath = readEnvVaultPath(envValues)
+  // A quoted value of only spaces would resolve to the working folder.
+  const rawVaultPath = readEnvVaultPath(envValues)?.trim()
 
   if (!rawVaultPath) {
     return {
