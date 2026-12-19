@@ -9,7 +9,11 @@
 #   DOCKER_SHIM_IMAGE           — the image `container inspect` reports for a
 #                                 present container (default: the local image)
 #   DOCKER_SHIM_RUN_FAIL=1      — `run` exits 1
+#   DOCKER_SHIM_INFO_DENIED=1   — `info` fails as Docker does for a user outside
+#                                 the docker group
 #   DOCKER_SHIM_HEALTH_PORT     — port for the background health server (default 8000)
+#   DOCKER_SHIM_HEALTH_MODE=setup — the health server answers as the :remote
+#                                 image's setup mode does
 #   DOCKER_SHIM_PID_FILE        — where to write the health server PID
 
 set -euo pipefail
@@ -24,6 +28,10 @@ is_present() {
 
 case "${1:-}" in
   info)
+    if [ "${DOCKER_SHIM_INFO_DENIED:-}" = "1" ]; then
+      echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2
+      exit 1
+    fi
     echo '{"ServerVersion":"27.0.0","OSType":"linux"}'
     ;;
 
@@ -31,15 +39,20 @@ case "${1:-}" in
     if [ "${DOCKER_SHIM_RUN_FAIL:-}" = "1" ]; then
       exit 1
     fi
-    # Start a background HTTP server that responds 200 to /healthz.
-    # Port and PID file path are read via process.env to avoid
-    # bash interpolation breaking on paths with special characters.
+    # Start a background HTTP server that responds 200 to /healthz, with the
+    # full server's body or setup mode's. Port, mode and PID file path are
+    # read via process.env to avoid bash interpolation breaking on paths with
+    # special characters.
     DOCKER_SHIM_HEALTH_PORT="${DOCKER_SHIM_HEALTH_PORT:-8000}" \
+    DOCKER_SHIM_HEALTH_MODE="${DOCKER_SHIM_HEALTH_MODE:-}" \
     DOCKER_SHIM_PID_FILE="${DOCKER_SHIM_PID_FILE:-/tmp/docker-shim-health.pid}" \
     node -e '
+      const body = process.env.DOCKER_SHIM_HEALTH_MODE === "setup"
+        ? {"ok": true, "mode": "setup"}
+        : {"ok": true};
       const s = require("http").createServer((q, r) => {
-        r.writeHead(200, {"Content-Type":"text/plain"});
-        r.end("ok");
+        r.writeHead(200, {"Content-Type":"application/json"});
+        r.end(JSON.stringify(body));
       });
       s.listen(Number(process.env.DOCKER_SHIM_HEALTH_PORT), "127.0.0.1", () => {
         require("fs").writeFileSync(process.env.DOCKER_SHIM_PID_FILE, String(process.pid));
@@ -57,8 +70,9 @@ case "${1:-}" in
       exit 0
     fi
     # docker container inspect --format <format> <name>... — one line per present
-    # container: its name with Docker's leading slash, then its image when the
-    # format asks for it. Like docker, exits 1 when any name is missing, after
+    # container, in the shape the format asks for: name, image and ID; name,
+    # running state and one port binding on the health port; or the run state
+    # with no restarts. Like docker, exits 1 when any name is missing, after
     # printing the others.
     inspect_status=0
     for container_name in "${@:5}"; do
@@ -68,7 +82,13 @@ case "${1:-}" in
       fi
       case "${4:-}" in
         *.Config.Image*)
-          echo "/$container_name ${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest}"
+          echo "/$container_name ${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest} shim-id-$container_name"
+          ;;
+        *.HostConfig.PortBindings*)
+          echo "/$container_name true 8000/tcp|127.0.0.1|${DOCKER_SHIM_HEALTH_PORT:-8000}"
+          ;;
+        *.RestartCount*)
+          echo "true 0 2026-01-01T00:00:00Z"
           ;;
         *)
           echo "/$container_name"

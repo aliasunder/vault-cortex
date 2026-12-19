@@ -774,6 +774,73 @@ describe("runRestart", () => {
     ])
   })
 
+  it("prints the remote MCP address after a remote restart answers", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchOk },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: https://vault.example.com/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Applied the current .env settings.",
+    ])
+  })
+
+  it("exits 0 with the sign-in steps and no 'Restart complete.' when the server waits in setup mode", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeRemoteEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const fetchSetupMode: typeof fetch = async () => Response.json({ ok: true, mode: "setup" })
+
+    const exitCode = await runRestart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchSetupMode },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.warnings).toEqual([
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n" +
+        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'`,
+    ])
+    expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
+    expect(scripted.logs).toEqual(["Starting container..."])
+  })
+
+  it("exits 1 with no outro when the container keeps exiting", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-restart-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const dockerRestarting: DockerRunner = {
+      ...dockerReady,
+      containerState: async () => ({ running: true, restartCount: 2, startedAt: "T2" }),
+      earlierRunLogLines: async () => ["Error: PUBLIC_URL is not reachable"],
+    }
+
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerRestarting, fetchFn: fetchNever },
+      )
+    })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.prints).toEqual(["Error: PUBLIC_URL is not reachable"])
+    expect(scripted.outros).toEqual([])
+  })
+
   it("probes the public URL after a confirmed remote start", async () => {
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeRemoteEnv(targetDir)
