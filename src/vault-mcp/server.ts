@@ -122,11 +122,15 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 const GLOB_CHARS = /[*?[]/
 
 /**
- * Refuses a VAULT_PATH that is missing or names a file. Without this, the
- * memory templates' mkdir creates the folder and the server serves an empty
- * vault, as a run outside Docker with a wrong path or a `:latest` container
- * with no vault mount would. An empty folder passes: a new vault and the
- * `:remote` image's first sync both start empty.
+ * Refuses a VAULT_PATH that is missing or names a file, before anything
+ * writes to the vault. Without this check:
+ * - a run outside Docker with a wrong path has the folder created by the
+ *   memory templates' mkdir, and serves an empty vault;
+ * - a `:latest` container with no vault mount stops on a permission error from
+ *   that mkdir, or, with memory off, serves an empty vault.
+ *
+ * An empty folder passes, because a new vault and the `:remote` image's first
+ * sync both start empty.
  */
 const assertVaultFolder = async (vaultPath: string): Promise<void> => {
   const vaultStats = await statOrNull(vaultPath)
@@ -377,8 +381,8 @@ export const startServer = async (): Promise<void> => {
     // for good) and a read-only server never modifies the vault, so neither runs.
     const trashBookkeepingEnabled = !config.readOnlyMode && !config.obsidianSyncEnabled
 
-    // Orphan purge: drops rows whose .trash/ entry is gone — runs once at
-    // boot regardless of TRASH_RETENTION_DAYS.
+    // The orphan purge drops rows whose .trash/ entry is gone. It runs once at
+    // boot, whatever TRASH_RETENTION_DAYS says.
     if (trashBookkeepingEnabled) {
       try {
         await trashSweeper.purgeOrphanedTrashEntries({ vaultPath, trashEntryStore: search }, logger)
@@ -389,7 +393,7 @@ export const startServer = async (): Promise<void> => {
       }
     }
 
-    // Retention sweep: unlinks expired files on a daily schedule.
+    // The retention sweep unlinks expired files on a daily schedule.
     const { trashRetentionDays } = config
 
     if (trashBookkeepingEnabled && trashRetentionDays !== null) {
