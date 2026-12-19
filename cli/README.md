@@ -153,6 +153,9 @@ Safe by design:
   upgrades — only the server image is replaced.
 - Any edits you've made to `.env` are applied on the way up (`docker restart`
   alone does not re-read env files).
+- When another program or container already uses the install's port,
+  `upgrade` stops before it downloads anything, and your current server keeps
+  running.
 
 Prefer Docker Compose? The CLI uses `docker run` for simplicity, but the
 [deploy guides](https://github.com/aliasunder/vault-cortex/blob/main/deploy/)

@@ -6,14 +6,19 @@ import { createServer } from "node:net"
  * Listens on the address and port, then closes. Resolves with the listen
  * error's code, or undefined when the listen succeeded.
  */
-const tryListen = (params: { address: string; port: number }): Promise<string | undefined> => {
-  const { address, port } = params
+const tryListen = (params: {
+  address: string
+  port: number
+  /** Listen on IPv6 only, as Docker does for a `[::]` BIND_ADDRESS. */
+  ipv6Only: boolean
+}): Promise<string | undefined> => {
+  const { address, port, ipv6Only } = params
   return new Promise((resolveListen) => {
     const server = createServer()
     server.once("error", (listenError: NodeJS.ErrnoException) => {
       resolveListen(listenError.code ?? "UNKNOWN")
     })
-    server.listen({ host: address, port, exclusive: true }, () => {
+    server.listen({ host: address, port, exclusive: true, ipv6Only }, () => {
       server.close(() => resolveListen(undefined))
     })
   })
@@ -31,11 +36,15 @@ const tryListen = (params: { address: string; port: number }): Promise<string | 
 const isInUse = async (params: { address: string; port: number }): Promise<boolean> => {
   const { address, port } = params
 
-  if (address) return (await tryListen({ address, port })) === "EADDRINUSE"
-  const everyAddressError = await tryListen({ address: "::", port })
+  // An explicit "::" is Docker's IPv6-only publication; only an empty address
+  // publishes on every IPv4 and IPv6 address.
+  if (address) {
+    return (await tryListen({ address, port, ipv6Only: address === "::" })) === "EADDRINUSE"
+  }
+  const everyAddressError = await tryListen({ address: "::", port, ipv6Only: false })
 
   if (everyAddressError === "EAFNOSUPPORT" || everyAddressError === "EADDRNOTAVAIL") {
-    return (await tryListen({ address: "0.0.0.0", port })) === "EADDRINUSE"
+    return (await tryListen({ address: "0.0.0.0", port, ipv6Only: false })) === "EADDRINUSE"
   }
   return everyAddressError === "EADDRINUSE"
 }

@@ -58,6 +58,15 @@ describe("hostPort.isInUse", () => {
     expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
   })
 
+  it.skipIf(!ipv6LoopbackServer)(
+    "tests an explicit :: on IPv6 only, so an IPv4 holder does not count",
+    async () => {
+      const heldPort = await holdPort("0.0.0.0")
+
+      expect(await hostPort.isInUse({ address: "::", port: heldPort })).toBe(false)
+    },
+  )
+
   it.skipIf(!ipv6LoopbackServer)("reports a port held on ::1 as in use", async () => {
     const heldPort = await holdPort("::1")
 

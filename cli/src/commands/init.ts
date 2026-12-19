@@ -282,8 +282,7 @@ const writeGeneratedEnv = async (
  * Offers to start the container, walking a gate ladder where each failed
  * gate degrades to instructions instead of an error: daemon running → no
  * other image's container holds the name → user consents → the shared start
- * sequence. Returns "running" when the server is confirmed up, "starting"
- * when the container launched but the health check timed out, or
+ * sequence. Returns the start sequence's outcome (StartStatus), or
  * "not-started" when a gate failed.
  */
 const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<StartStatus> => {
