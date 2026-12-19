@@ -325,7 +325,11 @@ export const runOnFakeTimers = async <Result>(
 /** Health check passes immediately. */
 export const fetchOk: typeof fetch = async () => new Response(null, { status: 200 })
 
-/** Fails the test if the flow under test reaches the network at all. */
+/**
+ * Throws on every request. A flow that reaches the network outside a health
+ * probe fails the test; a health probe catches the throw and reads it as a
+ * server that is down.
+ */
 export const fetchNever: typeof fetch = async () => {
   throw new Error("fetch must not be called")
 }
