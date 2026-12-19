@@ -177,7 +177,8 @@ started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
 server image automatically on a first start. A container of another app that
 holds the install's name is left alone, and `start` stops with an error that
-names it.
+names it. A port another program or container already uses stops `start` the
+same way, before the running server is removed.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
