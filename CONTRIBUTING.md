@@ -282,10 +282,10 @@ removed setting also walks [Environment variables](#environment-variables).
    - `checks` — prettier, lint, markdownlint, lint:shell, knip, test, and
      build, then the Lambda authorizer's tests on Node 24, the version the
      Lambda runs
-   - `cli-smoke (22)` / `cli-smoke (24)` — builds the
-     CLI and runs `init` on the engines floor (22.12) and on Node 24,
-     catching APIs too new for the CLI's `engines` range; `cli-smoke (22)`
-     also asserts the too-old refusal on Node 20
+   - `cli-smoke (22)` / `cli-smoke (24)` / `cli-smoke (26)` — builds the
+     CLI and runs `init` on the engines floor (22.12), on Node 24 and on
+     Node 26, catching APIs too new for the CLI's `engines` range;
+     `cli-smoke (22)` also asserts the too-old refusal on Node 20
    - `arch-smoke (amd64)` / `arch-smoke (arm64)` — builds the Docker image
      and boots it on a native runner for each architecture, then boots the
      remote image with a stubbed Sync client to run its init chain
@@ -294,9 +294,6 @@ removed setting also walks [Environment variables](#environment-variables).
      finding on `main` fails every open PR until it is cleaned up
    - `trivy-pr` — vulnerability scan of the Docker image built from your
      branch; a fixable CRITICAL/HIGH CVE fails it
-
-   `cli-smoke (26)` runs the same CLI build and `init` on Node 26. It is not
-   a required check, so a failure there does not block the merge.
 
 ## Issues
 
