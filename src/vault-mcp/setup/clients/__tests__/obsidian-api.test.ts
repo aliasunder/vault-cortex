@@ -162,6 +162,30 @@ describe("obsidianApi.listVaults", () => {
     })
   })
 
+  it.each([
+    { label: "id", listing: { salt: "s", host: "sync-1.example.com" } },
+    { label: "salt", listing: { id: "b", host: "sync-1.example.com" } },
+    { label: "host", listing: { id: "b", salt: "s" } },
+  ])(
+    "marks an encrypted vault listed without its $label as an incomplete listing",
+    async ({ listing }) => {
+      const api = await startApi(() => ({
+        body: {
+          vaults: [{ name: "Locked", password: "", encryption_version: 3, ...listing }],
+        },
+      }))
+
+      const vaults = await obsidianApi.listVaults({
+        apiBaseUrl: api.baseUrl,
+        token: "tok-1",
+      })
+
+      expect(vaults).toEqual([
+        { name: "Locked", encrypted: true, key: { kind: "incomplete-listing" } },
+      ])
+    },
+  )
+
   it("returns an empty list when the response has no vault arrays", async () => {
     const api = await startApi(() => ({ body: {} }))
 

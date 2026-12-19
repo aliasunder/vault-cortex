@@ -27,8 +27,10 @@ describe("forbidCaching", () => {
 
     const response = await fetch(`${baseUrl}/page`)
 
-    expect(response.headers.get("cache-control")).toBe("no-store")
-    expect(response.status).toBe(200)
-    await expect(response.text()).resolves.toBe("page body")
+    expect({
+      status: response.status,
+      cacheControl: response.headers.get("cache-control"),
+      body: await response.text(),
+    }).toEqual({ status: 200, cacheControl: "no-store", body: "page body" })
   })
 })
