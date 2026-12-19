@@ -115,8 +115,9 @@ const formatAssetWriteResult = (params: {
 
 /** The link as JSON for the calling agent, with a ready curl command. The
  *  code travels in a header, never the URL, so no proxy or access log on the
- *  way records it. --retry re-sends after a 503 (both upload slots busy),
- *  honouring Retry-After. */
+ *  way records it. -sS keeps curl's progress meter out of the agent's output
+ *  while still printing errors, and --retry re-sends after a 503 (both upload
+ *  slots busy), honouring Retry-After. */
 const formatUploadLink = (params: { link: UploadLink; maxBytes: number }): string => {
   const { link, maxBytes } = params
   const authorization = `Bearer ${link.code}`
@@ -128,7 +129,7 @@ const formatUploadLink = (params: { link: UploadLink; maxBytes: number }): strin
       headers: { Authorization: authorization },
       expires_at: link.expiresAt.toISO(),
       max_bytes: maxBytes,
-      command: `curl --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: ${authorization}' '${link.url}'`,
+      command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: ${authorization}' '${link.url}'`,
     },
     null,
     2,

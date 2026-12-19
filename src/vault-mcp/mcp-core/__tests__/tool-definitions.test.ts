@@ -2069,7 +2069,7 @@ describe("vault_get_upload_link", () => {
       headers: { Authorization: `Bearer ${code}` },
       expires_at: DateTime.fromISO("2026-12-19T12:10:00.000Z").toISO(),
       max_bytes: 52428800,
-      command: `curl --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
+      command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
     })
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(claim).toEqual({
