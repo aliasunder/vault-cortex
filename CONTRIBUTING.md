@@ -387,6 +387,11 @@ What each release's notes list:
       `.prettierignore`, except `.dockerignore` (it decides what the image
       build copies) and `.env.example` (DEPLOY.md has deployers copy it)
     - files under `.claude/`, `.devin/` or `.husky/`
+
+  A breaking commit that changes only `cli/`, or `cli/` and the files above,
+  is listed without a line under ⚠ BREAKING CHANGES, because the CLI release
+  notes announce it.
+
 - **CLI releases** (`.github/scripts/generate-cli-notes.sh`): every commit
   that changes `cli/`, including dependency bumps that edit
   `cli/package.json`, except commits whose added and removed lines under

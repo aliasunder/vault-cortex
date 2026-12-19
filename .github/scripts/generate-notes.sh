@@ -21,8 +21,10 @@
 # need both the `gh` binary and GH_TOKEN; when either is missing (local runs
 # without auth) the commit-only signals are used. A lookup that fails despite
 # being enabled warns on stderr rather than silently dropping the signal.
-# generate-cli-notes.sh detects the same marks for the CLI notes, so change
-# both scripts together.
+# A commit whose files are all under cli/, apart from the contributor-only files
+# listed above, is listed without its breaking marks and without a PR lookup.
+# generate-cli-notes.sh detects the same marks for the CLI notes, so change both
+# scripts together.
 
 set -euo pipefail
 
@@ -182,6 +184,14 @@ def is_contributor_only_path(path):
         or path.startswith((".claude/", ".devin/", ".husky/"))
     )
 
+# True when every file the commit changes is under cli/ or contributor-only, so
+# the commit ships in the CLI and not in the server. No paths gives False, so an
+# empty commit and a failed path lookup keep their breaking marks.
+def changes_only_cli(paths):
+    return bool(paths) and all(
+        path.startswith("cli/") or is_contributor_only_path(path) for path in paths
+    )
+
 # No paths keeps the commit listed, so a failed lookup lists it with a warning.
 def changed_paths(commit_hash):
     result = subprocess.run(
@@ -298,9 +308,6 @@ for record in records:
     if changes_only_dev_dependencies(commit_hash, paths):
         continue
 
-    pr_match = pr_pat.search(subject)
-    pr = pr_info(pr_match.group(1)) if pr_match else None
-
     # Categorize from the commit subject.
     if subject_match:
         commit_type, scope, description = subject_match.group("type", "scope", "description")
@@ -310,6 +317,15 @@ for record in records:
     else:
         description = subject[0].upper() + subject[1:]
         other_changes.append(f"- {description}")
+
+    # A CLI-only commit stays listed but adds no breaking line: the CLI notes
+    # announce its marks, and VERSIONING.md reads a line under the server's ⚠
+    # heading as a breaking change to the server.
+    if changes_only_cli(paths):
+        continue
+
+    pr_match = pr_pat.search(subject)
+    pr = pr_info(pr_match.group(1)) if pr_match else None
 
     # Breaking signals, in preference order for the descriptive line:
     #   PR body footer > commit body footer > description (when only `!`/label flags).
