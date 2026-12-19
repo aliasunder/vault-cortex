@@ -164,8 +164,8 @@ type WaitOutcome =
  * it exited:
  * - a serving or setup answer ends the wait at once, whatever the count;
  * - the first restart seen hands why the earlier run exited to onFirstExit,
- *   and the wait goes on, since some of the image's exits are retries it
- *   designed;
+ *   and the wait goes on, since some of the remote image's exits are retries
+ *   it designed;
  * - a count of two or more ends the wait with the latest failed run's reason;
  * - the deadline ends it as starting.
  *
