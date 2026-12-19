@@ -78,7 +78,7 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
-    http/ # Request code both servers share: client-ip; middleware/ error handler, security headers, allowed methods, no-store
+    http/ # Code both servers share: client-ip; middleware/ error handler, security headers, allowed methods, no-store
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
@@ -233,8 +233,8 @@ and `pages/` import.
 
 - **A helper with no domain and no Express:** `src/utils/` (admission below),
   named for its function.
-- **A helper for one domain, without Express:** the domain's `utils/`. A domain
-  helper with one caller lives in its caller's file.
+- **A helper for one domain, without Express:** the domain's `utils/`. A small
+  domain helper used in one place goes in the file that uses it.
 - **Main logic** stays at the top of the folder, or, when the folder covers more
   than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
   who is asking, `oauth/sign-ins/` for what a person approved). A file is main
