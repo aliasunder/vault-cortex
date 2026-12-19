@@ -454,10 +454,18 @@ export default defineConfig(
     files: "src/vault-mcp/vault-operations/**/*.ts",
     patterns: [
       {
-        group: ["**/search/**", "**/mcp-core/**", "**/oauth/**", "**/setup/**", "**/http/**"],
+        group: [
+          "**/search/**",
+          "**/mcp-core/**",
+          "**/oauth/**",
+          "**/setup/**",
+          "**/http/**",
+          "**/config.js",
+          "**/server.js",
+        ],
         allowTypeImports: true,
         message:
-          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/ or http/ (AGENTS.md → Module layering)",
+          "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
@@ -473,15 +481,17 @@ export default defineConfig(
           "**/oauth/**",
           "**/setup/**",
           "**/http/**",
+          "**/config.js",
+          "**/server.js",
         ],
         allowTypeImports: true,
         message:
-          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/ or http/ (AGENTS.md → Module layering)",
+          "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
-  // http/ is request code any route can use: it builds on utils/ and the src/
-  // infrastructure, never on a domain folder.
+  // http/ is request code any route can use: it builds on utils/ and the loose
+  // files in src/, never on a domain folder or vault-mcp/'s wiring.
   ...layerImportBlocks({
     files: "src/vault-mcp/http/**/*.ts",
     patterns: [
@@ -498,7 +508,7 @@ export default defineConfig(
         ],
         allowTypeImports: true,
         message:
-          "http/ builds on utils/ and the src/ infrastructure only — no runtime imports of a domain folder, config.js or server.js (AGENTS.md → Module layering)",
+          "http/ builds on utils/ and the loose files in src/ only — no runtime imports of a domain folder, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
