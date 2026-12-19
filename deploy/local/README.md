@@ -18,7 +18,8 @@ Obsidian Sync — just Docker and a folder of `.md` files.
 npx vault-cortex@latest init
 ```
 
-The CLI asks for your vault path, writes the config files and the MCP token
+The CLI asks for your vault path (type it, or drag the folder into the
+terminal), writes the config files and the MCP token
 (`MCP_AUTH_TOKEN`) to a new `vault-cortex` folder, starts the server, and
 prints the token with the connection details for your MCP client
 ([CLI reference →](../../cli/)).
@@ -31,9 +32,9 @@ What happens on first start:
   minutes on a large vault; keyword search works meanwhile, and semantic
   matches appear as each note is embedded
 
-> **On Windows?** Set `WINDOWS_MODE=true` in your `.env` — then `VAULT_PATH` can point
-> at a normal Windows path like `C:\Users\you\MyVault`. With the CLI, edit the
-> generated `.env` after `init` and apply with `npx vault-cortex@latest restart`. See
+> **On Windows?** `init` sets `WINDOWS_MODE=true` in the generated `.env`, so the vault
+> path can be a normal Windows path like `C:\Users\you\MyVault`. With the manual setup,
+> or with the CLI run inside WSL, set it yourself: see
 > [Windows (Docker Desktop)](#windows-docker-desktop) below.
 
 <details>
@@ -354,13 +355,16 @@ VAULT_PATH=C:\Users\you\MyVault
 WINDOWS_MODE=true
 ```
 
+`npx vault-cortex@latest init` writes `WINDOWS_MODE=true` when it runs on Windows.
+Run inside WSL, `init` writes `false`, so for a vault on a Windows drive set it
+in `.env` and apply with `npx vault-cortex@latest restart`.
+
 `WINDOWS_MODE` is safe to leave on for any Windows setup; reading, search, and other
 writes work with or without it — it only changes how re-indexing, creating
 files and moving files are done.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
-native filesystem events are lighter than polling, and you can leave `WINDOWS_MODE`
-off:
+native filesystem events are lighter than polling, and you can set `WINDOWS_MODE=false`:
 
 ```bash
 # inside WSL (e.g. Ubuntu) — vault lives on ext4
