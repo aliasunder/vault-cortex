@@ -94,8 +94,8 @@ jobs:
     name: cli-smoke (${{ matrix.label }})
     runs-on: ubuntu-latest
     strategy:
-      # A failing row never cancels the others: 22 and 24 are required checks,
-      # 26 is not.
+      # A failing row never cancels the others, so each required row reports
+      # its own result.
       fail-fast: false
       matrix:
         include:

@@ -1363,7 +1363,8 @@ document adds what belongs to the build and the host:
 
 - The `Dockerfile`'s header comment carries the build-time reasons (why
   trixie, why Debian over Alpine, why the bindings run during the build).
-- The remote setups' Compose files and `docker run` commands rotate the
+- The deployment Compose files, the remote guide's `docker run` commands, the
+  CLI's containers and the `docker run` arguments in `server.json` rotate the
   container log (`max-size: 10m`, `max-file: 3`) to prevent disk exhaustion.
 - The proxy-trust settings that give the rate limiters a client IP behind a
   proxy are covered under **Rate limiting** in

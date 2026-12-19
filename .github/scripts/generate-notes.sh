@@ -21,8 +21,10 @@
 # need both the `gh` binary and GH_TOKEN; when either is missing (local runs
 # without auth) the commit-only signals are used. A lookup that fails despite
 # being enabled warns on stderr rather than silently dropping the signal.
-# generate-cli-notes.sh detects the same marks for the CLI notes, so change
-# both scripts together.
+# A commit that changes cli/ and no file the server is built or installed from
+# is listed without its breaking marks and without a PR lookup: the CLI notes
+# announce them. generate-cli-notes.sh detects the same marks for the CLI notes,
+# so change both scripts together.
 
 set -euo pipefail
 
@@ -182,6 +184,35 @@ def is_contributor_only_path(path):
         or path.startswith((".claude/", ".devin/", ".husky/"))
     )
 
+# Files the server image is built from (the Dockerfile's COPY sources) or that a
+# self-hoster or registry installs from. Keep them in step with the Dockerfile:
+# a CLI commit that also changes an unlisted server file loses its breaking line.
+SERVER_FOLDERS = ("src/", "rootfs/", "obsidian-headless/")
+SERVER_ROOT_FILES = {
+    "package.json", "package-lock.json", "tsconfig.json", "sst-env.d.ts",
+    ".dockerignore", ".env.example", "docker-compose.yml", "docker-compose.local.yml",
+    "server.json", "render.yaml",
+}
+DEPLOY_INSTALL_FILES = {"docker-compose.yml", ".env.example"}
+
+# A test under a server folder changes no server behaviour, so a CLI commit that
+# also edits a shared test still ships in the CLI alone.
+def is_server_path(path):
+    file_name = path.rpartition("/")[2]
+    return (
+        (path.startswith(SERVER_FOLDERS) and "/__tests__/" not in path)
+        or path in SERVER_ROOT_FILES
+        or path.startswith("Dockerfile")
+        or (path.startswith("deploy/") and file_name in DEPLOY_INSTALL_FILES)
+    )
+
+# True when the commit changes cli/ and no server file, so it ships in the CLI
+# alone; its docs, CI and contributor files do not count. An empty commit and a
+# failed path lookup have no cli/ path, so they keep their breaking marks.
+def ships_in_cli_alone(paths):
+    changes_cli = any(path.startswith("cli/") for path in paths)
+    return changes_cli and not any(is_server_path(path) for path in paths)
+
 # No paths keeps the commit listed, so a failed lookup lists it with a warning.
 def changed_paths(commit_hash):
     result = subprocess.run(
@@ -298,9 +329,6 @@ for record in records:
     if changes_only_dev_dependencies(commit_hash, paths):
         continue
 
-    pr_match = pr_pat.search(subject)
-    pr = pr_info(pr_match.group(1)) if pr_match else None
-
     # Categorize from the commit subject.
     if subject_match:
         commit_type, scope, description = subject_match.group("type", "scope", "description")
@@ -310,6 +338,15 @@ for record in records:
     else:
         description = subject[0].upper() + subject[1:]
         other_changes.append(f"- {description}")
+
+    # A CLI-only commit stays listed but adds no breaking line: the CLI notes
+    # announce its marks, and VERSIONING.md reads a line under the server's ⚠
+    # heading as a breaking change to the server.
+    if ships_in_cli_alone(paths):
+        continue
+
+    pr_match = pr_pat.search(subject)
+    pr = pr_info(pr_match.group(1)) if pr_match else None
 
     # Breaking signals, in preference order for the descriptive line:
     #   PR body footer > commit body footer > description (when only `!`/label flags).

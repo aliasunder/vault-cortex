@@ -600,6 +600,84 @@ describe("generate-notes.sh", () => {
     })
   })
 
+  describe("breaking marks of CLI-only commits", () => {
+    const CLI_BREAKING_MESSAGE =
+      "feat(cli)!: rename the init command\n\nBREAKING CHANGE: init is now setup"
+
+    it.each([
+      { label: "only files under cli/", changes: { "cli/src/bin.ts": "setup\n" } },
+      {
+        label: "cli/ with docs, CI and contributor files",
+        changes: {
+          "cli/src/bin.ts": "setup\n",
+          "README.md": "setup\n",
+          "deploy/local/README.md": "setup\n",
+          ".github/workflows/ci.yml": "setup\n",
+          "AGENTS.md": "setup\n",
+        },
+      },
+      {
+        label: "cli/ and a test under src/",
+        changes: { "cli/src/bin.ts": "setup\n", "src/__tests__/setup.test.ts": "setup\n" },
+      },
+    ])("lists a commit that changes $label without a breaking line", ({ changes }) => {
+      const repo = createReleaseRepo()
+      repo.commit("feat!: rename the search tool\n\nBREAKING CHANGE: search is now find", {
+        "src/search.ts": "export const find = 1\n",
+      })
+      repo.commit(CLI_BREAKING_MESSAGE, changes)
+
+      expect(repo.generateNotes()).toEqual({
+        status: 0,
+        stdout:
+          "### ⚠ BREAKING CHANGES\n\n- search is now find\n\n" +
+          "### Features\n\n- **cli:** Rename the init command\n- Rename the search tool\n",
+        stderr: "",
+      })
+    })
+
+    it.each([
+      {
+        label: "files under cli/ and src/",
+        changes: { "cli/src/bin.ts": "setup\n", "src/index.ts": "setup\n" },
+      },
+      {
+        label: "cli/ and the Dockerfile",
+        changes: { "cli/src/bin.ts": "setup\n", Dockerfile: "FROM node\n" },
+      },
+      {
+        label: "cli/ and a deploy guide's .env.example",
+        changes: { "cli/src/bin.ts": "setup\n", "deploy/local/.env.example": "PORT=8000\n" },
+      },
+      { label: "a folder whose name starts with cli", changes: { "client/app.ts": "setup\n" } },
+    ])("keeps the breaking line of a commit that changes $label", ({ changes }) => {
+      const repo = createReleaseRepo()
+      repo.commit(CLI_BREAKING_MESSAGE, changes)
+
+      expect(repo.generateNotes()).toEqual({
+        status: 0,
+        stdout:
+          "### ⚠ BREAKING CHANGES\n\n- init is now setup\n\n" +
+          "### Features\n\n- **cli:** Rename the init command\n",
+        stderr: "",
+      })
+    })
+
+    it("lists a CLI-only commit without a breaking line when its PR has a footer and the label", () => {
+      const repo = createReleaseRepo()
+      repo.commit("feat(cli): rename the init command (#12)", { "cli/src/bin.ts": "setup\n" })
+      const gh = ghAnsweringPullRequests({
+        12: { labels: ["breaking-change"], body: "BREAKING CHANGE: init is now setup" },
+      })
+
+      expect(repo.generateNotes({ stubCommands: { gh }, extraEnv: WITH_GH_TOKEN })).toEqual({
+        status: 0,
+        stdout: "### Features\n\n- **cli:** Rename the init command (#12)\n",
+        stderr: "",
+      })
+    })
+  })
+
   describe("contributor-only types and scopes", () => {
     it("leaves out a test commit", () => {
       const repo = createReleaseRepo()
