@@ -89,11 +89,12 @@ const runStart = async (deps: {
   docker: DockerRunner
   fetchFn: typeof fetch
   instanceContainer?: Exclude<InstanceContainer, { kind: "foreign" }>
+  deployment?: Deployment
 }) => {
-  const { instanceContainer = { kind: "none" }, ...startDeps } = deps
+  const { instanceContainer = { kind: "none" }, deployment = LOCAL_DEPLOYMENT, ...startDeps } = deps
   const scripted = createScriptedPrompts()
   const startPromise = containerStart.start(
-    { deployment: LOCAL_DEPLOYMENT, instanceContainer },
+    { deployment, instanceContainer },
     { prompts: scripted.prompts, ...startDeps },
   )
   await vi.runAllTimersAsync()
@@ -173,6 +174,36 @@ describe("containerStart.start", () => {
     ])
     const allOutput = [...scripted.prints, ...scripted.logs, ...scripted.warnings].join("\n")
     expect(allOutput).not.toContain(" start")
+  })
+
+  it("names the Sync settings and the designed retry when a remote install keeps exiting", async () => {
+    const { docker } = createWaitDocker({
+      states: [runState(2, "T2")],
+      logLinesUntil: { T2: ["[obsidian-sync] ERROR: VAULT_NAME is not set."] },
+    })
+
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["down"]),
+      deployment: {
+        mode: "remote",
+        instanceName: "vault-cortex",
+        envFilePath: "/nonexistent/vault-cortex/.env",
+        port: 8000,
+        bindAddress: "127.0.0.1",
+        targetDir: "/srv/vault-cortex",
+        publicUrl: "https://vault.example.com",
+      },
+    })
+
+    expect(startStatus).toBe("restarting")
+    expect(scripted.warnings).toEqual([
+      "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
+        "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
+        `  ${RESTART_COMMAND}\n` +
+        "If they say the restart policy retries, it keeps retrying on its own:\n" +
+        "  docker logs -f vault-cortex",
+    ])
   })
 
   it("prints the reason once and ends restarting when the count jumps from 0 to 3 between checks", async () => {
