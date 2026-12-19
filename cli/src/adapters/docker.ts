@@ -197,7 +197,7 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
 
   // Docker keeps a container's log for as long as the container exists, so
   // without rotation it grows until the disk is full. Three files of 10 MB
-  // each are the values every compose file in this repository sets.
+  // each are the values every deployment compose file sets.
   args.push("--log-driver", "json-file")
   args.push("--log-opt", "max-size=10m")
   args.push("--log-opt", "max-file=3")
