@@ -3259,7 +3259,7 @@ describe("file tool handlers", () => {
       // The write is stubbed, so the test sees the arguments the handler maps
       const writeSpy = vi
         .spyOn(assetOperations, "writeAssetContent")
-        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ kind: "text" })
       onTestFinished(() => writeSpy.mockRestore())
       const writeCall = registerWithConfig(env, { vaultPath: "/test-vault" }).find(
         ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
@@ -3288,6 +3288,33 @@ describe("file tool handlers", () => {
       )
     },
   )
+
+  it("vault_write_file reports an image's size and SHA-256 after writing it", async () => {
+    const sha256 = "a".repeat(64)
+    // The write is stubbed, so the test sees how the handler words a binary result
+    const writeSpy = vi
+      .spyOn(assetOperations, "writeAssetContent")
+      .mockResolvedValueOnce({ kind: "binary", bytes: 2048, sha256 })
+    onTestFinished(() => writeSpy.mockRestore())
+    const writeCall = registerWithConfig({}, { vaultPath: "/test-vault" }).find(
+      ([toolName]) => toolName === TOOL_NAMES.VAULT_WRITE_FILE,
+    )
+
+    if (!writeCall) throw new Error("vault_write_file was not registered")
+    const [, , writeHandler] = writeCall
+
+    const result = await writeHandler(
+      { path: "attachments/chart.png", content: "iVBORw0KGgo=", overwrite: false },
+      requestContext,
+    )
+
+    expect(result).toEqual({
+      content: [
+        { type: "text", text: `Wrote attachments/chart.png (2048 bytes, SHA-256 ${sha256})` },
+      ],
+    })
+    expect(writeSpy).toHaveBeenCalledTimes(1)
+  })
 
   it.each([
     { label: "on", env: { WINDOWS_MODE: "true" }, windowsBindMount: true },

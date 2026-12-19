@@ -3733,15 +3733,45 @@ describe("vault_write_file refusals", () => {
     expect(result).toEqual(toolError('not a file: "Projects/alpha.md" is a markdown note'))
   })
 
-  it("refuses an image path", async () => {
-    const result = await callTool({
-      client,
-      name: "vault_write_file",
-      args: { path: "diagram.png", content: "<svg/>" },
-    })
-    expect(result).toEqual(
-      toolError('cannot write "diagram.png" as text: images and PDFs are binary files'),
-    )
+  // A one-pixel PNG; its last 12 bytes are the IEND chunk
+  const onePixelPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==",
+    "base64",
+  )
+
+  it.each([
+    {
+      label: "text sent for an image",
+      path: "diagram.png",
+      content: "<svg/>",
+      message: 'content for "diagram.png" is not valid base64',
+    },
+    {
+      label: "a PNG sent for a .jpg path",
+      path: "photo.jpg",
+      content: onePixelPng.toString("base64"),
+      message: 'content for "photo.jpg" is not a JPEG file: it is a PNG file',
+    },
+    {
+      label: "a PNG missing its end",
+      path: "cut.png",
+      content: onePixelPng.subarray(0, onePixelPng.length - 12).toString("base64"),
+      message: '"cut.png" ends early: the PNG data stops before its end',
+    },
+    {
+      label: "a GIF with an unknown block",
+      path: "broken.gif",
+      content: Buffer.concat([
+        Buffer.from("GIF89a", "latin1"),
+        Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x99]),
+      ]).toString("base64"),
+      message: 'content for "broken.gif" is not a valid GIF file',
+    },
+  ])("refuses $label", async ({ path, content, message }) => {
+    const result = await callTool({ client, name: "vault_write_file", args: { path, content } })
+
+    expect(result).toEqual(toolError(message))
+    await expect(lstat(join(serverVaultPath, path))).rejects.toThrow(/ENOENT/)
   })
 
   it("refuses a path that a folder occupies", async () => {
