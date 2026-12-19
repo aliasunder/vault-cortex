@@ -505,10 +505,10 @@ export const carriedMode = (sourceMode: number): number => {
  * content or the new content, never a 0-byte or partial write.
  *
  * Overwrites an existing target; use `atomicWriteFileExclusive` when the file
- * must not already exist.
+ * must not already exist. Text content is saved as UTF-8, bytes as given.
  */
 export const atomicWriteFile = async (
-  params: { filePath: string; content: string },
+  params: { filePath: string; content: string | Uint8Array },
   logger: Logger,
 ): Promise<void> => {
   const tmpPath = tempSavePath(params.filePath)
@@ -542,7 +542,12 @@ export const atomicWriteFile = async (
  *   reservation before the rename is overwritten.
  */
 export const atomicWriteFileExclusive = async (
-  params: { filePath: string; content: string; hardLinksSupported: boolean; mode?: number },
+  params: {
+    filePath: string
+    content: string | Uint8Array
+    hardLinksSupported: boolean
+    mode?: number
+  },
   logger: Logger,
 ): Promise<void> => {
   await publishStagedFileExclusive(
