@@ -11,6 +11,7 @@ import {
   isSupportedEncryptionVersion,
 } from "../utils/vault-key.js"
 import type { SupportedEncryptionVersion } from "../utils/vault-key.js"
+import { isRecord } from "../../../utils/is-record.js"
 
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -33,9 +34,6 @@ export const isMfaCodeError = (error: unknown): error is ObsidianApiError =>
 /** "2FA code is incorrect" is a wrong code, not a request for one. */
 export const isMfaRequiredError = (error: unknown): boolean =>
   isMfaCodeError(error) && !error.message.includes("2FA code is incorrect")
-
-const isJsonObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
 
 const postJson = async ({
   apiBaseUrl,
@@ -60,7 +58,7 @@ const postJson = async ({
   }
   const parsed: unknown = await response.json()
 
-  if (!isJsonObject(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error("Obsidian API response is not a JSON object")
   }
   if (typeof parsed.error === "string") throw new ObsidianApiError(parsed.error)
@@ -149,7 +147,7 @@ const listingEntryToKeyStatus = (entry: Record<string, unknown>): VaultKeyStatus
 
 const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
-  return entries.filter(isJsonObject).flatMap((entry): RemoteVault[] => {
+  return entries.filter(isRecord).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
     // Same test as `ob sync-setup`. The API sends `password: ""` for an
     // end-to-end encrypted vault, and a missing field reads as encrypted too.

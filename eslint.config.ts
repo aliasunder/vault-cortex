@@ -480,8 +480,8 @@ export default defineConfig(
       },
     ],
   }),
-  // http/ is the request code the full server and setup mode share: it builds
-  // on utils/ and the src/ infrastructure, never on a domain folder.
+  // http/ is request code any route can use: it builds on utils/ and the src/
+  // infrastructure, never on a domain folder.
   ...layerImportBlocks({
     files: "src/vault-mcp/http/**/*.ts",
     patterns: [
