@@ -640,6 +640,18 @@ ${expectedBottomRule()}`)
     expect(message).not.toContain("npx vault-cortex@latest start")
   })
 
+  it("drops the sign-in steps when the container keeps exiting, even with no Sync token in .env", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      publicUrl: "https://vault.example.com",
+      startStatus: "restarting",
+      obsidianTokenMissing: true,
+    })
+
+    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
+    expect(message).not.toContain("sign-in page")
+  })
+
   it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,

@@ -6,8 +6,6 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { type DockerRunner } from "../../adapters/docker.js"
 import { runUpgrade } from "../upgrade.js"
 
-// Spy mode keeps the real adapter, so a test can make one health wait time out.
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,

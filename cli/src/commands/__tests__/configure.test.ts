@@ -6,8 +6,6 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { runConfigure } from "../configure.js"
 import { type DockerRunner } from "../../adapters/docker.js"
 
-// Spy mode keeps the real adapter, so a test can make one health wait time out.
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,
@@ -192,6 +190,32 @@ describe("runConfigure with picked settings", () => {
     )
     expect(scripted.warnings).toEqual([
       `No container runtime found — settings saved.\nApply the new settings with: npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
+  })
+
+  it("saves the changes and names the refusal when the runtime refuses this user", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      {
+        prompts: scripted.prompts,
+        docker: { ...dockerDown, daemonStatus: () => "permission-denied" },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      LOCAL_ENV_CONTENT.replace("MEMORY_ENABLED=true", "MEMORY_ENABLED=false"),
+    )
+    expect(scripted.warnings).toEqual([
+      `The container runtime refused access to this user — settings saved.\nApply the new settings with: npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
   })
 

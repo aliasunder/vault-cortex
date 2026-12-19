@@ -191,6 +191,11 @@ describe("findConflictingContainer", () => {
       bindAddress: "[::1]",
     },
     { label: "an IPv6 holder printed without brackets", hostAddress: "::1", bindAddress: "[::1]" },
+    {
+      label: "an IPv4 holder against an every-IPv4-address install",
+      hostAddress: "127.0.0.1",
+      bindAddress: "0.0.0.0",
+    },
   ])("names a running TCP holder on $label", ({ hostAddress, bindAddress }) => {
     expect(
       findConflictingContainer({
@@ -203,22 +208,49 @@ describe("findConflictingContainer", () => {
   })
 
   it.each([
-    { label: "a different specific address", holder: published({ hostAddress: "192.168.1.5" }) },
+    {
+      label: "a different specific address",
+      holder: published({ hostAddress: "192.168.1.5" }),
+      bindAddress: "127.0.0.1",
+    },
     {
       label: "every IPv6 address against an IPv4 install",
       holder: published({ hostAddress: "::" }),
+      bindAddress: "127.0.0.1",
     },
-    { label: "a UDP publication", holder: published({ protocol: "udp" }) },
-    { label: "a stopped container", holder: published({ running: false }) },
-    { label: "another port", holder: published({ hostPort: 8001 }) },
-    { label: "the install's own container", holder: published({ containerName: "vault-cortex" }) },
-  ])("finds no conflict for $label", ({ holder }) => {
+    {
+      label: "an IPv4 holder against an every-IPv6-address install",
+      holder: published({ hostAddress: "127.0.0.1" }),
+      bindAddress: "::",
+    },
+    {
+      label: "every IPv4 address against an every-IPv6-address install",
+      holder: published({ hostAddress: "0.0.0.0" }),
+      bindAddress: "::",
+    },
+    {
+      label: "a UDP publication",
+      holder: published({ protocol: "udp" }),
+      bindAddress: "127.0.0.1",
+    },
+    {
+      label: "a stopped container",
+      holder: published({ running: false }),
+      bindAddress: "127.0.0.1",
+    },
+    { label: "another port", holder: published({ hostPort: 8001 }), bindAddress: "127.0.0.1" },
+    {
+      label: "the install's own container",
+      holder: published({ containerName: "vault-cortex" }),
+      bindAddress: "127.0.0.1",
+    },
+  ])("finds no conflict for $label", ({ holder, bindAddress }) => {
     expect(
       findConflictingContainer({
         publishedPorts: [holder],
         instanceName: "vault-cortex",
         port: 8000,
-        bindAddress: "127.0.0.1",
+        bindAddress,
       }),
     ).toBeUndefined()
   })

@@ -52,6 +52,12 @@ describe("hostPort.isInUse", () => {
     expect(await hostPort.isInUse({ address: "127.0.0.1", port: releasedPort })).toBe(false)
   })
 
+  it("counts a listen error other than EADDRINUSE, such as an address this host lacks, as free", async () => {
+    // 192.0.2.1 is a documentation address (RFC 5737) no host is assigned,
+    // so the listen fails with EADDRNOTAVAIL.
+    expect(await hostPort.isInUse({ address: "192.0.2.1", port: 8000 })).toBe(false)
+  })
+
   it("reports a port held on every IPv4 address as in use for an empty address", async () => {
     const heldPort = await holdPort("0.0.0.0")
 

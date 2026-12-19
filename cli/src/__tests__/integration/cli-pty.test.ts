@@ -499,9 +499,14 @@ describe("non-interactive commands", () => {
       env: { DOCKER_SHIM_INFO_DENIED: "1" },
     })
 
+    // The docker group fix is Docker Engine's on Linux; other platforms get the general line.
+    const accessFixLine =
+      process.platform === "linux"
+        ? "sudo usermod -aG docker $USER"
+        : "Check that your user may use your container runtime."
     expect(result.exitCode).toBe(1)
     expect(result.transcript).toContain("refused access to this user (permission denied)")
-    expect(result.transcript).toContain("sudo usermod -aG docker $USER")
+    expect(result.transcript).toContain(accessFixLine)
   })
 
   it("reports docker run failure", async () => {

@@ -15,7 +15,6 @@ import { runInit } from "../init.js"
 import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,

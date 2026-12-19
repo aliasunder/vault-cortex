@@ -7,8 +7,6 @@ import { type DockerLogsParams, type DockerRunner } from "../../adapters/docker.
 import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
-// Spy mode keeps the real adapter, so a test can make one health wait time out.
-vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,

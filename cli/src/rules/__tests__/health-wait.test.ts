@@ -16,7 +16,7 @@ import {
  * the run that `--until` the restart's start time returns.
  */
 const REMOTE_LOGIN_FAILURE_LOG = readFileSync(
-  join(import.meta.dirname, "fixtures", "remote-login-failure.log"),
+  join(import.meta.dirname, "fixtures", "remote-login-failure.txt"),
   "utf8",
 )
   .trimEnd()

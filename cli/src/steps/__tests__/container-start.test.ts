@@ -17,7 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.mocked(hostPort.isInUse).mockClear()
+  vi.mocked(hostPort.isInUse).mockReset()
 })
 
 const LOCAL_DEPLOYMENT: Deployment = {
@@ -235,21 +235,65 @@ describe("containerStart.start", () => {
     const { startStatus, scripted } = await runStart({ docker, fetchFn: fetchReplying(["down"]) })
 
     expect(startStatus).toBe("starting")
-    expect(scripted.spinnerMessages.at(-1)).toBe(
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Waiting for the server to come up",
       "stop: Server did not respond within 2 minutes — check: docker logs vault-cortex",
-    )
+    ])
     // One inspect per 2 s tick, each capped at 5 s or the time left: the
     // ticks 4 s and 2 s before the deadline get 4 s and 2 s.
     expect(inspectTimeouts).toEqual([...Array.from({ length: 58 }, () => 5_000), 4_000, 2_000])
   })
 
-  it("ends a wait that never gets an answer exactly at its deadline", async () => {
+  it("ends a wait that never gets an answer exactly at its deadline, cutting the last pause short", async () => {
     const { docker } = createWaitDocker({ states: [undefined] })
+    // Each refused request takes 0.7 s, so a tick lasts 2.7 s and the last
+    // pause starts 0.5 s before the deadline: a full 2 s pause would end
+    // the wait 1.5 s late.
+    const slowRefusingFetch: typeof fetch = async () => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 700))
+      throw new Error("ECONNREFUSED")
+    }
     const startedAt = Date.now()
 
-    await runStart({ docker, fetchFn: fetchReplying(["down"]) })
+    const { startStatus } = await runStart({ docker, fetchFn: slowRefusingFetch })
 
+    expect(startStatus).toBe("starting")
     expect(Date.now() - startedAt).toBe(120_000)
+  })
+
+  it("reads why a run exited only once the next run starts, not while Docker waits to restart it", async () => {
+    // Between two runs, the restart count already counts the exit but the
+    // start time still names the run that exited.
+    const { docker, logReads } = createWaitDocker({
+      states: [{ running: false, restartCount: 1, startedAt: "T0" }, runState(1, "T1")],
+      logLinesUntil: {
+        T0: ["line from before the exited run"],
+        T1: ["ERROR: bad VAULT_NAME"],
+      },
+    })
+
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["down", "down", "serving"]),
+    })
+
+    expect(startStatus).toBe("running")
+    expect(logReads).toEqual(["T1"])
+    expect(scripted.prints).toEqual(["ERROR: bad VAULT_NAME"])
+  })
+
+  it("keeps waiting, with no reason printed, while a container that exited twice waits between runs", async () => {
+    const { docker, logReads } = createWaitDocker({
+      states: [{ running: false, restartCount: 2, startedAt: "T1" }],
+      logLinesUntil: { T1: ["ERROR: bad VAULT_NAME"] },
+    })
+
+    const { startStatus, scripted } = await runStart({ docker, fetchFn: fetchReplying(["down"]) })
+
+    expect(startStatus).toBe("starting")
+    expect(logReads).toEqual([])
+    expect(scripted.prints).toEqual([])
+    expect(scripted.warnings).toEqual([])
   })
 })
 
@@ -347,7 +391,9 @@ describe("containerStart.start port checks", () => {
   })
 
   it("restarts the install when its own running container is what holds the port, removing it by ID", async () => {
-    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true)
+    // The install's own container holds the port at every test, as it does
+    // until the start removes it.
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
     const { docker, calls } = createPortDocker([publishedBy("vault-cortex")])
 
     const { startStatus } = await runStart({

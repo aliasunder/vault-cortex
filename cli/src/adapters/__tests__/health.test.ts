@@ -71,7 +71,6 @@ describe("probeHealth", () => {
 
     await probeHealth({ url: HEALTH_URL }, recordingFetch)
 
-    expect(seenSignals).toHaveLength(1)
-    expect(seenSignals[0]).toBeInstanceOf(AbortSignal)
+    expect(seenSignals).toEqual([expect.any(AbortSignal)])
   })
 })
