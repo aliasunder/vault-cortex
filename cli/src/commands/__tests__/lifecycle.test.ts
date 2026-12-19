@@ -1494,7 +1494,7 @@ describe("the vault folder a local start mounts", () => {
   }
 
   // Glob characters are refused at init, but the container never sees the
-  // host path, so an install made before that rule keeps starting.
+  // host path, so a .env that names such a folder still starts.
   it("mounts a folder whose name holds a glob character", async () => {
     const targetDir = makeTempTargetDir("vault-cli-vault-")
     const vaultDir = makeVaultDir(targetDir, "Notes [old]")
