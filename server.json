@@ -41,6 +41,24 @@
           "name": "-v",
           "description": "Named volume for persistent state under /data — search index, OAuth token DB, search models, and any log files. Keeps OAuth sessions alive across container restarts.",
           "value": "vault-cortex-data:/data"
+        },
+        {
+          "type": "named",
+          "name": "--log-driver",
+          "description": "Write the container's log as JSON files, which Docker can rotate.",
+          "value": "json-file"
+        },
+        {
+          "type": "named",
+          "name": "--log-opt",
+          "description": "Start a new log file when the current one reaches 10 MB.",
+          "value": "max-size=10m"
+        },
+        {
+          "type": "named",
+          "name": "--log-opt",
+          "description": "Keep at most three log files, so the container's log never grows past 30 MB.",
+          "value": "max-file=3"
         }
       ],
       "transport": {
