@@ -33,6 +33,8 @@ const PDF_END_MARKER = [...asciiEncoder.encode("%%EOF")]
 // producers write a few there.
 const PDF_HEADER_SEARCH_BYTES = 1_024
 
+/** Whether `expected` sits at `offset`; false when any of it falls outside the
+ *  bytes, a negative offset included. */
 const hasBytesAt = (params: {
   bytes: Uint8Array
   offset: number
@@ -134,6 +136,8 @@ const findJpegScanEnd = (bytes: Uint8Array, dataOffset: number): number => {
       isStandaloneJpegMarker(nextByte)
 
     if (!continuesScan) return prefixOffset
+    // After a fill byte the next 0xFF may start the ending marker, so the search
+    // resumes on it; any other pair is skipped whole
     searchOffset = nextByte === JPEG_MARKER_PREFIX ? prefixOffset + 1 : prefixOffset + 2
   }
   return -1
@@ -256,8 +260,8 @@ const skipGifBlock = (params: {
 
   if (packedFieldsOffset >= bytes.byteLength) return -1
 
-  // The local color table, then one byte of minimum LZW code size
   const packedFields = dataViewOf(bytes).getUint8(packedFieldsOffset)
+  // The local color table, then one byte of minimum LZW code size
   const imageDataOffset =
     blockOffset + GIF_IMAGE_DESCRIPTOR_BYTES + getGifColorTableBytes(packedFields) + 1
 

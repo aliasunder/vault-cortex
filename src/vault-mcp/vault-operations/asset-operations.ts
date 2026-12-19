@@ -430,7 +430,7 @@ const assertExistingFileNotRefusedAsBinary = async (params: {
     maxBytes: NUL_SEARCH_WINDOW_BYTES,
   })
 
-  // null means the file was deleted after writeAssetContent found it, so
+  // null means the file was deleted after saveAsset found it, so
   // nothing is left to protect
   if (!leadingBytes) return
   if (!leadingBytes.includes(0)) return
@@ -451,7 +451,9 @@ const assertNotImageOrPdf = (params: { kindPath: string; path: string }): void =
 }
 
 /** The format each image and PDF extension holds; these paths take their
- *  content as base64, every other path as text. */
+ *  content as base64, every other path as text. The keys are the extensions
+ *  getFileKind files as image or pdf: an image extension added there and not
+ *  here would take text, which assertNotImageOrPdf then refuses. */
 const BINARY_FORMATS_BY_EXTENSION: ReadonlyMap<string, BinaryFileFormat> = new Map([
   [".png", "png"],
   [".jpg", "jpeg"],
@@ -586,7 +588,8 @@ const notAFileMessage = (path: string): string => {
 
 /** Saves a file that must be new. The save is exclusive, so a file that
  *  appeared since the existence check (Obsidian Sync delivering the same path)
- *  is never replaced on a filesystem with hard links. */
+ *  is never replaced on a filesystem with hard links; without them, one that
+ *  replaces the reservation before the rename is overwritten. */
 const saveNewFile = async (
   params: {
     fullPath: string
@@ -667,10 +670,10 @@ const describeSavedContent = (prepared: PreparedWrite): AssetWriteResult => {
 }
 
 /**
- * Saves checked content at fullPath under its write lock. Inside the lock it
- * refuses a path that opens a hidden entry, what assertStoredPathWritable
- * refuses and a second spelling of an existing name, creates any missing
- * parent folders, then refuses:
+ * Saves checked content at fullPath under its write lock, creating any
+ * missing parent folders once the stored names pass. Refuses:
+ * - a path that opens a hidden entry, what assertStoredPathWritable refuses,
+ *   or a second spelling of an existing name;
  * - an existing file without `overwrite`;
  * - a folder or a broken symlink at the path;
  * - an existing file holding a NUL byte in its first NUL_SEARCH_WINDOW_BYTES,
@@ -692,8 +695,8 @@ const saveAsset = async (
   const content = prepared.kind === "text" ? prepared.content : prepared.bytes
 
   await withExclusiveFileLock(fullPath, async () => {
-    // A mount can open an entry under a spelling that passes the checks above,
-    // so the names the entries are stored under are judged too.
+    // A mount can open an entry under a spelling that passes writeAssetContent's
+    // checks, so the names the entries are stored under are judged too.
     const storedPath = await readVisibleStoredPath({ vaultPath: params.vaultPath, fullPath })
     assertStoredPathWritable({ storedPath, path, prepared })
     await assertNoSecondSpellingAndCreateParents({ vaultPath: params.vaultPath, fullPath })
