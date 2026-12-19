@@ -236,6 +236,24 @@ describe("container log rotation in the compose files", () => {
   })
 })
 
+describe("vault mount in the local compose file", () => {
+  it("binds VAULT_PATH with the long syntax, so Docker never creates a missing vault folder", () => {
+    const composeFile: { services: { "vault-cortex": { volumes: unknown[] } } } = parseYaml(
+      readRepoFile("deploy/local/docker-compose.yml"),
+    )
+
+    expect(composeFile.services["vault-cortex"].volumes).toEqual([
+      {
+        type: "bind",
+        source: "${VAULT_PATH:?Set VAULT_PATH to your Obsidian vault folder}",
+        target: "/vault",
+        bind: { create_host_path: false },
+      },
+      "mcp_data:/data",
+    ])
+  })
+})
+
 describe("docker run arguments in the MCP registry manifest", () => {
   it("server.json's registry install mounts the vault and data volume and keeps at most three log files of 10 MB", () => {
     const serverJson: {
@@ -248,7 +266,7 @@ describe("docker run arguments in the MCP registry manifest", () => {
 
     expect(runtimeArguments).toEqual([
       ["-p", "127.0.0.1:8000:8000"],
-      ["-v", "{VAULT_PATH}:/vault:rw"],
+      ["--mount", "type=bind,src={VAULT_PATH},dst=/vault"],
       ["-v", "vault-cortex-data:/data"],
       ["--log-driver", "json-file"],
       ["--log-opt", "max-size=10m"],

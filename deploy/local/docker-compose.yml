@@ -82,7 +82,14 @@ services:
       DAILY_NOTES_FOLDER: ${DAILY_NOTES_FOLDER:-}
       DAILY_NOTES_FORMAT: ${DAILY_NOTES_FORMAT:-}
     volumes:
-      - "${VAULT_PATH:?Set VAULT_PATH to your Obsidian vault folder}:/vault:rw"
+      # When the vault folder is missing, such as on a drive that isn't
+      # connected yet, Docker refuses to start the container instead of
+      # creating an empty folder that notes would then be written into.
+      - type: bind
+        source: "${VAULT_PATH:?Set VAULT_PATH to your Obsidian vault folder}"
+        target: /vault
+        bind:
+          create_host_path: false
       - mcp_data:/data
     ports:
       # Published on this machine only. To reach the server from other
