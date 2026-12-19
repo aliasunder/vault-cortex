@@ -19,7 +19,7 @@ const addRefreshTokenExpiryColumn = (db: Database.Database): void => {
   db.exec("ALTER TABLE refresh_tokens ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
 }
 
-export const openOAuthDatabase = (dbPath: string, logger: Logger): Database.Database => {
+export const createOAuthDatabase = (dbPath: string, logger: Logger): Database.Database => {
   const db = new Database(dbPath)
   db.pragma("journal_mode = WAL") // concurrent reads during writes
 

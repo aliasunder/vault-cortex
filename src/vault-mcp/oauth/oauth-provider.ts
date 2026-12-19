@@ -19,7 +19,7 @@
  */
 
 import type { OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/server"
-import { openOAuthDatabase } from "./db/oauth-database.js"
+import { createOAuthDatabase } from "./db/oauth-database.js"
 import { createRefreshTokensStore } from "./db/refresh-tokens-store.js"
 import { createRegistrationsStore, type RegisteredClient } from "./db/registrations-store.js"
 import { createRevocationsStore } from "./db/revocations-store.js"
@@ -74,7 +74,7 @@ export const createOAuthProvider = ({
   logger,
 }: OAuthProviderOptions): OAuthProvider => {
   const oauthLogger = logger.child({ component: "oauth" })
-  const db = openOAuthDatabase(dbPath, oauthLogger)
+  const db = createOAuthDatabase(dbPath, oauthLogger)
   const registrations = createRegistrationsStore(db, oauthLogger)
   const signIns = createSignInsStore(db)
   const refreshTokens = createRefreshTokensStore(db)
@@ -115,7 +115,7 @@ export const createOAuthProvider = ({
     denyRequest: pendingSignIns.denyRequest,
     exchangeAuthorizationCode: (request) => {
       const approvedSignIn = pendingSignIns.redeemCode(request)
-      return activeSignIns.startSignInFromCode(approvedSignIn)
+      return activeSignIns.startSignIn(approvedSignIn)
     },
     verifyAccessToken: accessTokens.verifyAccessToken,
     resolveApprovedBy: signIns.getApprovedBy,

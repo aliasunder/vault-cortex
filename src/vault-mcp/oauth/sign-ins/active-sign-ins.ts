@@ -47,7 +47,7 @@ type PresentedToken =
   | { type: "unknown" }
 
 export type ActiveSignIns = {
-  startSignInFromCode: (approvedSignIn: ApprovedSignIn) => OAuthTokens
+  startSignIn: (approvedSignIn: ApprovedSignIn) => OAuthTokens
   exchangeRefreshToken: (params: {
     appId: string
     refreshToken: string
@@ -157,12 +157,7 @@ export const createActiveSignIns = ({
     },
   )
 
-  const startSignInFromCode: ActiveSignIns["startSignInFromCode"] = ({
-    appId,
-    appName,
-    scopes,
-    approval,
-  }) => {
+  const startSignIn: ActiveSignIns["startSignIn"] = ({ appId, appName, scopes, approval }) => {
     const refreshToken = randomBytes(32).toString("hex")
     const signInId = saveSignIn({ appId, refreshToken, scopes, approval })
     const accessToken = accessTokens.issueAccessToken(signInId, scopes)
@@ -413,5 +408,5 @@ export const createActiveSignIns = ({
     })
   }
 
-  return { startSignInFromCode, exchangeRefreshToken, revokeToken, endSignIn }
+  return { startSignIn, exchangeRefreshToken, revokeToken, endSignIn }
 }
