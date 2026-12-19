@@ -7,6 +7,7 @@ import {
   healthPollTimeoutMs,
   healthTimeoutMessage,
   selectExitReasonLines,
+  stillWaitingLine,
 } from "../health-wait.js"
 
 /**
@@ -120,5 +121,17 @@ describe("buildRestartLoopMessage", () => {
         "then apply it with:\n" +
         "  npx vault-cortex@latest restart --dir '/srv/work'",
     )
+  })
+})
+
+describe("stillWaitingLine", () => {
+  it("says some exits retry on their own for a remote install", () => {
+    expect(stillWaitingLine("remote")).toBe(
+      "Still waiting — some of these exits retry on their own.",
+    )
+  })
+
+  it("names no designed retry for a local install", () => {
+    expect(stillWaitingLine("local")).toBe("Still waiting — Docker restarts it after each exit.")
   })
 })

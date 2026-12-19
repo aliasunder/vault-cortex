@@ -58,8 +58,15 @@ export const FIRST_RESTART_LINE = "The container exited and Docker restarted it.
 /** Printed above the reason lines when the container exits again and the wait ends. */
 export const REPEAT_EXIT_LINE = "The container exited again. Why:"
 
-/** Printed after the reason lines at the first restart. */
-export const STILL_WAITING_LINE = "Still waiting — some of these exits retry on their own."
+/**
+ * Printed after the reason lines at the first restart. Only the remote image
+ * has exits designed to be retried, such as a first sync that has not
+ * finished.
+ */
+export const stillWaitingLine = (mode: Mode): string => {
+  if (mode === "local") return "Still waiting — Docker restarts it after each exit."
+  return "Still waiting — some of these exits retry on their own."
+}
 
 /** Printed in place of the reason lines when the log could not be read. */
 export const unreadableReasonLine = (instanceName: string): string => {
@@ -70,7 +77,8 @@ export const unreadableReasonLine = (instanceName: string): string => {
  * The end of a wait cut short by a second restart. It names `restart` only
  * for a setting fixed in .env: re-creating a remote container that is
  * retrying on its own, a first sync included, would start that work over. A
- * local install's server has no retrying exits and no Sync settings.
+ * local install has no Sync settings, and its server has no exits designed to
+ * be retried.
  */
 export const buildRestartLoopMessage = (params: {
   mode: Mode

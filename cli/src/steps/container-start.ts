@@ -11,7 +11,7 @@ import {
   healthTimeoutMessage,
   REPEAT_EXIT_LINE,
   selectExitReasonLines,
-  STILL_WAITING_LINE,
+  stillWaitingLine,
   unreadableReasonLine,
 } from "../rules/health-wait.js"
 import {
@@ -280,8 +280,8 @@ const checkPort = async (
 /**
  * Waits for the started server and prints everything the wait shows: the
  * first restart's reason while the wait goes on, the spinner's last line, and
- * for a restart loop the latest failed run's reason and the fix-or-wait
- * message.
+ * for a restart loop the latest failed run's reason and the restart-loop
+ * message (fix or wait for a remote install, fix for a local one).
  */
 const waitAndReport = async (
   params: { deployment: Deployment; healthWaitLabel: string },
@@ -295,7 +295,7 @@ const waitAndReport = async (
   const reportFirstExit = (reasonLines: ReadonlyArray<string>): void => {
     spinner.stop(FIRST_RESTART_LINE)
     printExitReason({ reasonLines, instanceName }, deps.prompts)
-    deps.prompts.log(STILL_WAITING_LINE)
+    deps.prompts.log(stillWaitingLine(mode))
     spinner.start(healthWaitLabel)
   }
   const waitOutcome = await waitForServer(

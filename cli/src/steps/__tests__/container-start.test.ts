@@ -147,7 +147,7 @@ describe("containerStart.start", () => {
     expect(scripted.prints).toEqual(["ERROR: bad VAULT_NAME"])
     expect(scripted.logs).toEqual([
       "Starting container...",
-      "Still waiting — some of these exits retry on their own.",
+      "Still waiting — Docker restarts it after each exit.",
     ])
     expect(scripted.spinnerMessages).toEqual([
       "start: Waiting for the server to come up",
