@@ -179,8 +179,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   mode). A sibling surface to `oauth/`, not a layer below it: builds on
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
-- **`http/`** — request code any route can use. It builds on `utils/` and the loose
-  files in `src/`, never on a domain folder, `config.ts` or `server.ts`
+- **`http/`** — request code any route can use. It builds on the loose files and
+  `utils/` in `src/`, never on a domain folder, `config.ts` or `server.ts`
   (lint-enforced).
 
 Three rules keep this honest:
