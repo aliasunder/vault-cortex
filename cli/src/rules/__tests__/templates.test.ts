@@ -287,6 +287,29 @@ describe("docker run arguments in the MCP registry manifest", () => {
       value: "127.0.0.1:8000:8000",
     })
   })
+
+  it("server.json tells registry users a missing vault folder stops the container and a comma in the path is refused", () => {
+    const serverJson: { packages: Array<{ runtimeArguments: unknown[] }> } = JSON.parse(
+      readRepoFile("server.json"),
+    )
+
+    expect(serverJson.packages[0].runtimeArguments[1]).toEqual({
+      type: "named",
+      name: "--mount",
+      description:
+        "Bind-mount your Obsidian vault into the container at /vault. Docker refuses to start when the folder is missing, instead of creating an empty one.",
+      value: "type=bind,src={VAULT_PATH},dst=/vault",
+      isRequired: true,
+      variables: {
+        VAULT_PATH: {
+          description:
+            "Absolute path to your Obsidian vault on the host machine. It must not contain a comma.",
+          isRequired: true,
+          format: "filepath",
+        },
+      },
+    })
+  })
 })
 
 describe("hosted platform templates", () => {
