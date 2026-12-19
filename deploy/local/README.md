@@ -276,15 +276,16 @@ docker compose down            # Compose
 npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
 docker compose down -v                                                   # Compose
 
-# Stop without removing (any setup method; docker start resumes):
+# Stop without removing (any setup method):
 docker stop vault-cortex
 ```
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
 ([`down`](../../cli/#down) · [`start`](../../cli/#start) in the CLI
-reference). Otherwise resume with `docker compose up -d` or
-`docker start vault-cortex`.
+reference). **Using Compose?** Resume with
+`docker compose up -d --force-recreate`, which stops if the vault folder is
+missing.
 
 ## Run more than one vault
 
@@ -613,8 +614,7 @@ isn't running after a reboot.** One of two things stops the server:
 The steps below start the server only once the folder is back, so your agent
 never writes notes into an empty folder where your vault should be.
 
-On a Mac, don't use `docker start` or `docker restart` here: they would create
-that empty folder.
+On a Mac, don't use `docker start` here: it would create that empty folder.
 
 **Set up with the CLI?**
 
