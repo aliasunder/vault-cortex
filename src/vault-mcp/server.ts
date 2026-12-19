@@ -31,6 +31,7 @@ import { createClientIpResolver } from "./http/client-ip.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
 import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
+import { statOrNull } from "../utils/fs.js"
 import { securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
 
@@ -121,6 +122,30 @@ export const resolveDataPaths = (indexDbPathSetting: string | undefined): DataPa
 /** Matches `*`, `?`, or `[`, which the `:remote` init scripts' `find -path` reads as wildcards. */
 const GLOB_CHARS = /[*?[]/
 
+/**
+ * Refuses a VAULT_PATH that is missing or names a file, before anything
+ * writes to the vault. Without this check:
+ * - a run outside Docker with a wrong path has the folder created by the
+ *   memory templates' mkdir, and serves an empty vault;
+ * - a `:latest` container with no vault mount stops on a permission error from
+ *   that mkdir, or, with memory off, serves an empty vault.
+ *
+ * An empty folder passes, because a new vault and the `:remote` image's first
+ * sync both start empty.
+ */
+const assertVaultFolder = async (vaultPath: string): Promise<void> => {
+  const vaultStats = await statOrNull(vaultPath)
+
+  if (!vaultStats) {
+    throw new Error(
+      `VAULT_PATH must name an existing folder, but ${vaultPath} does not exist. In Docker, mount your vault folder at that path.`,
+    )
+  }
+  if (!vaultStats.isDirectory()) {
+    throw new Error(`VAULT_PATH must name an existing folder, but ${vaultPath} is a file.`)
+  }
+}
+
 /** Exported for the startup-failure tests; the entry-point guard below keeps a test import from starting it. */
 export const startServer = async (): Promise<void> => {
   const config = loadConfig()
@@ -140,6 +165,7 @@ export const startServer = async (): Promise<void> => {
   if (GLOB_CHARS.test(vaultPath)) {
     throw new Error("VAULT_PATH must not contain glob characters (*, ?, [)")
   }
+  await assertVaultFolder(vaultPath)
 
   const serverUrl = parsePublicUrl(env.get("PUBLIC_URL").required().asString())
   const { searchDbPath, oauthDbPath, modelCacheDir } = resolveDataPaths(
@@ -354,8 +380,8 @@ export const startServer = async (): Promise<void> => {
     // for good) and a read-only server never modifies the vault, so neither runs.
     const trashBookkeepingEnabled = !config.readOnlyMode && !config.obsidianSyncEnabled
 
-    // Orphan purge: drops rows whose .trash/ entry is gone — runs once at
-    // boot regardless of TRASH_RETENTION_DAYS.
+    // The orphan purge drops rows whose .trash/ entry is gone. It runs once at
+    // boot, whatever TRASH_RETENTION_DAYS says.
     if (trashBookkeepingEnabled) {
       try {
         await trashSweeper.purgeOrphanedTrashEntries({ vaultPath, trashEntryStore: search }, logger)
@@ -366,7 +392,7 @@ export const startServer = async (): Promise<void> => {
       }
     }
 
-    // Retention sweep: unlinks expired files on a daily schedule.
+    // The retention sweep unlinks expired files on a daily schedule.
     const { trashRetentionDays } = config
 
     if (trashBookkeepingEnabled && trashRetentionDays !== null) {

@@ -262,7 +262,7 @@ describe("init remote", () => {
 describe("configure", () => {
   it("toggles READONLY_MODE and writes .env", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     // READONLY_MODE is index 5 in the settings list: 5× down, space, enter
     const navigateToReadonly = DOWN.repeat(5) + " \r"
@@ -388,7 +388,7 @@ describe("non-interactive commands", () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
       args: ["upgrade", "--dir", configDir],
@@ -407,7 +407,7 @@ describe("non-interactive commands", () => {
 
   it("down reports no container when none exists", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
       args: ["down", "--dir", configDir],
@@ -421,7 +421,7 @@ describe("non-interactive commands", () => {
 
   it("down stops and removes an existing container", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
       args: ["down", "--dir", configDir],
@@ -438,7 +438,7 @@ describe("non-interactive commands", () => {
     const { vaultDir, configDir } = createPtyWorkDir()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
       args: ["restart", "--dir", configDir],
@@ -457,7 +457,7 @@ describe("non-interactive commands", () => {
 
   it("reports docker run failure", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
-    seedEnv(configDir)
+    seedEnv({ configDir, vaultDir })
 
     const result = await drivePty({
       args: ["restart", "--dir", configDir],

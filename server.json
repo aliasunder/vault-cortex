@@ -24,13 +24,13 @@
         },
         {
           "type": "named",
-          "name": "-v",
-          "description": "Bind-mount your Obsidian vault into the container at /vault.",
-          "value": "{VAULT_PATH}:/vault:rw",
+          "name": "--mount",
+          "description": "Bind-mount your Obsidian vault into the container at /vault. Docker refuses to create the container when the folder is missing, instead of creating an empty one.",
+          "value": "type=bind,src={VAULT_PATH},dst=/vault",
           "isRequired": true,
           "variables": {
             "VAULT_PATH": {
-              "description": "Absolute path to your Obsidian vault on the host machine.",
+              "description": "Absolute path to your Obsidian vault on the host machine. It must not contain a comma.",
               "isRequired": true,
               "format": "filepath"
             }

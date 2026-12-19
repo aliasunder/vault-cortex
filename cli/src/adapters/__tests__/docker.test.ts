@@ -55,8 +55,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8000:8000",
-      "-v",
-      "/home/user/MyVault:/vault:rw",
+      "--mount",
+      "type=bind,src=/home/user/MyVault,dst=/vault",
       "-v",
       "vault-cortex_mcp_data:/data",
       "--health-cmd",
@@ -77,6 +77,43 @@ describe("buildDockerRunArgs", () => {
       "max-file=3",
       LOCAL_IMAGE,
     ])
+  })
+
+  // Docker reads the --mount value as CSV: a comma would end the field and a
+  // bare quote would break it, so such a source is quoted with quotes doubled.
+  it.each([
+    {
+      label: "a plain path, unquoted",
+      vaultPath: "/home/user/My Vault",
+      mountSpec: "type=bind,src=/home/user/My Vault,dst=/vault",
+    },
+    {
+      label: "a path with a comma, quoted",
+      vaultPath: "/home/user/Notes, Work",
+      mountSpec: 'type=bind,"src=/home/user/Notes, Work",dst=/vault',
+    },
+    {
+      label: "a path with quotes, quoted with each quote doubled",
+      vaultPath: '/home/user/My "Vault"',
+      mountSpec: 'type=bind,"src=/home/user/My ""Vault""",dst=/vault',
+    },
+    {
+      label: "a Windows path, unquoted with its backslashes as written",
+      vaultPath: "C:\\Users\\you\\MyVault",
+      mountSpec: "type=bind,src=C:\\Users\\you\\MyVault,dst=/vault",
+    },
+  ])("mounts the vault with --mount for $label", ({ vaultPath, mountSpec }) => {
+    const args = buildDockerRunArgs({
+      mode: "local",
+      instanceName: "vault-cortex",
+      envFilePath: "/tmp/.env",
+      port: 8000,
+      bindAddress: "127.0.0.1",
+      vaultPath,
+    })
+
+    const mountIndex = args.indexOf("--mount")
+    expect(args.slice(mountIndex, mountIndex + 2)).toEqual(["--mount", mountSpec])
   })
 
   it("produces the correct args for remote mode", () => {
@@ -138,60 +175,53 @@ describe("buildDockerRunArgs", () => {
   it.each([
     {
       label: "a custom port on loopback in local mode",
-      mode: "local" as const,
-      vaultPath: "/home/user/MyVault",
+      modeFields: { mode: "local" as const, vaultPath: "/home/user/MyVault" },
       bindAddress: "127.0.0.1",
       port: 9000,
       published: "127.0.0.1:9000:8000",
     },
     {
       label: "a custom port on every IPv4 and IPv6 address when no address is given",
-      mode: "remote" as const,
-      vaultPath: undefined,
+      modeFields: { mode: "remote" as const },
       bindAddress: "",
       port: 9000,
       published: "9000:8000",
     },
     {
       label: "every IPv4 address in remote mode",
-      mode: "remote" as const,
-      vaultPath: undefined,
+      modeFields: { mode: "remote" as const },
       bindAddress: "0.0.0.0",
       port: 8000,
       published: "0.0.0.0:8000:8000",
     },
     {
       label: "every address in local mode",
-      mode: "local" as const,
-      vaultPath: "/home/user/MyVault",
+      modeFields: { mode: "local" as const, vaultPath: "/home/user/MyVault" },
       bindAddress: "0.0.0.0",
       port: 8000,
       published: "0.0.0.0:8000:8000",
     },
     {
       label: "loopback in remote mode",
-      mode: "remote" as const,
-      vaultPath: undefined,
+      modeFields: { mode: "remote" as const },
       bindAddress: "127.0.0.1",
       port: 8000,
       published: "127.0.0.1:8000:8000",
     },
     {
       label: "a bracketed IPv6 address",
-      mode: "local" as const,
-      vaultPath: "/home/user/MyVault",
+      modeFields: { mode: "local" as const, vaultPath: "/home/user/MyVault" },
       bindAddress: "[::1]",
       port: 8000,
       published: "[::1]:8000:8000",
     },
-  ])("publishes $label", ({ mode, vaultPath, bindAddress, port, published }) => {
+  ])("publishes $label", ({ modeFields, bindAddress, port, published }) => {
     const args = buildDockerRunArgs({
-      mode,
+      ...modeFields,
       instanceName: "vault-cortex",
       envFilePath: "/tmp/.env",
       port,
       bindAddress,
-      ...(vaultPath ? { vaultPath } : {}),
     })
 
     const portIndex = args.indexOf("-p")
@@ -211,18 +241,6 @@ describe("buildDockerRunArgs", () => {
     const envOverrideIndex = args.indexOf("VAULT_PATH=/vault")
     expect(envOverrideIndex).toBeGreaterThan(0)
     expect(args[envOverrideIndex - 1]).toBe("-e")
-  })
-
-  it("throws when local mode is missing vaultPath", () => {
-    expect(() =>
-      buildDockerRunArgs({
-        mode: "local",
-        instanceName: "vault-cortex",
-        envFilePath: "/tmp/.env",
-        port: 8000,
-        bindAddress: "127.0.0.1",
-      }),
-    ).toThrow("vaultPath is required for local mode")
   })
 
   it("uses compose-prefixed volume names for backward compatibility", () => {
@@ -277,8 +295,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8001:8000",
-      "-v",
-      "/home/user/WorkVault:/vault:rw",
+      "--mount",
+      "type=bind,src=/home/user/WorkVault,dst=/vault",
       "-v",
       "work_mcp_data:/data",
       "--health-cmd",
@@ -358,20 +376,32 @@ describe("buildDockerRunArgs", () => {
   })
 
   it.each([
-    { label: "local", mode: "local" as const, vaultPath: "/home/user/MyVault", image: LOCAL_IMAGE },
-    { label: "remote", mode: "remote" as const, vaultPath: undefined, image: REMOTE_IMAGE },
+    {
+      label: "local",
+      modeFields: { mode: "local" as const, vaultPath: "/home/user/MyVault" },
+      vaultMountArgs: ["--mount", "type=bind,src=/home/user/MyVault,dst=/vault"],
+      image: LOCAL_IMAGE,
+    },
+    {
+      label: "remote",
+      modeFields: { mode: "remote" as const },
+      vaultMountArgs: [],
+      image: REMOTE_IMAGE,
+    },
   ])(
     "rotates the container log at three files of 10 MB in $label mode",
-    ({ mode, vaultPath, image }) => {
+    ({ modeFields, vaultMountArgs, image }) => {
       const args = buildDockerRunArgs({
-        mode,
+        ...modeFields,
         instanceName: "vault-cortex",
         envFilePath: "/tmp/.env",
         port: 8000,
         bindAddress: "127.0.0.1",
-        ...(vaultPath ? { vaultPath } : {}),
       })
 
+      const mountIndex = args.indexOf("--mount")
+      const mountedArgs = mountIndex === -1 ? [] : args.slice(mountIndex, mountIndex + 2)
+      expect(mountedArgs).toEqual(vaultMountArgs)
       expect(args.slice(-7)).toEqual([
         "--log-driver",
         "json-file",

@@ -260,7 +260,10 @@ docker restart vault-cortex
 > re-creates services whose configuration changed.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
-policy), Docker daemon restart, or system reboot.
+policy), Docker daemon restart, or system reboot. If the vault folder is
+missing when Docker or the computer restarts, such as on a drive that isn't
+connected yet, the container stays stopped. To start it again, follow **the
+server isn't running after a reboot** under [Troubleshooting](#troubleshooting).
 
 ## Stop
 
@@ -273,15 +276,18 @@ docker compose down            # Compose
 npx vault-cortex@latest down && docker volume rm vault-cortex_mcp_data   # set up with the CLI
 docker compose down -v                                                   # Compose
 
-# Stop without removing (any setup method; docker start resumes):
+# Stop without removing (any setup method):
 docker stop vault-cortex
 ```
 
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
 ([`down`](../../cli/#down) · [`start`](../../cli/#start) in the CLI
-reference). Otherwise resume with `docker compose up -d` or
-`docker start vault-cortex`.
+reference).
+
+**Set up with Docker Compose?** Resume with
+`docker compose up -d --force-recreate`, which stops if the vault folder is
+missing.
 
 ## Run more than one vault
 
@@ -598,6 +604,38 @@ secret was copied, because a missing or extra character is the usual cause:
 - your own sign-in: `MCP_AUTH_TOKEN` from your `.env`;
 - a person who shares the vault: their secret, the part after the colon in their
   `MEMBER_SECRETS` entry.
+
+**"VAULT_PATH can't be used", "bind source path does not exist", or the server
+isn't running after a reboot.** One of two things stops the server:
+
+- **Docker isn't running.** After a reboot, Docker Desktop starts on its own
+  only if you set it to start when you sign in.
+- **The vault folder is missing.** The vault was moved or renamed, or its drive
+  isn't connected yet.
+
+The steps below start the server only once the folder is back, so your agent
+never writes notes into an empty folder where your vault should be.
+
+On a Mac, don't use `docker start` here: it would create that empty folder.
+
+**Set up with the CLI?**
+
+1. From the folder you ran `init` in, run `npx vault-cortex@latest start`.
+   It names what stops the server: Docker not running, or
+   `VAULT_PATH can't be used` with the path and the `.env` to fix.
+2. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
+   `.env` the message names. On a drive that wasn't connected? Reconnect it.
+3. Run `start` again; it re-creates the container with the path in `.env`.
+
+**Set up with Docker Compose?**
+
+1. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
+   `.env` beside `docker-compose.yml`. On a drive that wasn't connected?
+   Reconnect it.
+2. Start Docker if it isn't running.
+3. From the folder with `docker-compose.yml`, run
+   `docker compose up -d --force-recreate`. Keep the flag: on a Mac, starting
+   the old container would create the folder.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
