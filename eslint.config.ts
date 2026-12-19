@@ -219,6 +219,7 @@ export default defineConfig(
                 "!**/utils/batched-text.js",
                 "!**/utils/compare-utf8-bytes.js",
                 "!**/utils/is-record.js",
+                "!**/utils/levenshtein-distance.js",
                 "!**/utils/truncate-to-code-point-limit.js",
               ],
               allowTypeImports: true,

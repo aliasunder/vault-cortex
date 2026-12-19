@@ -2078,6 +2078,137 @@ describe("updateMemory near-duplicate section guard", () => {
   })
 })
 
+// Every memory section heading carries "(newest first)". A hand-written
+// heading without it is unreachable by name, so each section lookup that
+// refuses names that heading as the reason, beside the list of sections.
+describe("a section heading without the (newest first) suffix", () => {
+  const NOTES_WITH_UNSUFFIXED_HEADING =
+    "# Notes\n\n## Tax\n- **2026-07-30**: Hand-written section\n\n## Travel (newest first)\n- **2026-07-29**: Window seat\n"
+  const MISSING_SUFFIX_SENTENCE =
+    'The heading "Tax" has no "(newest first)" suffix, which every memory section heading needs.'
+  const SECTION_LIST = "Tax, Travel (newest first)"
+
+  const writeNotesWithUnsuffixedHeading = async (): Promise<string> => {
+    const notesPath = join(vault, "About Me/Notes.md")
+    await writeFile(notesPath, NOTES_WITH_UNSUFFIXED_HEADING, "utf8")
+    return notesPath
+  }
+
+  it.each([
+    { label: "short name", section: "Tax" },
+    { label: "suffixed name", section: "Tax (newest first)" },
+    { label: "lowercase name", section: "tax" },
+  ])(
+    "a section read by its $label names the heading that lacks the suffix",
+    async ({ section }) => {
+      await writeNotesWithUnsuffixedHeading()
+
+      await expect(getMemory({ vaultPath: vault, file: "Notes", section }, logger)).rejects.toThrow(
+        new Error(
+          `section not found: "${section}" in About Me/Notes.md. ${MISSING_SUFFIX_SENTENCE} Available sections: ${SECTION_LIST}`,
+        ),
+      )
+    },
+  )
+
+  it("an entries read by section names the heading that lacks the suffix", async () => {
+    await writeNotesWithUnsuffixedHeading()
+
+    await expect(
+      getMemoryEntries({ vaultPath: vault, file: "Notes", section: "Tax" }, logger),
+    ).rejects.toThrow(
+      new Error(
+        `section not found: "Tax" in About Me/Notes.md. ${MISSING_SUFFIX_SENTENCE} Available sections: ${SECTION_LIST}`,
+      ),
+    )
+  })
+
+  it("a delete names the heading that lacks the suffix and leaves the file unchanged", async () => {
+    const notesPath = await writeNotesWithUnsuffixedHeading()
+
+    await expect(
+      deleteMemory(
+        {
+          vaultPath: vault,
+          file: "Notes",
+          section: "Tax",
+          date: "2026-07-30",
+          entry: "Hand-written section",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        `section not found: "Tax" in About Me/Notes.md. ${MISSING_SUFFIX_SENTENCE} Available sections: ${SECTION_LIST}`,
+      ),
+    )
+    expect(await readFile(notesPath, "utf8")).toBe(NOTES_WITH_UNSUFFIXED_HEADING)
+  })
+
+  it("an update names the heading that lacks the suffix and creates no second section", async () => {
+    const notesPath = await writeNotesWithUnsuffixedHeading()
+
+    await expect(
+      updateMemory(
+        {
+          vaultPath: vault,
+          file: "Notes",
+          section: "Tax (newest first)",
+          entry: "Filed early",
+          date: "2026-07-31",
+        },
+        logger,
+      ),
+    ).rejects.toThrow(
+      new Error(
+        `section not created: "Tax (newest first)" names an existing section. ${MISSING_SUFFIX_SENTENCE} Existing sections: ${SECTION_LIST}`,
+      ),
+    )
+    expect(await readFile(notesPath, "utf8")).toBe(NOTES_WITH_UNSUFFIXED_HEADING)
+  })
+
+  it("a name that matches no heading gets no suffix sentence", async () => {
+    await writeNotesWithUnsuffixedHeading()
+
+    await expect(
+      getMemory({ vaultPath: vault, file: "Notes", section: "Taxes" }, logger),
+    ).rejects.toThrow(
+      new Error(
+        `section not found: "Taxes" in About Me/Notes.md. Available sections: ${SECTION_LIST}`,
+      ),
+    )
+  })
+
+  it("an update named after the file's unsuffixed H1 title creates the section", async () => {
+    const notesPath = await writeNotesWithUnsuffixedHeading()
+
+    const outcome = await updateMemory(
+      {
+        vaultPath: vault,
+        file: "Notes",
+        section: "Notes",
+        entry: "Weekly review",
+        date: "2026-08-01",
+      },
+      logger,
+    )
+    expect(outcome).toBe("created-section")
+    expect(await readFile(notesPath, "utf8")).toBe(
+      `${NOTES_WITH_UNSUFFIXED_HEADING}\n## Notes (newest first)\n- **2026-08-01**: Weekly review\n`,
+    )
+  })
+
+  it("a suffixed heading in the same file stays reachable by its short name", async () => {
+    await writeNotesWithUnsuffixedHeading()
+
+    const travelSection = await getMemory(
+      { vaultPath: vault, file: "Notes", section: "Travel" },
+      logger,
+    )
+    expect(travelSection).toBe("- **2026-07-29**: Window seat")
+  })
+})
+
 describe("deleteMemory", () => {
   // Same guard through the DELETE surface (see the updateMemory dot test).
   it("rejects a dot-prefixed file name", async () => {
@@ -2796,6 +2927,21 @@ describe("listMemoryFiles", () => {
       { level: 2, text: "Decision heuristics (newest first)", entry_count: 2 },
       { level: 2, text: "Working style (newest first)", entry_count: 1 },
       { level: 2, text: "Empty section (newest first)", entry_count: 0 },
+    ])
+  })
+
+  it("lists an H1 that sits below an H2 in file order", async () => {
+    await writeFile(
+      join(vault, "About Me/Reordered.md"),
+      "## S (newest first)\n- **2026-01-02**: in the section\n\n# Reordered\n",
+      "utf8",
+    )
+
+    const outlines = await listMemoryFiles({ vaultPath: vault }, logger)
+
+    expect(outlines.find((outline) => outline.file === "Reordered")?.headings).toEqual([
+      { level: 2, text: "S (newest first)", entry_count: 1 },
+      { level: 1, text: "Reordered" },
     ])
   })
 
