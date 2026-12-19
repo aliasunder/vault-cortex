@@ -390,7 +390,7 @@ describe("JSON parser placement", () => {
         level: "warn",
         name: "vault-cortex",
         message: "request_body_rejected",
-        source: expect.stringMatching(/^http-error-middleware\.ts:\d+$/),
+        source: expect.stringMatching(/^error-handler\.ts:\d+$/),
         clientIp: "127.0.0.1",
         method: "POST",
         path,

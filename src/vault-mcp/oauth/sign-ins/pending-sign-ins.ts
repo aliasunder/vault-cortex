@@ -196,7 +196,7 @@ export const createPendingSignIns = ({
 
     // consent-decision-handler.ts looked the request up earlier in the same
     // synchronous handler, so this runs only when the TTL lapses between the two
-    // lookups. http-error-middleware.ts then answers 500.
+    // lookups. http/middleware/error-handler.ts then answers 500.
     if (!pending) {
       reqLogger.warn("oauth_consent_approve_failed", {
         reason: "no_pending_request",

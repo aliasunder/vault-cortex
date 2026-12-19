@@ -1,3 +1,5 @@
+/** Express middleware that blocks framing, cross-site referrers and content-type sniffing. */
+
 import type { NextFunction, Request, Response } from "express"
 
 const SECURITY_HEADERS = {

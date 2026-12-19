@@ -34,7 +34,7 @@
 
 import type { RequestHandler } from "express"
 import { z } from "zod"
-import type { ClientIpResolver } from "../../client-ip.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import { isDocumentUrl } from "./apps/client-metadata-document-loader.js"

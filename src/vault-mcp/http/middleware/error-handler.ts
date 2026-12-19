@@ -3,17 +3,34 @@
  *  failure is logged with its stack before a 500. */
 
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
-import { logger } from "./logger.js"
-import type { ClientIpResolver } from "./client-ip.js"
-import { headerAsString } from "./auth.js"
-import { describeErrorForLog } from "./utils/describe-error.js"
-import { isHttpClientError } from "./utils/is-http-client-error.js"
+import { logger } from "../../../logger.js"
+import type { ClientIpResolver } from "../client-ip.js"
+import { headerAsString } from "../utils/header-as-string.js"
+import { describeErrorForLog } from "../../../utils/describe-error.js"
 
 /** The `type` body-parser gives the error for a body over its size limit. */
 const BODY_TOO_LARGE_ERROR_TYPE = "entity.too.large"
 
+type HttpClientError = {
+  status: number
+  expose: true
+}
+
+/** Recognises public 4xx errors from http-errors without trusting their message. */
+const isHttpClientError = (error: unknown): error is HttpClientError => {
+  if (typeof error !== "object" || error === null) return false
+  if (!("status" in error) || !("expose" in error)) return false
+  return (
+    typeof error.status === "number" &&
+    Number.isInteger(error.status) &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.expose === true
+  )
+}
+
 /** Request-body errors get a short 4xx warning; server failures retain their stack. */
-export const createErrorMiddleware = ({
+export const createErrorHandler = ({
   resolveClientIp,
 }: {
   resolveClientIp: ClientIpResolver

@@ -27,10 +27,10 @@ import {
   type VaultConfig,
 } from "./config.js"
 import { logger } from "../logger.js"
-import { createClientIpResolver } from "../client-ip.js"
-import { createErrorMiddleware } from "../http-error-middleware.js"
+import { createClientIpResolver } from "./http/client-ip.js"
+import { createErrorHandler } from "./http/middleware/error-handler.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
-import { securityHeaders } from "../utils/security-headers.js"
+import { securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
 
 type ShutdownResources = {
@@ -327,7 +327,7 @@ export const startServer = async (): Promise<void> => {
       }),
     )
 
-    app.use(createErrorMiddleware({ resolveClientIp }))
+    app.use(createErrorHandler({ resolveClientIp }))
 
     // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
     // callback's error argument instead of throwing, so an unchecked callback

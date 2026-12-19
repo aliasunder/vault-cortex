@@ -5,15 +5,16 @@
  *  page must be up seconds after the deploy, not after a vault download. */
 
 import express from "express"
-import type { NextFunction, Request, Response } from "express"
+import type { Request, Response } from "express"
 import { join } from "node:path"
 import env from "env-var"
 import { loadConfig, parseMemberSecrets, parsePublicUrl } from "../config.js"
 import { logger } from "../../logger.js"
-import { createClientIpResolver } from "../../client-ip.js"
-import { createErrorMiddleware } from "../../http-error-middleware.js"
+import { createClientIpResolver } from "../http/client-ip.js"
+import { createErrorHandler } from "../http/middleware/error-handler.js"
 import { describeError } from "../../utils/describe-error.js"
-import { securityHeaders } from "../../utils/security-headers.js"
+import { forbidCaching } from "../http/middleware/forbid-caching.js"
+import { securityHeaders } from "../http/middleware/security-headers.js"
 import { createSetupRoutes } from "./setup-routes.js"
 import type { HostingPlatform } from "./setup-page.js"
 
@@ -72,10 +73,7 @@ const startSetupServer = (): void => {
   app.use(securityHeaders)
   app.disable("x-powered-by")
   // Setup mode serves sign-in forms and their results, so no response may be cached.
-  app.use((_req: Request, res: Response, next: NextFunction) => {
-    res.set("Cache-Control", "no-store")
-    next()
-  })
+  app.use(forbidCaching)
   app.set("trust proxy", config.trustProxyHops)
 
   const resolveClientIp = createClientIpResolver({
@@ -123,7 +121,7 @@ const startSetupServer = (): void => {
     res.status(503).json({ error: "setup required", setup_url: setupUrl })
   })
 
-  app.use(createErrorMiddleware({ resolveClientIp }))
+  app.use(createErrorHandler({ resolveClientIp }))
 
   // Express 5 reports a bind failure (EADDRINUSE, EACCES) through the
   // callback's error argument — it registers the callback as the server's

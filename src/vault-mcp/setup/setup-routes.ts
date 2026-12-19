@@ -8,7 +8,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import { safeEqual } from "../../auth.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
 import {

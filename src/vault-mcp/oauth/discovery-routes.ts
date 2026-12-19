@@ -5,7 +5,7 @@ import cors from "cors"
 import { Router } from "express"
 import type { OAuthMetadata, OAuthProtectedResourceMetadata } from "@modelcontextprotocol/server"
 import { tokenBindingForServer } from "../../auth.js"
-import { allowMethods } from "./allow-methods.js"
+import { allowMethods } from "../http/middleware/allow-methods.js"
 import { VAULT_SCOPE } from "./sign-ins/access-tokens.js"
 
 type DiscoveryDocuments = {

@@ -3,7 +3,7 @@
 
 import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import type { z } from "zod"
-import type { ClientIpResolver } from "../../../client-ip.js"
+import type { ClientIpResolver } from "../../http/client-ip.js"
 import type { Logger } from "../../../logger.js"
 
 /** The `error` value a client reads to decide what to do next.
@@ -59,7 +59,7 @@ export const parseParameters = <Schema extends z.ZodType>(
 }
 
 /** Answers a refused sign-in request with its code and message. Everything
- *  else an endpoint throws goes on to http-error-middleware.ts, which answers
+ *  else an endpoint throws goes on to http/middleware/error-handler.ts, which answers
  *  a body the parser refused and logs an unexpected failure, as it does for
  *  every route. */
 export const createOAuthErrorHandler = ({

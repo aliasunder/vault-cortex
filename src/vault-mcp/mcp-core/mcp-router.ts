@@ -19,8 +19,8 @@ import { createSessionHandler } from "./session-handler.js"
 import { createSessionlessHandler } from "./sessionless-handler.js"
 import { logger } from "../../logger.js"
 import { describeErrorForLog } from "../../utils/describe-error.js"
-import { headerAsString } from "../../auth.js"
-import type { ClientIpResolver } from "../../client-ip.js"
+import { headerAsString } from "../http/utils/header-as-string.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
 
 type McpRouterOptions = {
   vaultPath: string

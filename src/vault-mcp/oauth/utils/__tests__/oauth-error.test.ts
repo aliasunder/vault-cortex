@@ -2,7 +2,7 @@ import express from "express"
 import type { Server } from "node:http"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { z } from "zod"
-import { createClientIpResolver } from "../../../../client-ip.js"
+import { createClientIpResolver } from "../../../http/client-ip.js"
 import { logger } from "../../../../logger.js"
 import { createOAuthErrorHandler, OAuthError, parseParameters } from "../oauth-error.js"
 

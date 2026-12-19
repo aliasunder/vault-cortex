@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
 import type { Request, Response, NextFunction } from "express"
-import { createClientIpResolver } from "../client-ip.js"
-import { createErrorMiddleware } from "../http-error-middleware.js"
-import { logger } from "../logger.js"
+import { createClientIpResolver } from "../../client-ip.js"
+import { createErrorHandler } from "../error-handler.js"
+import { logger } from "../../../../logger.js"
 
 const IGNORE_FORWARDED_HEADER = 0
 
@@ -47,14 +47,14 @@ const createMockReqRes = (
   return { req, res, resStatus, resJson, next }
 }
 
-describe("createErrorMiddleware", () => {
+describe("createErrorHandler", () => {
   it("logs a client error without writing a second response when headers are already sent", () => {
     const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {})
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => {
       vi.restoreAllMocks()
     })
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
     const error = Object.assign(new Error("private body"), { status: 400, expose: true })
 
@@ -103,7 +103,7 @@ describe("createErrorMiddleware", () => {
     onTestFinished(() => {
       vi.restoreAllMocks()
     })
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, resStatus, resJson, next } = createMockReqRes({
       path: "p".repeat(300),
       ip: "i".repeat(300),
@@ -123,7 +123,7 @@ describe("createErrorMiddleware", () => {
         level: "warn",
         name: "vault-cortex",
         message: "request_body_rejected",
-        source: expect.stringMatching(/^http-error-middleware\.ts:\d+$/),
+        source: expect.stringMatching(/^error-handler\.ts:\d+$/),
         path: "p".repeat(255) + "…",
         clientIp: "i".repeat(255) + "…",
         sessionId: "🎉".repeat(255) + "…",
@@ -143,7 +143,7 @@ describe("createErrorMiddleware", () => {
       return true
     })
     onTestFinished(() => stderrSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, next } = createMockReqRes({
       path: "p".repeat(300),
       ip: "i".repeat(300),
@@ -160,7 +160,7 @@ describe("createErrorMiddleware", () => {
         level: "error",
         name: "vault-cortex",
         message: "unhandled_error",
-        source: expect.stringMatching(/^http-error-middleware\.ts:\d+$/),
+        source: expect.stringMatching(/^error-handler\.ts:\d+$/),
         method: "POST",
         path: "p".repeat(255) + "…",
         clientIp: "i".repeat(255) + "…",
@@ -174,7 +174,7 @@ describe("createErrorMiddleware", () => {
   it("returns 500 with json error when headers have not been sent", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, resStatus, resJson, next } = createMockReqRes()
     const err = new Error("boom")
 
@@ -187,7 +187,7 @@ describe("createErrorMiddleware", () => {
   it("does not call res.status or res.json when headers have already been sent", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, resStatus, resJson, next } = createMockReqRes({}, true)
     const err = new Error("boom")
 
@@ -201,7 +201,7 @@ describe("createErrorMiddleware", () => {
   it("logs unhandled_error with session, ip, method, path, error, and stack", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, next } = createMockReqRes({
       headers: { "mcp-session-id": "session-123" },
       ip: "192.0.2.5",
@@ -232,7 +232,7 @@ describe("createErrorMiddleware", () => {
   it("logs the cause a wrapped failure carries", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, next } = createMockReqRes({ ip: "192.0.2.5", path: "/token" })
     const failure = new Error("could not save the token", { cause: new Error("disk I/O error") })
     failure.stack = "Error: could not save the token\n    at test"
@@ -255,7 +255,7 @@ describe("createErrorMiddleware", () => {
   it("logs the client IP the deployment's resolver returns, not req.ip", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({
+    const middleware = createErrorHandler({
       resolveClientIp: createClientIpResolver({
         trustForwardedHops: IGNORE_FORWARDED_HEADER,
         trustCdnClientIpHeader: true,
@@ -287,7 +287,7 @@ describe("createErrorMiddleware", () => {
   it("logs sessionId as undefined, error, and stack when mcp-session-id header is absent", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, next } = createMockReqRes({
       headers: {},
       ip: "192.0.2.6",
@@ -317,7 +317,7 @@ describe("createErrorMiddleware", () => {
   it("logs stack as undefined when the error has no stack property", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, next } = createMockReqRes({
       headers: { "mcp-session-id": "session-456" },
       ip: "10.0.0.2",
@@ -342,12 +342,62 @@ describe("createErrorMiddleware", () => {
   it("does not call next() (terminal error handler)", () => {
     const errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {})
     onTestFinished(() => errorSpy.mockRestore())
-    const middleware = createErrorMiddleware({ resolveClientIp: resolveToReqIp })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
     const { req, res, resStatus, next } = createMockReqRes()
 
     middleware(new Error("x"), req, res, next)
 
     expect(resStatus).toHaveBeenCalledWith(500)
     expect(next).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { label: "bad request", status: 400 },
+    { label: "too large", status: 413 },
+    { label: "last client-error status", status: 499 },
+  ])("answers a $label http-error with its own status", ({ status }) => {
+    vi.spyOn(logger, "warn").mockImplementation(() => {})
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
+    const { req, res, resStatus, resJson, next } = createMockReqRes()
+    const error = Object.assign(new Error("invalid body"), { status, expose: true })
+
+    middleware(error, req, res, next)
+
+    expect(resStatus).toHaveBeenCalledExactlyOnceWith(status)
+    expect(resJson).toHaveBeenCalledExactlyOnceWith({ error: "invalid request body" })
+  })
+
+  // Only a public 4xx from http-errors gets the short answer; any other value
+  // that reaches the handler is a server failure, whatever its status says.
+  it.each([
+    { label: "plain error", error: new Error("boom") },
+    {
+      label: "server http-error",
+      error: Object.assign(new Error("boom"), { status: 500, expose: true }),
+    },
+    { label: "private error", error: { status: 400, expose: false } },
+    { label: "string status", error: { status: "400", expose: true } },
+    { label: "fractional status", error: { status: 400.5, expose: true } },
+    { label: "redirect", error: { status: 300, expose: true } },
+    { label: "status below the client-error boundary", error: { status: 399, expose: true } },
+    { label: "missing exposure flag", error: { status: 400 } },
+    { label: "missing status", error: { expose: true } },
+    { label: "truthy exposure flag", error: { status: 400, expose: "true" } },
+    { label: "string", error: "invalid body" },
+  ])("answers a $label with a 500", ({ error }) => {
+    vi.spyOn(logger, "error").mockImplementation(() => {})
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const middleware = createErrorHandler({ resolveClientIp: resolveToReqIp })
+    const { req, res, resStatus, resJson, next } = createMockReqRes()
+
+    middleware(error, req, res, next)
+
+    expect(resStatus).toHaveBeenCalledExactlyOnceWith(500)
+    expect(resJson).toHaveBeenCalledExactlyOnceWith({ error: "internal server error" })
   })
 })

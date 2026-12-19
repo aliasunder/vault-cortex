@@ -4,8 +4,9 @@ import cors from "cors"
 import express, { Router } from "express"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
-import type { ClientIpResolver } from "../../client-ip.js"
-import { allowMethods } from "./allow-methods.js"
+import type { ClientIpResolver } from "../http/client-ip.js"
+import { allowMethods } from "../http/middleware/allow-methods.js"
+import { forbidCaching } from "../http/middleware/forbid-caching.js"
 import { createAuthorizeHandler } from "./authorize-handler.js"
 import { createConsentDecisionHandler } from "./consent-decision-handler.js"
 import { createOAuthErrorHandler } from "./utils/oauth-error.js"
@@ -34,13 +35,6 @@ type OAuthRoutesOptions = {
 //   sign-ins/pending-sign-ins.ts), and what is stored has its own
 //   (MAX_STORED_CLIENT_BYTES in db/registrations-store.ts).
 const REGISTRATION_BODY_LIMIT_BYTES = 8 * 1024
-
-/** Keeps every answer of a sign-in path out of caches: it can hold an
- *  authorization code, a token, a client secret or a consent request's ID. */
-const forbidCaching: RequestHandler = (_req, res, next) => {
-  res.set("Cache-Control", "no-store")
-  next()
-}
 
 export const createOAuthRoutes = ({
   serverUrl,
@@ -133,6 +127,8 @@ export const createOAuthRoutes = ({
     handle: RequestHandler
   }): void => {
     const endpoint = Router()
+    // Every answer of a sign-in path can hold an authorization code, a token,
+    // a client secret or a consent request's ID, so none is cached.
     endpoint.use(forbidCaching)
     // Ahead of allowMethods and the limiter, so a page can read their refusals
     // too. cors() also answers a preflight OPTIONS, which allowMethods would
