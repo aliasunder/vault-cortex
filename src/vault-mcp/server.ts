@@ -137,11 +137,11 @@ const assertVaultFolder = async (vaultPath: string): Promise<void> => {
 
   if (!vaultStats) {
     throw new Error(
-      `VAULT_PATH names a folder that does not exist: ${vaultPath}. In Docker, mount your vault folder at that path.`,
+      `VAULT_PATH must name an existing folder, but ${vaultPath} does not exist. In Docker, mount your vault folder at that path.`,
     )
   }
   if (!vaultStats.isDirectory()) {
-    throw new Error(`VAULT_PATH names a file, not a folder: ${vaultPath}`)
+    throw new Error(`VAULT_PATH must name an existing folder, but ${vaultPath} is a file.`)
   }
 }
 

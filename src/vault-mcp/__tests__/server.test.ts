@@ -256,7 +256,7 @@ describe("startServer", () => {
 
       await expect(startServer()).rejects.toThrow(
         new Error(
-          `VAULT_PATH names a folder that does not exist: ${movedVaultPath}. In Docker, mount your vault folder at that path.`,
+          `VAULT_PATH must name an existing folder, but ${movedVaultPath} does not exist. In Docker, mount your vault folder at that path.`,
         ),
       )
       expect(createSearchModels).not.toHaveBeenCalled()
@@ -270,7 +270,7 @@ describe("startServer", () => {
       vi.stubEnv("VAULT_PATH", notePath)
 
       await expect(startServer()).rejects.toThrow(
-        new Error(`VAULT_PATH names a file, not a folder: ${notePath}`),
+        new Error(`VAULT_PATH must name an existing folder, but ${notePath} is a file.`),
       )
       expect(createSearchModels).not.toHaveBeenCalled()
     })
