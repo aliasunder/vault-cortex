@@ -156,8 +156,8 @@ These effects are by design:
   community plugin runs from a visible folder (Templater's user scripts,
   Dataview's `dv.view()`), just as `vault_write_note` can write a
   `dataviewjs` block that Dataview runs. An image or PDF must be the format
-  its extension names; its content is otherwise the client's, as a note's
-  is.
+  its extension names; beyond that, the client chooses its bytes, as it
+  chooses a note's text.
 - A delete follows the vault's "Deleted files" setting, for notes and files
   alike. Under Obsidian Sync it is permanent on the server, and Sync's
   version history is the recovery path.
