@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import type { Server } from "node:http"
 import { createClientIpResolver } from "../../http/client-ip.js"
-import { createMcpRouter } from "../mcp-router.js"
+import { createMcpRoutes } from "../mcp-routes.js"
 import { createSessionlessHandler } from "../sessionless-handler.js"
 import { loadConfig } from "../../config.js"
 import type { SearchIndex } from "../../search/search-index.js"
@@ -216,7 +216,7 @@ const setupHarness = async (
   // model instead of an ambient blanket trust.
   app.set("trust proxy", config.trustProxyHops)
   app.use(
-    createMcpRouter({
+    createMcpRoutes({
       vaultPath: VAULT_PATH,
       pdfExtractor: unusedPdfExtractor,
       search,
@@ -420,7 +420,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe("createMcpRouter — the bearer check", () => {
+describe("createMcpRoutes — the bearer check", () => {
   const postWithToken = (harness: Harness): Promise<Response> => {
     return fetch(harness.url(), {
       method: "POST",
@@ -487,7 +487,7 @@ describe("createMcpRouter — the bearer check", () => {
   })
 })
 
-describe("createMcpRouter — POST /mcp", () => {
+describe("createMcpRoutes — POST /mcp", () => {
   describe("on a fresh initialize request", () => {
     it("constructs exactly one transport", async () => {
       const { harness } = await setupInitializedSession()
@@ -858,7 +858,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
           level: "info",
           name: "vault-cortex",
           message: "tool_call",
-          source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+          source: expect.stringMatching(/^mcp-routes\.test\.ts:\d+$/),
           sessionId,
           clientIp: FORWARDED_IP,
         },
@@ -916,7 +916,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             level: "info",
             name: "vault-cortex",
             message: "tool_call",
-            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            source: expect.stringMatching(/^mcp-routes\.test\.ts:\d+$/),
             sessionId,
             clientIp: FORWARDED_IP,
             approvedBy: "alice",
@@ -1051,7 +1051,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
             level: "info",
             name: "vault-cortex",
             message: "tool_call",
-            source: expect.stringMatching(/^mcp-router\.test\.ts:\d+$/),
+            source: expect.stringMatching(/^mcp-routes\.test\.ts:\d+$/),
             sessionId,
             clientIp: FORWARDED_IP,
           },
@@ -1376,7 +1376,7 @@ Vault content is Obsidian Flavored Markdown. Write tools pass content through wi
   )
 })
 
-describe("createMcpRouter — the handler for each protocol", () => {
+describe("createMcpRoutes — the handler for each protocol", () => {
   /** Makes the next router's sessionless handler a stub that answers 299, so a
    *  test can tell which handler answered. */
   const stubSessionlessHandlerOnce = () => {
@@ -1483,7 +1483,7 @@ describe("createMcpRouter — the handler for each protocol", () => {
   })
 })
 
-describe("createMcpRouter — Origin check", () => {
+describe("createMcpRoutes — Origin check", () => {
   it.each([{ method: "POST" }, { method: "GET" }, { method: "DELETE" }])(
     "refuses a $method request from another origin before bearer auth runs",
     async ({ method }) => {
@@ -1529,7 +1529,7 @@ describe("createMcpRouter — Origin check", () => {
   })
 })
 
-describe("createMcpRouter — failed sign-in limiter", () => {
+describe("createMcpRoutes — failed sign-in limiter", () => {
   const RIGHT_TOKEN = "Bearer right-token"
   /** Stands in for bearer auth: one token passes, every other answer is 401. */
   const tokenAuth: express.RequestHandler = (req, res, next) => {
@@ -1709,7 +1709,7 @@ describe("createMcpRouter — failed sign-in limiter", () => {
   })
 })
 
-describe("createMcpRouter — GET /mcp", () => {
+describe("createMcpRoutes — GET /mcp", () => {
   // vault-cortex never sends server-initiated messages, so the router
   // rejects the standalone SSE stream with 405 (allowed by the Streamable
   // HTTP spec) instead of holding a stream open until an upstream proxy
@@ -1765,7 +1765,7 @@ describe("createMcpRouter — GET /mcp", () => {
   })
 })
 
-describe("createMcpRouter — DELETE /mcp", () => {
+describe("createMcpRoutes — DELETE /mcp", () => {
   it("closes the transport, removes the session, and returns 200", async () => {
     const harness = await setupHarness({ config: TRUSTED_PROXY_CONFIG })
     const { sessionId, transport } = await createSession(harness)
@@ -1879,7 +1879,7 @@ describe("createMcpRouter — DELETE /mcp", () => {
 
 // Filling the session limit takes 300 sequential HTTP initializes, about 2
 // seconds locally, so a loaded runner gets more than the 5-second default.
-describe("createMcpRouter — session expiry and limit", { timeout: 20_000 }, () => {
+describe("createMcpRoutes — session expiry and limit", { timeout: 20_000 }, () => {
   const SESSION_START = DateTime.fromISO("2026-03-01T12:00:00.000Z")
   const SESSION_LIMIT = 300
 

@@ -22,7 +22,7 @@ import { describeErrorForLog } from "../../utils/describe-error.js"
 import { headerAsString } from "../http/utils/header-as-string.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 
-type McpRouterOptions = {
+type McpRoutesOptions = {
   vaultPath: string
   search: SearchIndex
   pdfExtractor: PdfExtractor
@@ -49,7 +49,7 @@ const MCP_FAILED_AUTH_WINDOW_MS = 60 * 1000
 // Large note writes need room; this parser is reachable only with a valid token.
 const MCP_JSON_BODY_LIMIT = "5mb"
 
-export const createMcpRouter = ({
+export const createMcpRoutes = ({
   vaultPath,
   search,
   pdfExtractor,
@@ -59,7 +59,7 @@ export const createMcpRouter = ({
   resolveClientIp,
   serverUrl,
   failedAuthLimiterEnabled,
-}: McpRouterOptions): Router => {
+}: McpRoutesOptions): Router => {
   const router = Router()
   const createMcpServer = createMcpServerFactory({ vaultPath, search, pdfExtractor, config })
 

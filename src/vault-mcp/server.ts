@@ -17,7 +17,7 @@ import { trashSweeper } from "./vault-operations/trash-sweeper.js"
 import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
-import { createMcpRouter } from "./mcp-core/mcp-router.js"
+import { createMcpRoutes } from "./mcp-core/mcp-routes.js"
 import { renderSetupPage } from "./setup/setup-page.js"
 import {
   loadConfig,
@@ -314,7 +314,7 @@ export const startServer = async (): Promise<void> => {
       )
     }
     app.use(
-      createMcpRouter({
+      createMcpRoutes({
         vaultPath,
         search,
         pdfExtractor,

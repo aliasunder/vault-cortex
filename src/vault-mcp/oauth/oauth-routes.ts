@@ -118,7 +118,7 @@ export const createOAuthRoutes = ({
     path: string
     /** Whether a page on another origin may read the answers, so a client that
      *  runs in a browser can sign in. /mcp itself refuses such a page
-     *  (originCheck in mcp-router.ts). */
+     *  (originCheck in mcp-routes.ts). */
     readableFromAnyOrigin: boolean
     methods: ReadonlyArray<"GET" | "POST">
     /** What the 429 says there were too many of. */
