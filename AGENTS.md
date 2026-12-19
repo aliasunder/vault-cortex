@@ -86,8 +86,8 @@ src/
       utils/ # Supporting files for the modules above: describe-mcp-request (a request's log fields, for both handlers), tool-availability, coded-error-remedy
     search/ # SQLite FTS5, hybrid search, file watching, embedding: search-index, search-row-text (the text a file contributes to search: its search row and deep parts), search-queries, fts-query, hybrid-search, memory-recall, search-helpers, rrf, embedder, reranker, search-models, chunker, file-watcher, body-tag-parser + body-tag-worker (body tags parsed in a worker thread)
     oauth/ # OAuth 2.1: oauth-provider, the route modules and the endpoint handlers; apps/ holds who is asking, sign-ins/ a sign-in from request to tokens, db/ the SQL stores, pages/ the pages a person sees, utils/ the guarded download, the public-address check and the error helper
-    setup/ # Setup mode (browser sign-in to Obsidian Sync while the :remote image has no working token): setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
-    uploads/ # Upload links (UPLOAD_LINKS_ENABLED): upload-links (the one-time link store) and upload-routes (PUT /upload)
+    setup/ # Setup mode: setup-server (entry), setup-routes, setup-page, obsidian-api, vault-key, sync-token-store
+    uploads/ # Upload links: upload-links, upload-routes
 ```
 
 ### Module layering
@@ -182,14 +182,10 @@ A module's folder is decided by **what it depends on**, not just its topic:
   Obsidian account API client, and the token store. A sibling surface to
   `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
   `src/client-ip.ts` and `utils/`; nothing lower imports it (lint-enforced:
-  each lower layer's `no-restricted-imports` bans `setup/` and `oauth/`).
+  each lower layer's `no-restricted-imports` bans `setup/`, `oauth/` and
+  `uploads/`).
   The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
-- **`uploads/`** — upload links: the store of one-time codes and the
-  `PUT /upload` route that writes through `vault-operations/`. Another
-  sibling protocol surface; `vault_get_upload_link` reaches the store through
-  the tool registration context, so `mcp-core/` imports only its types, and
-  each lower layer's `no-restricted-imports` bans `uploads/` too.
 - **`utils/`** (at `src/`) — generic cross-cutting helpers. A wrapper around an
   outside service's SDK is not one: it goes in a `clients/` folder, in a file
   named for the service.
