@@ -765,7 +765,7 @@ describe("streamLogs", () => {
 
 describe("the start wait's docker reads", () => {
   it("reads the container state docker prints", async () => {
-    installFakeDocker('echo "true 2 2026-12-19T14:33:43.629243585Z"')
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z"')
 
     const containerState = await createDockerRunner().containerState({
       instanceName: "vault-cortex",
@@ -776,6 +776,7 @@ describe("the start wait's docker reads", () => {
       running: true,
       restartCount: 2,
       startedAt: "2026-12-19T14:33:43.629243585Z",
+      finishedAt: "2026-12-19T14:33:42.1Z",
     })
   })
 
@@ -794,7 +795,7 @@ describe("the start wait's docker reads", () => {
   })
 
   it("answers undefined for both reads when docker exits non-zero", async () => {
-    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z"\nexit 1')
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z 2026-12-19T14:33:42Z"\nexit 1')
     const dockerRunner = createDockerRunner()
 
     const containerState = await dockerRunner.containerState({
@@ -814,7 +815,7 @@ describe("the start wait's docker reads", () => {
   it("answers undefined for both reads when docker outlasts the time limit", async () => {
     // PATH holds only the stand-in, so sleep is named by its full path; exec
     // replaces the shell, so the kill on timeout reaches the sleeping process.
-    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z"\nexec /bin/sleep 5')
+    installFakeDocker('echo "true 2 2026-12-19T14:33:43Z 2026-12-19T14:33:42Z"\nexec /bin/sleep 5')
     const dockerRunner = createDockerRunner()
 
     const containerState = await dockerRunner.containerState({
@@ -849,30 +850,38 @@ describe("buildEarlierRunLogsArgs", () => {
 })
 
 describe("parseContainerState", () => {
-  it("reads the running flag, restart count and run start", () => {
-    expect(parseContainerState("true 2 2026-12-19T14:33:43.629243585Z\n")).toEqual({
+  it("reads the running flag, restart count, run start and last run end", () => {
+    expect(
+      parseContainerState("true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z\n"),
+    ).toEqual({
       running: true,
       restartCount: 2,
       startedAt: "2026-12-19T14:33:43.629243585Z",
+      finishedAt: "2026-12-19T14:33:42.1Z",
     })
   })
 
-  it("reads a stopped container", () => {
-    expect(parseContainerState("false 0 2026-12-19T14:00:00Z")).toEqual({
+  it("reads a container waiting to restart", () => {
+    expect(parseContainerState("false 1 2026-12-19T14:00:00Z 2026-12-19T14:00:01Z")).toEqual({
       running: false,
-      restartCount: 0,
+      restartCount: 1,
       startedAt: "2026-12-19T14:00:00Z",
+      finishedAt: "2026-12-19T14:00:01Z",
     })
   })
 
   it.each([
     { label: "empty output", inspectOutput: "" },
-    { label: "a running flag that is not a boolean", inspectOutput: "yes 1 2026-12-19T14:00:00Z" },
+    {
+      label: "a running flag that is not a boolean",
+      inspectOutput: "yes 1 2026-12-19T14:00:00Z 2026-12-19T13:59:00Z",
+    },
     {
       label: "a count that is not a number",
-      inspectOutput: "true <no value> 2026-12-19T14:00:00Z",
+      inspectOutput: "true <no value> 2026-12-19T14:00:00Z 2026-12-19T13:59:00Z",
     },
     { label: "no run start", inspectOutput: "true 1" },
+    { label: "no run end", inspectOutput: "true 1 2026-12-19T14:00:00Z" },
   ])("returns undefined for $label", ({ inspectOutput }) => {
     expect(parseContainerState(inspectOutput)).toBeUndefined()
   })

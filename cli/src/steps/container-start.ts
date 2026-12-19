@@ -123,8 +123,7 @@ const printExitReason = (
 
 /**
  * Asks Docker about the container after /healthz did not answer. Undefined
- * ("no news") when the inspect fails, outlasts its bound, finds nothing or
- * finds no run in progress.
+ * ("no news") when the inspect fails, outlasts its bound or finds nothing.
  */
 const readContainerState = async (
   context: WaitContext,
@@ -133,14 +132,19 @@ const readContainerState = async (
   const timeoutMs = Math.min(DOCKER_READ_TIMEOUT_MS, timeLeftMs(context.deadline))
 
   if (timeoutMs === 0) return undefined
-  const containerState = await docker.containerState({
-    instanceName: context.instanceName,
-    timeoutMs,
-  })
-  // While Docker waits to restart the container, running is false and
-  // startedAt still names the run that exited, so a log read up to it would
-  // miss that run's lines; the next tick reads the new run.
-  return containerState?.running ? containerState : undefined
+  return docker.containerState({ instanceName: context.instanceName, timeoutMs })
+}
+
+/**
+ * Where the log lines of the latest run that exited end:
+ * - during a run, at startedAt, where the current run began;
+ * - while Docker waits to restart the container, at finishedAt, since the run
+ *   startedAt names is the one that exited.
+ * The wait reads both states because a server whose runs fail within a second
+ * is waiting to restart most of the time.
+ */
+const exitedRunLogsEnd = (containerState: ContainerState): string => {
+  return containerState.running ? containerState.startedAt : containerState.finishedAt
 }
 
 /**
@@ -198,13 +202,13 @@ const waitForServer = async (
     const restartCount = containerState?.restartCount ?? 0
 
     if (containerState && restartCount >= 2) {
-      const until = containerState.startedAt
+      const until = exitedRunLogsEnd(containerState)
       const reasonLines = await readExitReasonLines({ context, until }, docker)
       return { kind: "restarting", reasonLines, firstExitReported }
     }
 
     if (containerState && restartCount === 1 && !firstExitReported) {
-      const until = containerState.startedAt
+      const until = exitedRunLogsEnd(containerState)
       const reasonLines = await readExitReasonLines({ context, until }, docker)
       onFirstExit(reasonLines)
       firstExitReported = true

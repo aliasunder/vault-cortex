@@ -127,6 +127,8 @@ export type ContainerState = {
   restartCount: number
   /** When the current run started, as Docker prints it (RFC 3339, UTC). */
   startedAt: string
+  /** When the last run that exited ended, in the same format. */
+  finishedAt: string
 }
 
 export type DockerRunner = {
@@ -307,21 +309,24 @@ export const buildEarlierRunLogsArgs = (params: {
 }
 
 /**
- * Go template that prints a container's run state: "true 2 2026-12-19T14:33:43.629243585Z".
+ * Go template that prints a container's run state:
+ * "true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z".
  * The first field reads Status, not State.Running, which Docker keeps true
  * while the container waits to restart.
  */
 const CONTAINER_STATE_FORMAT =
-  '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}}'
+  '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.FinishedAt}}'
 
 /** Reads CONTAINER_STATE_FORMAT output, or undefined when it has another shape. */
 export const parseContainerState = (inspectOutput: string): ContainerState | undefined => {
-  const [runningText, restartCountText, startedAt] = inspectOutput.trim().split(/\s+/)
+  const [runningText, restartCountText, startedAt, finishedAt] = inspectOutput.trim().split(/\s+/)
   const restartCount = Number(restartCountText)
   const runningKnown = runningText === "true" || runningText === "false"
 
-  if (!runningKnown || !Number.isInteger(restartCount) || !startedAt) return undefined
-  return { running: runningText === "true", restartCount, startedAt }
+  if (!runningKnown || !Number.isInteger(restartCount) || !startedAt || !finishedAt) {
+    return undefined
+  }
+  return { running: runningText === "true", restartCount, startedAt, finishedAt }
 }
 
 /**

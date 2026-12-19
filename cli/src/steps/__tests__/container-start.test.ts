@@ -49,7 +49,12 @@ const fetchReplying = (replies: ReadonlyArray<HealthReply>): typeof fetch => {
 }
 
 const runState = (restartCount: number, startedAt: string): ContainerState => {
-  return { running: true, restartCount, startedAt }
+  return { running: true, restartCount, startedAt, finishedAt: "end of the run before" }
+}
+
+/** A container that exited and waits for Docker to restart it; startedAt names the exited run. */
+const waitingState = (restartCount: number, finishedAt: string): ContainerState => {
+  return { running: false, restartCount, startedAt: "start of the exited run", finishedAt }
 }
 
 /**
@@ -261,14 +266,12 @@ describe("containerStart.start", () => {
     expect(Date.now() - startedAt).toBe(120_000)
   })
 
-  it("reads why a run exited only once the next run starts, not while Docker waits to restart it", async () => {
-    // Between two runs, the restart count already counts the exit but the
-    // start time still names the run that exited.
+  it("reads why the first run exited while Docker waits to restart it, up to the run's end", async () => {
     const { docker, logReads } = createWaitDocker({
-      states: [{ running: false, restartCount: 1, startedAt: "T0" }, runState(1, "T1")],
+      states: [waitingState(1, "F1"), runState(1, "T1")],
       logLinesUntil: {
-        T0: ["line from before the exited run"],
-        T1: ["ERROR: bad VAULT_NAME"],
+        F1: ["ERROR: bad VAULT_NAME"],
+        T1: ["a line from before the new run"],
       },
     })
 
@@ -278,22 +281,21 @@ describe("containerStart.start", () => {
     })
 
     expect(startStatus).toBe("running")
-    expect(logReads).toEqual(["T1"])
+    expect(logReads).toEqual(["F1"])
     expect(scripted.prints).toEqual(["ERROR: bad VAULT_NAME"])
   })
 
-  it("keeps waiting, with no reason printed, while a container that exited twice waits between runs", async () => {
+  it("ends restarting at the second exit even when no check sees a run in progress", async () => {
     const { docker, logReads } = createWaitDocker({
-      states: [{ running: false, restartCount: 2, startedAt: "T1" }],
-      logLinesUntil: { T1: ["ERROR: bad VAULT_NAME"] },
+      states: [waitingState(2, "F2")],
+      logLinesUntil: { F2: ["ERROR: bad VAULT_NAME"] },
     })
 
     const { startStatus, scripted } = await runStart({ docker, fetchFn: fetchReplying(["down"]) })
 
-    expect(startStatus).toBe("starting")
-    expect(logReads).toEqual([])
-    expect(scripted.prints).toEqual([])
-    expect(scripted.warnings).toEqual([])
+    expect(startStatus).toBe("restarting")
+    expect(logReads).toEqual(["F2"])
+    expect(scripted.prints).toEqual(["ERROR: bad VAULT_NAME"])
   })
 })
 

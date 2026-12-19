@@ -88,7 +88,7 @@ case "${1:-}" in
           echo "/$container_name true {\"8000/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"${DOCKER_SHIM_HEALTH_PORT:-8000}\"}]}"
           ;;
         *.RestartCount*)
-          echo "true 0 2026-01-01T00:00:00Z"
+          echo "true 0 2026-01-01T00:00:00Z 0001-01-01T00:00:00Z"
           ;;
         *)
           echo "/$container_name"

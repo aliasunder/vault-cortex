@@ -823,7 +823,12 @@ describe("runRestart", () => {
     const scripted = createScriptedPrompts()
     const dockerRestarting: DockerRunner = {
       ...dockerReady,
-      containerState: async () => ({ running: true, restartCount: 2, startedAt: "T2" }),
+      containerState: async () => ({
+        running: true,
+        restartCount: 2,
+        startedAt: "T2",
+        finishedAt: "F1",
+      }),
       earlierRunLogLines: async () => ["Error: PUBLIC_URL is not reachable"],
     }
 
