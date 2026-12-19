@@ -78,7 +78,7 @@ src/
     obsidian-markdown/ # Pure parsers and transforms with no I/O (pdf-engine excepted): lines, frontmatter, properties-block-edits, callouts, headings, links, tags, aliases, body-tags + obsidian-remark-parser + remark-ports/, tasks, recurrence, memory-entries, memory-sections, canvas, file-kinds, html, plaintext, pdf + pdf-engine, moment-format, vault-paths, text-file-syntax
     vault-operations/ # Vault read, write, and patch: vault-filesystem (base I/O), stored-path (path checks on the names entries are stored under), vault-patcher, mover, letter-case-renamer, sync-client-record (the Sync client's list of files), memory-store, daily-notes, delete-options, vault-folder-config, task-mutations, task-format-config, trash-config, trash-sweeper, asset-operations, asset-text
       pdf-extractor.ts, pdf-extraction-child.ts, pdf-extraction-protocol.ts # One shared child owns PDF text reads and deferred indexing; raw page rendering stays in the server
-    http/ # Request code any route can use: client-ip; middleware/ error-handler, security-headers, allow-methods, forbid-caching
+    http/ # Request code any route can use: client-ip; middleware/ error-handler, security-headers, allow-methods, forbid-caching; utils/ header-as-string
     mcp-core/ # MCP protocol surface: mcp-routes (the guards and the choice of handler), session-handler (the 2025 protocol's sessions), sessionless-handler (protocol 2026-07-28), mcp-server-factory (each client's server), server-metadata (the instructions and description every client gets), tool-registry, tool-definitions, prompt-definitions
       tools/ # One <domain>-tools module per data-layer domain (vault-crud, search, task, memory, daily-note, asset), plus tool-helpers (registration plumbing and per-call result text) and tool-description-text (text two or more descriptions share)
       prompts/ # One <name>-prompt module per prompt (vault-orientation, memory-review, daily-review), plus prompt-helpers
@@ -205,8 +205,8 @@ Three rules keep this honest:
   `vault-mcp/` are the entry point (`server.ts`) and its `config.ts` — the
   setup-mode entry point stays inside `setup/`.
 
-The dependency-direction rule is lint-enforced per folder
-(`@typescript-eslint/no-restricted-imports`; type-only imports and tests exempt).
+The dependency-direction rule is lint-enforced per folder, type-only imports
+and tests exempt.
 
 **Tool-surface rules are lint-enforced too** — the registry owns tool identity,
 and gating is derived once rather than re-decided per call site:
@@ -229,13 +229,9 @@ violation.
 
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches; never reorganise a folder on its
-own. Lint checks the endings, where middleware and pages go, and that `utils/`
-and `pages/` never import the folder above them.
+own. Lint checks the handler, route and page endings, where middleware and pages
+go, and that `utils/` and `pages/` never import the folder above them.
 
-- **Helpers without Express:** `src/utils/` with no domain (admission below),
-  named for their function; `http/utils/` when any route can use them; else the
-  domain's `utils/`. A small domain helper used in one place goes in the file
-  that uses it.
 - **Main logic** stays at the top of the folder, or, when the folder covers more
   than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
   who is asking, `oauth/sign-ins/` for what a person approved). A file is main
@@ -243,15 +239,19 @@ and `pages/` never import the folder above them.
   folder does its job. In `oauth/`, checking an app's document against the rules
   is such a step, and telling whether an IP address is public is a detail inside
   one, so it goes in `oauth/utils/`.
-- **What the Lambda shares:** `src/`, outside `vault-mcp/`.
-- **Express middleware:** `http/middleware/` when any route can use it,
-  otherwise the domain's `middleware/`.
 - **Request handlers** (`-handler`, `-handlers`) and **functions returning a
   `Router`** (`-routes`): the top of the domain folder.
+- **Express middleware:** `http/middleware/` when any route can use it, else the
+  domain's `middleware/`.
 - **Pages:** the domain's `pages/`, ending `-page`.
 - **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
+- **Helpers without Express:** `src/utils/` with no domain (admission below),
+  named for their function; `http/utils/` when any route can use them; else the
+  domain's `utils/`. A small domain helper used in one place goes in the file
+  that uses it.
+- **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
