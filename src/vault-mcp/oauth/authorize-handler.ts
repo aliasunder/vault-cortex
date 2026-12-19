@@ -167,7 +167,7 @@ export const createAuthorizeHandler = ({
     // Only these refusals get a page, because the person can act on them or
     // needs to know the app is at fault. Every other refusal is an OAuthError
     // for a request the client built wrongly, which
-    // oauth/middleware/error-handler.ts answers as JSON.
+    // oauth/middleware/oauth-error-handler.ts answers as JSON.
     if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),

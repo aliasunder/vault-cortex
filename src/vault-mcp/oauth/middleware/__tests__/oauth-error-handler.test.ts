@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { createClientIpResolver } from "../../../http/client-ip.js"
 import { logger } from "../../../../logger.js"
 import { OAuthError } from "../../utils/oauth-error.js"
-import { createOAuthErrorHandler } from "../error-handler.js"
+import { createOAuthErrorHandler } from "../oauth-error-handler.js"
 
 describe("createOAuthErrorHandler", () => {
   type LogCall = Record<string, unknown>
