@@ -1057,7 +1057,7 @@ ORIGIN_URL** callout under
 gives each topology's values.
 
 Each limiter keys on `ipKeyGenerator` of the client IP that
-`createClientIpResolver` (`src/vault-mcp/http/client-ip.ts`) resolves, in place of
+`createClientIpResolver` (`http/client-ip.ts`) resolves, in place of
 express-rate-limit's default key generator, so the library's proxy-header
 checks, which live in that default, do not fire behind the reverse proxy;
 its other validators still run. A tripped OAuth limiter emits an
@@ -1663,12 +1663,13 @@ Docker hardening, and durability seatbelts above.
   `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
-- **Request bodies** (`mcp-core/mcp-routes.ts`, `http/middleware/error-handler.ts`): `POST /mcp` parses
-  JSON up to 5 MB only after the token check, so a request without a valid
-  token is refused before its body is read, and checks the token again once
-  the body has arrived, so a token revoked during a slow upload runs nothing.
-  A malformed or oversized body gets its 4xx and a one-line warning; other
-  failures answer 500 and log their stack.
+- **Request bodies** (`mcp-core/mcp-routes.ts`,
+  `http/middleware/error-handler.ts`): `POST /mcp` parses JSON up to 5 MB only
+  after the token check, so a request without a valid token is refused before
+  its body is read, and checks the token again once the body has arrived, so a
+  token revoked during a slow upload runs nothing. A malformed or oversized
+  body gets its 4xx and a one-line warning; other failures answer 500 and log
+  their stack.
 
 #### Memory layer safety
 
