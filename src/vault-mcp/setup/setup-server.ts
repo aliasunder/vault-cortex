@@ -74,8 +74,8 @@ const startSetupServer = (): void => {
   app.disable("x-powered-by")
   // Setup mode serves sign-in forms and their results, so no response may be cached.
   app.use(forbidCaching)
-  // One hop per proxy the deployment controls. Never Express's blanket `true`,
-  // which lets any client claim any IP through an appended header.
+  // Trust one hop per proxy the deployment controls, never Express's blanket
+  // `true`, which would let any client claim any IP through an appended header.
   app.set("trust proxy", config.trustProxyHops)
 
   const resolveClientIp = createClientIpResolver({

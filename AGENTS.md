@@ -179,8 +179,9 @@ A module's folder is decided by **what it depends on**, not just its topic:
   mode). A sibling surface to `oauth/`, not a layer below it: builds on
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
-- **`http/`** — request code any route can use. It builds only on `utils/` and
-  the `src/` infrastructure (lint-enforced).
+- **`http/`** — request code any route can use. It builds on `utils/` and the loose
+  files in `src/`, such as `logger.ts`, never on a domain folder, `config.ts` or
+  `server.ts` (lint-enforced).
 
 Three rules keep this honest:
 
@@ -241,13 +242,13 @@ and `pages/` never import the folder above them.
   folder does its job. In `oauth/`, checking an app's document against the rules
   is such a step, and telling whether an IP address is public is a detail inside
   one, so it goes in `oauth/utils/`.
-- **What the Lambda shares:** `src/`.
+- **What the Lambda shares:** `src/`, outside `vault-mcp/`.
 - **Express middleware:** `http/middleware/` when any route can use it,
   otherwise the domain's `middleware/`.
 - **Request handlers** (`-handler`, `-handlers`) and **functions returning a
   `Router`** (`-routes`): the top of the domain folder.
-- **Pages:** the domain's `pages/`, ending `-page`. **Service wrappers:** the
-  domain's `clients/`, named for the service.
+- **Pages:** the domain's `pages/`, ending `-page`.
+- **Service wrappers:** the domain's `clients/`, named for the service.
 - **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
   schema or database file is named for what it sets up.
 
