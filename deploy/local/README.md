@@ -260,10 +260,10 @@ docker restart vault-cortex
 > re-creates services whose configuration changed.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
-policy), Docker daemon restart, or system reboot. If you set up with the CLI,
-the container stays stopped instead when its vault folder is missing as Docker
-restarts it, such as a vault on a drive that isn't connected yet; see **the
-server isn't running after a reboot** under [Troubleshooting](#troubleshooting).
+policy), Docker daemon restart, or system reboot. Set up with the CLI? Then a
+vault folder missing at that restart keeps the container stopped, such as one on
+a drive that isn't connected yet. To start it again, follow **the server isn't
+running after a reboot** under [Troubleshooting](#troubleshooting).
 
 ## Stop
 
@@ -606,9 +606,9 @@ secret was copied, because a missing or extra character is the usual cause:
 CLI install never starts on a missing vault folder, at `start` or when Docker
 restarts it after a reboot, so your agent's notes never land in an empty one.
 
-1. From the folder you ran `init` in, run `npx vault-cortex@latest start`. It
-   names what stops the server: Docker not running, or `VAULT_PATH can't be
-used` and the missing path.
+1. From the folder you ran `init` in, run `npx vault-cortex@latest start`.
+   It names what stops the server: Docker not running, or
+   `VAULT_PATH can't be used` and the missing path.
 2. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
    `.env` the message names. On a drive that wasn't connected? Reconnect it.
 3. Run `start` again; it re-creates the container with the path in `.env`.
