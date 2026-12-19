@@ -175,7 +175,7 @@ export const createActiveSignIns = ({
    *  revokes every access token issued for it.
    *  - One transaction, because a partial write would leave the refresh tokens
    *    deleted and the access tokens still valid.
-   *  - The row stays, so its approval is cleared. A start after its member is
+   *  - The row stays, so its approval is cleared. A restart after its member is
    *    removed would otherwise end the sign-in again.
    *  - Given the ID of a registration from an earlier version, it ends every
    *    sign-in kept under that registration. */
@@ -382,15 +382,15 @@ export const createActiveSignIns = ({
       return presented
     }
 
+    // Only an app's registration from an earlier version may hold several sign-ins.
     if (!owner.mayHoldSeveralSignIns) {
       accessTokens.purgeExpiredRevocations()
       endSignIn(presented.signInId)
       return presented
     }
 
-    // The owner is a registration from an earlier version. Its other sign-ins have
-    // to stay connected, so a live token ends by itself. A consumed one doesn't
-    // say which of them it came from.
+    // The registration's other sign-ins have to stay connected, so a live token
+    // ends by itself. A consumed one doesn't say which of them it came from.
     if (presented.type === "consumed_refresh_token") return { type: "unknown" }
     refreshTokens.deleteToken(presented.storageKey)
     return presented

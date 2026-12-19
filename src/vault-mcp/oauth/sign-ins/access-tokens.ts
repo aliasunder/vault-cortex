@@ -167,8 +167,8 @@ export const createAccessTokens = ({
    *  - Runs at boot and before each new revocation, the only times these
    *    tables grow, so no timer is needed. */
   const purgeExpiredRevocations = (): void => {
-    const revocationCutoff = DateTime.now().toUnixInteger() - ACCESS_TOKEN_TTL_S
-    const purgedTokenCount = revocations.deleteTokensRevokedBefore(revocationCutoff)
+    const purgeBefore = DateTime.now().toUnixInteger() - ACCESS_TOKEN_TTL_S
+    const purgedTokenCount = revocations.deleteTokensRevokedBefore(purgeBefore)
 
     if (purgedTokenCount > 0) {
       oauthLogger.info("oauth_revoked_tokens_purged", {
@@ -176,7 +176,7 @@ export const createAccessTokens = ({
         maxAgeSeconds: ACCESS_TOKEN_TTL_S,
       })
     }
-    const purgedClientCount = revocations.deleteSignInCutoffsBefore(revocationCutoff)
+    const purgedClientCount = revocations.deleteSignInCutoffsBefore(purgeBefore)
 
     if (purgedClientCount > 0) {
       oauthLogger.info("oauth_revoked_clients_purged", {

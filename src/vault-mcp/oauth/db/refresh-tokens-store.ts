@@ -1,5 +1,6 @@
 /** Stores refresh tokens, live and consumed, each under a key made from the token.
- *  In both tables client_id is the ID of the sign-in that owns the token. */
+ *  In both tables client_id is the ID of the sign-in that owns the token, or of the
+ *  app's registration in a row an earlier version wrote. */
 
 import type Database from "better-sqlite3"
 

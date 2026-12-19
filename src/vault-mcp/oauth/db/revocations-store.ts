@@ -1,6 +1,7 @@
 /** Stores the access tokens revoked one by one, and a cutoff for each sign-in that
- *  ended. A cutoff is a revoked_clients row. Its client_id is the sign-in's ID, and
- *  an access token minted before its revoked_at is refused. */
+ *  ended. A cutoff is a revoked_clients row. Its client_id is the sign-in's ID, or
+ *  the app's registration for tokens an earlier version issued, and an access token
+ *  minted before its revoked_at is refused. */
 
 import type Database from "better-sqlite3"
 
