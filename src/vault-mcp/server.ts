@@ -29,6 +29,7 @@ import {
 import { logger } from "../logger.js"
 import { createClientIpResolver } from "./http/client-ip.js"
 import { createErrorHandler } from "./http/middleware/error-handler.js"
+import { forbidCaching } from "./http/middleware/forbid-caching.js"
 import { describeError, describeErrorForLog } from "../utils/describe-error.js"
 import { securityHeaders } from "./http/middleware/security-headers.js"
 import env from "env-var"
@@ -51,14 +52,13 @@ type ShutdownResources = {
  * - The fallback forces exit if a connection hangs the drain longer than
  *   `forceExitMs`.
  */
-export const createShutdownHandler =
-  ({
-    httpServer,
-    bodyTagParser,
-    pdfExtractor,
-    forceExitMs = 10_000,
-  }: ShutdownResources): (() => void) =>
-  (): void => {
+export const createShutdownHandler = ({
+  httpServer,
+  bodyTagParser,
+  pdfExtractor,
+  forceExitMs = 10_000,
+}: ShutdownResources): (() => void) => {
+  return (): void => {
     logger.info("SIGTERM received, draining")
 
     // Close extraction before draining HTTP so active reads get a defined error immediately.
@@ -84,6 +84,7 @@ export const createShutdownHandler =
       process.exit(1)
     }, forceExitMs).unref()
   }
+}
 
 /**
  * Runs the memory template bootstrap unless config forbids it — memory
@@ -279,13 +280,11 @@ export const startServer = async (): Promise<void> => {
     // The :remote image serves the Sync sign-in page here while it has no
     // token (setup/setup-server.ts); once configured, the same address says so
     // instead of 404ing on a link from that flow or a guide.
-    app.get("/setup", (_req: Request, res: Response) => {
-      // Not cached, so the address shows setup mode's page again if the
-      // container returns to setup mode.
-      res
-        .set("Cache-Control", "no-store")
-        .type("html")
-        .send(renderSetupPage({ kind: "configured" }))
+    //
+    // Not cached, so the address shows setup mode's page again if the
+    // container returns to setup mode.
+    app.get("/setup", forbidCaching, (_req: Request, res: Response) => {
+      res.type("html").send(renderSetupPage({ kind: "configured" }))
     })
 
     app.use(

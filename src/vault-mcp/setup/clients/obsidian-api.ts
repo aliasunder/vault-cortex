@@ -124,13 +124,12 @@ export type RemoteVault =
   /** End-to-end encrypted: `ob sync-setup` needs VAULT_PASSWORD. */
   | { name: string; encrypted: true; key: VaultKeyStatus }
 
-const keyStatusOf = (entry: Record<string, unknown>): VaultKeyStatus => {
+const listingEntryToKeyStatus = (entry: Record<string, unknown>): VaultKeyStatus => {
   const { id, salt, host, encryption_version } = entry
+  const hasKeyFields =
+    typeof id === "string" && typeof salt === "string" && typeof host === "string"
 
-  if (typeof id !== "string" || typeof salt !== "string") {
-    return { kind: "incomplete-listing" }
-  }
-  if (typeof host !== "string") return { kind: "incomplete-listing" }
+  if (!hasKeyFields) return { kind: "incomplete-listing" }
   if (!isSupportedEncryptionVersion(encryption_version)) {
     return {
       kind: "unsupported-version",
@@ -157,7 +156,7 @@ const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
     const endToEndEncrypted = !entry.password
 
     if (!endToEndEncrypted) return [{ name: entry.name, encrypted: false }]
-    return [{ name: entry.name, encrypted: true, key: keyStatusOf(entry) }]
+    return [{ name: entry.name, encrypted: true, key: listingEntryToKeyStatus(entry) }]
   })
 }
 

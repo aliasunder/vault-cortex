@@ -113,7 +113,8 @@ export const createSessionlessHandler = ({
     // The adapter has a callback of its own, for a request it cannot convert.
     // Its promise resolves once the answer is sent or the client has gone, so
     // the status and the errors are final for the log line below.
-    await toNodeHandler(mcpHandler, { onerror: collectError })(req, res, req.body)
+    const nodeHandler = toNodeHandler(mcpHandler, { onerror: collectError })
+    await nodeHandler(req, res, req.body)
 
     logMcpResponse({ requestLogger, status: res.statusCode, reportedErrors })
   }

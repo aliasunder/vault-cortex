@@ -3,12 +3,12 @@
  *  - Only the Lambda authorizer parses the bearer header; Express takes the
  *    bearer from the MCP SDK's bearer middleware.
  *  - Only the Express side removes the whitespace a token picks up when it is
- *    pasted into the consent page. */
+ *    pasted into the consent or setup page. */
 
 import { timingSafeEqual } from "node:crypto"
 import { stripTrailingSlashes } from "./utils/strip-trailing-slashes.js"
 
-/** A token typed on the consent page, with all its whitespace removed.
+/** A token typed on the consent or setup page, with all its whitespace removed.
  *  - A 64-character token wraps in a narrow terminal, and selecting it copies
  *    the wrap as a newline, sometimes with spaces at either end.
  *  - A stored secret that holds whitespace could never match a typed token
@@ -68,5 +68,5 @@ export const parseBearer = (header: string | undefined): string | null => {
   if (!header) return null
 
   const match = BEARER_HEADER_PATTERN.exec(header.trim())
-  return match?.[1]?.trim() || null
+  return match?.[1] ?? null
 }

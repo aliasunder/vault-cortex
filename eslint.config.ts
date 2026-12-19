@@ -149,14 +149,16 @@ const FILE_KIND_RULES: ReadonlyArray<{
 
 const ALL_FILE_KIND_RESTRICTIONS = FILE_KIND_RULES.flatMap((rule) => rule.restrictions)
 
+const NON_MIDDLEWARE_PATTERNS = FILE_KIND_RULES.flatMap((rule) => rule.allowedIn).filter(
+  (pattern) => pattern !== MIDDLEWARE_FOLDER,
+)
+
 /**
  * Every pattern a file-kind rule allows, middleware/ last: a file that matches
  * two patterns takes the later block's restrictions, and a -handler.ts file in
  * middleware/ keeps middleware's wider exemption.
  */
-const ALLOWED_PATTERNS = [...new Set(FILE_KIND_RULES.flatMap((rule) => rule.allowedIn))].toSorted(
-  (a, b) => Number(a === MIDDLEWARE_FOLDER) - Number(b === MIDDLEWARE_FOLDER),
-)
+const ALLOWED_PATTERNS = [...new Set(NON_MIDDLEWARE_PATTERNS), MIDDLEWARE_FOLDER]
 
 /**
  * The no-restricted-syntax blocks for one set of files and its own selectors:
@@ -197,6 +199,10 @@ const restrictedSyntaxBlocks = ({
   return [allFilesBlock, ...allowedPatternBlocks]
 }
 
+type ImportPattern = { allowTypeImports: boolean; message: string } & (
+  { group: ReadonlyArray<string> } | { regex: string }
+)
+
 /**
  * AGENTS.md → Module layering: utils/ and pages/ support the files above them,
  * so they never import those files at runtime. The pattern matches a file of
@@ -208,10 +214,6 @@ const PARENT_FOLDER_IMPORT_RESTRICTION: ImportPattern = {
   message:
     "utils/ and pages/ never import the folder above them at runtime — pass the value in, or move the shared piece into utils/ (AGENTS.md → Module layering)",
 }
-
-type ImportPattern = { allowTypeImports: boolean; message: string } & (
-  { group: ReadonlyArray<string> } | { regex: string }
-)
 
 /**
  * A layer's no-restricted-imports blocks: one for the layer, and one for any

@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from "express"
 import { ipKeyGenerator, rateLimit } from "express-rate-limit"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
-import { safeEqual } from "../../auth.js"
+import { removeTypedTokenWhitespace, safeEqual } from "../../auth.js"
 import type { ClientIpResolver } from "../http/client-ip.js"
 import type { Logger } from "../../logger.js"
 import { isLoopbackHostname } from "../../utils/is-loopback-hostname.js"
@@ -117,7 +117,7 @@ export const createSetupRoutes = ({
     pendingSignIns.delete(pendingSignInId)
     if (!pending) return undefined
 
-    const signInExpired = pending.expiresAt.toMillis() <= DateTime.now().toMillis()
+    const signInExpired = pending.expiresAt <= DateTime.now()
 
     if (signInExpired) return undefined
     return pending
@@ -357,7 +357,7 @@ export const createSetupRoutes = ({
   }): Promise<void> => {
     // Whitespace-tolerant like the consent page: a token copied from a
     // dashboard or terminal can pick up a wrapped newline.
-    const submittedToken = formField(body, "token").replace(/\s+/g, "")
+    const submittedToken = removeTypedTokenWhitespace(formField(body, "token"))
 
     if (!submittedToken || !safeEqual(submittedToken, authToken)) {
       requestLogger.warn("setup_bad_token")
@@ -390,7 +390,7 @@ export const createSetupRoutes = ({
     } catch (error) {
       if (isMfaRequiredError(error)) {
         const pendingSignInId = storePendingSignIn({ email, password })
-        res.type("html").send(renderSetupPage({ kind: "mfa", requestId: pendingSignInId }))
+        res.type("html").send(renderSetupPage({ kind: "mfa", pendingSignInId }))
         return
       }
       requestLogger.warn("setup_signin_failed", {
@@ -449,7 +449,7 @@ export const createSetupRoutes = ({
         res.type("html").send(
           renderSetupPage({
             kind: "mfa",
-            requestId: pendingSignInId,
+            pendingSignInId,
             error: describeApiFailure(error),
           }),
         )

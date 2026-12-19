@@ -310,6 +310,21 @@ export const createSessionHandler = ({
       protocolVersion,
     })
 
+    // No session ID: only an initialize request may start a session.
+    if (!sessionId) {
+      if (isInitializeRequest(req.body)) {
+        await startSession({ req, res, clientIp, clientName, clientVersion })
+        return
+      }
+      logger.warn("mcp_response", {
+        clientIp,
+        status: 400,
+        outcome: "no session, non-initialize request",
+      })
+      res.status(400).json({ error: "no session" })
+      return
+    }
+
     const sessionLookup = lookUpSession(sessionId, req)
 
     if (sessionLookup.status === "found") {
@@ -325,28 +340,13 @@ export const createSessionHandler = ({
 
     // A session ID the server does not hold for this sign-in: the session
     // closed, the server restarted, or another sign-in started it.
-    if (sessionId) {
-      logger.warn("mcp_response", {
-        sessionId,
-        clientIp,
-        status: 404,
-        outcome: sessionLookup.outcome,
-      })
-      res.status(404).json({ error: "session not found" })
-      return
-    }
-
-    // No session ID: only an initialize request may start a session.
-    if (!isInitializeRequest(req.body)) {
-      logger.warn("mcp_response", {
-        clientIp,
-        status: 400,
-        outcome: "no session, non-initialize request",
-      })
-      res.status(400).json({ error: "no session" })
-      return
-    }
-    await startSession({ req, res, clientIp, clientName, clientVersion })
+    logger.warn("mcp_response", {
+      sessionId,
+      clientIp,
+      status: 404,
+      outcome: sessionLookup.outcome,
+    })
+    res.status(404).json({ error: "session not found" })
   }
 
   // The Streamable HTTP spec lets a client open a standalone SSE stream via
