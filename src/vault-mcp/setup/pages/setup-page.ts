@@ -16,8 +16,8 @@ export type PreflightProblem =
   /** Obsidian refused the key derived from VAULT_PASSWORD; `apiMessage` is
    *  the API's own text, the same line `ob sync-setup` would print. */
   | { kind: "vault-access-rejected"; vaultName: string; apiMessage: string }
-  /** This server cannot derive the vault's key: the vault's encryption
-   *  version is newer than the Sync client the image ships, or the listing
+  /** This server cannot derive the vault's key: the Sync client the image
+   *  ships does not support the vault's encryption version, or the listing
    *  entry lacks a field the check needs (`encryptionVersion` undefined). */
   | {
       kind: "vault-key-underivable"

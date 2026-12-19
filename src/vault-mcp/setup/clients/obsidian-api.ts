@@ -114,7 +114,7 @@ type VaultKeyMaterial = {
  *  fails the same way on the next boot when it cannot. */
 export type VaultKeyStatus =
   | { kind: "derivable"; material: VaultKeyMaterial }
-  /** The vault uses an encryption scheme newer than the pinned Sync client. */
+  /** The vault uses an encryption scheme the pinned Sync client does not support: a newer one, or an older one such as 1. */
   | { kind: "unsupported-version"; encryptionVersion: number | undefined }
   /** The listing entry lacks a field the check needs. */
   | { kind: "incomplete-listing" }
