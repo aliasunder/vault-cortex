@@ -34,7 +34,7 @@ What happens on first start:
 
 > **On Windows?** `init` sets `WINDOWS_MODE=true` in the generated `.env`, so the vault
 > path can be a normal Windows path like `C:\Users\you\MyVault`. With the manual setup,
-> or with the CLI run inside WSL, set it yourself: see
+> or with the CLI run inside WSL for a vault on a Windows drive, set it yourself: see
 > [Windows (Docker Desktop)](#windows-docker-desktop) below.
 
 <details>
