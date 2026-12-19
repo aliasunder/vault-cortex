@@ -483,4 +483,17 @@ describe("containerStart.start port checks", () => {
     expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledWith({ address: "::1", port: 8000 })
   })
+
+  it("tests every address when BIND_ADDRESS is empty, as a remote install publishes", async () => {
+    const { docker } = createPortDocker([])
+    const scripted = createScriptedPrompts()
+
+    await containerStart.checkPort(
+      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "" } },
+      { prompts: scripted.prompts, docker },
+    )
+
+    expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledWith({ address: "", port: 8000 })
+  })
 })
