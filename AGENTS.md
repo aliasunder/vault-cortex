@@ -180,8 +180,8 @@ A module's folder is decided by **what it depends on**, not just its topic:
   `config.ts`, `src/auth.ts`, `http/` and `utils/`; nothing lower imports it
   (lint-enforced).
 - **`http/`** — request code any route can use. It builds on `utils/` and the loose
-  files in `src/`, such as `logger.ts`, never on a domain folder, `config.ts` or
-  `server.ts` (lint-enforced).
+  files in `src/`, never on a domain folder, `config.ts` or `server.ts`
+  (lint-enforced).
 
 Three rules keep this honest:
 
@@ -232,9 +232,10 @@ file and every file a change already touches; never reorganise a folder on its
 own. Lint checks the endings, where middleware and pages go, and that `utils/`
 and `pages/` never import the folder above them.
 
-- **Helpers without Express:** `src/utils/` when they know no domain (admission
-  below), else the domain's `utils/`. A small domain helper used in one place
-  goes in the file that uses it.
+- **Helpers without Express:** `src/utils/` with no domain (admission below),
+  named for their function; `http/utils/` when any route can use them; else the
+  domain's `utils/`. A small domain helper used in one place goes in the file
+  that uses it.
 - **Main logic** stays at the top of the folder, or, when the folder covers more
   than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
   who is asking, `oauth/sign-ins/` for what a person approved). A file is main
