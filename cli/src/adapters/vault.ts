@@ -81,13 +81,7 @@ const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
 /**
- * Matches trailing whitespace that no backslash escapes. Each pair of
- * backslashes is one escaped backslash, so only an odd run escapes what follows.
- */
-const UNESCAPED_TRAILING_WHITESPACE = /(?<!(?:^|[^\\])\\(?:\\\\)*)\s+$/
-
-/**
- * The path a terminal paste or drag meant, or the input unchanged:
+ * The path a terminal paste or drag meant, or the trimmed input:
  * - a quoted path (a Windows "Copy as path", a GNOME or KDE drag) loses its
  *   quotes and keeps any backslash inside them;
  * - off Windows, an unquoted absolute path (a macOS Terminal or iTerm2 drag)
@@ -108,10 +102,7 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
   if (platform === "win32") return trimmedInput
   // A relative path keeps its escapes, so a typed `\~` never becomes the home folder.
   if (!trimmedInput.startsWith("/")) return trimmedInput
-  // A dragged folder name can end in an escaped space, which trimming would
-  // cut down to a lone backslash.
-  const draggedPath = input.trimStart().replace(UNESCAPED_TRAILING_WHITESPACE, "")
-  return draggedPath.replace(BACKSLASH_ESCAPE, "$<escaped>")
+  return trimmedInput.replace(BACKSLASH_ESCAPE, "$<escaped>")
 }
 
 /**
