@@ -627,10 +627,7 @@ don't use them here.
    Reconnect it.
 2. Start Docker if it isn't running.
 3. From the folder with `docker-compose.yml`, run
-   `docker compose up -d --force-recreate`. Keep the flag: on a Mac, starting
-   the old container would create the folder. While the vault folder is still
-   missing, Docker refuses with `bind source path does not exist` and the path
-   it looked for (on a Mac, it starts with `/host_mnt`).
+   `docker compose up -d --force-recreate`.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
