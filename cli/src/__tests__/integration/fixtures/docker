@@ -85,7 +85,7 @@ case "${1:-}" in
           echo "/$container_name ${DOCKER_SHIM_IMAGE:-ghcr.io/aliasunder/vault-cortex:latest} shim-id-$container_name"
           ;;
         *.HostConfig.PortBindings*)
-          echo "/$container_name true 8000/tcp|127.0.0.1|${DOCKER_SHIM_HEALTH_PORT:-8000}"
+          echo "/$container_name true {\"8000/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"${DOCKER_SHIM_HEALTH_PORT:-8000}\"}]}"
           ;;
         *.RestartCount*)
           echo "true 0 2026-01-01T00:00:00Z"

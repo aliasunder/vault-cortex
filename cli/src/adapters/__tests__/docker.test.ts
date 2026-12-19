@@ -493,6 +493,12 @@ describe("classifyDaemonStatus", () => {
     expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
   })
 
+  it("classifies Docker Desktop's pipe refusal on Windows as permission-denied", () => {
+    const stderr = "open //./pipe/docker_engine: Access is denied.\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
+  })
+
   it("classifies a missing docker binary (ENOENT) as not-installed", () => {
     const spawnError = Object.assign(new Error("spawn docker ENOENT"), {
       code: "ENOENT",
@@ -529,11 +535,9 @@ describe("classifyDaemonStatus", () => {
 describe("parsePublishedHostPorts", () => {
   it("lists each binding's host port, address and protocol with its container", () => {
     const inspectOutput = [
-      "/vault-cortex true 8000/tcp|127.0.0.1|8000",
-      "/work false 8000/tcp||8001 9443/udp|::1|9443",
-      "podman-app true 80/tcp|0.0.0.0|7000",
-      "/no-ports true",
-      "/runtime-picked true 8000/tcp|127.0.0.1|",
+      '/vault-cortex true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
+      '/work false {"8000/tcp":[{"HostIp":"","HostPort":"8001"}],"9443/udp":[{"HostIp":"::1","HostPort":"9443"}]}',
+      'podman-app true {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}',
       "",
     ].join("\n")
 
@@ -564,7 +568,9 @@ describe("parsePublishedHostPorts", () => {
   })
 
   it("counts every port of a published host-port range", () => {
-    expect(parsePublishedHostPorts("/ranged true 8000/tcp||18690-18692\n")).toEqual([
+    const inspectOutput = '/ranged true {"8000/tcp":[{"HostIp":"","HostPort":"18690-18692"}]}\n'
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
       { hostPort: 18690, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
       { hostPort: 18691, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
       { hostPort: 18692, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
@@ -573,8 +579,8 @@ describe("parsePublishedHostPorts", () => {
 
   it("keeps every container that publishes the same host port", () => {
     const inspectOutput = [
-      "/vault-cortex true 8000/tcp||8000",
-      "/stopped-test false 8000/tcp||8000",
+      '/vault-cortex true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
+      '/stopped-test false {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}',
     ].join("\n")
 
     expect(parsePublishedHostPorts(inspectOutput)).toEqual([
@@ -591,6 +597,67 @@ describe("parsePublishedHostPorts", () => {
         hostAddress: "",
         protocol: "tcp",
         running: false,
+      },
+    ])
+  })
+
+  it("lists no port for a container whose bindings print as {} or null", () => {
+    const inspectOutput = [
+      "/empty-bindings true {}",
+      "/null-bindings false null",
+      '/published true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8000"}]}',
+    ].join("\n")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8000,
+        containerName: "published",
+        hostAddress: "127.0.0.1",
+        protocol: "tcp",
+        running: true,
+      },
+    ])
+  })
+
+  it("lists no port for a binding whose host port the runtime picks", () => {
+    const inspectOutput = '/runtime-picked true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":""}]}'
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([])
+  })
+
+  it("skips a line whose bindings are not JSON and still reads the next line", () => {
+    const inspectOutput = [
+      "/old-template true 8000/tcp|127.0.0.1|8000",
+      '/truncated true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}',
+      '/published true {"8001/tcp":[{"HostIp":"","HostPort":"8001"}]}',
+    ].join("\n")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8001,
+        containerName: "published",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      },
+    ])
+  })
+
+  it("skips a key that names no protocol and a binding without string HostIp and HostPort", () => {
+    const inspectOutput = [
+      '/odd-shapes true {"8000":[{"HostIp":"","HostPort":"8000"}],',
+      '"8001/tcp":[{"HostIP":"","HostPort":"8001"},{"HostIp":"","HostPort":8002}],',
+      '"8003/tcp":{"HostIp":"","HostPort":"8003"},',
+      '"8004/tcp":[{"HostIp":"","HostPort":"8004"}]}',
+    ].join("")
+
+    expect(parsePublishedHostPorts(inspectOutput)).toEqual([
+      {
+        hostPort: 8004,
+        containerName: "odd-shapes",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
       },
     ])
   })

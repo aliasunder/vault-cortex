@@ -130,7 +130,7 @@ export type ContainerState = {
 }
 
 export type DockerRunner = {
-  /** Whether the container runtime is reachable, stopped, or absent. */
+  /** Whether the container runtime is reachable, stopped, refusing this user, or absent. */
   daemonStatus: () => DaemonStatus
   /** Runs `docker run -d` with mode-specific flags. */
   dockerRun: (params: DockerRunParams) => boolean
@@ -367,11 +367,14 @@ export const mergeTimestampedLogLines = (output: { stdout: string; stderr: strin
 }
 
 /**
- * Matches what `docker info` prints when the runtime refuses this user, as
- * Docker 29 ("permission denied while trying to connect to the docker API")
- * and older engines ("…to the Docker daemon socket") both word it.
+ * Matches what `docker info` prints when the runtime refuses this user:
+ * - Docker 29 says "permission denied while trying to connect to the docker API";
+ * - older engines say "Got permission denied while trying to connect to the
+ *   Docker daemon socket";
+ * - Docker Desktop on Windows, for a user outside docker-users, says
+ *   "open //./pipe/docker_engine: Access is denied."
  */
-const PERMISSION_DENIED_PATTERN = /permission denied/i
+const PERMISSION_DENIED_PATTERN = /permission denied|access is denied/i
 
 /**
  * Classifies a `docker info` spawnSync result, in this order:
@@ -380,8 +383,8 @@ const PERMISSION_DENIED_PATTERN = /permission denied/i
  * 3. no exit status (a timeout or a signal kill) means the binary exists but
  *    the daemon isn't answering. `status` alone can't tell this from ENOENT,
  *    which is null too, so step 2 keys on the error code;
- * 4. a non-zero exit whose stderr says permission denied is a runtime that
- *    refuses this user;
+ * 4. a non-zero exit whose stderr says permission or access is denied is a
+ *    runtime that refuses this user;
  * 5. any other non-zero exit is a daemon that isn't answering.
  */
 export const classifyDaemonStatus = (spawnResult: {
@@ -431,13 +434,26 @@ export const parseFoundContainer = (params: {
 }
 
 /**
- * Go template that prints a container's name and whether it runs, then each
- * binding as `<container port>/<protocol>|<host address>|<host port>`:
- * "/work true 8000/tcp|127.0.0.1|8001". PortBindings is the container's run
- * setting, so a stopped container's ports print too.
+ * Go template that prints a container's name, whether it runs, and its port
+ * bindings as JSON:
+ * `/work true {"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8001"}]}`.
+ * - The bindings print through `json` because Podman's Go field is HostIP
+ *   where Docker's is HostIp, so a template naming either field fails on the
+ *   other runtime; both marshal the field to the JSON key HostIp.
+ * - PortBindings is the container's run setting, so a stopped container's
+ *   ports print too. A container with none prints `{}` or `null`.
  */
-const PUBLISHED_PORTS_FORMAT =
-  "{{.Name}} {{.State.Running}}{{range $containerPort, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{$containerPort}}|{{.HostIp}}|{{.HostPort}}{{end}}{{end}}"
+const PUBLISHED_PORTS_FORMAT = "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}"
+
+/**
+ * Splits one PUBLISHED_PORTS_FORMAT line into the container's name, its
+ * running flag, and the rest of the line, which holds the bindings' JSON.
+ */
+const PUBLISHED_PORTS_LINE_PATTERN =
+  /^(?<inspectedName>\S+)\s+(?<runningText>\S+)\s+(?<bindingsJson>.+)$/
+
+/** Matches a PortBindings key, which names the container port and its protocol ("8000/tcp"). */
+const CONTAINER_PORT_KEY_PATTERN = /^\d+\/(?<protocol>\w+)$/
 
 /**
  * A published host port ("8000"), or a range ("8000-8010") the runtime picks one
@@ -455,33 +471,72 @@ const expandHostPort = (hostPort: string): number[] => {
   return Array.from({ length: lastPort - firstPort + 1 }, (_, offset) => firstPort + offset)
 }
 
-/** Reads one `<container port>/<protocol>|<host address>|<host port>` binding into its host ports. */
-const readBinding = (
-  binding: string,
-  container: { containerName: string; running: boolean },
-): PublishedPort[] => {
-  const [containerPort = "", hostAddress = "", hostPortValue = ""] = binding.split("|")
-  const protocol = containerPort.split("/")[1] ?? "tcp"
-  return expandHostPort(hostPortValue).map((hostPort) => {
-    return { hostPort, hostAddress, protocol, ...container }
+/** One host binding of a container port, under the JSON keys both runtimes print. */
+type HostPortBinding = { HostIp: string; HostPort: string }
+
+const isJsonObject = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+const isHostPortBinding = (value: unknown): value is HostPortBinding => {
+  return (
+    isJsonObject(value) && typeof value.HostIp === "string" && typeof value.HostPort === "string"
+  )
+}
+
+/** The parsed value, or undefined when the text is not JSON. */
+const parseJsonOrUndefined = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // A line whose bindings do not parse names no port, so the caller skips it.
+    return undefined
+  }
+}
+
+/**
+ * Reads one PortBindings entry into its host ports. A key that is not
+ * `<port>/<protocol>`, a value that is not an array, and an element without
+ * string HostIp and HostPort give nothing.
+ */
+const readContainerPortBindings = (params: {
+  containerPort: string
+  bindings: unknown
+  container: { containerName: string; running: boolean }
+}): PublishedPort[] => {
+  const { containerPort, bindings, container } = params
+  const protocol = CONTAINER_PORT_KEY_PATTERN.exec(containerPort)?.groups?.protocol
+
+  if (!protocol || !Array.isArray(bindings)) return []
+  return bindings.filter(isHostPortBinding).flatMap((binding) => {
+    return expandHostPort(binding.HostPort).map((hostPort) => {
+      return { hostPort, hostAddress: binding.HostIp, protocol, ...container }
+    })
   })
 }
 
 /**
  * Reads PUBLISHED_PORTS_FORMAT output into one entry per container and port,
- * so a port two containers publish keeps both.
+ * so a port two containers publish keeps both. A line that does not match
+ * the format gives nothing.
  */
 export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<PublishedPort> => {
   return inspectOutput.split("\n").flatMap((line) => {
-    const [inspectedName, runningText, ...bindings] = line.trim().split(/\s+/)
+    const lineFields = PUBLISHED_PORTS_LINE_PATTERN.exec(line.trim())?.groups
 
-    if (!inspectedName) return []
+    if (!lineFields) return []
+    const { inspectedName = "", runningText = "", bindingsJson = "" } = lineFields
+    const portBindings = parseJsonOrUndefined(bindingsJson)
+
+    if (!isJsonObject(portBindings)) return []
     // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
     const container = {
       containerName: inspectedName.replace(/^\//, ""),
       running: runningText === "true",
     }
-    return bindings.flatMap((binding) => readBinding(binding, container))
+    return Object.entries(portBindings).flatMap(([containerPort, bindings]) => {
+      return readContainerPortBindings({ containerPort, bindings, container })
+    })
   })
 }
 

@@ -263,17 +263,42 @@ const INSTALL_LINE =
 
 /**
  * The guidance a command gives under dockerDown, ending with the start
- * command when there is one. On Linux it adds the Docker Engine line, as the
- * message does on the platform the tests run on.
+ * command when there is one. On Linux it adds the Docker Engine line before
+ * the start command, as the message does on the platform the tests run on.
  */
 export const notRunningGuidance = (startCommand?: string): string => {
-  const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
-  const dockerEngineLine =
-    process.platform === "linux" ? "\nWith Docker Engine on Linux: sudo systemctl start docker" : ""
-  return (
+  const startRuntimeLines =
     "Container runtime not running — start Docker Desktop, Colima,\n" +
-    `OrbStack, or another Docker-compatible runtime${nextStep}${dockerEngineLine}`
-  )
+    "OrbStack, or another Docker-compatible runtime"
+
+  if (process.platform === "linux") {
+    const thenRunLines = startCommand ? `\nThen run:\n  ${startCommand}` : ""
+    return (
+      `${startRuntimeLines}.\n` +
+      `With Docker Engine on Linux: sudo systemctl start docker${thenRunLines}`
+    )
+  }
+  const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
+  return `${startRuntimeLines}${nextStep}`
+}
+
+/** The access fix the refusal message gives on the platform the tests run on. */
+const permissionFixLinesForTestPlatform = (): string => {
+  if (process.platform === "linux") {
+    return (
+      "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+      "  sudo usermod -aG docker $USER\n" +
+      "Details: https://docs.docker.com/engine/install/linux-postinstall/"
+    )
+  }
+  if (process.platform === "win32") {
+    return (
+      "With Docker Desktop, add your user to the docker-users group, then sign out and back in:\n" +
+      "  net localgroup docker-users <your user name> /add\n" +
+      "Details: https://docs.docker.com/desktop/setup/install/windows-install/"
+    )
+  }
+  return `Check that your user may use your container runtime.\n${INSTALL_LINE}`
 }
 
 /**
@@ -282,13 +307,10 @@ export const notRunningGuidance = (startCommand?: string): string => {
  * message's does.
  */
 export const permissionDeniedGuidance = (): string => {
-  const fixLines =
-    process.platform === "linux"
-      ? "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
-        "  sudo usermod -aG docker $USER\n" +
-        "Details: https://docs.docker.com/engine/install/linux-postinstall/"
-      : `Check that your user may use your container runtime.\n${INSTALL_LINE}`
-  return `The container runtime refused access to this user (permission denied).\n${fixLines}`
+  return (
+    "The container runtime refused access to this user (permission denied).\n" +
+    permissionFixLinesForTestPlatform()
+  )
 }
 
 /** The guidance a command gives under dockerNotInstalled. */

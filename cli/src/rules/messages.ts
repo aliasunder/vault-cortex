@@ -64,8 +64,9 @@ const dockerInstallLine = (platform: NodeJS.Platform): string => {
 
 /**
  * The fix for a runtime that refuses this user. Docker Engine on Linux
- * grants access through the docker group; other runtimes and platforms
- * differ, so they get the general docs link.
+ * grants access through the docker group, and Docker Desktop on Windows
+ * through the docker-users group; other runtimes and platforms differ, so
+ * they get the general docs link.
  */
 const permissionFixLines = (platform: NodeJS.Platform): string => {
   if (platform === "linux") {
@@ -73,6 +74,13 @@ const permissionFixLines = (platform: NodeJS.Platform): string => {
       "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
       "  sudo usermod -aG docker $USER\n" +
       "Details: https://docs.docker.com/engine/install/linux-postinstall/"
+    )
+  }
+  if (platform === "win32") {
+    return (
+      "With Docker Desktop, add your user to the docker-users group, then sign out and back in:\n" +
+      "  net localgroup docker-users <your user name> /add\n" +
+      "Details: https://docs.docker.com/desktop/setup/install/windows-install/"
     )
   }
   return `Check that your user may use your container runtime.\n${dockerInstallLine(platform)}`
@@ -105,13 +113,21 @@ export const buildDaemonUnavailableMessage = (params: {
       )
     }
     case "not-running": {
-      const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
-      const dockerEngineLine =
-        platform === "linux" ? "\nWith Docker Engine on Linux: sudo systemctl start docker" : ""
-      return (
+      const startRuntimeLines =
         "Container runtime not running — start Docker Desktop, Colima,\n" +
-        `OrbStack, or another Docker-compatible runtime${nextStep}${dockerEngineLine}`
-      )
+        "OrbStack, or another Docker-compatible runtime"
+
+      // On Linux the Docker Engine line comes before the start command, so the
+      // command the user runs last is the one the message ends on.
+      if (platform === "linux") {
+        const thenRunLines = startCommand ? `\nThen run:\n  ${startCommand}` : ""
+        return (
+          `${startRuntimeLines}.\n` +
+          `With Docker Engine on Linux: sudo systemctl start docker${thenRunLines}`
+        )
+      }
+      const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
+      return `${startRuntimeLines}${nextStep}`
     }
     case "permission-denied": {
       const nextStep = startCommand ? `\nThen start the server with:\n  ${startCommand}` : ""

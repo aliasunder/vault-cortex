@@ -823,7 +823,7 @@ describe("buildDaemonUnavailableMessage", () => {
     )
   })
 
-  it("adds the Docker Engine start command to a stopped runtime's guidance on Linux", () => {
+  it("gives the Docker Engine start command before the start command on Linux", () => {
     expect(
       buildDaemonUnavailableMessage({
         daemonStatus: "not-running",
@@ -832,8 +832,17 @@ describe("buildDaemonUnavailableMessage", () => {
       }),
     ).toBe(
       "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime, then run:\n" +
-        "  npx vault-cortex@latest start --dir '/srv/vault'\n" +
+        "OrbStack, or another Docker-compatible runtime.\n" +
+        "With Docker Engine on Linux: sudo systemctl start docker\n" +
+        "Then run:\n" +
+        "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("ends a stopped runtime's guidance at the Docker Engine line on Linux without a start command", () => {
+    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running", platform: "linux" })).toBe(
+      "Container runtime not running — start Docker Desktop, Colima,\n" +
+        "OrbStack, or another Docker-compatible runtime.\n" +
         "With Docker Engine on Linux: sudo systemctl start docker",
     )
   })
@@ -855,7 +864,24 @@ describe("buildDaemonUnavailableMessage", () => {
     )
   })
 
-  it("names no docker group off Linux when the runtime refuses access", () => {
+  it("gives a Windows user the docker-users group fix when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "permission-denied",
+        startCommand: "npx vault-cortex@latest start",
+        platform: "win32",
+      }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "With Docker Desktop, add your user to the docker-users group, then sign out and back in:\n" +
+        "  net localgroup docker-users <your user name> /add\n" +
+        "Details: https://docs.docker.com/desktop/setup/install/windows-install/\n" +
+        "Then start the server with:\n" +
+        "  npx vault-cortex@latest start",
+    )
+  })
+
+  it("names no docker group on macOS when the runtime refuses access", () => {
     expect(
       buildDaemonUnavailableMessage({ daemonStatus: "permission-denied", platform: "darwin" }),
     ).toBe(

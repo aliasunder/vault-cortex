@@ -65,7 +65,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   const restartDaemonStatus = docker.daemonStatus()
 
   if (restartDaemonStatus !== "running") {
-    // Settings are already saved, so both non-running states degrade to the hint.
+    // Settings are already saved, so every non-running state degrades to the hint.
     prompts.warn(
       buildSettingsSavedWithoutRuntimeMessage({ daemonStatus: restartDaemonStatus, restartHint }),
     )
