@@ -140,6 +140,17 @@ const CONTAINER_ENV_OVERRIDES = [
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
 
+/** The health check settings that differ by mode, matching each mode's compose file. */
+const HEALTH_CHECK_SETTINGS_BY_MODE: Readonly<
+  Record<Mode, { retries: string; startPeriod: string }>
+> = {
+  local: { retries: "3", startPeriod: "20s" },
+  // The remote start period is long because the image's init chain runs the
+  // first vault sync to completion before the MCP server boots, so /healthz
+  // appears late on fresh deploys.
+  remote: { retries: "5", startPeriod: "180s" },
+}
+
 /**
  * Builds the `docker run` args array. Pure function — no I/O — so it's
  * testable without spawning processes.
@@ -170,29 +181,26 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
       throw new Error("vaultPath is required for local mode")
     }
     args.push("-v", `${vaultPath}:/vault:rw`)
-    args.push(...volumeMountArgs(mode, instanceName))
-    args.push("--health-cmd", HEALTH_CMD)
-    args.push("--health-interval", "15s")
-    args.push("--health-timeout", "5s")
-    args.push("--health-retries", "3")
-    args.push("--health-start-period", "20s")
   } else {
     // The init chain names the Sync device after the hostname when the .env
     // sets no DEVICE_NAME; a fixed name keeps it from being a container ID.
     args.push("--hostname", instanceName)
-    args.push(...volumeMountArgs(mode, instanceName))
-    args.push("--health-cmd", HEALTH_CMD)
-    args.push("--health-interval", "15s")
-    args.push("--health-timeout", "5s")
-    args.push("--health-retries", "5")
-    // 180s: the remote image's init chain runs the first vault sync to
-    // completion before the MCP server boots, so /healthz appears late on
-    // fresh deploys.
-    args.push("--health-start-period", "180s")
-    args.push("--log-driver", "json-file")
-    args.push("--log-opt", "max-size=10m")
-    args.push("--log-opt", "max-file=3")
   }
+  args.push(...volumeMountArgs(mode, instanceName))
+
+  const { retries, startPeriod } = HEALTH_CHECK_SETTINGS_BY_MODE[mode]
+  args.push("--health-cmd", HEALTH_CMD)
+  args.push("--health-interval", "15s")
+  args.push("--health-timeout", "5s")
+  args.push("--health-retries", retries)
+  args.push("--health-start-period", startPeriod)
+
+  // Docker keeps a container's log for as long as the container exists, so
+  // without rotation it grows until the disk is full. Three files of 10 MB
+  // each are the values every deployment compose file sets.
+  args.push("--log-driver", "json-file")
+  args.push("--log-opt", "max-size=10m")
+  args.push("--log-opt", "max-file=3")
 
   args.push(image)
   return args
