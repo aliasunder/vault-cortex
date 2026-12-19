@@ -317,6 +317,7 @@ const waitAndReport = async (
       printExitReason({ reasonLines: waitOutcome.reasonLines, instanceName }, deps.prompts)
       deps.prompts.warn(
         buildRestartLoopMessage({
+          mode,
           instanceName,
           restartCommand: vaultCortexCommand("restart", targetDir),
         }),

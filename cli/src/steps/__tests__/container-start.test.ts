@@ -167,11 +167,9 @@ describe("containerStart.start", () => {
     expect(startStatus).toBe("restarting")
     expect(logReads).toEqual(["T1", "T2"])
     expect(scripted.warnings).toEqual([
-      "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
-        "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
-        `  ${RESTART_COMMAND}\n` +
-        "If they say the restart policy retries, it keeps retrying on its own:\n" +
-        "  docker logs -f vault-cortex",
+      "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
+        "then apply it with:\n" +
+        `  ${RESTART_COMMAND}`,
     ])
     const allOutput = [...scripted.prints, ...scripted.logs, ...scripted.warnings].join("\n")
     expect(allOutput).not.toContain(" start")
@@ -226,11 +224,9 @@ describe("containerStart.start", () => {
     expect(scripted.prints).toEqual([])
     expect(scripted.warnings).toEqual([
       "Could not read why it exited — see: docker logs vault-cortex",
-      "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
-        "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
-        `  ${RESTART_COMMAND}\n` +
-        "If they say the restart policy retries, it keeps retrying on its own:\n" +
-        "  docker logs -f vault-cortex",
+      "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
+        "then apply it with:\n" +
+        `  ${RESTART_COMMAND}`,
     ])
   })
 

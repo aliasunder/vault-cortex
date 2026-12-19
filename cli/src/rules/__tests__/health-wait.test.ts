@@ -92,9 +92,10 @@ describe("selectExitReasonLines", () => {
 })
 
 describe("buildRestartLoopMessage", () => {
-  it("sends a setting fix to restart and a designed retry to docker logs -f", () => {
+  it("sends a remote install's setting fix to restart and a designed retry to docker logs -f", () => {
     expect(
       buildRestartLoopMessage({
+        mode: "remote",
         instanceName: "work",
         restartCommand: "npx vault-cortex@latest restart --dir '/srv/work'",
       }),
@@ -104,6 +105,20 @@ describe("buildRestartLoopMessage", () => {
         "  npx vault-cortex@latest restart --dir '/srv/work'\n" +
         "If they say the restart policy retries, it keeps retrying on its own:\n" +
         "  docker logs -f work",
+    )
+  })
+
+  it("names no Sync setting and no designed retry for a local install", () => {
+    expect(
+      buildRestartLoopMessage({
+        mode: "local",
+        instanceName: "work",
+        restartCommand: "npx vault-cortex@latest restart --dir '/srv/work'",
+      }),
+    ).toBe(
+      "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
+        "then apply it with:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/work'",
     )
   })
 })

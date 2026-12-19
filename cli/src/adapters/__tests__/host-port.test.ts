@@ -1,7 +1,11 @@
 import { createServer, type Server } from "node:net"
-import { describe, expect, it, onTestFinished } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { hostPort } from "../host-port.js"
+
+// Real sockets throughout; one test makes the next server's listen fail as on
+// a host without IPv6.
+vi.mock("node:net", { spy: true })
 
 /** Listens on a port the OS picks on this address; undefined when the host lacks the address. */
 const listenOn = async (address: string): Promise<Server | undefined> => {
@@ -29,6 +33,27 @@ const holdPort = async (address: string): Promise<number> => {
     server.close()
   })
   return portOf(server)
+}
+
+/**
+ * Makes the next server isInUse creates fail its listen with EAFNOSUPPORT, as
+ * a "::" listen does on a host without IPv6; later servers are real.
+ */
+const failNextListenAsIpv4OnlyHost = (): void => {
+  // Counts start here, so a test can tell that isInUse made two servers: the
+  // failing "::" one and the 0.0.0.0 fallback.
+  vi.mocked(createServer).mockClear()
+  const ipv4OnlyServer = createServer()
+  // An own property, so only this server's listen fails: vi.spyOn would
+  // replace Server.prototype.listen, which every server shares.
+  ipv4OnlyServer.listen = () => {
+    const listenError = Object.assign(new Error("address family not supported"), {
+      code: "EAFNOSUPPORT",
+    })
+    process.nextTick(() => ipv4OnlyServer.emit("error", listenError))
+    return ipv4OnlyServer
+  }
+  vi.mocked(createServer).mockImplementationOnce(() => ipv4OnlyServer)
 }
 
 /** Whether this host can listen on ::1; hosts without IPv6 skip that test. */
@@ -62,6 +87,26 @@ describe("hostPort.isInUse", () => {
     const heldPort = await holdPort("0.0.0.0")
 
     expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
+  })
+
+  it("falls back to 0.0.0.0 for an empty address on a host without IPv6, and finds its holder", async () => {
+    const heldPort = await holdPort("0.0.0.0")
+    failNextListenAsIpv4OnlyHost()
+
+    expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
+    expect(vi.mocked(createServer)).toHaveBeenCalledTimes(3)
+  })
+
+  it("reports a free port as free on a host without IPv6", async () => {
+    const releasedServer = await listenOn("0.0.0.0")
+
+    if (!releasedServer) throw new Error("cannot listen on 0.0.0.0")
+    const releasedPort = portOf(releasedServer)
+    await new Promise((resolveClose) => releasedServer.close(resolveClose))
+    failNextListenAsIpv4OnlyHost()
+
+    expect(await hostPort.isInUse({ address: "", port: releasedPort })).toBe(false)
+    expect(vi.mocked(createServer)).toHaveBeenCalledTimes(3)
   })
 
   it.skipIf(!ipv6LoopbackServer)(

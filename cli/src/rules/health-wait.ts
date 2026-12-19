@@ -68,14 +68,24 @@ export const unreadableReasonLine = (instanceName: string): string => {
 
 /**
  * The end of a wait cut short by a second restart. It names `restart` only
- * for a setting fixed in .env: re-creating a container that is retrying on
- * its own, a first sync included, would start that work over.
+ * for a setting fixed in .env: re-creating a remote container that is
+ * retrying on its own, a first sync included, would start that work over. A
+ * local install's server has no retrying exits and no Sync settings.
  */
 export const buildRestartLoopMessage = (params: {
+  mode: Mode
   instanceName: string
   restartCommand: string
 }): string => {
-  const { instanceName, restartCommand } = params
+  const { mode, instanceName, restartCommand } = params
+
+  if (mode === "local") {
+    return (
+      "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
+      "then apply it with:\n" +
+      `  ${restartCommand}`
+    )
+  }
   return (
     "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
     "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
