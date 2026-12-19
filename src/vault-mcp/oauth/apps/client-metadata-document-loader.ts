@@ -11,9 +11,9 @@
 
 import { OAuthClientMetadataSchema } from "@modelcontextprotocol/core"
 import { z } from "zod"
-import { urlHasCredentials } from "../../utils/url-has-credentials.js"
-import { fetchPublicJson } from "./utils/fetch-public-json.js"
-import { listRefusedFields } from "./utils/oauth-error.js"
+import { urlHasCredentials } from "../../../utils/url-has-credentials.js"
+import { fetchPublicJson } from "../utils/fetch-public-json.js"
+import { listRefusedFields } from "../utils/oauth-error.js"
 
 /** What a sign-in needs from an app's document. */
 type ClientMetadataDocument = { clientName: string; redirectUris: ReadonlyArray<string> }
