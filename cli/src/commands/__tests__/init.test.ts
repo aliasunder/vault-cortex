@@ -12,10 +12,12 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
-import { LOCAL_IMAGE, pollHealth, type DockerRunner } from "../../adapters/docker.js"
+import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
+import { pollHealth } from "../../adapters/health.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 vi.mock("../../adapters/docker.js", { spy: true })
+vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,

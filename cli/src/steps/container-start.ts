@@ -1,5 +1,6 @@
-import { pollHealth, probeHealth, type DockerRunner } from "../adapters/docker.js"
+import type { DockerRunner } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
+import { pollHealth, probeHealth } from "../adapters/health.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
 import { healthPollTimeoutMs, healthTimeoutMessage } from "../rules/health-wait.js"

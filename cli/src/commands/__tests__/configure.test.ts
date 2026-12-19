@@ -4,10 +4,12 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runConfigure } from "../configure.js"
-import { pollHealth, type DockerRunner } from "../../adapters/docker.js"
+import { type DockerRunner } from "../../adapters/docker.js"
+import { pollHealth } from "../../adapters/health.js"
 
 // Spy mode keeps the real adapter, so a test can make one health wait time out.
 vi.mock("../../adapters/docker.js", { spy: true })
+vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,
