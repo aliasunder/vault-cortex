@@ -603,9 +603,13 @@ secret was copied, because a missing or extra character is the usual cause:
   `MEMBER_SECRETS` entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
-isn't running after a reboot.** The vault folder is missing: the vault was moved
-or renamed, or its drive isn't connected yet. The server stays stopped instead
-of serving an empty folder in its place, so your agent never writes notes there.
+isn't running after a reboot.** Docker isn't running, or the vault folder is
+missing: the vault was moved or renamed, or its drive isn't connected yet. After
+a reboot, Docker Desktop starts on its own only when its settings have it start
+when you sign in. The steps below start the server only once the folder is
+back, so your agent never writes notes into an empty folder in its place. On a
+Mac, `docker start` and `docker restart` create the missing folder empty, so use
+these steps instead.
 
 **Set up with the CLI?**
 
@@ -621,12 +625,11 @@ of serving an empty folder in its place, so your agent never writes notes there.
 1. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
    `.env` beside `docker-compose.yml`. On a drive that wasn't connected?
    Reconnect it.
-2. Start Docker if it isn't running. After a reboot, Docker Desktop starts on
-   its own only when its settings have it start when you sign in.
+2. Start Docker if it isn't running.
 3. From the folder with `docker-compose.yml`, run
    `docker compose up -d --force-recreate`. If the vault folder is still
-   missing, it stops with `bind source path does not exist` and the path (on a
-   Mac, the path starts with `/host_mnt`).
+   missing, it stops with `bind source path does not exist` and the path. On a
+   Mac, the path starts with `/host_mnt`.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
