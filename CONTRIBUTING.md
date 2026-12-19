@@ -319,6 +319,10 @@ from the **merged PR**, read via the API at release time — the reliable
 source: a squash commit's body is often dropped at merge (e.g. the GitHub
 mobile app), but the PR body and labels always survive.
 
+A breaking PR that changes `cli/` and none of the files the server image is
+built or installed from (the list is in `generate-notes.sh`) is announced in
+the CLI notes only. The server notes still list it, without a ⚠ line.
+
 To mark a PR as breaking, add a **`BREAKING CHANGE:` footer** (its own
 paragraph) at the **end of the PR description**. Its text becomes the
 descriptive line in the ⚠ section. Example:
@@ -387,11 +391,6 @@ What each release's notes list:
       `.prettierignore`, except `.dockerignore` (it decides what the image
       build copies) and `.env.example` (DEPLOY.md has deployers copy it)
     - files under `.claude/`, `.devin/` or `.husky/`
-
-  A breaking commit that changes only `cli/`, or `cli/` and the files above,
-  is listed without a line under ⚠ BREAKING CHANGES, because the CLI release
-  notes announce it.
-
 - **CLI releases** (`.github/scripts/generate-cli-notes.sh`): every commit
   that changes `cli/`, including dependency bumps that edit
   `cli/package.json`, except commits whose added and removed lines under

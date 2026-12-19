@@ -607,8 +607,14 @@ describe("generate-notes.sh", () => {
     it.each([
       { label: "only files under cli/", changes: { "cli/src/bin.ts": "setup\n" } },
       {
-        label: "files under cli/ and AGENTS.md",
-        changes: { "cli/src/bin.ts": "setup\n", "AGENTS.md": "setup\n" },
+        label: "cli/ with docs, CI and contributor files",
+        changes: {
+          "cli/src/bin.ts": "setup\n",
+          "README.md": "setup\n",
+          "deploy/local/README.md": "setup\n",
+          ".github/workflows/ci.yml": "setup\n",
+          "AGENTS.md": "setup\n",
+        },
       },
     ])("lists a commit that changes $label without a breaking line", ({ changes }) => {
       const repo = createReleaseRepo()
@@ -630,6 +636,14 @@ describe("generate-notes.sh", () => {
       {
         label: "files under cli/ and src/",
         changes: { "cli/src/bin.ts": "setup\n", "src/index.ts": "setup\n" },
+      },
+      {
+        label: "cli/ and the Dockerfile",
+        changes: { "cli/src/bin.ts": "setup\n", Dockerfile: "FROM node\n" },
+      },
+      {
+        label: "cli/ and a deploy guide's .env.example",
+        changes: { "cli/src/bin.ts": "setup\n", "deploy/local/.env.example": "PORT=8000\n" },
       },
       { label: "a folder whose name starts with cli", changes: { "client/app.ts": "setup\n" } },
     ])("keeps the breaking line of a commit that changes $label", ({ changes }) => {
