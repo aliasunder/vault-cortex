@@ -19,6 +19,7 @@ import {
   runScriptInChild,
 } from "../../../__tests__/helpers/run-script-in-child.js"
 import { assetOperations } from "../asset-operations.js"
+import { getExtensionsOfKind } from "../../obsidian-markdown/file-kinds.js"
 import type { PdfExtractor } from "../pdf-extractor.js"
 import { logger } from "../../../logger.js"
 import { tempDiskIgnoresLetterCase } from "../../../__tests__/helpers/temp-disk-ignores-letter-case.js"
@@ -1538,7 +1539,7 @@ describe("writeAssetContent — refusals before any file is written", () => {
       message: 'content for "attachments/diagram.png" is not valid base64',
     },
     {
-      label: "base64 of text sent for a PDF",
+      label: "text that decodes as base64 sent for a PDF",
       path: "papers/report.PDF",
       content: "text",
       message: 'content for "papers/report.PDF" is not a PDF file',
@@ -1676,6 +1677,25 @@ describe("writeAssetContent — images and PDFs", () => {
 
     expect(await readFile(join(vaultPath, "chart.jpg"))).toEqual(replacement)
   })
+
+  it.each(
+    [...getExtensionsOfKind("image"), ...getExtensionsOfKind("pdf")].map((extension) => ({
+      extension,
+    })),
+  )(
+    "takes base64 content at a $extension path, which the read side files as an image or PDF",
+    async ({ extension }) => {
+      const vaultPath = await makeTempVault()
+      const path = `attachments/file${extension}`
+
+      await expect(
+        assetOperations.writeAssetContent(
+          { ...writeDefaults, vaultPath, path, content: "<svg/>" },
+          logger,
+        ),
+      ).rejects.toThrow(new Error(`content for "${path}" is not valid base64`))
+    },
+  )
 
   it("saves base64-looking content for a text file as the text itself", async () => {
     const vaultPath = await makeTempVault()

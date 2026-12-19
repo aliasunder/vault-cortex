@@ -128,8 +128,23 @@ describe("detectBinaryFileFormat", () => {
     },
   )
 
+  it("detects a GIF87a file", () => {
+    const gif87 = Buffer.concat([
+      ascii("GIF87a"),
+      Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x3b]),
+    ])
+
+    expect(detectBinaryFileFormat(gif87)).toBe("gif")
+  })
+
   it("detects a PDF whose header sits after a few leading bytes", () => {
     const pdf = Buffer.concat([ascii("\r\n\r\n"), minimalPdf("page")])
+
+    expect(detectBinaryFileFormat(pdf)).toBe("pdf")
+  })
+
+  it("detects a PDF whose header ends at the 1,024th byte", () => {
+    const pdf = Buffer.concat([Buffer.alloc(1_019, 0x20), minimalPdf("page")])
 
     expect(detectBinaryFileFormat(pdf)).toBe("pdf")
   })
@@ -206,6 +221,32 @@ describe("getBinaryFileCompleteness", () => {
     expect(completenessOf(withStrayByte, "jpeg")).toBe("complete")
   })
 
+  it.each([
+    { label: "a restart marker", marker: 0xd0 },
+    { label: "a TEM marker", marker: 0x01 },
+    { label: "a second start-of-image marker", marker: 0xd8 },
+    { label: "an 0xFF 0x00 pair", marker: 0x00 },
+  ])("skips $label between JPEG segments", ({ marker }) => {
+    const jpeg = jpegWithRestartMarkers()
+    const withMarker = Buffer.concat([
+      jpeg.subarray(0, 2),
+      Buffer.from([0xff, marker]),
+      jpeg.subarray(2),
+    ])
+
+    expect(completenessOf(withMarker, "jpeg")).toBe("complete")
+  })
+
+  it("finds a JPEG whose scan ends with a fill byte before its end-of-image marker complete", () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x12, 0x34, 0xff, 0xff, 0xd9])
+
+    expect(completenessOf(jpeg, "jpeg")).toBe("complete")
+  })
+
+  it("finds a JPEG cut inside a segment's length field cut short", () => {
+    expect(completenessOf(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]), "jpeg")).toBe("cut-short")
+  })
+
   it("finds a JPEG segment that declares a length under 2 malformed", () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01, 0xff, 0xd9])
 
@@ -225,6 +266,16 @@ describe("getBinaryFileCompleteness", () => {
 
   it("finds a GIF shorter than its screen descriptor cut short", () => {
     expect(completenessOf(ascii("GIF89a\u0001\u0000"), "gif")).toBe("cut-short")
+  })
+
+  it("finds a GIF cut inside an image descriptor cut short", () => {
+    const gif = Buffer.concat([
+      ascii("GIF89a"),
+      Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]),
+      Buffer.from([0x2c, 0x00, 0x00]),
+    ])
+
+    expect(completenessOf(gif, "gif")).toBe("cut-short")
   })
 
   describe("data after the end marker", () => {
