@@ -815,6 +815,14 @@ describe("runRestart", () => {
     ])
     expect(scripted.outros).toEqual(["Started — waiting for Obsidian Sync sign-in."])
     expect(scripted.logs).toEqual(["Starting container..."])
+    // The setup page answers on the public URL too, so a remote install in
+    // setup mode still gets the public-URL check.
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Waiting for the server to come up",
+      "stop: Server is up — waiting at its Obsidian Sync sign-in page.",
+      "start: Checking the public URL (https://vault.example.com/healthz)",
+      "stop: Public URL responds — https://vault.example.com/healthz answered from this machine.",
+    ])
   })
 
   it("exits 1 with no outro when the container keeps exiting", async () => {
