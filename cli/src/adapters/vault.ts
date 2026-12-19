@@ -75,10 +75,10 @@ export const validateVaultFolder = (absolutePath: string): VaultPathValidation =
 }
 
 /** Matches a path wrapped in one matching pair of double or single quotes. */
-const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/s
+const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 
 /** Matches a backslash and the one character it escapes. */
-const BACKSLASH_ESCAPE = /\\(?<escaped>.)/gs
+const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
 /**
  * The path a terminal paste or drag meant, or the input unchanged. The two
@@ -95,7 +95,8 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
   const quotedPath = QUOTED_PATH.exec(input)?.groups?.path
 
   if (quotedPath !== undefined) return quotedPath
-  if (platform === "win32" || !input.startsWith("/")) return input
+  if (platform === "win32") return input
+  if (!input.startsWith("/")) return input
   return input.replace(BACKSLASH_ESCAPE, "$<escaped>")
 }
 
@@ -106,18 +107,18 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
  * - a line break, because the path is written into .env as one line;
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
  */
-const validateTypedVaultPath = (typedPath: string): VaultPathValidation => {
-  if (typedPath === "") return { kind: "error", message: "Vault path is required." }
+const validateVaultPathCandidate = (candidatePath: string): VaultPathValidation => {
+  if (candidatePath === "") return { kind: "error", message: "Vault path is required." }
   // - The line-break and folder checks read the resolved path, which is what
   //   .env and the messages hold.
-  // - The glob check reads the typed path, because the home or working folder
-  //   that resolution adds may hold a glob character.
-  const absolutePath = toAbsoluteVaultPath(typedPath)
+  // - The glob check reads the candidate path, because the home or working
+  //   folder that resolution adds may hold a glob character.
+  const absolutePath = toAbsoluteVaultPath(candidatePath)
 
   if (LINE_BREAK.test(absolutePath)) {
     return { kind: "error", message: "Vault path must not contain a line break." }
   }
-  if (GLOB_CHARACTER.test(typedPath)) {
+  if (GLOB_CHARACTER.test(candidatePath)) {
     return {
       kind: "error",
       message: "Vault path must not contain glob characters (*, ?, [).",
@@ -135,14 +136,14 @@ const validateTypedVaultPath = (typedPath: string): VaultPathValidation => {
  */
 export const validateVaultPath = (
   input: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform,
 ): VaultPathValidation => {
   const typedPath = input.trim()
-  const typedValidation = validateTypedVaultPath(typedPath)
+  const typedValidation = validateVaultPathCandidate(typedPath)
 
   if (typedValidation.kind !== "error") return typedValidation
   const pastedPath = unwrapPastedPath(typedPath, platform)
 
   if (pastedPath === typedPath) return typedValidation
-  return validateTypedVaultPath(pastedPath)
+  return validateVaultPathCandidate(pastedPath)
 }

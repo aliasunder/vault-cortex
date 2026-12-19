@@ -89,7 +89,7 @@ describe("validateVaultFolder", () => {
 
 describe("validateVaultPath", () => {
   it("returns an error for an empty answer", () => {
-    const validation = validateVaultPath("   ")
+    const validation = validateVaultPath("   ", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -98,7 +98,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing an asterisk glob character", () => {
-    const validation = validateVaultPath("/path/to/my*vault")
+    const validation = validateVaultPath("/path/to/my*vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -107,7 +107,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing a question-mark glob character", () => {
-    const validation = validateVaultPath("/path/to/my?vault")
+    const validation = validateVaultPath("/path/to/my?vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -116,7 +116,7 @@ describe("validateVaultPath", () => {
   })
 
   it("rejects a path containing a bracket glob character", () => {
-    const validation = validateVaultPath("/path/to/my[vault")
+    const validation = validateVaultPath("/path/to/my[vault", "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -127,7 +127,7 @@ describe("validateVaultPath", () => {
   it("returns an error when the path does not exist", () => {
     const missingPath = join(tmpdir(), "vault-cortex-test-does-not-exist")
 
-    const validation = validateVaultPath(missingPath)
+    const validation = validateVaultPath(missingPath, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -141,7 +141,7 @@ describe("validateVaultPath", () => {
     { label: "a Unicode line separator", lineBreak: String.fromCodePoint(0x2028) },
     { label: "a Unicode paragraph separator", lineBreak: String.fromCodePoint(0x2029) },
   ])("rejects a path containing $label", ({ lineBreak }) => {
-    const validation = validateVaultPath(`/home/user/notes${lineBreak}MCP_AUTH_TOKEN=x`)
+    const validation = validateVaultPath(`/home/user/notes${lineBreak}MCP_AUTH_TOKEN=x`, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -155,7 +155,7 @@ describe("validateVaultPath", () => {
       vi.restoreAllMocks()
     })
 
-    expect(validateVaultPath("notes")).toEqual({
+    expect(validateVaultPath("notes", "linux")).toEqual({
       kind: "error",
       message: "Vault path must not contain a line break.",
     })
@@ -166,7 +166,7 @@ describe("validateVaultPath", () => {
     { label: "a tab", controlCharacter: String.fromCodePoint(0x09) },
     { label: "a C1 control character", controlCharacter: String.fromCodePoint(0x9b) },
   ])("rejects a path containing $label", ({ controlCharacter }) => {
-    expect(validateVaultPath(`/home/user/no${controlCharacter}tes`)).toEqual({
+    expect(validateVaultPath(`/home/user/no${controlCharacter}tes`, "linux")).toEqual({
       kind: "error",
       message: "Vault path must not contain a control character.",
     })
@@ -181,7 +181,7 @@ describe("validateVaultPath", () => {
       const pathBehindLockedDir = join(lockedDir, "MyVault")
 
       try {
-        expect(validateVaultPath(pathBehindLockedDir)).toEqual({
+        expect(validateVaultPath(pathBehindLockedDir, "linux")).toEqual({
           kind: "error",
           message: `Path does not exist: ${pathBehindLockedDir}.`,
         })
@@ -198,7 +198,7 @@ describe("validateVaultPath", () => {
     writeFileSync(filePath, "# hi")
     const pathThroughFile = join(filePath, "MyVault")
 
-    const validation = validateVaultPath(pathThroughFile)
+    const validation = validateVaultPath(pathThroughFile, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -211,7 +211,7 @@ describe("validateVaultPath", () => {
     const filePath = join(tempDir, "note.md")
     writeFileSync(filePath, "# hi")
 
-    const validation = validateVaultPath(filePath)
+    const validation = validateVaultPath(filePath, "linux")
 
     expect(validation).toEqual({
       kind: "error",
@@ -222,7 +222,7 @@ describe("validateVaultPath", () => {
   it("warns when the directory has no .obsidian folder", () => {
     const tempDir = makeTempDir()
 
-    const validation = validateVaultPath(tempDir)
+    const validation = validateVaultPath(tempDir, "linux")
 
     expect(validation).toEqual({
       kind: "warn",
@@ -235,14 +235,14 @@ describe("validateVaultPath", () => {
     const tempDir = makeTempDir()
     mkdirSync(join(tempDir, ".obsidian"))
 
-    expect(validateVaultPath(`  ${tempDir}  `)).toEqual({ kind: "ok", path: tempDir })
+    expect(validateVaultPath(`  ${tempDir}  `, "linux")).toEqual({ kind: "ok", path: tempDir })
   })
 
   it("returns ok for a directory containing .obsidian", () => {
     const tempDir = makeTempDir()
     mkdirSync(join(tempDir, ".obsidian"))
 
-    const validation = validateVaultPath(tempDir)
+    const validation = validateVaultPath(tempDir, "linux")
 
     expect(validation).toEqual({ kind: "ok", path: tempDir })
   })

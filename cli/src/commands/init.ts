@@ -29,6 +29,7 @@ import {
   resolveDeployment,
   resolveTargetDir,
   type Deployment,
+  type InstanceContainer,
 } from "../steps/deployment.js"
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
@@ -183,7 +184,7 @@ const askVaultName = async (prompts: Prompts): Promise<string> => {
 }
 
 /** Non-interactive conflict policy: always keep the existing file. */
-const keepExisting = async (): Promise<boolean> => false
+const neverOverwrite = async (): Promise<boolean> => false
 
 /** Interactive conflict policy: ask about a differing .env, defaulting to keep. */
 const confirmOverwrite = (prompts: Prompts) => (): Promise<boolean> =>
@@ -282,6 +283,18 @@ const writeGeneratedEnv = async (
   return true
 }
 
+const buildStartQuestion = (
+  instanceContainer: Exclude<InstanceContainer, "foreign">,
+  instanceName: string,
+): string => {
+  switch (instanceContainer) {
+    case "none":
+      return "Start the server now?"
+    case "own":
+      return `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
+  }
+}
+
 /**
  * Offers to start the container, walking a gate ladder where each failed
  * gate degrades to instructions instead of an error: daemon running → no
@@ -312,10 +325,7 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
   if (instanceContainer === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
-  const startQuestion =
-    instanceContainer === "own"
-      ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
-      : "Start the server now?"
+  const startQuestion = buildStartQuestion(instanceContainer, instanceName)
   const startNow = await prompts.confirm(startQuestion, true)
 
   if (!startNow) return "not-started"
@@ -391,18 +401,18 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
 
   // Conflict policy: an existing .env prompts (default keep). --yes never
   // overwrites — an existing .env becomes an exit-1 below, leaving it untouched.
-  const resolveConflict = flags.yes ? keepExisting : confirmOverwrite(prompts)
-  const tokenWritten = await writeGeneratedEnv(
+  const resolveConflict = flags.yes ? neverOverwrite : confirmOverwrite(prompts)
+  const envWritten = await writeGeneratedEnv(
     { targetDir, envContent, publicUrlWarning, resolveConflict },
     prompts,
   )
 
-  if (flags.yes && !tokenWritten) {
+  if (flags.yes && !envWritten) {
     prompts.error("The existing .env differs — refusing to overwrite in --yes mode.")
     return 1
   }
   // A kept .env holds its own WINDOWS_MODE, so only a written one is reported.
-  if (windowsMode && tokenWritten) {
+  if (windowsMode && envWritten) {
     prompts.log(
       "Running on Windows: set WINDOWS_MODE=true in .env, so a vault on a C: drive works through Docker Desktop.",
     )
@@ -426,7 +436,7 @@ const runLocalInit = async (flags: InitFlags, deps: InitDeps): Promise<number> =
       token,
       startStatus,
       publicUrl,
-      tokenWritten,
+      tokenWritten: envWritten,
     }),
   )
   return 0
@@ -508,12 +518,12 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
     prompts,
   )
   const { envContent, publicUrlWarning } = applyPickedSettings(identityEnv, pickedSettings)
-  const tokenWritten = await writeGeneratedEnv(
+  const envWritten = await writeGeneratedEnv(
     { targetDir, envContent, publicUrlWarning, resolveConflict: confirmOverwrite(prompts) },
     prompts,
   )
 
-  if (capturedToken && !tokenWritten) {
+  if (capturedToken && !envWritten) {
     prompts.warn(
       `The Sync token from this sign-in wasn't saved, because ${targetDir}/.env was kept. To add it, run:\n` +
         `  ${vaultCortexCommand("get-sync-token", targetDir)}`,
@@ -538,7 +548,7 @@ const runRemoteInit = async (flags: InitFlags, deps: InitDeps): Promise<number> 
       startStatus,
       // From the file, like PUBLIC_URL: a token captured this run is not in a kept .env.
       obsidianTokenMissing: !readTargetObsidianToken(targetDir),
-      tokenWritten,
+      tokenWritten: envWritten,
     }),
   )
   return 0
