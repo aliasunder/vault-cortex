@@ -29,11 +29,16 @@
  * - `String.prototype.trim` and `String.prototype.repeat` replace the `trim`
  *   and `repeat-string` packages, and a character test (`isAsciiDigit`,
  *   exported for the Obsidian tokenizers) replaces `is-decimal`.
- * - The pedantic list-item path is dropped, because the parser never runs in
+ * - Every pedantic branch is dropped, because the parser never runs in
  *   pedantic mode.
  * - The bullet rule is written once: the per-line scan reads a line's bullet
  *   through the same `readBulletMarker` as the list's opening check, where
  *   upstream repeats the rule inline.
+ * - A list and its items are kept as positions in `value`, where upstream
+ *   collects their lines in arrays it copies for every line. The lines a list
+ *   keeps are never interrupted by one it drops, so each text is one slice.
+ * - The `inList` and `inBlock` flags are not set, because `tokenizer.ts` drops
+ *   the only checks that read them.
  */
 
 import { getIndentation } from "./get-indentation.js"
@@ -70,7 +75,8 @@ const BULLET_RE = /^([ \t]*)([*+-]|\d+[.)])( {1,4}(?! )| |\t|$|(?=\n))([^\n]*)/
 
 /** Whether a list item is spread (loose): true when anything but whitespace
  *  follows a blank line (`\n\n`) in its content, the test remark-parse makes
- *  with `/\n\n(?!\s*$)/`. */
+ *  with `/\n\n(?!\s*$)/`. The loop replaces that regex, which rescans
+ *  trailing blank lines once for each of them. */
 const hasContentAfterBlankLine = (content: string): boolean => {
   const blankLineIndex = content.indexOf("\n\n")
 
@@ -87,19 +93,21 @@ const hasContentAfterBlankLine = (content: string): boolean => {
 
 export const isAsciiDigit = (character: string): boolean => character >= "0" && character <= "9"
 
-type ListItemLines = {
-  value: string[]
+type ListItemSpan = {
+  /** Where the item's first line starts in the list's `value`. */
+  textStart: number
+  /** The end of the item's last line, or just past its line feed when blank
+   *  lines and another item follow. */
+  textEnd: number
   /** The column the item's content starts at, after its bullet. A later line
    *  indented this far continues the item. */
   contentColumn: number
-  /** Blank separators consumed after this item, outside its parsed content. */
-  trail: string[]
 }
 
 type LineScan = {
   /** The index of the line's line feed, or the end of `value`. */
   lineEnd: number
-  size: number
+  columnReached: number
   /** Where the item's content starts after a bullet, or the line's start
    *  when the line has none. */
   contentStart: number
@@ -156,15 +164,14 @@ export const list = function (
   if (silent) return true
 
   // The loop below threads line-by-line scanning state (the index into
-  // `value`, the item being filled, pending blank lines), so these are
+  // `value`, the item being filled, the end of the list so far), so these are
   // mutable parser state, as in the upstream file.
   let index = 0
-  const items: ListItemLines[] = []
-  let listLines: string[] = []
-
-  // Blank lines join the list only when a continuation or another item follows.
-  let pendingBlankLines: string[] = []
-  let item: ListItemLines | null = null
+  const items: ListItemSpan[] = []
+  // The end of the last line the list keeps. A blank line does not move it, so
+  // blank lines join the list only when a continuation or another item follows.
+  let listEnd = 0
+  let item: ListItemSpan | null = null
   let spread = false
   let empty = false
 
@@ -193,32 +200,30 @@ export const list = function (
     index = lineEnd + 1
 
     if (indented && item) {
-      item.value = item.value.concat(pendingBlankLines, line)
-      listLines = listLines.concat(pendingBlankLines, line)
-      pendingBlankLines = []
+      item.textEnd = lineEnd
+      listEnd = lineEnd
       continue
     }
 
     if (prefixed) {
-      if (pendingBlankLines.length !== 0 && item) {
+      // With no blank line between, this line starts just past the line feed at `listEnd`
+      const followsBlankLine = startIndex > listEnd + 1
+
+      if (followsBlankLine && item) {
         spread = true
-        // The empty entry ends the previous item's text with the line break
-        // after its last line; the blank lines after it become its trail.
-        item.value.push("")
-        item.trail = [...pendingBlankLines]
+        // The previous item's text takes the line feed after its last line;
+        // the blank lines after that stay between the two items.
+        item.textEnd = listEnd + 1
       }
 
-      item = { value: [line], contentColumn: scan.size, trail: [] }
+      item = { textStart: startIndex, textEnd: lineEnd, contentColumn: scan.columnReached }
       items.push(item)
-      listLines = listLines.concat(pendingBlankLines, line)
-      pendingBlankLines = []
+      listEnd = lineEnd
       continue
     }
 
     if (empty) {
       if (previousEmpty && !commonmark) break
-
-      pendingBlankLines.push(line)
       continue
     }
 
@@ -226,39 +231,34 @@ export const list = function (
     if (interrupt(interruptors, tokenizers, this, [eat, line, true])) break
     if (!item) break
 
-    item.value = item.value.concat(pendingBlankLines, line)
-    listLines = listLines.concat(pendingBlankLines, line)
-    pendingBlankLines = []
+    item.textEnd = lineEnd
+    listEnd = lineEnd
   }
 
   // reset gives the list node the position of all its lines, then moves the
   // parser back to their start, so each item below is eaten and positioned
   // on its own.
-  const node = eat(listLines.join(LINE_FEED)).reset({
+  const node = eat(value.slice(0, listEnd)).reset({
     type: "list",
     ordered,
     start,
     spread,
     children: [],
   })
-  const exitList = this.enterList()
-  const exitBlock = this.enterBlock()
 
   items.forEach((listItem, itemIndex) => {
-    const itemText = listItem.value.join(LINE_FEED)
+    const itemText = value.slice(listItem.textStart, listItem.textEnd)
     const now = eat.now()
 
     eat(itemText)(tokenizeListItem(this, itemText, now), node)
 
-    const trail = listItem.trail.join(LINE_FEED)
+    // The text before the next item is a line feed and any blank lines, and the
+    // last item has none. With it, the items' texts add up to the list's text,
+    // so the parser ends where the list does.
+    const nextItemStart = items[itemIndex + 1]?.textStart ?? listEnd
 
-    // The items' text, their trails and the line feed after every item but
-    // the last add up to the list's text, so the parser ends where the list does.
-    eat(itemIndex === items.length - 1 ? trail : trail + LINE_FEED)
+    eat(value.slice(listItem.textEnd, nextItemStart))
   })
-
-  exitList()
-  exitBlock()
 
   return node
 }
@@ -311,7 +311,7 @@ const readDigits = (value: string, fromIndex: number): string => {
 const scanItemLine = (
   value: string,
   lineStart: number,
-  item: ListItemLines | null,
+  item: ListItemSpan | null,
   commonmark: boolean,
   // eslint-disable-next-line complexity -- this function is over the limit; split it before adding a branch
 ): LineScan => {
@@ -376,7 +376,13 @@ const scanItemLine = (
   }
 
   if (currentMarker) {
-    return { lineEnd, size, contentStart: index, currentMarker, indented: indentedByItem }
+    return {
+      lineEnd,
+      columnReached: size,
+      contentStart: index,
+      currentMarker,
+      indented: indentedByItem,
+    }
   }
 
   // `size` now includes a marker that turned out not to be a bullet (`**`,
@@ -392,7 +398,7 @@ const scanItemLine = (
   // advance past a marker that was not a bullet is discarded
   return {
     lineEnd,
-    size,
+    columnReached: size,
     contentStart: lineStart,
     currentMarker,
     indented: indented || indentedByLeadingSpace,
@@ -446,6 +452,9 @@ const removeListItemBullet = (
   // Obsidian agrees.
   const widenedMarker =
     Number(markerText) < 10 && bullet.length % 2 === 1 ? SPACE + markerText : markerText
+
+  // Spaces stand in for the bullet so that removeIndentation takes the
+  // matching indent off the lines below
   const bulletAsSpaces = bulletIndent + SPACE.repeat(widenedMarker.length) + bulletSpacing
   const replaced = bulletAsSpaces + firstLineRest + value.slice(bulletText.length)
   const lines = replaced.split(LINE_FEED)
@@ -453,9 +462,8 @@ const removeListItemBullet = (
     LINE_FEED,
   )
 
-  // The bullet was replaced by spaces above so that removeIndentation could
-  // take matching indent off the lines below; the first line gets its own
-  // text back, since those spaces are not part of it
+  // The first line gets its own text back, since those spaces are not part
+  // of it
   const contentLines = trimmedLines.map((trimmedLine, lineIndex) =>
     lineIndex === 0 ? firstLineRest : trimmedLine,
   )

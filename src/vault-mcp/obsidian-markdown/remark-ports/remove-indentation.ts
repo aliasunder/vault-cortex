@@ -53,7 +53,9 @@ export const removeIndentation = (value: string, maximum: number): string => {
 
   if (contentIndents.length === 0) return value
 
-  const minIndent = Math.min(...contentIndents)
+  // Folded, because spreading the lines of a very long item into one `Math.min`
+  // call overflows the stack
+  const minIndent = contentIndents.reduce((smallest, indent) => Math.min(smallest, indent))
   const trimmedLines = lines.map((line, index) => {
     const stops = indentations[index]?.stops ?? {}
     // The largest recorded stop at or below the shared indent, because a tab

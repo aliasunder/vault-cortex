@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process"
 import { on as iterateEvents } from "node:events"
 import { readFile } from "node:fs/promises"
 import { env as inheritedEnvironment } from "node:process"
+import { setImmediate as setImmediateAsync } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Logger } from "../../logger.js"
@@ -25,8 +26,8 @@ import { pdfReplySchema, type PdfReply, type PdfRequest } from "./pdf-extraction
  * 3. When no child is alive, one is started. It sends `ready`; on Linux its memory limit is then
  *    applied with prlimit, and only after that does the child count as ready.
  * 4. The request is sent, and the child answers with a result or a failure reply.
- * 5. A child that exits, loses its IPC channel, breaks the protocol or misses the deadline is
- *    killed; the next request starts a fresh one.
+ * 5. A child that exits, loses its IPC channel, breaks the protocol or has not answered by the
+ *    deadline is killed; the next request starts a fresh one.
  *
  * The module-level functions below start the child and ready it (step 3), serve one request
  * (step 4) and report the failures of step 5. The queue (steps 1 and 2) and the kill in step 5
@@ -90,7 +91,8 @@ export type PdfExtractor = {
 }
 
 /** Why a request failed, which picks the caller's message:
- *  - `pdf-start`: the child never became ready, or the request never reached it;
+ *  - `pdf-start`: the child was not ready when it failed or when the deadline passed, or the
+ *    request never reached it;
  *  - `pdf-resource`: a ready child died or missed the deadline on this PDF, so the PDF itself
  *    is suspect;
  *  - `pdf-protocol`: a ready child answered outside the protocol, which says nothing about
@@ -159,7 +161,7 @@ type ExtractionChild = {
 type RequestOutcome =
   | { kind: "reply"; reply: PdfReply }
   | { kind: "failed"; reason: string; failure: FailureCode; error?: unknown }
-  | { kind: "deadline" }
+  | { kind: "deadline"; failure: FailureCode }
   | { kind: "closed" }
 
 /** A child whose process exited or whose IPC channel closed cannot take a request. */
@@ -236,7 +238,8 @@ const startChild = (): ExtractionChild => {
 const nextReply = async (child: ExtractionChild): Promise<PdfReply | undefined> => {
   // A closed iterator yields no message, which fails the parse like a protocol break would. The
   // outcome is never read then, because the request that closed it has already settled.
-  const [message]: unknown[] = (await child.messages.next()).value ?? []
+  const nextEvent = await child.messages.next()
+  const [message]: unknown[] = nextEvent.value ?? []
   const parsed = pdfReplySchema.safeParse(message)
 
   return parsed.success ? parsed.data : undefined
@@ -490,9 +493,21 @@ export const createPdfExtractor = (params: {
     const child = isAlive(currentChild) ? currentChild : replaceChild()
     // Settled by the deadline, a child failure or close(), whichever comes first.
     const interruption = Promise.withResolvers<RequestOutcome>()
-    const deadlineTimer = setTimeout(() => {
-      interruption.resolve({ kind: "deadline" })
-    }, ACTIVE_TIMEOUT_MS)
+
+    const passDeadline = async (): Promise<void> => {
+      // Taken before the wait, because a child whose `ready` is read during the wait had no time
+      // to work on this PDF.
+      const failure = failureCodeFor(child)
+
+      // A search's vector query can block the server past the deadline. This timer then fires
+      // before the child's waiting reply is read, so one turn of the event loop lets that reply
+      // answer the request first.
+      await setImmediateAsync()
+
+      interruption.resolve({ kind: "deadline", failure })
+    }
+
+    const deadlineTimer = setTimeout(() => void passDeadline(), ACTIVE_TIMEOUT_MS)
     const requestAbort = new AbortController()
     const failRequest = ({ reason, error }: ChildFailure): void => {
       interruption.resolve({ kind: "failed", reason, failure: failureCodeFor(child), error })
@@ -545,7 +560,7 @@ export const createPdfExtractor = (params: {
           path: request.path,
           timeoutMs: ACTIVE_TIMEOUT_MS,
         })
-        queued.reply.reject(extractionError(request.path, failureCodeFor(child)))
+        queued.reply.reject(extractionError(request.path, outcome.failure))
         break
       case "failed":
         logger.warn("PDF extraction child failed", {
@@ -559,7 +574,8 @@ export const createPdfExtractor = (params: {
         break
     }
     // The caller already has its error. The queue waits for the child to be gone, so the next
-    // request's replacement never overlaps it. After close(), this awaits the stop close() began.
+    // request's replacement never overlaps it. stopChild stops this request's `child`, because only
+    // the next request replaces the current one. After close(), this awaits the stop close() began.
     await stopChild()
     logger.warn("PDF extraction reader discarded", {
       path: request.path,

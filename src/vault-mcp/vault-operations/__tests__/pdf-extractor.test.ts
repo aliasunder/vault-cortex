@@ -983,6 +983,22 @@ describe("PDF extraction ownership", () => {
     expect(spawn).toHaveBeenCalledTimes(1)
   })
 
+  it("gives the caller a reply that was waiting unread when the deadline fired", async () => {
+    vi.useFakeTimers()
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.readText({ path: "waited.pdf" }, logger)
+    await ready(child)
+
+    // Both happen in one turn of the event loop, as after a blocked main
+    // thread: the deadline timer runs first, then the reply is read
+    vi.advanceTimersByTime(20_000)
+    finishRead(child, 0, "waited.pdf")
+
+    expect(await request).toEqual({ kind: "text", path: "waited.pdf", text: "read text" })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(child.kill).not.toHaveBeenCalled()
+  })
+
   it("classifies a deadline before readiness as a reader-start failure", async () => {
     vi.useFakeTimers()
     const { extractor, child } = startControlledExtractor()
@@ -999,6 +1015,28 @@ describe("PDF extraction ownership", () => {
     await rejection
     expect(child.send).not.toHaveBeenCalled()
     expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL")
+    child.emit("exit", null, "SIGKILL")
+  })
+
+  it("classifies readiness that was waiting unread at the deadline as a reader-start failure", async () => {
+    vi.useFakeTimers()
+    const { extractor, child } = startControlledExtractor()
+    const request = extractor.readText({ path: "late-start.pdf" }, logger)
+    const rejection = expect(request.catch(errorRecord)).resolves.toEqual({
+      name: "Error",
+      message: 'PDF reader could not start: "late-start.pdf"; retry later',
+      pdfFailure: "pdf-start",
+      cause: undefined,
+    })
+
+    // Both happen in one turn of the event loop, as after a blocked main
+    // thread: the deadline timer runs first, then `ready` is read
+    vi.advanceTimersByTime(20_000)
+    child.emit("message", { kind: "ready", oomPreference: "unsupported" })
+
+    await rejection
+    // The late readiness did reach the extractor, which sent the request
+    expect(child.send).toHaveBeenCalledTimes(1)
     child.emit("exit", null, "SIGKILL")
   })
 

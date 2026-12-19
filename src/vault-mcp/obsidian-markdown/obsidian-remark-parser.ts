@@ -18,6 +18,7 @@ import { blockquote } from "./remark-ports/blockquote.js"
 import { getIndentation } from "./remark-ports/get-indentation.js"
 import { interrupt } from "./remark-ports/interrupt.js"
 import { isAsciiDigit, list } from "./remark-ports/list.js"
+import { createTokenizer } from "./remark-ports/tokenizer.js"
 import {
   isRemarkParseModule,
   type Eat,
@@ -28,6 +29,7 @@ import {
   type ParserFile,
   type RemarkParserMembers,
   type SourcePoint,
+  type TokenizeText,
   type Tokenizer,
   type TokenizerResult,
 } from "./remark-parse-types.js"
@@ -249,11 +251,9 @@ const inlineFootnoteTokenizer: InlineTokenizer = withLocator(function (
 
   const closingBracketIndex = end - 1
   const content = value.slice(contentStart, closingBracketIndex)
+  const children = this.tokenizeInline(content, advancePoint(eat.now(), contentStart))
 
-  return eat(value.slice(0, end))({
-    type: "inlineFootnote",
-    children: this.tokenizeInline(content, advancePoint(eat.now(), contentStart)),
-  })
+  return eat(value.slice(0, end))({ type: "inlineFootnote", children })
 }, indexOfLocator("^["))
 
 /** Matches the start of a link or image reference whose label begins `^`. */
@@ -457,14 +457,26 @@ const mathBlockTokenizer: Tokenizer = function (eat, value, silent): TokenizerRe
   if (!opener || !openerRun) return undefined
   if (silent) return true
 
-  const closerEnd = findMathBlockCloserEnd(value, opener[0].length, openerRun.length)
+  const closerEnd = findMathBlockCloserEnd({
+    value,
+    contentStart: opener[0].length,
+    openerRunLength: openerRun.length,
+  })
 
   return eat(value.slice(0, closerEnd))({ type: "math" })
 }
 
 /** The index just past the line that closes a math block whose content
  *  starts at `contentStart`, or the value's length when no line does. */
-const findMathBlockCloserEnd = (value: string, contentStart: number, openerRun: number): number => {
+const findMathBlockCloserEnd = ({
+  value,
+  contentStart,
+  openerRunLength,
+}: {
+  value: string
+  contentStart: number
+  openerRunLength: number
+}): number => {
   // The scan walks line starts, so its index is mutable parser state.
   let lineStart = contentStart
 
@@ -474,7 +486,7 @@ const findMathBlockCloserEnd = (value: string, contentStart: number, openerRun: 
     const closer = MATH_BLOCK_CLOSER_RE.exec(value.slice(lineStart, lineEnd))
     const closerRun = closer?.[1]
 
-    if (closerRun && closerRun.length >= openerRun) return lineEnd
+    if (closerRun && closerRun.length >= openerRunLength) return lineEnd
 
     lineStart = lineEnd + 1
   }
@@ -509,10 +521,9 @@ const inlineCommentTokenizer: InlineTokenizer = withLocator(function (
   if (closeIndex === -1) return undefined
   if (silent) return true
 
-  return eat(value.slice(0, closeIndex + 2))({
-    type: "comment",
-    children: this.tokenizeInline(value.slice(2, closeIndex), advancePoint(eat.now(), 2)),
-  })
+  const children = this.tokenizeInline(value.slice(2, closeIndex), advancePoint(eat.now(), 2))
+
+  return eat(value.slice(0, closeIndex + 2))({ type: "comment", children })
 }, indexOfLocator("%%"))
 
 /** Matches a line that opens a block comment: any number of spaces (never
@@ -520,15 +531,16 @@ const inlineCommentTokenizer: InlineTokenizer = withLocator(function (
  *  (`%% a %%`, `%%#c%`) is read inline instead. */
 const COMMENT_BLOCK_OPENER_RE = /^( *%%)[^%\n]*(?:\n|$)/
 
-/** A `%%` comment that opens a line. It runs to the next `%%` anywhere
- *  below, blank lines and other blocks included, or to the end of the
- *  document, and the rest of its closing line is left for the block
- *  tokenizers (an indented tail is code). Its text is read as inline
- *  content, so a `>` or fence inside it is text and a tag inside it counts.
- *  It cuts a paragraph, a list or a quote short, including through a lazy
- *  line (one that continues a list item or quote without its marker or
- *  indent): `    %%#a` ends a list and then reads as indented code, while
- *  ` \t%%#a` stays a lazy line. */
+/** A `%%` comment that opens a line:
+ *  - it runs to the next `%%` anywhere below, blank lines and other blocks
+ *    included, or to the end of the document, and the rest of its closing
+ *    line is left for the block tokenizers (an indented tail is code);
+ *  - its text is read as inline content, so a `>` or fence inside it is text
+ *    and a tag inside it counts;
+ *  - it cuts a paragraph, a list or a quote short, including through a lazy
+ *    line (one that continues a list item or quote without its marker or
+ *    indent): `    %%#a` ends a list and then reads as indented code, while
+ *    ` \t%%#a` stays a lazy line. */
 const commentBlockTokenizer: Tokenizer = function (eat, value, silent): TokenizerResult {
   const opener = COMMENT_BLOCK_OPENER_RE.exec(value)
   const openerText = opener?.[1]
@@ -540,37 +552,37 @@ const commentBlockTokenizer: Tokenizer = function (eat, value, silent): Tokenize
   const closeIndex = value.indexOf("%%", contentStart)
   const contentEnd = closeIndex === -1 ? value.length : closeIndex
   const subvalue = closeIndex === -1 ? value : value.slice(0, closeIndex + 2)
+  const children = this.tokenizeInline(
+    value.slice(contentStart, contentEnd),
+    advancePoint(eat.now(), contentStart),
+  )
 
-  return eat(subvalue)({
-    type: "comment",
-    children: this.tokenizeInline(
-      value.slice(contentStart, contentEnd),
-      advancePoint(eat.now(), contentStart),
-    ),
-  })
+  return eat(subvalue)({ type: "comment", children })
 }
 
 // ── Tables ─────────────────────────────────────────────────────────────────
 
-/** The lines of `value` that a table may hold: the first two whatever they
- *  are (header and alignment rows), then every line that starts with `|`
- *  exactly when the header does, up to the first that does not. Lines are
- *  read one at a time, so a long document is not split on every attempt. */
+/** The lines of `value` that a table may hold, up to the first that cannot
+ *  be a row:
+ *  - a line with no `|` after its first character, where remark's own table
+ *    tokenizer ends a table too;
+ *  - a line that starts with `|` when the header does not, or the other way
+ *    round.
+ *  Every block of a note is offered as a table, so the scan stops there
+ *  rather than reading the rest of the note each time. */
 const collectTableLines = (value: string): string[] => {
+  const headerLeadsWithPipe = value.startsWith("|")
   const lines: string[] = []
-  // The scan walks line starts and learns the header's framing from the
-  // first line, so both are mutable parser state
+  // The scan walks line starts, so its index is mutable parser state
   let lineStart = 0
-  let headerLeadsWithPipe = false
 
   while (lineStart <= value.length) {
     const lineFeedIndex = value.indexOf("\n", lineStart)
     const lineEnd = lineFeedIndex === -1 ? value.length : lineFeedIndex
     const line = value.slice(lineStart, lineEnd)
-    const isBodyRow = lines.length >= 2
 
-    if (lines.length === 0) headerLeadsWithPipe = line.startsWith("|")
-    if (isBodyRow && line.startsWith("|") !== headerLeadsWithPipe) break
+    if (!line.includes("|", 1)) break
+    if (line.startsWith("|") !== headerLeadsWithPipe) break
 
     lines.push(line)
     lineStart = lineEnd + 1
@@ -583,14 +595,11 @@ const collectTableLines = (value: string): string[] => {
  *  alignment row starts with `|` exactly when the header row does, and so
  *  must each body row, the first that does not ending the table. So a `|`
  *  inside a wikilink or code span never makes a table on its own. remark's
- *  own rule that every row needs a `|` after its first character stays. */
+ *  own rules stay: every row needs a `|` after its first character, and a
+ *  table needs at least two rows. */
 const withLeadingPipesAgreeing = (table: Tokenizer): Tokenizer => {
   return function (eat, value, silent) {
-    const [headerRow = "", alignmentRow = "", ...bodyRows] = collectTableLines(value)
-
-    if (headerRow.startsWith("|") !== alignmentRow.startsWith("|")) return undefined
-
-    return table.call(this, eat, [headerRow, alignmentRow, ...bodyRows].join("\n"), silent)
+    return table.call(this, eat, collectTableLines(value).join("\n"), silent)
   }
 }
 
@@ -641,9 +650,9 @@ type DefinitionLine = {
 const toDefinitionLine = (line: string): DefinitionLine => {
   const indentation = getIndentation(line)
   const columns = Math.min(indentation.indent, DEFINITION_INDENT_COLUMNS)
-  const stop = indentation.stops[columns]
-  // A stop of 0 is a real position, so only a missing one means no indent
-  const indent = stop === undefined ? 0 : stop + 1
+  const lastIndentIndex = indentation.stops[columns]
+  // An index of 0 is a real position, so only a missing one means no indent
+  const indent = lastIndentIndex === undefined ? 0 : lastIndentIndex + 1
 
   return {
     line,
@@ -696,8 +705,6 @@ const collectFootnoteContinuation = ({
   firstLineHasText: boolean
 }): DefinitionLine[] => {
   const collected: DefinitionLine[] = []
-  // Blank lines wait until the next line shows whether more content follows
-  const pendingBlankLines: DefinitionLine[] = []
   // Lazy lines need content to continue, which the loop may add, so the
   // flag is mutable parser state
   let hasContent = firstLineHasText
@@ -713,17 +720,19 @@ const collectFootnoteContinuation = ({
     const { content, fullyIndented } = definitionLine
 
     if (!content) {
-      pendingBlankLines.push(definitionLine)
+      collected.push(definitionLine)
       lineStart = lineEnd + 1
       continue
     }
 
     const isLazyLine = !fullyIndented
-    const followsBlankLine = pendingBlankLines.length > 0
+    const followsBlankLine = collected.at(-1)?.content === ""
     const lazyLineEnds = isLazyLine && (!hasContent || followsBlankLine)
 
     if (lazyLineEnds) break
 
+    // Passes the rest of the text, not the line alone, because a table or a
+    // setext heading shows only in its second line
     const interrupted =
       isLazyLine &&
       interrupt(FOOTNOTE_DEFINITION_INTERRUPTORS, parser.blockTokenizers, parser, [
@@ -734,12 +743,12 @@ const collectFootnoteContinuation = ({
 
     if (interrupted) break
 
-    collected.push(...pendingBlankLines.splice(0), definitionLine)
+    collected.push(definitionLine)
     hasContent = true
     lineStart = lineEnd + 1
   }
 
-  return [...collected, ...pendingBlankLines]
+  return collected
 }
 
 /** A `[^label]:` footnote definition. Its content is read as blocks, as a
@@ -784,12 +793,10 @@ const footnoteDefinitionTokenizer: Tokenizer = function (eat, value, silent): To
     this.offset[line] = (this.offset[line] ?? 0) + definitionLine.indent
   })
 
-  const exit = this.enterBlock()
   const children = this.tokenizeBlock(
     definitionLines.map((definitionLine) => definitionLine.content).join("\n") + lineFeedAfter,
     now,
   )
-  exit()
 
   return eat(linesText + lineFeedAfter)({ type: "footnoteDefinition", value: label, children })
 }
@@ -827,11 +834,36 @@ const requireTokenizer = <T extends Tokenizer>(tokenizers: Record<string, T>, na
   return tokenizer
 }
 
+type InlineParseTest = (text: string) => boolean
+
+/** Matches an HTML link's opening or closing tag, as remark's inline HTML
+ *  tokenizer tests for one. */
+const HTML_LINK_TAG_RE = /<a |<\/a>/i
+
+/** remark's inline tokenizer, limited to text that passes `needsInlineParse`. */
+const createInlineTokenizer = (needsInlineParse: InlineParseTest): TokenizeText => {
+  const tokenizeInline = createTokenizer("inline")
+
+  return function (value, location) {
+    // Text holding an HTML link tag is read whatever the test says. Reading one
+    // sets the parser's `inLink` flag (remark's `lib/tokenize/html-inline.js`),
+    // which outlives the paragraph, so a `[text](url)` in a later one is plain
+    // text until `</a>`. No other parser state that a tokenizer reads outlives
+    // the inline text that set it.
+    const needsReading = needsInlineParse(value) || HTML_LINK_TAG_RE.test(value)
+
+    if (!needsReading) return []
+    return tokenizeInline.call(this, value, location)
+  }
+}
+
 class ObsidianParser extends RemarkParser {
-  constructor(doc: string, file: ParserFile) {
+  constructor(doc: string, file: ParserFile, needsInlineParse: InlineParseTest) {
     super(doc, file)
 
     this.setOptions({ commonmark: true, gfm: true })
+    this.tokenizeBlock = createTokenizer("block")
+    this.tokenizeInline = createInlineTokenizer(needsInlineParse)
 
     const remarkDefinition = requireTokenizer(this.blockTokenizers, "definition")
     const remarkTable = requireTokenizer(this.blockTokenizers, "table")
@@ -876,6 +908,8 @@ class ObsidianParser extends RemarkParser {
       "footnoteReference",
     ])
 
+    // No two of these five can match at the same character, so their order does
+    // not matter
     this.inlineMethods = insertAfter(inlineMethodsWithFootnoteReferences, "deletion", [
       "highlight",
       "inlineMath",
@@ -902,7 +936,14 @@ const createParserFile = (text: string): ParserFile => ({
   message: () => undefined,
 })
 
-/** Parses a note body into remark's tree with Obsidian's syntax. */
-export const parseObsidianMarkdown = (body: string): ParsedNode => {
-  return new ObsidianParser(body, createParserFile(body)).parse()
+/** Parses a note body into remark's tree with Obsidian's syntax. The tree is
+ *  whole unless `needsInlineParse` is given. A block or span whose text fails
+ *  that test then has no inline nodes, which saves a caller that looks for
+ *  one kind of node most of the parse. Text holding an HTML link tag is read
+ *  either way, because it changes how later text is read. */
+export const parseObsidianMarkdown = (
+  body: string,
+  { needsInlineParse = () => true }: { needsInlineParse?: InlineParseTest } = {},
+): ParsedNode => {
+  return new ObsidianParser(body, createParserFile(body), needsInlineParse).parse()
 }
