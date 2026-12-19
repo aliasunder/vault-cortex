@@ -1,10 +1,7 @@
-/** The errors the sign-in endpoints refuse requests with, and the Express
- *  error handler that answers them. */
+/** The errors the sign-in endpoints refuse requests with, and the parameter
+ *  reading that raises them. middleware/error-handler.ts answers them. */
 
-import type { ErrorRequestHandler, NextFunction, Request, Response } from "express"
 import type { z } from "zod"
-import type { ClientIpResolver } from "../../http/client-ip.js"
-import type { Logger } from "../../../logger.js"
 
 /** The `error` value a client reads to decide what to do next.
  *  - Token requests: https://www.rfc-editor.org/rfc/rfc6749#section-5.2
@@ -56,33 +53,4 @@ export const parseParameters = <Schema extends z.ZodType>(
     )
   }
   return result.data
-}
-
-/** Answers a refused sign-in request with its code and message. Everything
- *  else an endpoint throws goes on to http/middleware/error-handler.ts, which answers
- *  a body the parser refused and logs an unexpected failure, as it does for
- *  every route. */
-export const createOAuthErrorHandler = ({
-  resolveClientIp,
-  logger,
-}: {
-  resolveClientIp: ClientIpResolver
-  logger: Logger
-}): ErrorRequestHandler => {
-  return (error: unknown, req: Request, res: Response, next: NextFunction): void => {
-    if (!(error instanceof OAuthError)) {
-      next(error)
-      return
-    }
-    logger.warn("oauth_request_refused", {
-      clientIp: resolveClientIp(req),
-      path: req.baseUrl,
-      error: error.code,
-      errorDescription: error.message,
-    })
-    // invalid_client too: a 401 is required only for a client that signs in
-    // with an Authorization header, and these endpoints read the secret from
-    // the form (https://www.rfc-editor.org/rfc/rfc6749#section-5.2).
-    res.status(400).json({ error: error.code, error_description: error.message })
-  }
 }
