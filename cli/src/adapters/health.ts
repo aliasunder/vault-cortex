@@ -1,61 +1,63 @@
 /** Asks a server's /healthz endpoint over HTTP whether it answers. */
 
-/** Default bound on a single health request (shared by probe and poll). */
-const PROBE_TIMEOUT_MS = 10_000
+/** The longest one health request may take. */
+export const PROBE_TIMEOUT_MS = 10_000
 
 /**
- * One-shot health probe: true on an HTTP 2xx, false on any error, non-2xx,
- * or timeout — false IS the handled outcome for a boolean probe, so the
- * catch maps rather than logs. Unlike the localhost poll target (which fails
- * fast with ECONNREFUSED), a public URL behind a dropped firewall rule can
- * black-hole the TCP handshake for minutes — the abort timeout bounds every
- * caller.
+ * What /healthz said:
+ * - "down": no answer, an error, a timeout or a non-2xx status;
+ * - "setup": the :remote image's setup mode, which answers `mode: "setup"`
+ *   while it waits for an Obsidian Sync sign-in;
+ * - "serving": any other 2xx answer, the full server's `{ ok: true }`
+ *   included.
  */
-export const probeHealth = async (
-  params: { url: string; timeoutMs?: number },
-  fetchFn: typeof fetch,
-): Promise<boolean> => {
-  const { url, timeoutMs = PROBE_TIMEOUT_MS } = params
+export type HealthAnswer = "down" | "serving" | "setup"
+
+/**
+ * Reads a 2xx answer's body. An answer that is not JSON, or whose JSON has
+ * no setup mode, counts as serving: an older image, or a proxy page in front
+ * of the server, then gets the outcome a bare 2xx always had.
+ */
+const readAnswerBody = async (response: Response): Promise<HealthAnswer> => {
   try {
-    const response = await fetchFn(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-    return response.ok
+    const body: unknown = await response.json()
+    const inSetupMode =
+      typeof body === "object" && body !== null && "mode" in body && body.mode === "setup"
+    return inSetupMode ? "setup" : "serving"
   } catch {
-    return false
+    // A body that fails to parse or to arrive still came with a 2xx status,
+    // so the server answered; serving is the handled outcome.
+    return "serving"
+  }
+}
+
+/** The response, or undefined when the request failed or timed out. */
+const fetchAnswer = async (
+  params: { url: string; timeoutMs: number },
+  fetchFn: typeof fetch,
+): Promise<Response | undefined> => {
+  const { url, timeoutMs } = params
+  try {
+    return await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) })
+  } catch {
+    // No answer is the handled outcome of a health request, so the failure
+    // maps to undefined rather than being logged.
+    return undefined
   }
 }
 
 /**
- * Polls the health endpoint until it responds OK or the timeout elapses.
- *
- * Native Date.now() rather than the server's Luxon convention: the published
- * CLI deliberately keeps its dependency set to two packages, and this is an
- * elapsed-time deadline, not date manipulation.
+ * One health request. Unlike the localhost target (which fails fast with
+ * ECONNREFUSED), a public URL behind a dropped firewall rule can black-hole
+ * the TCP handshake for minutes, so the abort timeout bounds every caller.
  */
-export const pollHealth = async (
-  params: { url: string; timeoutMs: number; intervalMs?: number },
+export const probeHealth = async (
+  params: { url: string; timeoutMs?: number },
   fetchFn: typeof fetch,
-): Promise<boolean> => {
-  const { url, timeoutMs, intervalMs = 2_000 } = params
-  const deadline = Date.now() + timeoutMs
+): Promise<HealthAnswer> => {
+  const { url, timeoutMs = PROBE_TIMEOUT_MS } = params
+  const response = await fetchAnswer({ url, timeoutMs }, fetchFn)
 
-  // Each attempt is bounded by the per-request cap AND the remaining budget
-  // (a bare remaining-budget bound would let one black-holed request consume
-  // the whole window with no retries), and the pause never sleeps past the
-  // deadline — so the loop can't overshoot timeoutMs and the caller's
-  // "did not respond within N minutes" message stays accurate.
-  while (Date.now() < deadline) {
-    const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, deadline - Date.now())
-
-    if (await probeHealth({ url, timeoutMs: attemptTimeoutMs }, fetchFn)) {
-      return true
-    }
-    const pauseMs = Math.min(intervalMs, deadline - Date.now())
-
-    if (pauseMs > 0) {
-      await new Promise((resolvePause) => setTimeout(resolvePause, pauseMs))
-    }
-  }
-  return false
+  if (!response?.ok) return "down"
+  return readAnswerBody(response)
 }

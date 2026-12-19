@@ -121,13 +121,10 @@ const runRecreateFromEnv = async (
   if (!deployment) return 1
   if (!requireDaemonRunning(docker, prompts)) return 1
 
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log(labels.successLog)
-  prompts.outro(labels.outroMessage)
-  return 0
+  return containerStart.recreate(
+    { deployment, completion: { log: labels.successLog, outro: labels.outroMessage } },
+    { prompts, docker, fetchFn },
+  )
 }
 
 /**

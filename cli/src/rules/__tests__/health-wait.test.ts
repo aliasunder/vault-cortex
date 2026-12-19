@@ -1,6 +1,26 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { healthPollTimeoutMs, healthTimeoutMessage } from "../health-wait.js"
+import {
+  buildRestartLoopMessage,
+  healthPollTimeoutMs,
+  healthTimeoutMessage,
+  selectExitReasonLines,
+} from "../health-wait.js"
+
+/**
+ * The first run's log of the released :remote image with the boot tests' ob
+ * stub mounted over the Sync client and OB_STUB_LOGIN_FAIL=1, as
+ * `docker logs` printed it at the container's first restart (2026-12-19):
+ * the run that `--until` the restart's start time returns.
+ */
+const REMOTE_LOGIN_FAILURE_LOG = readFileSync(
+  join(import.meta.dirname, "fixtures", "remote-login-failure.log"),
+  "utf8",
+)
+  .trimEnd()
+  .split("\n")
 
 describe("healthPollTimeoutMs", () => {
   it("gives remote mode a 4-minute budget for the first-sync gate", () => {
@@ -32,6 +52,58 @@ describe("healthTimeoutMessage with a custom instance", () => {
   it("points the logs command at the instance's container", () => {
     expect(healthTimeoutMessage({ mode: "local", timeoutMs: 120_000, instanceName: "work" })).toBe(
       "Server did not respond within 2 minutes — check: docker logs work",
+    )
+  })
+})
+
+describe("selectExitReasonLines", () => {
+  it("keeps the remote image's login failure, its ERROR line and both remedy lines", () => {
+    expect(selectExitReasonLines(REMOTE_LOGIN_FAILURE_LOG)).toEqual([
+      "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)",
+      "[obsidian-sync] Login failed (attempt 1/5) — retrying in 5s...",
+      "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)",
+      "[obsidian-sync] Login failed (attempt 2/5) — retrying in 10s...",
+      "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)",
+      "[obsidian-sync] Login failed (attempt 3/5) — retrying in 20s...",
+      "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)",
+      "[obsidian-sync] Login failed (attempt 4/5) — retrying in 40s...",
+      "Login failed: stub rejecting the stored token (OB_STUB_LOGIN_FAIL=1)",
+      "[obsidian-sync] ERROR: could not log in to Obsidian after 5 attempts.",
+      `[obsidian-sync] An "HTTP Error 5xx" or a network failure in the errors above means Obsidian's login service failed or could not be reached; the container's restart policy retries.`,
+      "[obsidian-sync] An error message from Obsidian itself, such as 'Not logged in', means the auth token was rejected. Generate a fresh one with get-sync-token.",
+    ])
+  })
+
+  it("keeps every line of a short log that has no s6 lines", () => {
+    expect(selectExitReasonLines(["Error: PUBLIC_URL is not set", "exiting"])).toEqual([
+      "Error: PUBLIC_URL is not set",
+      "exiting",
+    ])
+  })
+
+  it("returns nothing for a log of s6 bookkeeping only", () => {
+    expect(
+      selectExitReasonLines([
+        "s6-rc: info: service fix-attrs: stopping",
+        "/run/s6/basedir/scripts/rc.init: fatal: stopping the container.",
+      ]),
+    ).toEqual([])
+  })
+})
+
+describe("buildRestartLoopMessage", () => {
+  it("sends a setting fix to restart and a designed retry to docker logs -f", () => {
+    expect(
+      buildRestartLoopMessage({
+        instanceName: "work",
+        restartCommand: "npx vault-cortex@latest restart --dir '/srv/work'",
+      }),
+    ).toBe(
+      "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
+        "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
+        "  npx vault-cortex@latest restart --dir '/srv/work'\n" +
+        "If they say the restart policy retries, it keeps retrying on its own:\n" +
+        "  docker logs -f work",
     )
   })
 })

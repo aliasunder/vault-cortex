@@ -5,11 +5,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runConfigure } from "../configure.js"
 import { type DockerRunner } from "../../adapters/docker.js"
-import { pollHealth } from "../../adapters/health.js"
 
 // Spy mode keeps the real adapter, so a test can make one health wait time out.
 vi.mock("../../adapters/docker.js", { spy: true })
-vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,
@@ -18,6 +16,7 @@ import {
   dockerReady,
   fetchNever,
   fetchOk,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp target dir and registers its removal at creation time, so
@@ -297,6 +296,7 @@ describe("runConfigure with picked settings", () => {
     expect(scripted.logs).toEqual([
       `Updated PORT, PUBLIC_URL in ${targetDir}/.env.`,
       "Starting container...",
+      `MCP address: http://localhost:9100/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
       "Applied the current .env settings.",
     ])
     expect(scripted.outros).toEqual(["Configure complete."])
@@ -556,7 +556,6 @@ describe("runConfigure with picked settings", () => {
   })
 
   it("exits 1 when the restarted container never becomes healthy", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     const { docker } = createRecordingDocker()
@@ -566,10 +565,12 @@ describe("runConfigure with picked settings", () => {
       true, // restart now
     ])
 
-    const exitCode = await runConfigure(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runConfigure(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     // Pins the exit to the health check, not an earlier bail-out — the

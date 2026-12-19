@@ -1,5 +1,5 @@
 /** How long the CLI waits for a started server to answer, and what it says
- *  when the wait runs out. */
+ *  when the wait runs out or the container keeps exiting. */
 
 import type { Mode } from "../adapters/docker.js"
 
@@ -31,4 +31,55 @@ export const healthTimeoutMessage = (params: {
     return `${baseMessage} (a long first sync may still be running — the container keeps starting in the background)`
   }
   return baseMessage
+}
+
+/**
+ * Matches the lines s6-overlay prints about its own services starting and
+ * stopping in the :remote image. They fill a failed run's last lines and
+ * say nothing about why it failed.
+ */
+const S6_BOOKKEEPING_PATTERN = /^(s6-rc: (info|warning):|\/run\/s6\/)/
+
+/** How many of a failed run's last lines the CLI shows. */
+const REASON_LINE_COUNT = 12
+
+/**
+ * The lines that say why a container exited: its earlier run's log without
+ * s6's bookkeeping, last lines only. The image's own ERROR lines, and the
+ * remedy lines after them, survive.
+ */
+export const selectExitReasonLines = (logLines: ReadonlyArray<string>): string[] => {
+  return logLines.filter((line) => !S6_BOOKKEEPING_PATTERN.test(line)).slice(-REASON_LINE_COUNT)
+}
+
+/** Printed above the reason lines when the container first exits during the wait. */
+export const FIRST_RESTART_LINE = "The container exited and Docker restarted it. Why:"
+
+/** Printed above the reason lines, or alone, when the container exits again and the wait ends. */
+export const REPEAT_EXIT_LINE = "The container exited again. Why:"
+
+/** Printed after the reason lines at the first restart. */
+export const STILL_WAITING_LINE = "Still waiting — some of these exits retry on their own."
+
+/** Printed in place of the reason lines when the log could not be read. */
+export const unreadableReasonLine = (instanceName: string): string => {
+  return `Could not read why it exited — see: docker logs ${instanceName}`
+}
+
+/**
+ * The end of a wait cut short by a second restart. It never names `start`,
+ * which would re-create a container that may be retrying a first sync.
+ */
+export const buildRestartLoopMessage = (params: {
+  instanceName: string
+  restartCommand: string
+}): string => {
+  const { instanceName, restartCommand } = params
+  return (
+    "The container keeps exiting. If the lines above name a setting (the Sync token,\n" +
+    "VAULT_NAME, the vault password), fix it in .env, then apply it with:\n" +
+    `  ${restartCommand}\n` +
+    "If they say the restart policy retries, it keeps retrying on its own:\n" +
+    `  docker logs -f ${instanceName}`
+  )
 }

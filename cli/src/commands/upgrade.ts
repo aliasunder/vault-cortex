@@ -53,11 +53,14 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
   }
   spinner.stop("Image pulled.")
 
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log("Your vault data, search index, and settings are preserved.")
-  prompts.outro("Upgrade complete.")
-  return 0
+  return containerStart.recreate(
+    {
+      deployment,
+      completion: {
+        log: "Your vault data, search index, and settings are preserved.",
+        outro: "Upgrade complete.",
+      },
+    },
+    { prompts, docker, fetchFn },
+  )
 }

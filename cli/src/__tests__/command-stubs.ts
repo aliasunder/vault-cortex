@@ -5,6 +5,7 @@ import {
   type DockerRunParams,
 } from "../adapters/docker.js"
 import type { Prompts, SelectOption } from "../adapters/prompts.js"
+import { vi } from "vitest"
 
 /**
  * One canned reply for one interactive prompt, in ask order: string for
@@ -176,6 +177,8 @@ export const dockerReady: DockerRunner = {
   volumeExists: () => true,
   publishedHostPorts: () => [],
   streamLogs: async () => 0,
+  containerState: async () => undefined,
+  earlierRunLogLines: async () => undefined,
 }
 
 /**
@@ -241,6 +244,8 @@ export const dockerDown: DockerRunner = {
   volumeExists: () => false,
   publishedHostPorts: () => [],
   streamLogs: async () => 1,
+  containerState: async () => undefined,
+  earlierRunLogLines: async () => undefined,
 }
 
 /** Docker binary absent entirely — every operation fails. */
@@ -297,6 +302,23 @@ export const NO_RUNTIME_GUIDANCE =
 export const dockerDaemonOnly: DockerRunner = {
   ...dockerDown,
   daemonStatus: () => "running",
+}
+
+/**
+ * Runs a command to its end on fake timers, so a health wait that never gets
+ * an answer reaches its deadline at once instead of after minutes.
+ */
+export const runOnFakeTimers = async <Result>(
+  runCommand: () => Promise<Result>,
+): Promise<Result> => {
+  vi.useFakeTimers()
+  try {
+    const commandResult = runCommand()
+    await vi.runAllTimersAsync()
+    return await commandResult
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 /** Health check passes immediately. */

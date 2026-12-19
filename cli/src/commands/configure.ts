@@ -96,11 +96,11 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
     )
     return 1
   }
-  const exitCode = await containerStart.recreate({ deployment }, { prompts, docker, fetchFn })
-
-  if (exitCode !== 0) return exitCode
-
-  prompts.log("Applied the current .env settings.")
-  prompts.outro("Configure complete.")
-  return 0
+  return containerStart.recreate(
+    {
+      deployment,
+      completion: { log: "Applied the current .env settings.", outro: "Configure complete." },
+    },
+    { prompts, docker, fetchFn },
+  )
 }

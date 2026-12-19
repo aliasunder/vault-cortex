@@ -1,6 +1,9 @@
 /** Runs the docker CLI for one install and reads what it prints. */
 
-import { spawn, spawnSync } from "node:child_process"
+import { execFile, spawn, spawnSync } from "node:child_process"
+import { promisify } from "node:util"
+
+const execFileAsync = promisify(execFile)
 
 /** The deployment mode, which picks the image and its volumes. */
 export type Mode = "local" | "remote"
@@ -99,6 +102,15 @@ export type DaemonStatus = "running" | "not-running" | "permission-denied" | "no
 
 export type PublishedPort = { hostPort: number; containerName: string }
 
+/** A container's current run, from `docker container inspect`. */
+export type ContainerState = {
+  running: boolean
+  /** How many times Docker has restarted the container since `docker run`. */
+  restartCount: number
+  /** When the current run started, as Docker prints it (RFC 3339, UTC). */
+  startedAt: string
+}
+
 export type DockerRunner = {
   /** Whether the container runtime is reachable, stopped, or absent. */
   daemonStatus: () => DaemonStatus
@@ -128,6 +140,25 @@ export type DockerRunner = {
    * process's exit code once the stream ends.
    */
   streamLogs: (params: DockerLogsParams) => Promise<number>
+  /**
+   * The named container's current run, or undefined when no container has
+   * the name, the inspect fails, or it outlasts timeoutMs. It runs
+   * asynchronously, so a spinner keeps turning while it waits.
+   */
+  containerState: (params: {
+    instanceName: string
+    timeoutMs: number
+  }) => Promise<ContainerState | undefined>
+  /**
+   * The log lines the container printed before `until` (its earlier runs),
+   * stdout and stderr in the order they were printed, without timestamps.
+   * Undefined when the read fails or outlasts timeoutMs.
+   */
+  earlierRunLogLines: (params: {
+    instanceName: string
+    until: string
+    timeoutMs: number
+  }) => Promise<ReadonlyArray<string> | undefined>
 }
 
 /** The port the server listens on inside the container; the host port maps to it. */
@@ -242,6 +273,77 @@ export const buildDockerLogsArgs = (params: DockerLogsParams): string[] => {
 }
 
 /**
+ * How many log lines the earlier-run read asks for. Docker takes the tail of
+ * the whole log before it applies `--until`, so the tail must hold the
+ * current run's lines as well as the earlier run's; one boot of the image
+ * prints well under a thousand.
+ */
+const EARLIER_RUN_LOG_TAIL = "1000"
+
+export const buildEarlierRunLogsArgs = (params: {
+  instanceName: string
+  until: string
+}): string[] => {
+  const { instanceName, until } = params
+  return ["logs", "--timestamps", "--until", until, "--tail", EARLIER_RUN_LOG_TAIL, instanceName]
+}
+
+/** Go template that prints a container's run state: "true 2 2026-12-19T14:33:43.629243585Z". */
+const CONTAINER_STATE_FORMAT = "{{.State.Running}} {{.RestartCount}} {{.State.StartedAt}}"
+
+/** Reads CONTAINER_STATE_FORMAT output, or undefined when it has another shape. */
+export const parseContainerState = (inspectOutput: string): ContainerState | undefined => {
+  const [runningText, restartCountText, startedAt] = inspectOutput.trim().split(/\s+/)
+  const restartCount = Number(restartCountText)
+  const runningKnown = runningText === "true" || runningText === "false"
+
+  if (!runningKnown || !Number.isInteger(restartCount) || !startedAt) return undefined
+  return { running: runningText === "true", restartCount, startedAt }
+}
+
+/**
+ * A `docker logs --timestamps` line: an RFC 3339 timestamp, whose fraction
+ * Docker trims of trailing zeros, then a space and the text.
+ */
+const TIMESTAMPED_LINE_PATTERN =
+  /^(?<seconds>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(?<fraction>\d+))?Z (?<text>.*)$/
+
+type TimestampedLine = { sortKey: string; text: string }
+
+/**
+ * A line's timestamp as a string that sorts in time order: the fraction is
+ * padded to nanoseconds, so "…40.5Z" sorts after "…40.45Z".
+ */
+const readTimestampedLine = (line: string): TimestampedLine | undefined => {
+  const match = TIMESTAMPED_LINE_PATTERN.exec(line)
+
+  if (!match?.groups) return undefined
+  const { seconds, fraction = "", text } = match.groups
+  return { sortKey: `${seconds}.${fraction.padEnd(9, "0")}`, text }
+}
+
+/** Orders two lines by timestamp, by code unit rather than locale, so digits compare as digits. */
+const compareTimestamps = (first: TimestampedLine, second: TimestampedLine): number => {
+  if (first.sortKey < second.sortKey) return -1
+  if (first.sortKey > second.sortKey) return 1
+  return 0
+}
+
+/**
+ * Merges what `docker logs --timestamps` printed to stdout and stderr (the
+ * container's two streams) into one list in time order, without the
+ * timestamps. A line with no timestamp is dropped.
+ */
+export const mergeTimestampedLogLines = (output: { stdout: string; stderr: string }): string[] => {
+  const timestampedLines = [...output.stdout.split("\n"), ...output.stderr.split("\n")]
+    .map(readTimestampedLine)
+    .filter((line) => line !== undefined)
+  // The CLI's TypeScript lib predates toSorted, so this sorts the fresh
+  // array built above in place.
+  return timestampedLines.sort(compareTimestamps).map((line) => line.text)
+}
+
+/**
  * Matches what `docker info` prints when the runtime refuses this user, as
  * Docker 29 ("permission denied while trying to connect to the docker API")
  * and older engines ("…to the Docker daemon socket") both word it.
@@ -345,6 +447,34 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
   })
 }
 
+/**
+ * The most output one asynchronous docker read keeps. A thousand log lines
+ * from the server, which caps each line it logs, fit well inside it.
+ */
+const ASYNC_READ_MAX_BUFFER_BYTES = 16 * 1024 * 1024
+
+/**
+ * Runs a docker command that only reads, without blocking the event loop.
+ * Undefined when it exits non-zero, fails to start, or outlasts timeoutMs
+ * (the child is then killed): every caller treats that as "no answer".
+ */
+const readDockerOutput = async (params: {
+  args: ReadonlyArray<string>
+  timeoutMs: number
+}): Promise<{ stdout: string; stderr: string } | undefined> => {
+  const { args, timeoutMs } = params
+  try {
+    return await execFileAsync("docker", args, {
+      encoding: "utf8",
+      timeout: timeoutMs,
+      maxBuffer: ASYNC_READ_MAX_BUFFER_BYTES,
+    })
+  } catch {
+    // A failed read has no outcome but "no answer", which the callers handle.
+    return undefined
+  }
+}
+
 export const createDockerRunner = (): DockerRunner => ({
   daemonStatus: () => {
     return classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000, encoding: "utf8" }))
@@ -426,5 +556,23 @@ export const createDockerRunner = (): DockerRunner => ({
       // convention for ctrl-C (128 + SIGINT = 130).
       child.once("close", (code) => finish(code ?? 130))
     })
+  },
+  containerState: async ({ instanceName, timeoutMs }) => {
+    const inspectOutput = await readDockerOutput({
+      args: ["container", "inspect", "--format", CONTAINER_STATE_FORMAT, instanceName],
+      timeoutMs,
+    })
+
+    if (!inspectOutput) return undefined
+    return parseContainerState(inspectOutput.stdout)
+  },
+  earlierRunLogLines: async ({ instanceName, until, timeoutMs }) => {
+    const logsOutput = await readDockerOutput({
+      args: buildEarlierRunLogsArgs({ instanceName, until }),
+      timeoutMs,
+    })
+
+    if (!logsOutput) return undefined
+    return mergeTimestampedLogLines(logsOutput)
   },
 })

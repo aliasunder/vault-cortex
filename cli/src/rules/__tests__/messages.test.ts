@@ -5,6 +5,9 @@ import {
   buildDaemonUnavailableMessage,
   buildLocalConnectMessage,
   buildRemoteConnectMessage,
+  buildServerAddressMessage,
+  buildSetupModeMessage,
+  mcpUrlFor,
   vaultCortexCommand,
 } from "../messages.js"
 
@@ -451,7 +454,10 @@ Start the server:
 Until it's signed in to Obsidian Sync, it shows a sign-in page instead of
 syncing. Open the page:
   https://vault.example.com
-It asks for the auth token below and your Obsidian password.
+It asks for the auth token below and your Obsidian password,
+and the server restarts itself when you finish.
+Or sign in from this terminal:
+  npx vault-cortex@latest get-sync-token --dir '/srv/vault-cortex'
 
 ${expectedSectionRule("MCP client")}
 
@@ -585,11 +591,30 @@ ${expectedBottomRule()}`)
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${remoteDefaults.targetDir}'\n\n`,
     )
   })
 
-  it("follows the running line with the sign-in steps when .env has no Sync token", () => {
+  it("follows the setup-mode line with the sign-in steps whatever .env holds", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      publicUrl: "https://vault.example.com",
+      startStatus: "setup",
+      obsidianTokenMissing: false,
+    })
+
+    expect(message).toContain(
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n",
+    )
+  })
+
+  it("drops the sign-in steps once the full server answers, even with no Sync token in .env", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
@@ -597,20 +622,29 @@ ${expectedBottomRule()}`)
       obsidianTokenMissing: true,
     })
 
-    expect(message).toContain(
-      "The server is running.\n" +
-        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
-        "syncing. Open the page:\n" +
-        "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
-    )
+    // A container signed in through the page answers as the full server
+    // although .env holds no token.
+    expect(message).toContain("The server is running.\n\n")
+    expect(message).not.toContain("sign-in page")
+  })
+
+  it("points at the lines above and the smoke test when the container keeps exiting", () => {
+    const message = buildRemoteConnectMessage({
+      ...remoteDefaults,
+      startStatus: "restarting",
+      obsidianTokenMissing: false,
+    })
+
+    expect(message).toContain("The container keeps exiting — the lines above say why.\n\n")
+    expect(message).toContain("Smoke test:\n  curl https://vault.example.com/healthz")
+    expect(message).not.toContain("npx vault-cortex@latest start")
   })
 
   it("gives the token command in place of the sign-in page when PUBLIC_URL is http", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "http://localhost:8000",
-      startStatus: "running",
+      startStatus: "setup",
       obsidianTokenMissing: true,
     })
 
@@ -852,6 +886,66 @@ describe("buildDaemonUnavailableMessage", () => {
       `${NOT_INSTALLED_LEAD}Install Docker Engine: https://docs.docker.com/engine/install/\n` +
         "Then start the server with:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+})
+
+describe("mcpUrlFor", () => {
+  it("appends /mcp to a remote PUBLIC_URL", () => {
+    expect(mcpUrlFor({ mode: "remote", publicUrl: "https://vault.example.com" })).toBe(
+      "https://vault.example.com/mcp",
+    )
+  })
+
+  it("uses a local PUBLIC_URL's origin, dropping a stray path", () => {
+    expect(mcpUrlFor({ mode: "local", publicUrl: "http://localhost:8001/extra" })).toBe(
+      "http://localhost:8001/mcp",
+    )
+  })
+})
+
+describe("buildServerAddressMessage", () => {
+  it("names the MCP address and where the auth token is", () => {
+    expect(
+      buildServerAddressMessage({
+        mode: "local",
+        publicUrl: "http://localhost:8000",
+        targetDir: "/srv/vault-cortex",
+      }),
+    ).toBe(
+      "MCP address: http://localhost:8000/mcp\n" +
+        "Auth token:  MCP_AUTH_TOKEN in /srv/vault-cortex/.env",
+    )
+  })
+})
+
+describe("buildSetupModeMessage", () => {
+  it("offers the sign-in page, which needs no command after it, and the terminal route over https", () => {
+    expect(
+      buildSetupModeMessage({ publicUrl: "https://vault.example.com", targetDir: "/srv/vc" }),
+    ).toBe(
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Open the page:\n" +
+        "  https://vault.example.com\n" +
+        "It asks for the auth token (MCP_AUTH_TOKEN in .env) and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
+    )
+  })
+
+  it("offers only the terminal route over http", () => {
+    expect(
+      buildSetupModeMessage({ publicUrl: "http://203.0.113.5:8000", targetDir: "/srv/vc" }),
+    ).toBe(
+      "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+        "work yet.\n" +
+        "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
+        "syncing. Over http your Obsidian password would reach that page\n" +
+        "unencrypted, so add a token instead:\n" +
+        "  npx vault-cortex@latest get-sync-token --dir '/srv/vc'",
     )
   })
 })

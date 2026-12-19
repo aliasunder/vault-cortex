@@ -6,12 +6,15 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   buildDockerLogsArgs,
   buildDockerRunArgs,
+  buildEarlierRunLogsArgs,
   classifyDaemonStatus,
   createDockerRunner,
   isContainerNamed,
   isVaultCortexImage,
   LOCAL_IMAGE,
+  mergeTimestampedLogLines,
   parseContainerImage,
+  parseContainerState,
   parsePublishedHostPorts,
   REMOTE_IMAGE,
 } from "../docker.js"
@@ -647,5 +650,84 @@ describe("streamLogs", () => {
     expect(sigintListenersWhileStreaming).toBe(sigintListenersBefore + 1)
     expect(exitCode).toBe(3)
     expect(process.listenerCount("SIGINT")).toBe(sigintListenersBefore)
+  })
+})
+
+describe("buildEarlierRunLogsArgs", () => {
+  it("asks for timestamped lines before the run start, with a tail long enough for a whole boot", () => {
+    expect(
+      buildEarlierRunLogsArgs({ instanceName: "work", until: "2026-12-19T14:33:43.629243585Z" }),
+    ).toEqual([
+      "logs",
+      "--timestamps",
+      "--until",
+      "2026-12-19T14:33:43.629243585Z",
+      "--tail",
+      "1000",
+      "work",
+    ])
+  })
+})
+
+describe("parseContainerState", () => {
+  it("reads the running flag, restart count and run start", () => {
+    expect(parseContainerState("true 2 2026-12-19T14:33:43.629243585Z\n")).toEqual({
+      running: true,
+      restartCount: 2,
+      startedAt: "2026-12-19T14:33:43.629243585Z",
+    })
+  })
+
+  it("reads a stopped container", () => {
+    expect(parseContainerState("false 0 2026-12-19T14:00:00Z")).toEqual({
+      running: false,
+      restartCount: 0,
+      startedAt: "2026-12-19T14:00:00Z",
+    })
+  })
+
+  it.each([
+    { label: "empty output", inspectOutput: "" },
+    { label: "a running flag that is not a boolean", inspectOutput: "yes 1 2026-12-19T14:00:00Z" },
+    {
+      label: "a count that is not a number",
+      inspectOutput: "true <no value> 2026-12-19T14:00:00Z",
+    },
+    { label: "no run start", inspectOutput: "true 1" },
+  ])("returns undefined for $label", ({ inspectOutput }) => {
+    expect(parseContainerState(inspectOutput)).toBeUndefined()
+  })
+})
+
+describe("mergeTimestampedLogLines", () => {
+  it("interleaves the two streams in time order and drops the timestamps", () => {
+    expect(
+      mergeTimestampedLogLines({
+        stdout:
+          "2026-12-19T14:33:40.1Z [vault-cortex] VAULT_PATH=/vault\n" +
+          "2026-12-19T14:33:42.5Z s6-rc: info: service init-check-auth: stopping\n",
+        stderr:
+          "2026-12-19T14:33:40.45Z [obsidian-sync] Login failed\n" +
+          "2026-12-19T14:33:41Z [obsidian-sync] ERROR: could not log in\n",
+      }),
+    ).toEqual([
+      "[vault-cortex] VAULT_PATH=/vault",
+      "[obsidian-sync] Login failed",
+      "[obsidian-sync] ERROR: could not log in",
+      "s6-rc: info: service init-check-auth: stopping",
+    ])
+  })
+
+  it("orders a shorter fraction by its value, not its length", () => {
+    expect(
+      mergeTimestampedLogLines({
+        stdout: "2026-12-19T14:33:40.5Z later\n",
+        stderr: "2026-12-19T14:33:40.45Z earlier\n",
+      }),
+    ).toEqual(["earlier", "later"])
+  })
+
+  it("drops lines without a timestamp, such as the empty line after the last newline", () => {
+    expect(mergeTimestampedLogLines({ stdout: "no timestamp here\n", stderr: "" })).toEqual([])
   })
 })

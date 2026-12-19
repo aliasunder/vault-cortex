@@ -4,13 +4,11 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { type DockerLogsParams, type DockerRunner } from "../../adapters/docker.js"
-import { pollHealth } from "../../adapters/health.js"
 import { envFile } from "../../adapters/env-file.js"
 import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 
 // Spy mode keeps the real adapter, so a test can make one health wait time out.
 vi.mock("../../adapters/docker.js", { spy: true })
-vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,
@@ -23,6 +21,7 @@ import {
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
   permissionDeniedGuidance,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp target dir and registers its removal at creation time, so
@@ -414,7 +413,11 @@ describe("runStart", () => {
       "start: Waiting for the server to come up",
       "stop: Server is up — health check passed.",
     ])
-    expect(scripted.logs).toEqual(["Starting container...", "Started with the settings from .env."])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Started with the settings from .env.",
+    ])
     expect(scripted.outros).toEqual(["Start complete."])
   })
 
@@ -678,7 +681,11 @@ describe("runRestart", () => {
         },
       ],
     ])
-    expect(scripted.logs).toEqual(["Starting container...", "Applied the current .env settings."])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Applied the current .env settings.",
+    ])
     expect(scripted.outros).toEqual(["Restart complete."])
   })
 
@@ -921,15 +928,16 @@ describe("runRestart", () => {
   })
 
   it("reports failure when the health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir("vault-cli-restart-")
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
 
-    const exitCode = await runRestart(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     expect(scripted.spinnerMessages).toEqual([
@@ -1297,15 +1305,16 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
   })
 
   it("restart names the instance in the logs hint when the health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir("vault-cli-named-")
     writeNamedLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
 
-    const exitCode = await runRestart(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runRestart(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     expect(scripted.spinnerMessages).toEqual([

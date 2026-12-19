@@ -13,11 +13,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runInit } from "../init.js"
 import { LOCAL_IMAGE, type DockerRunner } from "../../adapters/docker.js"
-import { pollHealth } from "../../adapters/health.js"
 import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 
 vi.mock("../../adapters/docker.js", { spy: true })
-vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   mountedVaultPath,
@@ -31,6 +29,7 @@ import {
   fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
   notRunningGuidance,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp folder and registers its removal at creation time, so the
@@ -770,7 +769,8 @@ describe("runInit remote flow", () => {
     const fetchedUrls: string[] = []
     const fetchRecorder: typeof fetch = async (input) => {
       fetchedUrls.push(String(input))
-      return new Response(null, { status: 200 })
+      // With no token anywhere, the :remote image serves its sign-in page.
+      return Response.json({ ok: true, mode: "setup" })
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
@@ -800,11 +800,14 @@ describe("runInit remote flow", () => {
     })
 
     expect(connectMessage).toContain(
-      "The server is running.\n" +
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
   })
 
@@ -1762,7 +1765,9 @@ describe("runInit remote with a kept existing .env", () => {
         "PUBLIC_URL=https://persisted.example.com\n",
     )
     const fetchSigninSuccess: typeof fetch = async (input) => {
-      if (!String(input).includes("api.obsidian.md")) return new Response(null, { status: 200 })
+      // The kept .env has no token, so the :remote image serves its sign-in page.
+      if (!String(input).includes("api.obsidian.md"))
+        return Response.json({ ok: true, mode: "setup" })
       return new Response(
         JSON.stringify({ token: "sync-token-xyz", name: "User", email: "user@example.com" }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -1813,11 +1818,14 @@ describe("runInit remote with a kept existing .env", () => {
       "OBSIDIAN_AUTH_TOKEN=",
     )
     expect(scripted.prints[0]).toContain(
-      "The server is running.\n" +
+      "The server is running and waiting at its Obsidian Sync sign-in page.\n" +
         "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\n" +
         "syncing. Open the page:\n" +
         "  https://persisted.example.com\n" +
-        "It asks for the auth token below and your Obsidian password.\n\n",
+        "It asks for the auth token below and your Obsidian password,\n" +
+        "and the server restarts itself when you finish.\n" +
+        "Or sign in from this terminal:\n" +
+        `  npx vault-cortex@latest get-sync-token --dir '${targetDir}'\n\n`,
     )
   })
 })
@@ -2098,7 +2106,6 @@ describe("runInit guided optional settings", () => {
 
 describe("runInit health-timeout returns starting status", () => {
   it("shows 'starting in the background' when the local health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     const scripted = createScriptedPrompts([
@@ -2109,14 +2116,16 @@ describe("runInit health-timeout returns starting status", () => {
       true, // start the server now
     ])
 
-    const exitCode = await runInit(
-      {},
-      {
-        prompts: scripted.prompts,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchNever,
-      },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runInit(
+        {},
+        {
+          prompts: scripted.prompts,
+          docker: dockerReadyEmptyHost,
+          fetchFn: fetchNever,
+        },
+      )
+    })
 
     expect(exitCode).toBe(0)
     // The connect message must show the "starting" copy, not "Start the server:".
@@ -2125,7 +2134,6 @@ describe("runInit health-timeout returns starting status", () => {
   })
 
   it("skips the public URL probe when the remote health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTargetDir()
     const fetchedUrls: string[] = []
     const fetchWithSignin: typeof fetch = async (input) => {
@@ -2141,8 +2149,9 @@ describe("runInit health-timeout returns starting status", () => {
           { status: 200, headers: { "Content-Type": "application/json" } },
         )
       }
+      // The server never answers, so the health wait runs out.
       fetchedUrls.push(requestUrl)
-      return new Response(null, { status: 200 })
+      throw new Error("ECONNREFUSED")
     }
     const scripted = createScriptedPrompts([
       "https://vault.example.com", // public URL
@@ -2155,19 +2164,21 @@ describe("runInit health-timeout returns starting status", () => {
       true, // start the server now
     ])
 
-    const exitCode = await runInit(
-      { mode: "remote", dir: targetDir },
-      {
-        prompts: scripted.prompts,
-        docker: dockerReadyEmptyHost,
-        fetchFn: fetchWithSignin,
-      },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runInit(
+        { mode: "remote", dir: targetDir },
+        {
+          prompts: scripted.prompts,
+          docker: dockerReadyEmptyHost,
+          fetchFn: fetchWithSignin,
+        },
+      )
+    })
 
     expect(exitCode).toBe(0)
-    // pollHealth was mocked — the public URL probe only runs for "running",
-    // not "starting", so no non-signin URLs were fetched.
-    expect(fetchedUrls).toEqual([])
+    // The public URL probe only runs once the server answers, so every
+    // request after sign-in went to the local health URL.
+    expect([...new Set(fetchedUrls)]).toEqual(["http://127.0.0.1:8000/healthz"])
     // The connect message must show "starting", not the running or not-started copy.
     expect(scripted.prints[0]).toContain("starting in the background")
     expect(scripted.prints[0]).not.toContain("Start the server:")

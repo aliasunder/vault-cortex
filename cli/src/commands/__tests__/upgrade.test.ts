@@ -4,12 +4,10 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { type DockerRunner } from "../../adapters/docker.js"
-import { pollHealth } from "../../adapters/health.js"
 import { runUpgrade } from "../upgrade.js"
 
 // Spy mode keeps the real adapter, so a test can make one health wait time out.
 vi.mock("../../adapters/docker.js", { spy: true })
-vi.mock("../../adapters/health.js", { spy: true })
 import {
   createRecordingDocker,
   createScriptedPrompts,
@@ -18,6 +16,7 @@ import {
   fetchNever,
   fetchOk,
   notRunningGuidance,
+  runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
 // Upgrade refuses a VAULT_PATH that names no folder, so the fixtures point at
@@ -415,15 +414,16 @@ describe("runUpgrade", () => {
   })
 
   it("reports failure when the health check times out", async () => {
-    vi.mocked(pollHealth).mockResolvedValueOnce(false)
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
     const scripted = createScriptedPrompts()
 
-    const exitCode = await runUpgrade(
-      { dir: targetDir },
-      { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
-    )
+    const exitCode = await runOnFakeTimers(() => {
+      return runUpgrade(
+        { dir: targetDir },
+        { prompts: scripted.prompts, docker: dockerReady, fetchFn: fetchNever },
+      )
+    })
 
     expect(exitCode).toBe(1)
     expect(scripted.spinnerMessages).toEqual([

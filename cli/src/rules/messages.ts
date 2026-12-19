@@ -5,7 +5,15 @@ import { styleText } from "node:util"
 
 import type { DaemonStatus, Mode } from "../adapters/docker.js"
 
-export type StartStatus = "running" | "starting" | "not-started"
+/**
+ * How a start ended:
+ * - "running": the full server answers /healthz;
+ * - "setup": the :remote image answers from its Sync sign-in page;
+ * - "restarting": the container exited twice during the wait;
+ * - "starting": the wait ran out with no answer;
+ * - "not-started": a check or `docker run` failed, or no start was made.
+ */
+export type StartStatus = "running" | "setup" | "restarting" | "starting" | "not-started"
 
 // Connect instructions are printed as plain text (not a clack note box) so the
 // terminal soft-wraps long commands instead of hard-wrapping them behind a
@@ -213,6 +221,10 @@ const startStatusLine = (params: {
   switch (startStatus) {
     case "running":
       return "The server is running."
+    case "setup":
+      return "The server is running and waiting at its Obsidian Sync sign-in page."
+    case "restarting":
+      return "The container keeps exiting — the lines above say why."
     case "starting":
       return startingInBackgroundLine(instanceName)
     case "not-started":
@@ -223,30 +235,59 @@ const startStatusLine = (params: {
 const isHttpsUrl = (url: string): boolean => url.toLowerCase().startsWith("https://")
 
 /**
- * Without a Sync token in .env, a container that has never signed in serves
- * its sign-in page at PUBLIC_URL; one that signed in there before keeps that
- * login. The page asks for the MCP auth token and the Obsidian password, so
- * over http the message gives the token command in its place.
+ * The two ways to sign a container in to Obsidian Sync:
+ * - the sign-in page at PUBLIC_URL asks for the MCP auth token and the
+ *   Obsidian password, and restarts the container itself when the sign-in
+ *   finishes, so it needs no command after it;
+ * - get-sync-token signs in from this terminal, writes the token to .env and
+ *   prints the command that applies it.
+ * Over http the password would cross the network unencrypted, so only the
+ * terminal route is offered.
  */
-const syncSignInLines = (params: { publicUrl: string; targetDir: string }): string => {
-  const { publicUrl, targetDir } = params
+const syncSignInLines = (params: {
+  publicUrl: string
+  targetDir: string
+  /** Where the page's auth token is: "below" in a connect message, the .env otherwise. */
+  authTokenWhere: string
+}): string => {
+  const { publicUrl, targetDir, authTokenWhere } = params
   const waitingLine =
     "Until it's signed in to Obsidian Sync, it shows a sign-in page instead of\nsyncing."
+  const tokenCommand = `  ${vaultCortexCommand("get-sync-token", targetDir)}`
 
   if (isHttpsUrl(publicUrl)) {
     return (
       `${waitingLine} Open the page:\n  ${publicUrl}\n` +
-      "It asks for the auth token below and your Obsidian password."
+      `It asks for the auth token ${authTokenWhere} and your Obsidian password,\n` +
+      "and the server restarts itself when you finish.\n" +
+      `Or sign in from this terminal:\n${tokenCommand}`
     )
   }
   return (
     `${waitingLine} Over http your Obsidian password would reach that page\n` +
-    "unencrypted, so add a token instead:\n" +
-    `  ${vaultCortexCommand("get-sync-token", targetDir)}`
+    `unencrypted, so add a token instead:\n${tokenCommand}`
   )
 }
 
-/** Remote start line: running, starting, or ready to start, plus sign-in steps when .env has no Sync token. */
+/**
+ * Whether the connect message shows the sign-in steps. A detected state
+ * decides it; where nothing was detected (a start that did not run or did
+ * not finish), the .env's missing Sync token does.
+ */
+const needsSignInLines = (startStatus: StartStatus, obsidianTokenMissing: boolean): boolean => {
+  switch (startStatus) {
+    case "setup":
+      return true
+    case "running":
+    case "restarting":
+      return false
+    case "starting":
+    case "not-started":
+      return obsidianTokenMissing
+  }
+}
+
+/** Remote start line: the start's outcome, plus the sign-in steps when the server needs them. */
 const remoteStartLine = (params: {
   targetDir: string
   instanceName: string
@@ -257,8 +298,47 @@ const remoteStartLine = (params: {
   const { targetDir, instanceName, publicUrl, startStatus, obsidianTokenMissing } = params
   const statusLine = startStatusLine({ startStatus, instanceName, targetDir })
 
-  if (!obsidianTokenMissing) return statusLine
-  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir })}`
+  if (!needsSignInLines(startStatus, obsidianTokenMissing)) return statusLine
+  return `${statusLine}\n${syncSignInLines({ publicUrl, targetDir, authTokenWhere: "below" })}`
+}
+
+/**
+ * What start, restart, upgrade and configure print when the server came up
+ * in setup mode: the sign-in steps, with the auth token found in the .env.
+ */
+export const buildSetupModeMessage = (params: { publicUrl: string; targetDir: string }): string => {
+  const { publicUrl, targetDir } = params
+  const signInLines = syncSignInLines({
+    publicUrl,
+    targetDir,
+    authTokenWhere: "(MCP_AUTH_TOKEN in .env)",
+  })
+  return (
+    "The server is waiting at its Obsidian Sync sign-in page, so no vault tools\n" +
+    `work yet.\n${signInLines}`
+  )
+}
+
+/**
+ * The MCP endpoint clients connect to. A local install uses PUBLIC_URL's
+ * origin: sign-in works only at PUBLIC_URL, which a kept .env may point at
+ * another port or a reverse proxy, and a stray path would break the URL.
+ */
+export const mcpUrlFor = (params: { mode: Mode; publicUrl: string }): string => {
+  const { mode, publicUrl } = params
+
+  if (mode === "remote") return `${publicUrl}/mcp`
+  return `${URL.parse(publicUrl)?.origin ?? publicUrl}/mcp`
+}
+
+/** What start, restart, upgrade and configure print once the server answers. */
+export const buildServerAddressMessage = (params: {
+  mode: Mode
+  publicUrl: string
+  targetDir: string
+}): string => {
+  const { targetDir } = params
+  return `MCP address: ${mcpUrlFor(params)}\n` + `Auth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`
 }
 
 /**
@@ -315,18 +395,23 @@ const smokeTest = (healthUrl: string): string =>
   curl ${healthUrl}`
 
 /**
- * Remote health-check block. Running or starting: the CLI verified localhost
- * on the VPS (or the container is still coming up), but the public URL is a
- * different check (ingress — DNS, TLS, proxy), so the command stays, reworded
- * as the works-from-any-device check. Not started: the plain smoke test to
- * run after starting.
+ * Remote health-check block. Running, in setup mode or still starting: the
+ * CLI verified localhost on the VPS (or the container is still coming up),
+ * but the public URL is a different check (ingress — DNS, TLS, proxy), so the
+ * command stays, reworded as the works-from-any-device check. Not started or
+ * exiting: the plain smoke test to run once the server is up.
  */
 const remoteHealthCheckBlock = (healthUrl: string, startStatus: StartStatus): string => {
-  if (startStatus === "running" || startStatus === "starting") {
-    return `Health check — works from any device that can reach the URL:
+  switch (startStatus) {
+    case "running":
+    case "setup":
+    case "starting":
+      return `Health check — works from any device that can reach the URL:
   curl ${healthUrl}`
+    case "restarting":
+    case "not-started":
+      return smokeTest(healthUrl)
   }
-  return smokeTest(healthUrl)
 }
 
 // The restart command goes on its own line: it quotes targetDir, so wrapping
@@ -378,6 +463,7 @@ export const buildLocalConnectMessage = (params: {
 
   const parsedPublicUrl = URL.parse(publicUrl)
   const baseUrl = parsedPublicUrl?.origin ?? publicUrl
+  const mcpUrl = mcpUrlFor({ mode: "local", publicUrl })
 
   // validatePublicUrl accepts plain http only at localhost, so over http the
   // address is on this machine, which claude.ai and Claude Mobile can't reach.
@@ -394,7 +480,7 @@ Claude Desktop only accepts https URLs in its connector dialog, so bridge
 it with mcp-remote:
   "${instanceName}": {
     "command": "npx",
-    "args": ["-y", "mcp-remote", "${baseUrl}/mcp",
+    "args": ["-y", "mcp-remote", "${mcpUrl}",
       "--header", "Authorization: Bearer <token above>"]
   }`
 
@@ -406,7 +492,7 @@ it with mcp-remote:
   // verified this exact URL, so re-printing it reads as leftover homework.
   // Assembled as a filtered list so the omission leaves no stray blank line.
   const nonOauthBlocks = [
-    curlGuidance(`${baseUrl}/mcp`),
+    curlGuidance(mcpUrl),
     startStatus === "running" ? undefined : smokeTest(`${baseUrl}/healthz`),
   ]
     .filter(Boolean)
@@ -420,9 +506,9 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(`${baseUrl}/mcp`, tokenLine)}
+${connectUrlBlock(mcpUrl, tokenLine)}
 
-${connectGuidance(`${baseUrl}/mcp`, instanceName)}
+${connectGuidance(mcpUrl, instanceName)}
 
 ${clientCaveat}
 
@@ -470,6 +556,7 @@ export const buildRemoteConnectMessage = (params: {
   })
 
   const tokenLine = tokenBlock({ targetDir, token, tokenWritten })
+  const mcpUrl = mcpUrlFor({ mode: "remote", publicUrl })
 
   // Over https every client converges — nothing to set up. Over http the Claude
   // apps' connector dialog needs TLS, and other clients can sign in only on
@@ -495,15 +582,15 @@ ${startLine}
 
 ${sectionRule("MCP client")}
 
-${connectUrlBlock(`${publicUrl}/mcp`, tokenLine)}
+${connectUrlBlock(mcpUrl, tokenLine)}
 
-${connectGuidance(`${publicUrl}/mcp`, instanceName)}
+${connectGuidance(mcpUrl, instanceName)}
 
 ${clientCaveat}
 
 ${sectionRule("Non-OAuth")}
 
-${curlGuidance(`${publicUrl}/mcp`)}
+${curlGuidance(mcpUrl)}
 
 ${remoteHealthCheckBlock(`${publicUrl}/healthz`, startStatus)}
 
