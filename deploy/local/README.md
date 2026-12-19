@@ -32,11 +32,7 @@ What happens on first start:
   minutes on a large vault; keyword search works meanwhile, and semantic
   matches appear as each note is embedded
 
-> **On Windows?** `init` sets `WINDOWS_MODE=true` in the generated `.env`, so the vault
-> path can be a normal Windows path like `C:\Users\you\MyVault`. With the manual setup,
-> or with the CLI run inside WSL for a vault on a Windows drive (a `/mnt/c/` path), set
-> `WINDOWS_MODE=true` yourself: see [Windows (Docker Desktop)](#windows-docker-desktop)
-> below.
+> **On Windows?** Read [Windows (Docker Desktop)](#windows-docker-desktop) before you start.
 
 <details>
 <summary><strong>Manual setup</strong> (no Node.js needed)</summary>
