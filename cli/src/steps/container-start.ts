@@ -80,12 +80,7 @@ const start = async (
     return "not-started"
   }
   prompts.log("Starting container...")
-  const containerSettings = { instanceName, envFilePath, port, bindAddress }
-  const containerStarted = docker.dockerRun(
-    deployment.mode === "local"
-      ? { ...containerSettings, mode: "local", vaultPath: deployment.vaultPath }
-      : { ...containerSettings, mode: "remote" },
-  )
+  const containerStarted = docker.dockerRun(deployment)
 
   if (!containerStarted) {
     prompts.error("docker run failed — see output above.")

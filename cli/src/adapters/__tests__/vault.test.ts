@@ -43,13 +43,13 @@ describe("expandTilde", () => {
 })
 
 describe("toAbsoluteVaultPath", () => {
-  it("trims, expands ~/ and returns an absolute path", () => {
+  it("expands ~/ and returns an absolute path", () => {
     vi.stubEnv("HOME", "/Users/somebody")
     onTestFinished(() => {
       vi.unstubAllEnvs()
     })
 
-    expect(toAbsoluteVaultPath("  ~/Notes  ")).toBe("/Users/somebody/Notes")
+    expect(toAbsoluteVaultPath("~/Notes")).toBe("/Users/somebody/Notes")
   })
 
   it("resolves a relative path against the working folder", () => {

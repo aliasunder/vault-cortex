@@ -156,7 +156,9 @@ export const readEnvInstanceName = (envValues: EnvValues): InstanceNameRead => {
 
 /** Reads the host vault path; undefined when the line is missing or empty. */
 export const readEnvVaultPath = (envValues: EnvValues): string | undefined => {
-  return readEnvValue(envValues, "VAULT_PATH") || undefined
+  // A whitespace-only value, quoted or not, counts as empty: resolved, it
+  // would name the working folder.
+  return readEnvValue(envValues, "VAULT_PATH")?.trim() || undefined
 }
 
 /**

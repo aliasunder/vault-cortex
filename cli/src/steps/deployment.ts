@@ -1,6 +1,11 @@
 import { join, resolve } from "node:path"
 
-import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/docker.js"
+import {
+  isVaultCortexImage,
+  type DockerRunner,
+  type DockerRunParams,
+  type Mode,
+} from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { checkVaultFolder, expandTilde, toAbsoluteVaultPath } from "../adapters/vault.js"
@@ -26,26 +31,15 @@ import {
   vaultCortexCommand,
 } from "../rules/messages.js"
 
-type DeploymentSettings = {
-  /** The .env's INSTANCE_NAME: the container this deployment owns and its volume prefix. */
-  instanceName: string
+/**
+ * An init'd deployment on disk, reconstructed from its .env file: the
+ * container it runs, plus where it lives and the address clients reach.
+ */
+export type Deployment = DockerRunParams & {
   targetDir: string
-  envFilePath: string
-  port: number
-  /** The host address Docker publishes the port on; empty publishes on every address. */
-  bindAddress: string
   /** PUBLIC_URL without trailing slashes, so a path appends to it directly. */
   publicUrl: string
 }
-
-/** An init'd deployment on disk, reconstructed from its .env file. */
-export type Deployment =
-  | (DeploymentSettings & {
-      mode: "local"
-      /** The absolute vault folder the container mounts. */
-      vaultPath: string
-    })
-  | (DeploymentSettings & { mode: "remote" })
 
 /** Where init puts an install, and where every other command looks for one, without --dir. */
 export const DEFAULT_TARGET_DIR = "./vault-cortex"
@@ -148,9 +142,7 @@ type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid";
  *   as /vault.
  */
 const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
-  // readEnvVaultPath keeps a quoted value of only spaces, which would
-  // otherwise resolve to the working folder.
-  const envVaultPath = readEnvVaultPath(envValues)?.trim()
+  const envVaultPath = readEnvVaultPath(envValues)
 
   if (!envVaultPath) {
     return {

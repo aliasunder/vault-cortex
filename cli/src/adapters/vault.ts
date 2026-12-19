@@ -35,12 +35,12 @@ const CONTROL_CHARACTER = /\p{Cc}/u
 const GLOB_CHARACTER = /[*?[]/
 
 /**
- * The absolute folder a vault path names: trimmed, `~` expanded, and a
- * relative path resolved against the folder the command runs in, as Docker
- * resolves a `./` bind source.
+ * The absolute folder a vault path names: `~` expanded, and a relative path
+ * resolved against the folder the command runs in, as Docker resolves a `./`
+ * bind source.
  */
 export const toAbsoluteVaultPath = (input: string): string => {
-  return resolve(expandTilde(input.trim()))
+  return resolve(expandTilde(input))
 }
 
 /**
