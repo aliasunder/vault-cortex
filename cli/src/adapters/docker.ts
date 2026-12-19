@@ -28,8 +28,7 @@ export const isVaultCortexImage = (image: string): boolean => {
   })
 }
 
-export type DockerRunParams = {
-  mode: Mode
+type ContainerSettings = {
   /** The install's INSTANCE_NAME: the container name and the volume prefix. */
   instanceName: string
   envFilePath: string
@@ -39,9 +38,15 @@ export type DockerRunParams = {
    * Empty publishes on every address, IPv4 and IPv6.
    */
   bindAddress: string
-  /** Host vault path — local mode only (bind mount). */
-  vaultPath?: string
 }
+
+export type DockerRunParams =
+  | (ContainerSettings & {
+      mode: "local"
+      /** The absolute host vault folder, bind-mounted at /vault. */
+      vaultPath: string
+    })
+  | (ContainerSettings & { mode: "remote" })
 
 export type DockerLogsParams = {
   instanceName: string
@@ -127,7 +132,7 @@ const CONTAINER_PORT = 8000
 
 /**
  * Container-internal env vars that must override the user's .env values.
- * VAULT_PATH in .env is the host path (for the -v mount); the container
+ * VAULT_PATH in .env is the host path (for the vault mount); the container
  * must see /vault. PORT/HOST/INDEX_DB_PATH are hardcoded infrastructure.
  */
 const CONTAINER_ENV_OVERRIDES = [
@@ -136,6 +141,20 @@ const CONTAINER_ENV_OVERRIDES = [
   "HOST=0.0.0.0",
   "INDEX_DB_PATH=/data/index.db",
 ]
+
+/**
+ * The `--mount` value for the vault. Docker reads it as CSV, where quotes wrap
+ * a whole field, so when the source holds a comma or a quote, the whole `src=`
+ * field is quoted and its quotes doubled. A plain source stays unquoted,
+ * because Podman before 4.1 and nerdctl split on bare commas and would read a
+ * quoted `"src` as an unknown key.
+ */
+const buildVaultMountSpec = (vaultPath: string): string => {
+  const sourceField = `src=${vaultPath}`
+  const needsQuoting = /[,"]/.test(vaultPath)
+  const csvSourceField = needsQuoting ? `"${sourceField.replaceAll('"', '""')}"` : sourceField
+  return `type=bind,${csvSourceField},dst=/vault`
+}
 
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
@@ -156,7 +175,7 @@ const HEALTH_CHECK_SETTINGS_BY_MODE: Readonly<
  * testable without spawning processes.
  */
 export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
-  const { mode, instanceName, envFilePath, port, bindAddress, vaultPath } = params
+  const { mode, instanceName, envFilePath, port, bindAddress } = params
   const image = imageForMode(mode)
   const portMapping = bindAddress
     ? `${bindAddress}:${port}:${CONTAINER_PORT}`
@@ -176,11 +195,10 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
     portMapping,
   ]
 
-  if (mode === "local") {
-    if (!vaultPath) {
-      throw new Error("vaultPath is required for local mode")
-    }
-    args.push("-v", `${vaultPath}:/vault:rw`)
+  if (params.mode === "local") {
+    // --mount, unlike -v, refuses a missing source instead of creating it
+    // empty, at docker run and at every restart after a reboot.
+    args.push("--mount", buildVaultMountSpec(params.vaultPath))
   } else {
     // The init chain names the Sync device after the hostname when the .env
     // sets no DEVICE_NAME; a fixed name keeps it from being a container ID.

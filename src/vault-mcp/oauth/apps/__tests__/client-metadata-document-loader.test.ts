@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises"
 import { describe, expect, it, vi } from "vitest"
 import { isDocumentUrl, loadClientMetadataDocument } from "../client-metadata-document-loader.js"
-import { fetchPublicJson } from "../utils/fetch-public-json.js"
+import { fetchPublicJson } from "../../utils/fetch-public-json.js"
 
-vi.mock("../utils/fetch-public-json.js", { spy: true })
+vi.mock("../../utils/fetch-public-json.js", { spy: true })
 
 const SERVER_URL = new URL("https://vault.example.com")
 const DOCUMENT_URL = "https://app.example/oauth/client.json"
