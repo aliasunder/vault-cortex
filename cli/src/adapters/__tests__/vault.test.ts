@@ -238,6 +238,16 @@ describe("validateVaultPath", () => {
     expect(validateVaultPath(`  ${tempDir}  `, "linux")).toEqual({ kind: "ok", path: tempDir })
   })
 
+  it("refuses a folder ending in a space when the path ends in a slash", () => {
+    const vaultDir = join(makeTempDir(), "My Vault ")
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(`${vaultDir}/`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
+  })
+
   it("returns ok for a directory containing .obsidian", () => {
     const tempDir = makeTempDir()
     mkdirSync(join(tempDir, ".obsidian"))
@@ -303,6 +313,15 @@ describe("validateVaultPath with a pasted or dragged path", () => {
     const { vaultDir } = makeNamedVault("My Vault ")
 
     expect(validateVaultPath(`'${vaultDir}'`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
+  })
+
+  it("refuses a quoted path that starts with a space, which .env cannot hold", () => {
+    const { vaultDir } = makeNamedVault("My Vault")
+
+    expect(validateVaultPath(`" ${vaultDir}"`, "linux")).toEqual({
       kind: "error",
       message: "Vault path must not start or end with a space.",
     })
