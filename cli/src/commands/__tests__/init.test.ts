@@ -18,6 +18,7 @@ import { parseEnvValues, readEnvInstanceName } from "../../rules/env-values.js"
 vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
+  mountedVaultPath,
   createScriptedPrompts,
   dockerDaemonOnly,
   dockerDown,
@@ -134,7 +135,7 @@ describe("runInit --yes (non-interactive local)", () => {
 
     expect(exitCode).toBe(1)
     expect(scripted.errors).toEqual([
-      `Path does not exist: ${join(tmpdir(), "vault-cli-no-such-vault")}`,
+      `Path does not exist: ${join(tmpdir(), "vault-cli-no-such-vault")}.`,
     ])
   })
 
@@ -539,7 +540,7 @@ describe("runInit interactive local flow", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.errors).toEqual([`Path does not exist: ${missingPath}`])
+    expect(scripted.errors).toEqual([`Path does not exist: ${missingPath}.`])
     expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
   })
 
@@ -1426,7 +1427,7 @@ describe("runInit with a kept existing .env", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(recording.runParams.map((params) => params.vaultPath)).toEqual([keptVaultDir])
+    expect(recording.runParams.map(mountedVaultPath)).toEqual([keptVaultDir])
   })
 
   it("starts the mode the kept file holds, as start does", async () => {
@@ -1454,9 +1455,12 @@ describe("runInit with a kept existing .env", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(recording.runParams.map(({ mode, vaultPath }) => ({ mode, vaultPath }))).toEqual([
-      { mode: "remote", vaultPath: undefined },
-    ])
+    expect(
+      recording.runParams.map((params) => ({
+        mode: params.mode,
+        hasVaultPath: Object.hasOwn(params, "vaultPath"),
+      })),
+    ).toEqual([{ mode: "remote", hasVaultPath: false }])
   })
 
   it("publishes on the kept file's BIND_ADDRESS and polls health there, as start does", async () => {
@@ -1539,7 +1543,7 @@ describe("runInit --vault-path flag in interactive mode", () => {
     )
 
     expect(exitCode).toBe(0)
-    expect(scripted.errors).toEqual([`--vault-path: Path does not exist: ${missingPath}`])
+    expect(scripted.errors).toEqual([`--vault-path: Path does not exist: ${missingPath}.`])
     expect(scripted.asked).toEqual([
       "How do you want to run Vault Cortex?",
       "Path to your Obsidian vault:",

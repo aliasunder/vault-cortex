@@ -28,8 +28,7 @@ export const isVaultCortexImage = (image: string): boolean => {
   })
 }
 
-export type DockerRunParams = {
-  mode: Mode
+type ContainerSettings = {
   /** The install's INSTANCE_NAME: the container name and the volume prefix. */
   instanceName: string
   envFilePath: string
@@ -39,9 +38,15 @@ export type DockerRunParams = {
    * Empty publishes on every address, IPv4 and IPv6.
    */
   bindAddress: string
-  /** Host vault path — local mode only (bind mount). */
-  vaultPath?: string
 }
+
+export type DockerRunParams =
+  | (ContainerSettings & {
+      mode: "local"
+      /** The absolute host vault folder, bind-mounted at /vault. */
+      vaultPath: string
+    })
+  | (ContainerSettings & { mode: "remote" })
 
 export type DockerLogsParams = {
   instanceName: string
@@ -138,10 +143,11 @@ const CONTAINER_ENV_OVERRIDES = [
 ]
 
 /**
- * The `--mount` value for the vault. Docker reads it as CSV, so a source
- * holding a comma or a quote is quoted with its quotes doubled. A plain source
- * stays unquoted, because Podman before 4.1 and nerdctl split on bare commas
- * and would read a quoted `"src` as an unknown key.
+ * The `--mount` value for the vault. Docker reads it as CSV, where quotes wrap
+ * a whole field, so when the source holds a comma or a quote, the whole `src=`
+ * field is quoted and its quotes doubled. A plain source stays unquoted,
+ * because Podman before 4.1 and nerdctl split on bare commas and would read a
+ * quoted `"src` as an unknown key.
  */
 const buildVaultMountSpec = (vaultPath: string): string => {
   const sourceField = `src=${vaultPath}`
@@ -158,7 +164,7 @@ const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz')
  * testable without spawning processes.
  */
 export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
-  const { mode, instanceName, envFilePath, port, bindAddress, vaultPath } = params
+  const { mode, instanceName, envFilePath, port, bindAddress } = params
   const image = imageForMode(mode)
   const portMapping = bindAddress
     ? `${bindAddress}:${port}:${CONTAINER_PORT}`
@@ -178,13 +184,10 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
     portMapping,
   ]
 
-  if (mode === "local") {
-    if (!vaultPath) {
-      throw new Error("vaultPath is required for local mode")
-    }
+  if (params.mode === "local") {
     // --mount, unlike -v, refuses a missing source instead of creating it
     // empty, at docker run and at every restart after a reboot.
-    args.push("--mount", buildVaultMountSpec(vaultPath))
+    args.push("--mount", buildVaultMountSpec(params.vaultPath))
     args.push(...volumeMountArgs(mode, instanceName))
     args.push("--health-cmd", HEALTH_CMD)
     args.push("--health-interval", "15s")

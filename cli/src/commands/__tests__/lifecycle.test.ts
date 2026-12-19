@@ -11,6 +11,7 @@ import { runDown, runLogs, runRestart, runStart } from "../lifecycle.js"
 vi.mock("../../adapters/docker.js", { spy: true })
 import {
   createRecordingDocker,
+  mountedVaultPath,
   createScriptedPrompts,
   dockerDown,
   dockerNotInstalled,
@@ -1487,7 +1488,7 @@ describe("the vault folder a local start mounts", () => {
 
     expect(exitCode).toBe(0)
     return {
-      mountedVaultPaths: recording.runParams.map((params) => params.vaultPath),
+      mountedVaultPaths: recording.runParams.map(mountedVaultPath),
       warnings: scripted.warnings,
     }
   }

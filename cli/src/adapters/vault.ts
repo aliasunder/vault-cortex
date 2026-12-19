@@ -1,3 +1,8 @@
+/**
+ * Reads host paths the user gives the CLI: tilde expansion, a vault path's
+ * absolute folder, and the folder checks init and start share.
+ */
+
 import { existsSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
@@ -17,7 +22,10 @@ export const expandTilde = (input: string, home: string = homedir()): string => 
   return input
 }
 
-/** Matches a line break, including the Unicode line and paragraph separators. */
+/**
+ * Matches a line break, including the Unicode line and paragraph separators,
+ * which CONTROL_CHARACTER does not match.
+ */
 const LINE_BREAK = /[\r\n\u2028\u2029]/
 
 /** Matches a control character, such as an escape or a tab. */
@@ -28,8 +36,8 @@ const GLOB_CHARACTER = /[*?[]/
 
 /**
  * The absolute folder a vault path names: trimmed, `~` expanded, and a
- * relative path resolved against the working folder, as Docker resolves a
- * relative bind source.
+ * relative path resolved against the folder the command runs in, as Docker
+ * resolves a `./` bind source.
  */
 export const toAbsoluteVaultPath = (input: string): string => {
   return resolve(expandTilde(input.trim()))
@@ -47,12 +55,12 @@ export const checkVaultFolder = (absolutePath: string): VaultPathValidation => {
     return { kind: "error", message: "Vault path must not contain a control character." }
   }
   if (!existsSync(absolutePath)) {
-    return { kind: "error", message: `Path does not exist: ${absolutePath}` }
+    return { kind: "error", message: `Path does not exist: ${absolutePath}.` }
   }
   if (!statSync(absolutePath).isDirectory()) {
     return {
       kind: "error",
-      message: `Path is not a directory: ${absolutePath}`,
+      message: `Path is not a directory: ${absolutePath}.`,
     }
   }
   if (!existsSync(join(absolutePath, ".obsidian"))) {
@@ -75,8 +83,10 @@ export const validateVaultPath = (input: string): VaultPathValidation => {
   const typedPath = input.trim()
 
   if (typedPath === "") return { kind: "error", message: "Vault path is required." }
-  // The checks below read the resolved path, which is what .env and the
-  // messages hold, so a relative path is checked along with the working folder.
+  // - The line-break and folder checks read the resolved path, which is what
+  //   .env and the messages hold.
+  // - The glob check reads the typed path, because the home or working folder
+  //   that resolution adds may hold a glob character.
   const absolutePath = toAbsoluteVaultPath(typedPath)
 
   if (LINE_BREAK.test(absolutePath)) {

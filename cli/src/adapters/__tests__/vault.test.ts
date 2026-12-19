@@ -77,7 +77,7 @@ describe("checkVaultFolder", () => {
 
     expect(checkVaultFolder(missingPath)).toEqual({
       kind: "error",
-      message: `Path does not exist: ${missingPath}`,
+      message: `Path does not exist: ${missingPath}.`,
     })
   })
 })
@@ -126,7 +126,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path does not exist: ${missingPath}`,
+      message: `Path does not exist: ${missingPath}.`,
     })
   })
 
@@ -178,7 +178,7 @@ describe("validateVaultPath", () => {
       try {
         expect(validateVaultPath(pathBehindLockedDir)).toEqual({
           kind: "error",
-          message: `Path does not exist: ${pathBehindLockedDir}`,
+          message: `Path does not exist: ${pathBehindLockedDir}.`,
         })
       } finally {
         // The temp folder's removal needs the locked folder readable again.
@@ -197,7 +197,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path does not exist: ${pathThroughFile}`,
+      message: `Path does not exist: ${pathThroughFile}.`,
     })
   })
 
@@ -210,7 +210,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path is not a directory: ${filePath}`,
+      message: `Path is not a directory: ${filePath}.`,
     })
   })
 

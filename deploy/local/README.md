@@ -260,9 +260,10 @@ docker restart vault-cortex
 > re-creates services whose configuration changed.
 
 The container also restarts automatically on crash (`restart: unless-stopped`
-policy), Docker daemon restart, or system reboot. Set up with the CLI, it stays
-stopped instead when the vault folder is missing at that moment, such as a vault
-on a drive that isn't connected yet; see [Troubleshooting](#troubleshooting).
+policy), Docker daemon restart, or system reboot. If you set up with the CLI,
+the container stays stopped instead when its vault folder is missing as Docker
+restarts it, such as a vault on a drive that isn't connected yet; see **the
+server isn't running after a reboot** under [Troubleshooting](#troubleshooting).
 
 ## Stop
 
@@ -601,12 +602,16 @@ secret was copied, because a missing or extra character is the usual cause:
 - a person who shares the vault: their secret, the part after the colon in their
   `MEMBER_SECRETS` entry.
 
-**`VAULT_PATH can't be used` on start, or the server isn't running after a
-reboot.** The folder in `VAULT_PATH` was missing: the vault moved or was
-renamed, or it's on a drive that wasn't connected. The CLI won't start the
-server on a missing folder, because Docker would create it empty and your
-agent's notes would land there. Reconnect the drive, or set `VAULT_PATH` in
-`.env` to the vault's new location, then run `npx vault-cortex@latest start`.
+**`VAULT_PATH can't be used`, or the server isn't running after a reboot.** A
+CLI install never starts on a missing vault folder, at `start` or when Docker
+restarts it after a reboot, so your agent's notes never land in an empty one.
+
+1. From the folder you ran `init` in, run `npx vault-cortex@latest start`. It
+   names what stops the server: Docker not running, or `VAULT_PATH can't be
+used` and the missing path.
+2. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
+   `.env` the message names. On a drive that wasn't connected? Reconnect it.
+3. Run `start` again; it re-creates the container with the path in `.env`.
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
