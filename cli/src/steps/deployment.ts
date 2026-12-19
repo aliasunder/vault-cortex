@@ -8,7 +8,7 @@ import {
 } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { validateVaultFolder, expandTilde, toAbsoluteVaultPath } from "../adapters/vault.js"
+import { expandTilde, toAbsoluteVaultPath, validateVaultFolder } from "../adapters/vault.js"
 import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
