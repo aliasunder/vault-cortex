@@ -414,7 +414,7 @@ const NUL_REFUSING_KINDS: ReadonlySet<FileKind> = new Set(["html", "script", "ot
  *    An entry with several names lists one of them as its stored name, so the
  *    spelling sent is judged too.
  *  - Reads only the leading window, whatever the file's size. */
-const assertExistingFileIsText = async (params: {
+const assertExistingFileNotRefusedAsBinary = async (params: {
   fullPath: string
   kindPaths: readonly string[]
   path: string
@@ -557,18 +557,18 @@ const prepareWrite = (params: {
  *  file is stored under: text for a stored image or PDF, or bytes of one
  *  format for a stored name of another. */
 const assertStoredKindMatches = (params: {
-  storedNames: string
+  storedRelativePath: string
   path: string
   prepared: PreparedWrite
 }): void => {
-  const { storedNames, path, prepared } = params
+  const { storedRelativePath, path, prepared } = params
 
   switch (prepared.kind) {
     case "text":
-      assertNotImageOrPdf({ kindPath: storedNames, path })
+      assertNotImageOrPdf({ kindPath: storedRelativePath, path })
       return
     case "binary": {
-      if (findBinaryFormatForPath(storedNames) === prepared.format) return
+      if (findBinaryFormatForPath(storedRelativePath) === prepared.format) return
 
       const formatName = BINARY_FILE_FORMAT_NAMES[prepared.format]
       throw new Error(
@@ -626,24 +626,25 @@ const assertStoredPathWritable = (params: {
 }): void => {
   const { path, prepared } = params
   const { names, identities } = params.storedPath
-  const storedNames = names.join("/")
+  const storedRelativePath = names.join("/")
 
   // A mount can open a note, an image or a file with a checked format under a
   // spelling whose extension names another kind. The note check is lowercased,
   // as writeAssetContent's spelling check is.
-  assertNotMarkdownNote({ resolvedPath: storedNames.toLowerCase(), path })
-  assertStoredKindMatches({ storedNames, path, prepared })
+  assertNotMarkdownNote({ resolvedPath: storedRelativePath.toLowerCase(), path })
+  assertStoredKindMatches({ storedRelativePath, path, prepared })
   if (prepared.kind === "text") {
-    assertTextFileSyntax({ path: storedNames, content: prepared.content })
+    assertTextFileSyntax({ path: storedRelativePath, content: prepared.content })
   }
 
   // An existing file keeps the name its folder lists, which the note check
   // above has judged, so the FAT and exFAT check applies only to a name the
   // save creates.
-  const finalNameExists = identities.length === names.length
+  const existingNameCount = identities.length
+  const finalNameExists = existingNameCount === names.length
 
   if (finalNameExists) return
-  assertNewNameNotSavedAsNote({ createdPath: storedNames, path })
+  assertNewNameNotSavedAsNote({ createdPath: storedRelativePath, path })
 }
 
 /** What a write saved: nothing more for text, and for an image or PDF its size
@@ -701,17 +702,17 @@ const saveAsset = async (
 
     // stat follows a symlink, so a broken symlink reads as no file, but the exclusive
     // save below refuses the link as an existing file, which overwrite cannot clear.
-    const isDanglingLink =
-      !existingStats && Boolean((await lstatOrNull(fullPath))?.isSymbolicLink())
+    const unfollowedStats = existingStats ? null : await lstatOrNull(fullPath)
+    const isDanglingLink = Boolean(unfollowedStats?.isSymbolicLink())
 
     if (isDanglingLink) throw new Error(notAFileMessage(path))
     if (existingStats) {
       // The rename that saves the file would replace a folder symlink, and
-      // assertExistingFileIsText would fail reading a folder, so anything but a
-      // file stops here.
+      // assertExistingFileNotRefusedAsBinary would fail reading a folder, so
+      // anything but a file stops here.
       if (!existingStats.isFile()) throw new Error(notAFileMessage(path))
       if (!overwrite) throw new Error(fileExistsMessage(path))
-      await assertExistingFileIsText({
+      await assertExistingFileNotRefusedAsBinary({
         fullPath,
         kindPaths: [fullPath, storedPath.names.join("/")],
         path,
@@ -730,7 +731,7 @@ const saveAsset = async (
     logger.info("wrote file", {
       path,
       beforeBytes: existingStats?.size ?? 0,
-      afterBytes: Buffer.byteLength(content, "utf8"),
+      afterBytes: Buffer.byteLength(content),
     })
   })
   return describeSavedContent(prepared)

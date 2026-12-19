@@ -59,11 +59,7 @@ export const detectBinaryFileFormat = (bytes: Uint8Array): BinaryFileFormat | un
 
   if (isWebp) return "webp"
 
-  const pdfHeaderSearchWindow = Buffer.from(
-    bytes.buffer,
-    bytes.byteOffset,
-    Math.min(bytes.byteLength, PDF_HEADER_SEARCH_BYTES),
-  )
+  const pdfHeaderSearchWindow = Buffer.from(bytes.subarray(0, PDF_HEADER_SEARCH_BYTES))
 
   if (pdfHeaderSearchWindow.includes(PDF_HEADER)) return "pdf"
   return undefined
@@ -74,20 +70,23 @@ const dataViewOf = (bytes: Uint8Array): DataView => {
 }
 
 // A PNG chunk is a 4-byte length, a 4-byte type, the data and a 4-byte CRC.
+const PNG_CHUNK_LENGTH_BYTES = 4
+const PNG_CHUNK_HEADER_BYTES = 8
 const PNG_CHUNK_OVERHEAD_BYTES = 12
 const PNG_END_CHUNK_TYPE = [...asciiEncoder.encode("IEND")]
 
 /** Walks a PNG's chunks to IEND. Bytes after IEND are allowed. */
-const getPngCompleteness = (bytes: Uint8Array): BinaryFileCompleteness => {
+const getPngCompleteness = (bytes: Uint8Array): Exclude<BinaryFileCompleteness, "malformed"> => {
   const view = dataViewOf(bytes)
   // The walk's position, which moves one chunk per pass
   let chunkOffset = PNG_SIGNATURE.length
 
-  while (chunkOffset + 8 <= bytes.byteLength) {
+  while (chunkOffset + PNG_CHUNK_HEADER_BYTES <= bytes.byteLength) {
     const chunkEnd = chunkOffset + PNG_CHUNK_OVERHEAD_BYTES + view.getUint32(chunkOffset)
+    const chunkTypeOffset = chunkOffset + PNG_CHUNK_LENGTH_BYTES
 
     if (chunkEnd > bytes.byteLength) return "cut-short"
-    if (hasBytesAt({ bytes, offset: chunkOffset + 4, expected: PNG_END_CHUNK_TYPE })) {
+    if (hasBytesAt({ bytes, offset: chunkTypeOffset, expected: PNG_END_CHUNK_TYPE })) {
       return "complete"
     }
     chunkOffset = chunkEnd
@@ -99,10 +98,17 @@ const JPEG_MARKER_PREFIX = 0xff
 const JPEG_STUFFED_ZERO = 0x00
 const JPEG_START_OF_SCAN = 0xda
 const JPEG_END_OF_IMAGE = 0xd9
+const JPEG_START_OF_IMAGE = 0xd8
+const JPEG_RESTART_0 = 0xd0
+const JPEG_RESTART_7 = 0xd7
+const JPEG_TEM = 0x01
+const JPEG_LENGTH_FIELD_BYTES = 2
 
 /** Markers that carry no length field: restart markers RST0–RST7, TEM and SOI. */
 const isStandaloneJpegMarker = (marker: number): boolean => {
-  return (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01 || marker === 0xd8
+  const isRestartMarker = marker >= JPEG_RESTART_0 && marker <= JPEG_RESTART_7
+
+  return isRestartMarker || marker === JPEG_TEM || marker === JPEG_START_OF_IMAGE
 }
 
 /** Returns the offset of the 0xFF that starts the marker ending a scan's
@@ -110,16 +116,18 @@ const isStandaloneJpegMarker = (marker: number): boolean => {
  *  is followed by a stuffed zero, a restart marker or more 0xFF fill bytes,
  *  none of which ends the scan. */
 const findJpegScanEnd = (bytes: Uint8Array, dataOffset: number): number => {
-  const view = dataViewOf(bytes)
   // Where the next search for 0xFF starts
   let searchOffset = dataOffset
 
   while (searchOffset < bytes.byteLength) {
     const prefixOffset = bytes.indexOf(JPEG_MARKER_PREFIX, searchOffset)
 
-    if (prefixOffset === -1 || prefixOffset + 1 >= bytes.byteLength) return -1
+    if (prefixOffset === -1) return -1
 
-    const nextByte = view.getUint8(prefixOffset + 1)
+    const nextByte = bytes[prefixOffset + 1]
+
+    if (nextByte === undefined) return -1
+
     const continuesScan =
       nextByte === JPEG_STUFFED_ZERO ||
       nextByte === JPEG_MARKER_PREFIX ||
@@ -170,14 +178,17 @@ const getJpegCompleteness = (bytes: Uint8Array): BinaryFileCompleteness => {
       markerSearchOffset = markerOffset + 1
       continue
     }
-    if (markerOffset + 3 > bytes.byteLength) return "cut-short"
+
+    const lengthOffset = markerOffset + 1
+
+    if (lengthOffset + JPEG_LENGTH_FIELD_BYTES > bytes.byteLength) return "cut-short"
 
     // The length counts its own two bytes, so less than 2 is no segment at all
-    const segmentLength = view.getUint16(markerOffset + 1)
+    const segmentLength = view.getUint16(lengthOffset)
 
-    if (segmentLength < 2) return "malformed"
+    if (segmentLength < JPEG_LENGTH_FIELD_BYTES) return "malformed"
 
-    const segmentEnd = markerOffset + 1 + segmentLength
+    const segmentEnd = lengthOffset + segmentLength
 
     if (segmentEnd > bytes.byteLength) return "cut-short"
     if (marker !== JPEG_START_OF_SCAN) {
@@ -232,7 +243,7 @@ const skipGifSubBlocks = (bytes: Uint8Array, firstBlockOffset: number): number =
 const skipGifBlock = (params: {
   bytes: Uint8Array
   blockOffset: number
-  introducer: number
+  introducer: typeof GIF_EXTENSION_INTRODUCER | typeof GIF_IMAGE_SEPARATOR
 }): number => {
   const { bytes, blockOffset } = params
 
@@ -285,10 +296,11 @@ const RIFF_HEADER_BYTES = 8
 
 /** A WebP is complete when the size its RIFF header declares fits in the file,
  *  the rule libwebp applies. */
-const getWebpCompleteness = (bytes: Uint8Array): BinaryFileCompleteness => {
+const getWebpCompleteness = (bytes: Uint8Array): Exclude<BinaryFileCompleteness, "malformed"> => {
   if (bytes.byteLength < RIFF_HEADER_BYTES) return "cut-short"
 
-  const declaredBytes = RIFF_HEADER_BYTES + dataViewOf(bytes).getUint32(4, true)
+  const littleEndian = true
+  const declaredBytes = RIFF_HEADER_BYTES + dataViewOf(bytes).getUint32(4, littleEndian)
 
   return declaredBytes <= bytes.byteLength ? "complete" : "cut-short"
 }
@@ -302,7 +314,7 @@ const PDF_TRAILING_BYTES: ReadonlySet<number> = new Set([0x00, 0x09, 0x0a, 0x0c,
  * - a PDF cut right after the literal text `%%EOF` inside its content passes;
  * - a PDF with other bytes after its last `%%EOF` is reported cut short.
  */
-const getPdfCompleteness = (bytes: Uint8Array): BinaryFileCompleteness => {
+const getPdfCompleteness = (bytes: Uint8Array): Exclude<BinaryFileCompleteness, "malformed"> => {
   const lastContentIndex = bytes.findLastIndex((byte) => !PDF_TRAILING_BYTES.has(byte))
   const endsWithMarker = hasBytesAt({
     bytes,
