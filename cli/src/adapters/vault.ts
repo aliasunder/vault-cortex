@@ -80,8 +80,11 @@ const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 /** Matches a backslash and the one character it escapes. */
 const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
-/** Matches trailing whitespace that no backslash escapes. */
-const UNESCAPED_TRAILING_WHITESPACE = /(?<!\\)\s+$/
+/**
+ * Matches trailing whitespace that no backslash escapes. Each pair of
+ * backslashes is one escaped backslash, so only an odd run escapes what follows.
+ */
+const UNESCAPED_TRAILING_WHITESPACE = /(?<!(?:^|[^\\])\\(?:\\\\)*)\s+$/
 
 /**
  * The path a terminal paste or drag meant, or the input unchanged:
@@ -92,9 +95,14 @@ const UNESCAPED_TRAILING_WHITESPACE = /(?<!\\)\s+$/
  */
 const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
   const trimmedInput = input.trim()
+  const quotedPathParts = QUOTED_PATH.exec(trimmedInput)?.groups
   // An empty pair ("") is a quoted path too, so the check is for undefined.
-  const quotedPath = QUOTED_PATH.exec(trimmedInput)?.groups?.path
+  const quotedPath = quotedPathParts?.path
 
+  // GNOME and KDE drags write a ' inside single quotes as '\''.
+  if (quotedPath !== undefined && quotedPathParts?.quote === "'") {
+    return quotedPath.replaceAll("'\\''", "'")
+  }
   if (quotedPath !== undefined) return quotedPath
   // On Windows a backslash is a folder separator, never an escape.
   if (platform === "win32") return trimmedInput
