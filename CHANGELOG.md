@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.2] — 2026-12-19
+
+### Bug Fixes
+
+- **memory:** Section refusals that name a heading missing "(newest first)" (#920)
+- **search:** Body tags and PDF text kept when a parse is slow or the server is busy (#924)
+- **search:** Small-limit searches ranked like a limit-5 search (#925)
+
+### Maintenance
+
+- **deps:** Bump the github-actions group with 2 updates (#927)
+- **deps:** Bump the production group across 1 directory with 3 updates (#928)
+
 ## [1.7.1] — 2026-12-17
 
 ### Features
