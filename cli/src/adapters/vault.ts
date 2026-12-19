@@ -114,15 +114,20 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
  */
 const validateVaultPathCandidate = (candidatePath: string): VaultPathValidation => {
   if (candidatePath === "") return { kind: "error", message: "Vault path is required." }
-  if (candidatePath !== candidatePath.trim()) {
-    return { kind: "error", message: "Vault path must not start or end with a space." }
-  }
   // - The line-break and folder checks read the resolved path, which is what
   //   .env and the messages hold.
   // - The glob check reads the candidate path, because the home or working
   //   folder that resolution adds may hold a glob character.
+  // - The space check reads the candidate path's start and the resolved path's
+  //   end, because resolving drops a trailing slash, so "My Vault /" ends in a
+  //   space only once resolved.
   const absolutePath = toAbsoluteVaultPath(candidatePath)
+  const hasSpaceAtEitherEnd =
+    candidatePath !== candidatePath.trimStart() || absolutePath !== absolutePath.trimEnd()
 
+  if (hasSpaceAtEitherEnd) {
+    return { kind: "error", message: "Vault path must not start or end with a space." }
+  }
   if (LINE_BREAK.test(absolutePath)) {
     return { kind: "error", message: "Vault path must not contain a line break." }
   }
