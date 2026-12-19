@@ -1,5 +1,5 @@
 /** The errors the sign-in endpoints refuse requests with, and the parameter
- *  reading that raises them. middleware/error-handler.ts answers them. */
+ *  reading that raises them. oauth/middleware/error-handler.ts answers them. */
 
 import type { z } from "zod"
 

@@ -38,7 +38,8 @@ export const createDiscoveryDocuments = ({
 
   // - Every registration is issued a secret and must send it.
   // - An app with a metadata document has none, so it sends none. Apps use
-  //   their document only when "none" is listed beside the flag below.
+  //   their document only when "none" is listed beside
+  //   `client_id_metadata_document_supported`.
   const clientAuthMethods = cimdEnabled ? ["client_secret_post", "none"] : ["client_secret_post"]
 
   const rootResource = {

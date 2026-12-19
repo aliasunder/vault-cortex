@@ -1663,7 +1663,7 @@ Docker hardening, and durability seatbelts above.
   `deleteAsset`) and `moveNoteOrFile` (behind `moveNote` and `moveFile`)
   check existence inside the lock, so a missing note or file returns the
   "not found" error the tools document instead of Node's ENOENT text.
-- **Request bodies** (`http/middleware/error-handler.ts`): `POST /mcp` parses
+- **Request bodies** (`mcp-core/mcp-routes.ts`, `http/middleware/error-handler.ts`): `POST /mcp` parses
   JSON up to 5 MB only after the token check, so a request without a valid
   token is refused before its body is read, and checks the token again once
   the body has arrived, so a token revoked during a slow upload runs nothing.

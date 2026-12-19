@@ -127,9 +127,9 @@ export const createSessionHandler = ({
     const { sessionId, transport, signInId } = params
     const now = DateTime.now()
 
-    // Every entry is checked, never stopping at the first active one: a wall
-    // clock set backwards can leave an idle session behind an active one in
-    // the map's order.
+    // Every entry is checked, never stopping at the first active one. A wall
+    // clock set backwards stamps later sessions with earlier times, so an idle
+    // session can sit behind an active one in the map's order.
     const idleRemovals = [...sessions]
       .filter(([, candidate]) => hasIdledOut(candidate, now))
       .map(([idleSessionId, idleSession]): SessionRemoval => {

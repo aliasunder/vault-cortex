@@ -180,6 +180,9 @@ const underivableKeyCopy = ({
     return `<p>Obsidian's vault listing did not include what this server needs to check the password for <code>${escapeHtml(vaultName)}</code>, so syncing it would fail on the next start.</p>
   <p>Try again in a few minutes. If it keeps happening, report it with the vault's Obsidian Sync settings.</p>`
   }
+  // A newer server helps only with a version above the newest the Sync client
+  // supports. An older unsupported version, such as 1, needs no newer client,
+  // so the person reports it.
   const remedy =
     encryptionVersion > NEWEST_SUPPORTED_ENCRYPTION_VERSION
       ? "Update the server to a newer release, redeploy, then sign in here again."

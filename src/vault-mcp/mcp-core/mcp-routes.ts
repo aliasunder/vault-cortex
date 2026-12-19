@@ -149,6 +149,7 @@ export const createMcpRoutes = ({
    *  the SDK transport gives a non-JSON Content-Type. The transport would
    *  otherwise read that body itself, after both token checks. */
   const requireParsedJsonBody = (req: Request, res: Response, next: NextFunction): void => {
+    // Express 5's json parser leaves req.body undefined when the Content-Type is not JSON.
     const bodyWasParsed = Boolean(req.body)
 
     if (bodyWasParsed) {

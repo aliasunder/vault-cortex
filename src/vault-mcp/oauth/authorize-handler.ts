@@ -63,9 +63,9 @@ export type AppLookup =
  *  - A native client listens on whatever loopback port is free, so for two
  *    loopback addresses the port may differ; the scheme, host, path and query
  *    must match. https://www.rfc-editor.org/rfc/rfc8252#section-7.3
- *  - Two spellings of one loopback address match too, because both name the same
- *    path on the person's own computer. Any other address must be the same
- *    text. */
+ *  - Two spellings that URL parsing reads as the same loopback host, such as
+ *    `LOCALHOST` and `localhost`, match too; `localhost` and `127.0.0.1` do
+ *    not. Any other address must be the same text. */
 const redirectUriMatches = ({
   requestedUri,
   registeredUri,
@@ -165,8 +165,9 @@ export const createAuthorizeHandler = ({
         : findRegisteredApp(oauthProvider, clientId)
 
     // Only these refusals get a page, because the person can act on them or
-    // needs to know the app is at fault. Every other one answers a request the
-    // client built wrongly.
+    // needs to know the app is at fault. Every other refusal is an OAuthError
+    // for a request the client built wrongly, which
+    // oauth/middleware/error-handler.ts answers as JSON.
     if (lookup.status === "refused") {
       logger.warn("oauth_authorize_rejected", {
         clientIp: resolveClientIp(req),

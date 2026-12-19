@@ -6,8 +6,8 @@ import type { Request } from "express"
 
 /**
  * Whether a character is the optional whitespace of RFC 9110 §5.6.3: a space
- * or a tab. Other whitespace, such as a no-break space, is text, so a
- * no-break space before `for` makes another parameter's name.
+ * or a tab. Other whitespace, such as a no-break space, is part of the text,
+ * so a parameter written with a no-break space before `for` is not named `for`.
  */
 const isOptionalWhitespace = (character: string): boolean => character === " " || character === "\t"
 
@@ -68,6 +68,8 @@ const trailingForwardedElements = (forwarded: string, count: number): string[][]
     const character = forwarded.charAt(index)
     const isBoundary = !insideQuotes && (character === "," || character === ";")
 
+    // A backslash escapes a quote only inside a quoted-string, so a quote
+    // outside one always opens or closes it.
     if (character === '"' && !(insideQuotes && isEscapedQuote(forwarded, index))) {
       insideQuotes = !insideQuotes
     }
@@ -126,6 +128,7 @@ const forwardedForValue = (parameters: ReadonlyArray<string>): string | undefine
   const hasOneForParameter = forValues.length === 1
 
   if (!hasOneForParameter) return undefined
+  // An empty `for=` names no node, so it reports no peer.
   return forValues[0] || undefined
 }
 

@@ -190,6 +190,7 @@ const restrictedSyntaxBlocks = ({
     ).flatMap((rule) => rule.restrictions)
 
     return {
+      // A nested array in `files` matches a file only when every pattern in it does.
       files: files.map((scope) => [scope, allowedPattern]),
       ignores: blockIgnores,
       rules: { "no-restricted-syntax": ["error", ...restrictions, ...kindRestrictions] },

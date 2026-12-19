@@ -470,6 +470,7 @@ export const createSetupRoutes = ({
     limiter,
     express.urlencoded({ extended: false }),
     async (req: Request, res: Response) => {
+      // Express 5's urlencoded parser leaves req.body undefined when the request is not a form.
       if (!req.body) {
         sendSignInPage(req, res, {
           status: 400,

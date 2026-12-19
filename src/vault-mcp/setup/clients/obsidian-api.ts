@@ -151,8 +151,8 @@ const remoteVaultsOf = (entries: unknown): RemoteVault[] => {
   if (!Array.isArray(entries)) return []
   return entries.filter(isJsonObject).flatMap((entry): RemoteVault[] => {
     if (typeof entry.name !== "string") return []
-    // Same test as `ob sync-setup`: the API sends `password: ""` (not an
-    // absent field) for an end-to-end encrypted vault.
+    // Same test as `ob sync-setup`. The API sends `password: ""` for an
+    // end-to-end encrypted vault, and a missing field reads as encrypted too.
     const endToEndEncrypted = !entry.password
 
     if (!endToEndEncrypted) return [{ name: entry.name, encrypted: false }]
