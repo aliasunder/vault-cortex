@@ -175,10 +175,12 @@ This is the command the CLI's own guidance points to whenever the server
 isn't running — after [`down`](#down), or an `init` where the server wasn't
 started. It's the same cycle as [`restart`](#restart) under the name you'd
 look for: the install's existing container is replaced, and Docker pulls the
-server image automatically on a first start. A container of another app that
-holds the install's name is left alone, and `start` stops with an error that
-names it. If another program or container already uses the install's port,
-`start` also stops with an error, and your current server keeps running.
+server image automatically on a first start. `start` stops with an error when:
+
+- a container of another app holds the install's name; it is left alone, and
+  the error names it
+- another program or container already uses the install's port; your current
+  server keeps running
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
@@ -193,9 +195,9 @@ npx vault-cortex@latest restart
 Use it after editing `.env` — settings are only read when the container is
 created, so a plain `docker restart` won't pick them up, but this will. Unlike
 [`upgrade`](#upgrade), it never updates the server image: you get the same
-version back, with your current settings applied. If the `PORT` you set is
-already in use, `restart` stops with an error and your current server keeps
-running.
+version back, with your current settings applied. If another program or
+container already uses the `PORT` you set, `restart` stops with an error and
+your current server keeps running.
 
 Use `--dir <path>` if your config isn't in `./vault-cortex`.
 
