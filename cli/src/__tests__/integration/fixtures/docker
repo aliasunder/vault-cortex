@@ -62,7 +62,7 @@ case "${1:-}" in
 
   container)
     # docker container ls -aq — one line per present name, standing in for the
-    # container IDs; the inspect below prints no ports for them
+    # container IDs; the inspect below prints each one's port bindings
     if [ "${2:-}" = "ls" ]; then
       for present_name in ${DOCKER_SHIM_PRESENT:-}; do
         echo "$present_name"

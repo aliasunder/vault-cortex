@@ -121,6 +121,8 @@ describe("init local", () => {
 
   it("accepts start and passes health check", async () => {
     const { vaultDir, configDir } = createPtyWorkDir()
+    // init tests the host port before it starts, so the scenario takes its own.
+    const port = await findFreePort()
     const pidFile = join(configDir, "health-server.pid")
     onTestFinished(() => killHealthServer(pidFile))
 
@@ -145,11 +147,11 @@ describe("init local", () => {
     ]
 
     const result = await drivePty({
-      args: ["init"],
+      args: ["init", "--port", String(port)],
       workDir: vaultDir,
       prompts,
       timeoutMs: 45_000,
-      env: { DOCKER_SHIM_PID_FILE: pidFile, DOCKER_SHIM_HEALTH_PORT: "8000" },
+      env: { DOCKER_SHIM_PID_FILE: pidFile, DOCKER_SHIM_HEALTH_PORT: String(port) },
     })
 
     expect(result.exitCode).toBe(0)

@@ -453,6 +453,12 @@ describe("runUpgrade", () => {
       "start: Waiting for the server to come up",
       "stop: Server is up — health check passed.",
     ])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      `MCP address: http://localhost:8000/mcp\nAuth token:  MCP_AUTH_TOKEN in ${targetDir}/.env`,
+      "Your vault data, search index, and settings are preserved.",
+    ])
+    expect(scripted.outros).toEqual(["Upgrade complete."])
   })
 
   it("reports failure when the health check times out", async () => {
