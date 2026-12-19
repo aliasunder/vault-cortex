@@ -17,6 +17,7 @@ import {
   dockerReady,
   fetchNever,
   fetchOk,
+  notRunningGuidance,
 } from "../../__tests__/command-stubs.js"
 
 // Upgrade refuses a VAULT_PATH that names no folder, so the fixtures point at
@@ -74,10 +75,7 @@ describe("runUpgrade", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   it("exits 1 when local .env has no VAULT_PATH", async () => {

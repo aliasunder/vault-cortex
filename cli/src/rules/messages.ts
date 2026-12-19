@@ -55,9 +55,27 @@ const dockerInstallLine = (platform: NodeJS.Platform): string => {
 }
 
 /**
- * The guidance for a container runtime that is stopped or absent:
+ * The fix for a runtime that refuses this user. Docker Engine on Linux
+ * grants access through the docker group; other runtimes and platforms
+ * differ, so they get the general docs link.
+ */
+const permissionFixLines = (platform: NodeJS.Platform): string => {
+  if (platform === "linux") {
+    return (
+      "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+      "  sudo usermod -aG docker $USER\n" +
+      "Details: https://docs.docker.com/engine/install/linux-postinstall/"
+    )
+  }
+  return `Check that your user may use your container runtime.\n${dockerInstallLine(platform)}`
+}
+
+/**
+ * The guidance for a container runtime that is stopped, absent or refusing
+ * this user:
  * - a missing runtime gets install guidance rather than an instruction to
  *   start something that isn't installed;
+ * - a refusal gets the access fix, since the runtime may well be running;
  * - with a start command, the message ends by telling the user to run it once
  *   the runtime is up; without one, it ends at the guidance;
  * - platform is a defaulted param so each platform's install line is testable.
@@ -80,9 +98,18 @@ export const buildDaemonUnavailableMessage = (params: {
     }
     case "not-running": {
       const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
+      const dockerEngineLine =
+        platform === "linux" ? "\nWith Docker Engine on Linux: sudo systemctl start docker" : ""
       return (
         "Container runtime not running — start Docker Desktop, Colima,\n" +
-        `OrbStack, or another Docker-compatible runtime${nextStep}`
+        `OrbStack, or another Docker-compatible runtime${nextStep}${dockerEngineLine}`
+      )
+    }
+    case "permission-denied": {
+      const nextStep = startCommand ? `\nThen start the server with:\n  ${startCommand}` : ""
+      return (
+        "The container runtime refused access to this user (permission denied).\n" +
+        `${permissionFixLines(platform)}${nextStep}`
       )
     }
   }
@@ -104,6 +131,8 @@ export const buildSettingsSavedWithoutRuntimeMessage = (params: {
       return `No container runtime found — settings saved.\n${restartHint}`
     case "not-running":
       return `Container runtime not running — settings saved.\n${restartHint}`
+    case "permission-denied":
+      return `The container runtime refused access to this user — settings saved.\n${restartHint}`
   }
 }
 

@@ -466,11 +466,28 @@ describe("buildDockerLogsArgs with a custom instance", () => {
 
 describe("classifyDaemonStatus", () => {
   it("classifies a zero exit as running", () => {
-    expect(classifyDaemonStatus({ status: 0 })).toBe("running")
+    expect(classifyDaemonStatus({ status: 0, stderr: "" })).toBe("running")
   })
 
-  it("classifies a non-zero exit as not-running", () => {
-    expect(classifyDaemonStatus({ status: 1 })).toBe("not-running")
+  it("classifies a non-zero exit with Docker 29's no-daemon text as not-running", () => {
+    const stderr =
+      "failed to connect to the docker API at unix:///nonexistent.sock; check if the path is correct and if the daemon is running: dial unix /nonexistent.sock: connect: no such file or directory\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("not-running")
+  })
+
+  it("classifies Docker 29's refusal of a user outside the docker group as permission-denied", () => {
+    const stderr =
+      "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
+  })
+
+  it("classifies an older engine's socket refusal as permission-denied", () => {
+    const stderr =
+      "Got Permission Denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock\n"
+
+    expect(classifyDaemonStatus({ status: 1, stderr })).toBe("permission-denied")
   })
 
   it("classifies a missing docker binary (ENOENT) as not-installed", () => {
@@ -478,7 +495,19 @@ describe("classifyDaemonStatus", () => {
       code: "ENOENT",
     })
 
-    expect(classifyDaemonStatus({ status: null, error: spawnError })).toBe("not-installed")
+    expect(classifyDaemonStatus({ status: null, error: spawnError, stderr: "" })).toBe(
+      "not-installed",
+    )
+  })
+
+  it("classifies ENOENT as not-installed even when the error text says permission denied", () => {
+    const spawnError = Object.assign(new Error("spawn docker ENOENT: permission denied"), {
+      code: "ENOENT",
+    })
+
+    expect(
+      classifyDaemonStatus({ status: null, error: spawnError, stderr: "permission denied" }),
+    ).toBe("not-installed")
   })
 
   it("classifies a spawn timeout as not-running, not not-installed", () => {
@@ -488,7 +517,9 @@ describe("classifyDaemonStatus", () => {
       code: "ETIMEDOUT",
     })
 
-    expect(classifyDaemonStatus({ status: null, error: spawnError })).toBe("not-running")
+    expect(
+      classifyDaemonStatus({ status: null, error: spawnError, stderr: "permission denied" }),
+    ).toBe("not-running")
   })
 })
 

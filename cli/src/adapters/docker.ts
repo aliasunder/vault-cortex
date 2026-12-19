@@ -90,11 +90,12 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
 
 /**
  * Container-runtime reachability: "running" (daemon answered), "not-running"
- * (binary exists but the daemon didn't answer), or "not-installed" (no docker
- * binary on PATH) — the split decides whether guidance says "start it" or
+ * (binary exists but the daemon didn't answer), "permission-denied" (the
+ * runtime refused this user), or "not-installed" (no docker binary on PATH).
+ * The split decides whether guidance says "start it", "get access" or
  * "install one".
  */
-export type DaemonStatus = "running" | "not-running" | "not-installed"
+export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
 
 export type PublishedPort = { hostPort: number; containerName: string }
 
@@ -241,20 +242,36 @@ export const buildDockerLogsArgs = (params: DockerLogsParams): string[] => {
 }
 
 /**
- * Classifies a `docker info` spawnSync result. ENOENT on the spawn itself
- * means the `docker` binary is absent (not installed); any other failure —
- * non-zero exit, timeout, signal kill — means the binary exists but the
- * daemon isn't answering. `status` alone can't make that call: it is null
- * for ENOENT *and* for timeouts, so the split keys on the error code.
+ * Matches what `docker info` prints when the runtime refuses this user, as
+ * Docker 29 ("permission denied while trying to connect to the docker API")
+ * and older engines ("…to the Docker daemon socket") both word it.
+ */
+const PERMISSION_DENIED_PATTERN = /permission denied/i
+
+/**
+ * Classifies a `docker info` spawnSync result, in this order:
+ * 1. exit 0 is "running";
+ * 2. ENOENT on the spawn itself means the `docker` binary is absent;
+ * 3. no exit status (a timeout or a signal kill) means the binary exists but
+ *    the daemon isn't answering. `status` alone can't tell this from ENOENT,
+ *    which is null too, so step 2 keys on the error code;
+ * 4. a non-zero exit whose stderr says permission denied is a runtime that
+ *    refuses this user;
+ * 5. any other non-zero exit is a daemon that isn't answering.
  */
 export const classifyDaemonStatus = (spawnResult: {
   status: number | null
   error?: Error
+  stderr: string
 }): DaemonStatus => {
   if (spawnResult.status === 0) return "running"
   const spawnErrorCode =
     spawnResult.error && "code" in spawnResult.error ? spawnResult.error.code : undefined
-  return spawnErrorCode === "ENOENT" ? "not-installed" : "not-running"
+
+  if (spawnErrorCode === "ENOENT") return "not-installed"
+  if (spawnResult.status === null) return "not-running"
+  if (PERMISSION_DENIED_PATTERN.test(spawnResult.stderr)) return "permission-denied"
+  return "not-running"
 }
 
 /**
@@ -329,7 +346,9 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
 }
 
 export const createDockerRunner = (): DockerRunner => ({
-  daemonStatus: () => classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000 })),
+  daemonStatus: () => {
+    return classifyDaemonStatus(spawnSync("docker", ["info"], { timeout: 5_000, encoding: "utf8" }))
+  },
   // stdout is discarded: `docker run -d` prints only the container ID there,
   // which lands as a raw hex line between the wizard's prompts. stderr stays
   // inherited — image-pull progress and error output print live, which the

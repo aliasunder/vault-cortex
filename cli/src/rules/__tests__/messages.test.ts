@@ -757,7 +757,7 @@ describe("buildDaemonUnavailableMessage", () => {
     "Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n"
 
   it("tells the user to start a stopped runtime and ends at the guidance without a start command", () => {
-    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running" })).toBe(
+    expect(buildDaemonUnavailableMessage({ daemonStatus: "not-running", platform: "darwin" })).toBe(
       "Container runtime not running — start Docker Desktop, Colima,\n" +
         "OrbStack, or another Docker-compatible runtime.",
     )
@@ -768,11 +768,54 @@ describe("buildDaemonUnavailableMessage", () => {
       buildDaemonUnavailableMessage({
         daemonStatus: "not-running",
         startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "darwin",
       }),
     ).toBe(
       "Container runtime not running — start Docker Desktop, Colima,\n" +
         "OrbStack, or another Docker-compatible runtime, then run:\n" +
         "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("adds the Docker Engine start command to a stopped runtime's guidance on Linux", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "not-running",
+        startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "linux",
+      }),
+    ).toBe(
+      "Container runtime not running — start Docker Desktop, Colima,\n" +
+        "OrbStack, or another Docker-compatible runtime, then run:\n" +
+        "  npx vault-cortex@latest start --dir '/srv/vault'\n" +
+        "With Docker Engine on Linux: sudo systemctl start docker",
+    )
+  })
+
+  it("gives a Linux user the docker group fix when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({
+        daemonStatus: "permission-denied",
+        startCommand: "npx vault-cortex@latest start --dir '/srv/vault'",
+        platform: "linux",
+      }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+        "  sudo usermod -aG docker $USER\n" +
+        "Details: https://docs.docker.com/engine/install/linux-postinstall/\n" +
+        "Then start the server with:\n" +
+        "  npx vault-cortex@latest start --dir '/srv/vault'",
+    )
+  })
+
+  it("names no docker group off Linux when the runtime refuses access", () => {
+    expect(
+      buildDaemonUnavailableMessage({ daemonStatus: "permission-denied", platform: "darwin" }),
+    ).toBe(
+      "The container runtime refused access to this user (permission denied).\n" +
+        "Check that your user may use your container runtime.\n" +
+        "Install Docker Desktop: https://docs.docker.com/get-docker/",
     )
   })
 

@@ -21,6 +21,8 @@ import {
   fetchNever,
   fetchOk,
   NO_RUNTIME_GUIDANCE,
+  notRunningGuidance,
+  permissionDeniedGuidance,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp target dir and registers its removal at creation time, so
@@ -141,10 +143,7 @@ describe("runDown", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   // Each platform's install line is pinned in messages.test.ts.
@@ -306,10 +305,7 @@ describe("runLogs", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   it("exits 1 with a restart hint when no container exists", async () => {
@@ -433,10 +429,31 @@ describe("runStart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
+  })
+
+  it("exits 1 with the access message, removing nothing, when the runtime refuses this user", async () => {
+    const targetDir = makeTempTargetDir("vault-cli-start-")
+    writeLocalEnv(targetDir)
+    const scripted = createScriptedPrompts()
+    const removedContainers: string[] = []
+    const dockerRefusing: DockerRunner = {
+      ...dockerDown,
+      daemonStatus: () => "permission-denied",
+      stopAndRemoveContainer: (instanceName) => {
+        removedContainers.push(instanceName)
+        return true
+      },
+    }
+
+    const exitCode = await runStart(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerRefusing, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([permissionDeniedGuidance()])
+    expect(removedContainers).toEqual([])
   })
 
   it("exits 1 when no .env exists in the target directory", async () => {
@@ -603,10 +620,7 @@ describe("runRestart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual([
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime.",
-    ])
+    expect(scripted.errors).toEqual([notRunningGuidance()])
   })
 
   it("never pulls an image", async () => {

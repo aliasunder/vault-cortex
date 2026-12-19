@@ -249,16 +249,46 @@ export const dockerNotInstalled: DockerRunner = {
   daemonStatus: () => "not-installed",
 }
 
+/** The install docs line the messages give on the platform the tests run on. */
+const INSTALL_LINE =
+  process.platform === "darwin" || process.platform === "win32"
+    ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
+    : "Install Docker Engine: https://docs.docker.com/engine/install/"
+
 /**
- * The guidance a command gives under dockerNotInstalled. Its install line
- * depends on the platform the tests run on, as the message's does.
+ * The guidance a command gives under dockerDown, ending with the start
+ * command when there is one. On Linux it adds the Docker Engine line, as the
+ * message does on the platform the tests run on.
  */
+export const notRunningGuidance = (startCommand?: string): string => {
+  const nextStep = startCommand ? `, then run:\n  ${startCommand}` : "."
+  const dockerEngineLine =
+    process.platform === "linux" ? "\nWith Docker Engine on Linux: sudo systemctl start docker" : ""
+  return (
+    "Container runtime not running — start Docker Desktop, Colima,\n" +
+    `OrbStack, or another Docker-compatible runtime${nextStep}${dockerEngineLine}`
+  )
+}
+
+/**
+ * The guidance a command gives when the runtime refuses this user, with no
+ * start command. Its fix depends on the platform the tests run on, as the
+ * message's does.
+ */
+export const permissionDeniedGuidance = (): string => {
+  const fixLines =
+    process.platform === "linux"
+      ? "With Docker Engine, add your user to the docker group, then log out and back in:\n" +
+        "  sudo usermod -aG docker $USER\n" +
+        "Details: https://docs.docker.com/engine/install/linux-postinstall/"
+      : `Check that your user may use your container runtime.\n${INSTALL_LINE}`
+  return `The container runtime refused access to this user (permission denied).\n${fixLines}`
+}
+
+/** The guidance a command gives under dockerNotInstalled. */
 export const NO_RUNTIME_GUIDANCE =
   "No container runtime found — the server runs in Docker, so you need\n" +
-  "Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n" +
-  (process.platform === "darwin" || process.platform === "win32"
-    ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
-    : "Install Docker Engine: https://docs.docker.com/engine/install/")
+  `Docker or a Docker-compatible runtime (OrbStack, Colima, Podman).\n${INSTALL_LINE}`
 
 /**
  * Daemon up but every operation fails — the spread base for per-test

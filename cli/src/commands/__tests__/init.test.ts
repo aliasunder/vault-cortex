@@ -30,6 +30,7 @@ import {
   fetchOk,
   fetchSigninSuccess,
   NO_RUNTIME_GUIDANCE,
+  notRunningGuidance,
 } from "../../__tests__/command-stubs.js"
 
 // Creates a temp folder and registers its removal at creation time, so the
@@ -568,9 +569,7 @@ describe("runInit interactive local flow", () => {
     expect(scripted.asked).not.toContain("Start the server now?")
     expect(scripted.warnings).toEqual([
       nameCheckSkippedWarning("vault-cortex"),
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime, then run:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+      notRunningGuidance(`npx vault-cortex@latest start --dir '${targetDir}'`),
     ])
   })
 
@@ -937,9 +936,7 @@ describe("runInit remote flow", () => {
     expect(scripted.asked).not.toContain("Start the server now?")
     expect(scripted.warnings).toEqual([
       nameCheckSkippedWarning("vault-cortex"),
-      "Container runtime not running — start Docker Desktop, Colima,\n" +
-        "OrbStack, or another Docker-compatible runtime, then run:\n" +
-        `  npx vault-cortex@latest start --dir '${targetDir}'`,
+      notRunningGuidance(`npx vault-cortex@latest start --dir '${targetDir}'`),
     ])
   })
 
