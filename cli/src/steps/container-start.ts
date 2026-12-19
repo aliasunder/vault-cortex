@@ -28,8 +28,6 @@ import { classifyInstanceContainer, type Deployment, type InstanceContainer } fr
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
 
-type Spinner = ReturnType<Prompts["spinner"]>
-
 const DEFAULT_HEALTH_WAIT_LABEL = "Waiting for the server to come up"
 
 /** The pause between two health requests during the wait. */
@@ -78,8 +76,7 @@ type WaitContext = {
   url: string
   instanceName: string
   deadline: number
-  spinner: Spinner
-  spinnerLabel: string
+  onFirstExit: (reasonLines: ReadonlyArray<string>) => void
 }
 
 const timeLeftMs = (deadline: number): number => Math.max(0, deadline - Date.now())
@@ -146,12 +143,15 @@ const readContainerState = async (
   return containerState?.running ? containerState : undefined
 }
 
-/** How the wait ended; a restart loop carries the latest failed run's reason. */
+/**
+ * How the wait ended, as the start's status: starting when the deadline came
+ * first. A restart loop carries the latest failed run's reason.
+ */
 type WaitOutcome =
-  | { kind: "serving" }
+  | { kind: "running" }
   | { kind: "setup" }
-  | { kind: "timed-out" }
-  | { kind: "restarting"; reasonLines: ReadonlyArray<string>; firstExitReasonPrinted: boolean }
+  | { kind: "starting" }
+  | { kind: "restarting"; reasonLines: ReadonlyArray<string>; firstExitReported: boolean }
 
 /**
  * Waits for /healthz, reading the container's restart count whenever the
@@ -159,13 +159,11 @@ type WaitOutcome =
  * Docker restarts the container after each exit, and the count says how often
  * it exited:
  * - a serving or setup answer ends the wait at once, whatever the count;
- * - the first restart seen prints why the earlier run exited, and the wait
- *   goes on, since some of the image's exits are retries it designed;
- * - a count of two or more ends the wait with the latest failed run's reason,
- *   which the caller prints;
- * - the deadline ends it as timed out.
- * The spinner stops here only to print the first restart's reason; the
- * caller stops it for every outcome.
+ * - the first restart seen hands why the earlier run exited to onFirstExit,
+ *   and the wait goes on, since some of the image's exits are retries it
+ *   designed;
+ * - a count of two or more ends the wait with the latest failed run's reason;
+ * - the deadline ends it as starting.
  *
  * Each health request is bounded by the per-request cap AND the time left
  * (a bare remaining-budget bound would let one black-holed request consume
@@ -180,40 +178,39 @@ const waitForServer = async (
   context: WaitContext,
   deps: ContainerStartDeps,
 ): Promise<WaitOutcome> => {
-  const { url, deadline, spinner, spinnerLabel } = context
+  const { url, deadline, onFirstExit } = context
   const { docker, fetchFn } = deps
-  // Set once the first restart's reason is printed, so it is loop state; a
-  // later exit's reason then prints under the repeat headline.
-  let firstExitReasonPrinted = false
+  // Set once onFirstExit has had the first restart's reason, so it is loop
+  // state; the caller then prints a later exit's reason under the repeat
+  // headline.
+  let firstExitReported = false
 
   while (Date.now() < deadline) {
     const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, timeLeftMs(deadline))
     const healthAnswer = await probeHealth({ url, timeoutMs: attemptTimeoutMs }, fetchFn)
 
-    if (healthAnswer !== "down") return { kind: healthAnswer }
+    if (healthAnswer === "serving") return { kind: "running" }
+    if (healthAnswer === "setup") return { kind: "setup" }
     const containerState = await readContainerState(context, docker)
     const restartCount = containerState?.restartCount ?? 0
 
     if (containerState && restartCount >= 2) {
       const until = containerState.startedAt
       const reasonLines = await readExitReasonLines({ context, until }, docker)
-      return { kind: "restarting", reasonLines, firstExitReasonPrinted }
+      return { kind: "restarting", reasonLines, firstExitReported }
     }
 
-    if (containerState && restartCount === 1 && !firstExitReasonPrinted) {
+    if (containerState && restartCount === 1 && !firstExitReported) {
       const until = containerState.startedAt
       const reasonLines = await readExitReasonLines({ context, until }, docker)
-      spinner.stop(FIRST_RESTART_LINE)
-      printExitReason({ reasonLines, instanceName: context.instanceName }, deps.prompts)
-      firstExitReasonPrinted = true
-      deps.prompts.log(STILL_WAITING_LINE)
-      spinner.start(spinnerLabel)
+      onFirstExit(reasonLines)
+      firstExitReported = true
     }
     const pauseMs = Math.min(HEALTH_POLL_INTERVAL_MS, timeLeftMs(deadline))
 
     if (pauseMs > 0) await pause(pauseMs)
   }
-  return { kind: "timed-out" }
+  return { kind: "starting" }
 }
 
 /** The pause before a taken port is tested again, so a container that just stopped can release it. */
@@ -274,36 +271,42 @@ const checkPort = async (
 }
 
 /**
- * Waits for the started server and reports how the wait ended: the spinner's
- * last line, and for a restart loop the latest failed run's reason and the
- * fix-or-wait message.
+ * Waits for the started server and prints everything the wait shows: the
+ * first restart's reason while the wait goes on, the spinner's last line, and
+ * for a restart loop the latest failed run's reason and the fix-or-wait
+ * message.
  */
 const waitAndReport = async (
   params: { deployment: Deployment; healthWaitLabel: string },
   deps: ContainerStartDeps,
-): Promise<WaitOutcome["kind"]> => {
+): Promise<Exclude<StartStatus, "not-started">> => {
   const { deployment, healthWaitLabel } = params
   const { mode, instanceName, port, bindAddress, targetDir } = deployment
   const spinner = deps.prompts.spinner()
   spinner.start(healthWaitLabel)
   const timeoutMs = healthPollTimeoutMs(mode)
+  const reportFirstExit = (reasonLines: ReadonlyArray<string>): void => {
+    spinner.stop(FIRST_RESTART_LINE)
+    printExitReason({ reasonLines, instanceName }, deps.prompts)
+    deps.prompts.log(STILL_WAITING_LINE)
+    spinner.start(healthWaitLabel)
+  }
   const waitOutcome = await waitForServer(
     {
       url: hostHealthUrl({ bindAddress, port }),
       instanceName,
       deadline: Date.now() + timeoutMs,
-      spinner,
-      spinnerLabel: healthWaitLabel,
+      onFirstExit: reportFirstExit,
     },
     deps,
   )
 
   switch (waitOutcome.kind) {
-    case "timed-out":
+    case "starting":
       spinner.stop(healthTimeoutMessage({ mode, timeoutMs, instanceName }))
       break
     case "restarting":
-      spinner.stop(waitOutcome.firstExitReasonPrinted ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE)
+      spinner.stop(waitOutcome.firstExitReported ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE)
       printExitReason({ reasonLines: waitOutcome.reasonLines, instanceName }, deps.prompts)
       deps.prompts.warn(
         buildRestartLoopMessage({
@@ -315,7 +318,7 @@ const waitAndReport = async (
     case "setup":
       spinner.stop("Server is up — waiting at its Obsidian Sync sign-in page.")
       break
-    case "serving":
+    case "running":
       spinner.stop("Server is up — health check passed.")
       break
   }
@@ -373,23 +376,21 @@ const start = async (
     prompts.error(buildDockerRunFailedMessage(targetDir))
     return "not-started"
   }
-  const waitOutcome = await waitAndReport({ deployment, healthWaitLabel }, deps)
+  const startStatus = await waitAndReport({ deployment, healthWaitLabel }, deps)
 
-  switch (waitOutcome) {
-    case "timed-out":
-      return "starting"
-    case "restarting":
-      return "restarting"
+  switch (startStatus) {
+    case "running":
     case "setup":
-    case "serving":
-      break
+      // Informational only — the server answered, so the public-URL result
+      // never changes the outcome. A local PUBLIC_URL names this machine,
+      // where the health check just reached the server, so only remote
+      // probes it.
+      if (mode === "remote") await reportPublicUrlProbe(deployment.publicUrl, { prompts, fetchFn })
+      return startStatus
+    case "starting":
+    case "restarting":
+      return startStatus
   }
-
-  // Informational only — the server answered above, so the public-URL result
-  // never changes the outcome. A local PUBLIC_URL names this machine, where
-  // the health check just reached the server, so only remote probes it.
-  if (mode === "remote") await reportPublicUrlProbe(deployment.publicUrl, { prompts, fetchFn })
-  return waitOutcome === "setup" ? "setup" : "running"
 }
 
 /** Printed as the outro when a start ends in setup mode. */
