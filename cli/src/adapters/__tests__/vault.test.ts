@@ -278,6 +278,20 @@ describe("validateVaultPath with a pasted or dragged path", () => {
     expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
   })
 
+  it("ignores whitespace typed before a dragged path", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = `  ${vaultDir.replaceAll(" ", "\\ ")}`
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("reports an empty pair of quotes as a missing answer", () => {
+    expect(validateVaultPath('""', "linux")).toEqual({
+      kind: "error",
+      message: "Vault path is required.",
+    })
+  })
+
   it("keeps an escaped trailing space in a dragged folder name", () => {
     const { vaultDir } = makeNamedVault("My Vault ")
     const draggedPath = `${vaultDir.replaceAll(" ", "\\ ")} `

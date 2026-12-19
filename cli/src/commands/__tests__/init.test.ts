@@ -255,6 +255,38 @@ describe("runInit pasted vault paths", () => {
     expect(readActiveLines(targetDir, "VAULT_PATH")).toEqual([`VAULT_PATH=${vaultDir}`])
   })
 
+  it.each([
+    {
+      label: "a Windows path on Windows",
+      platform: "win32" as const,
+      placeholder: "C:\\Users\\you\\Documents\\MyVault",
+    },
+    {
+      label: "a POSIX path elsewhere",
+      platform: "linux" as const,
+      placeholder: "/Users/you/Documents/MyVault",
+    },
+  ])("shows $label as the vault prompt's placeholder", async ({ platform, placeholder }) => {
+    const scripted = createScriptedPrompts([
+      "local",
+      makeVault(),
+      makeTargetDir(),
+      [], // no optional settings
+    ])
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.textCalls[0]).toEqual({
+      message: "Path to your Obsidian vault:",
+      defaultValue: undefined,
+      placeholder,
+    })
+  })
+
   it("stores the plain path for a quoted --vault-path", async () => {
     const vaultDir = makeVaultWithSpace()
     const targetDir = makeTargetDir()
@@ -351,7 +383,8 @@ describe("runInit WINDOWS_MODE", () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()
     mkdirSync(targetDir, { recursive: true })
-    writeFileSync(join(targetDir, ".env"), `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\n`)
+    const existingEnv = `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`
+    writeFileSync(join(targetDir, ".env"), existingEnv)
     const scripted = createScriptedPrompts([
       "local",
       vaultDir,
@@ -361,14 +394,14 @@ describe("runInit WINDOWS_MODE", () => {
       false, // .env differs — keep it
     ])
 
-    await runInit(
+    const exitCode = await runInit(
       {},
       { prompts: scripted.prompts, docker: dockerDown, fetchFn: fetchNever, platform: "win32" },
     )
 
-    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(
-      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${vaultDir}\n`,
-    )
+    expect(exitCode).toBe(0)
+    expect(scripted.errors).toEqual([])
+    expect(readFileSync(join(targetDir, ".env"), "utf8")).toBe(existingEnv)
     expect(scripted.logs).toEqual([
       `Found an existing deployment in ${targetDir}.`,
       `${targetDir}/.env — kept existing file (new content NOT written)`,
