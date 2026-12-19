@@ -5898,3 +5898,79 @@ describe("a damaged index row carries the index remedy", () => {
     })
   }, 30_000)
 })
+
+// ── Upload links ─────────────────────────────────────────────
+
+describe("vault_get_upload_link refusals", () => {
+  let linkClient: Client
+  let linkCleanup: (() => Promise<void>) | undefined
+  let linkVaultPath: string
+
+  beforeAll(async () => {
+    const server = await startServer(await freePort(), { UPLOAD_LINKS_ENABLED: "true" })
+    linkCleanup = server.cleanup
+    linkVaultPath = server.vaultPath
+    linkClient = await createTestClient(server.port)
+  }, 30_000)
+
+  afterAll(async () => {
+    try {
+      if (linkClient) await linkClient.close()
+    } finally {
+      if (linkCleanup) await linkCleanup()
+    }
+  })
+
+  const requestLink = (path: string): Promise<CallToolResult> => {
+    return callTool({ client: linkClient, name: "vault_get_upload_link", args: { path } })
+  }
+
+  it.each([
+    {
+      label: "a markdown note",
+      path: () => "Projects/alpha.MD",
+      text: () => '[Error]: not a file: "Projects/alpha.MD" is a markdown note',
+    },
+    {
+      label: "an absolute path",
+      path: () => `${linkVaultPath}/scan.pdf`,
+      text: () =>
+        `[Error]: absolute path blocked: "${linkVaultPath}/scan.pdf" must be vault-relative`,
+    },
+    {
+      label: "a path outside the vault",
+      path: () => "../scan.pdf",
+      text: () => '[Error]: path traversal blocked: "../scan.pdf" escapes vault root',
+    },
+    {
+      label: "a hidden path",
+      path: () => ".obsidian/scan.pdf",
+      text: () =>
+        '[Error]: hidden path blocked: ".obsidian/scan.pdf" targets a hidden file or folder',
+    },
+  ])("refuses $label", async ({ path, text }) => {
+    const result = await requestLink(path())
+
+    expect(result).toEqual({ content: [{ type: "text", text: text() }], isError: true })
+  })
+
+  it("refuses a 101st link while 100 wait to be used", async () => {
+    for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
+      const result = await requestLink(`Scratch/upload-${linkIndex}.png`)
+
+      if (result.isError) throw new Error(`link ${linkIndex} was refused: ${textContent(result)}`)
+    }
+
+    const result = await requestLink("Scratch/one-too-many.png")
+
+    expect(result).toEqual({
+      content: [
+        {
+          type: "text",
+          text: "[Error]: 100 upload links are already waiting to be used; use one, or wait for one to expire",
+        },
+      ],
+      isError: true,
+    })
+  }, 30_000)
+})

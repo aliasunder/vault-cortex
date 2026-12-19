@@ -39,6 +39,11 @@ const SURFACE_AXES: readonly SurfaceAxis[] = [
     flippedValue: "false",
     label: "embedding-off",
   },
+  {
+    envVar: "UPLOAD_LINKS_ENABLED",
+    flippedValue: "true",
+    label: "upload-links",
+  },
 ]
 
 export type SurfaceCombo = {
@@ -229,18 +234,25 @@ export const measureErrorsSectionChars = (tool: Tool): number => {
 }
 
 /** The combos the size cap in `tool-surface-snapshot.test.ts` checks, which
- *  hold the three largest tool lists:
- *  - default registers every tool.
+ *  hold the four largest tool lists:
+ *  - default registers every tool a fresh install serves.
  *  - embedding-off renders the search tools' keyword-only text, which default
  *    never shows.
  *  - author-property adds vault_write_note's author bullet to default.
+ *  - upload-links adds vault_get_upload_link and vault_write_file's sentence
+ *    naming it.
  *
  *  Every other combo drops tools, cross-references, or Errors entries from one
- *  of these three, so its total is smaller than a checked total. Its average per
+ *  of these four, so its total is smaller than a checked total. Its average per
  *  tool can still exceed that cap's `CHARS_PER_TOOL_ALLOWANCE` (memory-off
  *  drops five small tools), so the allowance bounds the checked lists, not
  *  every combo's average. */
-export const SIZE_CAPPED_COMBO_NAMES = ["default", "embedding-off", "author-property"] as const
+export const SIZE_CAPPED_COMBO_NAMES = [
+  "default",
+  "embedding-off",
+  "author-property",
+  "upload-links",
+] as const
 
 /** Byte-exact committed form: pre-serialized so vitest writes the file
  *  verbatim (the snapshot directory is prettier-ignored to keep it that way). */
