@@ -283,7 +283,9 @@ docker stop vault-cortex
 **Set up with the CLI?** Start again any time with
 `npx vault-cortex@latest start` — your saved settings are reused
 ([`down`](../../cli/#down) · [`start`](../../cli/#start) in the CLI
-reference). **Using Compose?** Resume with
+reference).
+
+**Set up with Docker Compose?** Resume with
 `docker compose up -d --force-recreate`, which stops if the vault folder is
 missing.
 
