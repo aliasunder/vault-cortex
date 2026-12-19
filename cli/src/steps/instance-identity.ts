@@ -5,6 +5,7 @@ import {
   isVaultCortexImage,
   type DockerRunner,
   type Mode,
+  type PublishedPort,
 } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
@@ -81,6 +82,11 @@ const isInstanceNameInUse = (
   docker: DockerRunner,
 ): boolean => {
   return Boolean(docker.findContainer(params.instanceName)) || hasInstanceVolumes(params, docker)
+}
+
+/** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
+const readPublishedPorts = (docker: DockerRunner): ReadonlyArray<PublishedPort> => {
+  return docker.publishedHostPorts() ?? []
 }
 
 const EXAMPLE_INSTANCE_NAME = "work"
@@ -310,7 +316,7 @@ export const resolveInstanceIdentity = async (
       return { kind: "exit" }
     }
     const daemonRunning = docker.daemonStatus() === "running"
-    const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
+    const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
     const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
 
     // A kept port is the install's own; only a new --port can collide.
@@ -334,12 +340,12 @@ export const resolveInstanceIdentity = async (
   if (!daemonRunning) prompts.warn(nameCheckSkippedMessage(requestedName))
   // This repeats isInstanceNameInUse inline because the other-app check below
   // needs the same image, and Docker is asked for it only once.
-  const requestedNameImage = daemonRunning ? docker.findContainer(requestedName)?.image : undefined
+  const requestedNameContainer = daemonRunning ? docker.findContainer(requestedName) : undefined
   const requestedNameInUse =
     daemonRunning &&
-    (Boolean(requestedNameImage) ||
+    (Boolean(requestedNameContainer) ||
       hasInstanceVolumes({ mode, instanceName: requestedName }, docker))
-  const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
+  const publishedPorts = daemonRunning ? readPublishedPorts(docker) : []
   // A new install has no container yet, so every published port is taken.
   const portsInUse = buildPortsInUse(publishedPorts)
   // A new folder's .env starts from the template's device name, so a name
@@ -360,11 +366,12 @@ export const resolveInstanceIdentity = async (
     const chosen = { ...flagSettings, ...portSetting.settings }
     return { kind: "ok", identity: { carried: {}, chosen }, portsInUse }
   }
-  const portsOutsideReusedInstall = portsOfOtherContainers(publishedPorts, requestedName)
   // Another app's container holds no install's data, so its name can't be
   // reused: --yes and --instance-name stop, and the prompt asks for a new name.
   const otherAppImage =
-    requestedNameImage && !isVaultCortexImage(requestedNameImage) ? requestedNameImage : undefined
+    requestedNameContainer && !isVaultCortexImage(requestedNameContainer.image)
+      ? requestedNameContainer.image
+      : undefined
 
   if (otherAppImage) {
     const nameTakenMessage = `A container named "${requestedName}" runs ${otherAppImage}, not Vault Cortex, so this install needs another name.`
@@ -387,6 +394,7 @@ export const resolveInstanceIdentity = async (
   )
 
   if (choice === "reuse") {
+    const portsOutsideReusedInstall = portsOfOtherContainers(publishedPorts, requestedName)
     const reusedPort = await choosePort(
       {
         request: requestReusedInstallPort(flags),
