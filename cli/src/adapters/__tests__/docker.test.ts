@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
@@ -728,8 +728,11 @@ describe("isVaultCortexImage", () => {
   })
 })
 
-/** Puts a stand-in docker binary with the given sh body first, and only, on PATH. */
-const installFakeDocker = (scriptBody: string): void => {
+/**
+ * Puts a stand-in docker binary with the given sh body first, and only, on
+ * PATH, and returns the folder it is in.
+ */
+const installFakeDocker = (scriptBody: string): string => {
   const binDir = mkdtempSync(join(tmpdir(), "vault-cli-docker-"))
   onTestFinished(() => {
     rmSync(binDir, { recursive: true, force: true })
@@ -741,6 +744,7 @@ const installFakeDocker = (scriptBody: string): void => {
   onTestFinished(() => {
     vi.unstubAllEnvs()
   })
+  return binDir
 }
 
 describe("streamLogs", () => {
@@ -780,9 +784,28 @@ describe("the start wait's docker reads", () => {
     })
   })
 
+  it("asks docker for the run state by Status, with the last run's end", async () => {
+    // The stand-in writes each argument it receives on its own line to an
+    // args file in its folder.
+    const binDir = installFakeDocker(
+      'printf "%s\\n" "$@" > "${0%/*}/args"\necho "true 0 2026-12-19T14:00:00Z 0001-01-01T00:00:00Z"',
+    )
+
+    await createDockerRunner().containerState({ instanceName: "work", timeoutMs: 5_000 })
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
+      "container\n" +
+        "inspect\n" +
+        "--format\n" +
+        '{{eq .State.Status "running"}} {{.RestartCount}} {{.State.StartedAt}} {{.State.FinishedAt}}\n' +
+        "work\n",
+    )
+  })
+
   it("reads the earlier run's lines from both streams in time order", async () => {
+    // stdout holds the later line, so only a merge by time puts "first" first.
     installFakeDocker(
-      'echo "2026-12-19T14:33:40.1Z first"\necho "2026-12-19T14:33:40.2Z second" >&2',
+      'echo "2026-12-19T14:33:40.2Z second"\necho "2026-12-19T14:33:40.1Z first" >&2',
     )
 
     const reasonLines = await createDockerRunner().earlierRunLogLines({
