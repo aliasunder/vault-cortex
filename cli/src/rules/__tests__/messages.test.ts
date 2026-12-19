@@ -598,7 +598,7 @@ ${expectedBottomRule()}`)
     )
   })
 
-  it("follows the setup-mode line with the sign-in steps whatever .env holds", () => {
+  it("follows the setup-mode line with the sign-in steps whatever .env holds, and keeps the any-device health check", () => {
     const message = buildRemoteConnectMessage({
       ...remoteDefaults,
       publicUrl: "https://vault.example.com",
@@ -612,6 +612,13 @@ ${expectedBottomRule()}`)
         "syncing. Open the page:\n" +
         "  https://vault.example.com\n",
     )
+    // The server is up, so the health check is one that works from anywhere,
+    // not the smoke test for a server that may not be running.
+    expect(message).toContain(
+      "Health check — works from any device that can reach the URL:\n" +
+        "  curl https://vault.example.com/healthz",
+    )
+    expect(message).not.toContain("Smoke test:")
   })
 
   it("drops the sign-in steps once the full server answers, even with no Sync token in .env", () => {

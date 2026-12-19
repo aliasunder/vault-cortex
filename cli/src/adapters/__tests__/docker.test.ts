@@ -767,6 +767,29 @@ describe("streamLogs", () => {
   })
 })
 
+describe("publishedHostPorts", () => {
+  it("answers undefined when docker cannot list the containers", () => {
+    installFakeDocker("exit 1")
+
+    expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
+  })
+
+  it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
+    installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo kept-id; echo removed-id; exit 0; fi',
+        'echo \'/kept true {"8000/tcp":[{"HostIp":"","HostPort":"8000"}]}\'',
+        "echo 'Error: No such container: removed-id' >&2",
+        "exit 1",
+      ].join("\n"),
+    )
+
+    expect(createDockerRunner().publishedHostPorts()).toEqual([
+      { hostPort: 8000, containerName: "kept", hostAddress: "", protocol: "tcp", running: true },
+    ])
+  })
+})
+
 describe("the start wait's docker reads", () => {
   it("reads the container state docker prints", async () => {
     installFakeDocker('echo "true 2 2026-12-19T14:33:43.629243585Z 2026-12-19T14:33:42.1Z"')
