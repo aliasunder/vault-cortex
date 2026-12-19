@@ -316,6 +316,10 @@ from the **merged PR**, read via the API at release time — the reliable
 source: a squash commit's body is often dropped at merge (e.g. the GitHub
 mobile app), but the PR body and labels always survive.
 
+A breaking PR that changes `cli/` and no file the server is built or installed
+from (`generate-notes.sh` lists them) gets its breaking line in the CLI notes
+only. The server notes still list the commit, with no line in the ⚠ section.
+
 To mark a PR as breaking, add a **`BREAKING CHANGE:` footer** (its own
 paragraph) at the **end of the PR description**. Its text becomes the
 descriptive line in the ⚠ section. Example:
