@@ -29,15 +29,21 @@ describe("obsidianApi.signIn", () => {
     })
 
     expect(result).toEqual({ token: "tok-1", accountEmail: "user@example.com" })
-    expect(api.requests).toHaveLength(1)
-    expect(api.requests[0]?.path).toBe("/user/signin")
-    expect(api.requests[0]?.headers.origin).toBe("https://obsidian.md")
-    expect(api.requests[0]?.headers["content-type"]).toBe("application/json")
-    expect(api.requests[0]?.body).toEqual({
-      email: "user@example.com",
-      password: "pw",
-      mfa: "",
-    })
+    expect(
+      api.requests.map(({ path, headers, body }) => ({
+        path,
+        origin: headers.origin,
+        contentType: headers["content-type"],
+        body,
+      })),
+    ).toEqual([
+      {
+        path: "/user/signin",
+        origin: "https://obsidian.md",
+        contentType: "application/json",
+        body: { email: "user@example.com", password: "pw", mfa: "" },
+      },
+    ])
   })
 
   it("throws ObsidianApiError with the API's own text when the body carries an error", async () => {
@@ -65,7 +71,7 @@ describe("obsidianApi.signIn", () => {
         password: "pw",
         mfa: "",
       }),
-    ).rejects.toThrow("Obsidian API answered HTTP 503")
+    ).rejects.toThrow(new Error("Obsidian API answered HTTP 503"))
   })
 
   it("throws when the response is not a JSON object", async () => {
@@ -78,7 +84,7 @@ describe("obsidianApi.signIn", () => {
         password: "pw",
         mfa: "",
       }),
-    ).rejects.toThrow("Obsidian API response is not a JSON object")
+    ).rejects.toThrow(new Error("Obsidian API response is not a JSON object"))
   })
 
   it("throws when a 200 response carries no token", async () => {
@@ -91,7 +97,7 @@ describe("obsidianApi.signIn", () => {
         password: "pw",
         mfa: "",
       }),
-    ).rejects.toThrow("Obsidian API sign-in response carries no token")
+    ).rejects.toThrow(new Error("Obsidian API sign-in response carries no token"))
   })
 })
 
@@ -155,11 +161,9 @@ describe("obsidianApi.listVaults", () => {
       },
       { name: "Team", encrypted: false },
     ])
-    expect(api.requests[0]?.path).toBe("/vault/list")
-    expect(api.requests[0]?.body).toEqual({
-      token: "tok-1",
-      supported_encryption_version: 3,
-    })
+    expect(api.requests.map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: "/vault/list", body: { token: "tok-1", supported_encryption_version: 3 } },
+    ])
   })
 
   it.each([
@@ -216,14 +220,18 @@ describe("obsidianApi.validateVaultKey", () => {
       keyHash: "ab".repeat(32),
     })
 
-    expect(api.requests.map((request) => request.path)).toEqual(["/vault/access"])
-    expect(api.requests[0]?.body).toEqual({
-      token: "tok-1",
-      vault_uid: "vault-1",
-      keyhash: "ab".repeat(32),
-      host: "sync-1.example.com",
-      encryption_version: 3,
-    })
+    expect(api.requests.map(({ path, body }) => ({ path, body }))).toEqual([
+      {
+        path: "/vault/access",
+        body: {
+          token: "tok-1",
+          vault_uid: "vault-1",
+          keyhash: "ab".repeat(32),
+          host: "sync-1.example.com",
+          encryption_version: 3,
+        },
+      },
+    ])
   })
 
   it("throws ObsidianApiError with the API's own text when the vault rejects the key", async () => {

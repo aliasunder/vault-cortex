@@ -180,8 +180,8 @@ describe("createErrorHandler", () => {
 
     middleware(err, req, res, next)
 
-    expect(resStatus).toHaveBeenCalledWith(500)
-    expect(resJson).toHaveBeenCalledWith({ error: "internal server error" })
+    expect(resStatus).toHaveBeenCalledExactlyOnceWith(500)
+    expect(resJson).toHaveBeenCalledExactlyOnceWith({ error: "internal server error" })
   })
 
   it("does not call res.status or res.json when headers have already been sent", () => {
@@ -304,7 +304,7 @@ describe("createErrorHandler", () => {
 
     middleware(err, req, res, next)
 
-    expect(errorSpy).toHaveBeenCalledWith("unhandled_error", {
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith("unhandled_error", {
       sessionId: undefined,
       clientIp: "192.0.2.6",
       method: "GET",
@@ -329,7 +329,7 @@ describe("createErrorHandler", () => {
 
     middleware(err, req, res, next)
 
-    expect(errorSpy).toHaveBeenCalledWith("unhandled_error", {
+    expect(errorSpy).toHaveBeenCalledExactlyOnceWith("unhandled_error", {
       sessionId: "session-456",
       clientIp: "10.0.0.2",
       method: "PUT",
@@ -347,7 +347,7 @@ describe("createErrorHandler", () => {
 
     middleware(new Error("x"), req, res, next)
 
-    expect(resStatus).toHaveBeenCalledWith(500)
+    expect(resStatus).toHaveBeenCalledExactlyOnceWith(500)
     expect(next).not.toHaveBeenCalled()
   })
 
