@@ -36,17 +36,20 @@ type UploadServer = {
   createLink: (path: string, overwrite?: boolean) => string
 }
 
-const startUploadServer = async (): Promise<UploadServer> => {
+const startUploadServer = async (maxFileBytes = TEST_MAX_FILE_BYTES): Promise<UploadServer> => {
   const vaultPath = await mkdtemp(join(tmpdir(), "upload-routes-"))
   onTestFinished(() => rm(vaultPath, { recursive: true, force: true }))
   const logs: LogCall[] = []
-  const uploadLinks = createUploadLinks({ vaultPath, uploadUrl: "http://localhost/upload" })
+  const uploadLinks = createUploadLinks({
+    vaultPath,
+    uploadUrl: "http://localhost/upload",
+    maxFileBytes,
+  })
   const app = express()
 
   app.use(
     createUploadRoutes({
       vaultPath,
-      maxFileBytes: TEST_MAX_FILE_BYTES,
       windowsBindMount: false,
       uploadLinks,
       resolveClientIp: () => "203.0.113.7",
@@ -341,10 +344,35 @@ describe("PUT /upload", () => {
 
     expect({ status: tooLargeAnswer.status, text: tooLargeAnswer.text }).toEqual({
       status: 413,
-      text: `the file is larger than this server's limit of ${TEST_MAX_FILE_BYTES} bytes\n`,
+      text: `the file is larger than this link's limit of ${TEST_MAX_FILE_BYTES} bytes\n`,
     })
     // The 413 was attempt 1, so two refusals end the link and the third answer is a 404.
     expect(laterAnswers.map((answer) => answer.status)).toEqual([400, 400, 404])
+    expect(await listVault(server.vaultPath)).toEqual([])
+  })
+
+  it("holds a text upload to 5 MiB while an image link reads past it", async () => {
+    const server = await startUploadServer(6 * 1024 * 1024)
+    const overTextLimit = Buffer.alloc(5 * 1024 * 1024 + 1, "a")
+
+    const canvasAnswer = await upload({
+      port: server.port,
+      code: server.createLink("boards/plan.canvas"),
+      body: overTextLimit,
+    })
+    const imageAnswer = await upload({
+      port: server.port,
+      code: server.createLink("attachments/photo.png"),
+      body: overTextLimit,
+    })
+
+    expect([
+      { status: canvasAnswer.status, text: canvasAnswer.text },
+      { status: imageAnswer.status, text: imageAnswer.text },
+    ]).toEqual([
+      { status: 413, text: "the file is larger than this link's limit of 5242880 bytes\n" },
+      { status: 400, text: '[Error]: content for "attachments/photo.png" is not a PNG file\n' },
+    ])
     expect(await listVault(server.vaultPath)).toEqual([])
   })
 

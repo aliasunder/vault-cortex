@@ -144,6 +144,7 @@ export const captureToolSurface = async (combo: SurfaceCombo): Promise<SurfaceCa
     uploadLinks: createUploadLinks({
       vaultPath: "/vault",
       uploadUrl: "http://localhost:8000/upload",
+      maxFileBytes: config.maxFileBytes,
     }),
     search: createSearchIndex(":memory:", undefined, undefined, {
       memoryDir: config.memoryDir,

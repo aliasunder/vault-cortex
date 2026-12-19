@@ -212,6 +212,7 @@ const setupHarness = async (
   const uploadLinks = createUploadLinks({
     vaultPath: VAULT_PATH,
     uploadUrl: "http://localhost:8000/upload",
+    maxFileBytes: 52_428_800,
   })
   const tokenVerifier = { verifyAccessToken } as OAuthTokenVerifier
   const config = opts.config ?? DEFAULT_CONFIG

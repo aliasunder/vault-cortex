@@ -93,13 +93,12 @@ const formatUploadResult = (path: string, result: AssetWriteResult): string => {
 /** Builds PUT /upload. Mounted only when the link tool is enabled. */
 export const createUploadRoutes = (params: {
   vaultPath: string
-  maxFileBytes: number
   windowsBindMount: boolean
   uploadLinks: UploadLinks
   resolveClientIp: ClientIpResolver
   logger: Logger
 }): Router => {
-  const { vaultPath, maxFileBytes, windowsBindMount, uploadLinks, resolveClientIp } = params
+  const { vaultPath, windowsBindMount, uploadLinks, resolveClientIp } = params
   const router = Router()
 
   /** Writes a claimed upload's body. Returns whether the file was written:
@@ -111,12 +110,12 @@ export const createUploadRoutes = (params: {
     res: Response,
     uploadLogger: Logger,
   ): Promise<boolean> => {
-    const body = await readRequestBody(req, maxFileBytes)
+    const body = await readRequestBody(req, upload.maxBytes)
 
     if (body.status === "too_large") {
       uploadLogger.warn("upload_received", { outcome: "too_large" })
       res.set("Connection", "close")
-      sendText(res, 413, `the file is larger than this server's limit of ${maxFileBytes} bytes`)
+      sendText(res, 413, `the file is larger than this link's limit of ${upload.maxBytes} bytes`)
       return false
     }
     if (body.status === "aborted") {

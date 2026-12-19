@@ -19,7 +19,11 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
-      uploadLinks: createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL }),
+      uploadLinks: createUploadLinks({
+        vaultPath: "/test-vault",
+        uploadUrl: TEST_UPLOAD_URL,
+        maxFileBytes: 52_428_800,
+      }),
       config: loadConfig({}),
     })
     const logCalls: LogCall[] = []
@@ -40,7 +44,11 @@ describe("createMcpServerFactory", () => {
       vaultPath: "/test-vault",
       search: stubSearchIndex(),
       pdfExtractor: unusedPdfExtractor,
-      uploadLinks: createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL }),
+      uploadLinks: createUploadLinks({
+        vaultPath: "/test-vault",
+        uploadUrl: TEST_UPLOAD_URL,
+        maxFileBytes: 52_428_800,
+      }),
       config: loadConfig({ DISABLED_TOOLS: Object.values(TOOL_NAMES).join(",") }),
     })
     const server = createMcpServer({ logger: recordingLogger([]), approvedBy: undefined })

@@ -23,6 +23,11 @@ const MAX_CONCURRENT_UPLOADS = 2
 // holds a path of at most 4,095 bytes, and 100 links in 5 minutes is beyond
 // any batch the tool's use calls for.
 const MAX_PENDING_LINKS = 100
+// Any file but an image or a PDF is text the server parses whole when it
+// indexes or reads it, so it keeps the 5 MB a vault_write_file request carries
+// (MCP_JSON_BODY_LIMIT in mcp-router.ts; body-parser counts 1 MB as 1,024 KB),
+// and a link writes no larger text file than a client already could.
+export const MAX_TEXT_UPLOAD_BYTES = 5 * 1024 * 1024
 // 32 random bytes cannot be guessed, so the route needs no rate limit.
 const CODE_BYTES = 32
 // Long enough to tell links apart in a log, too short to rebuild a code from.
@@ -30,6 +35,7 @@ const LINK_ID_HEX_CHARS = 12
 
 type UploadLinkRecord = {
   path: string
+  maxBytes: number
   overwrite: boolean
   approvedBy: string | undefined
   expiresAt: DateTime
@@ -42,6 +48,8 @@ export type ClaimedUpload = Readonly<{
   codeHash: string
   linkId: string
   path: string
+  /** The most bytes the body may hold, by the path's kind. */
+  maxBytes: number
   overwrite: boolean
   approvedBy: string | undefined
 }>
@@ -59,6 +67,9 @@ export type UploadLink = Readonly<{
   /** The address PUT /upload answers at, on this server's PUBLIC_URL. */
   url: string
   path: string
+  /** The most bytes the upload may hold: MAX_FILE_BYTES for an image or a
+   *  PDF, at most MAX_TEXT_UPLOAD_BYTES for any other file. */
+  maxBytes: number
   expiresAt: DateTime
 }>
 
@@ -78,9 +89,11 @@ const hashCode = (code: string): string => {
 export const createUploadLinks = ({
   vaultPath,
   uploadUrl,
+  maxFileBytes,
 }: {
   vaultPath: string
   uploadUrl: string
+  maxFileBytes: number
 }): UploadLinks => {
   const records = new Map<string, UploadLinkRecord>()
   // Changed by every claim and settle: each claim takes one slot and each
@@ -98,9 +111,14 @@ export const createUploadLinks = ({
   }
 
   /** Records a link for one write of a path, after the checks a write of that
-   *  path runs before it has content: a safe, visible path that is not a note. */
+   *  path runs before it has content: a safe, visible path that is not a note.
+   *  The size limit follows the kind the write reads the resolved path as. */
   const createLink: UploadLinks["createLink"] = ({ path, overwrite, approvedBy }, logger) => {
-    assetOperations.resolveWritableFilePath({ vaultPath, path })
+    const fullPath = assetOperations.resolveWritableFilePath({ vaultPath, path })
+    const maxBytes = assetOperations.isBinaryFilePath(fullPath)
+      ? maxFileBytes
+      : Math.min(maxFileBytes, MAX_TEXT_UPLOAD_BYTES)
+
     purgeExpiredLinks()
 
     if (records.size >= MAX_PENDING_LINKS) {
@@ -113,14 +131,22 @@ export const createUploadLinks = ({
     const codeHash = hashCode(code)
     const expiresAt = DateTime.now().plus({ seconds: UPLOAD_LINK_TTL_S })
 
-    records.set(codeHash, { path, overwrite, approvedBy, expiresAt, attempts: 0, state: "pending" })
+    records.set(codeHash, {
+      path,
+      maxBytes,
+      overwrite,
+      approvedBy,
+      expiresAt,
+      attempts: 0,
+      state: "pending",
+    })
     logger.info("upload_link_created", {
       linkId: codeHash.slice(0, LINK_ID_HEX_CHARS),
       path,
       overwrite,
       approvedBy,
     })
-    return { code, url: uploadUrl, path, expiresAt }
+    return { code, url: uploadUrl, path, maxBytes, expiresAt }
   }
 
   /** Looks a code up and claims it in one synchronous step, so two requests
@@ -148,6 +174,7 @@ export const createUploadLinks = ({
         codeHash,
         linkId: codeHash.slice(0, LINK_ID_HEX_CHARS),
         path: record.path,
+        maxBytes: record.maxBytes,
         overwrite: record.overwrite,
         approvedBy: record.approvedBy,
       },

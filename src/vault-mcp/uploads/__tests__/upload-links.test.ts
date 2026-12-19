@@ -7,9 +7,13 @@ import {
 import { logger } from "../../../logger.js"
 
 const UPLOAD_URL = "https://vault.example.com/upload"
+// The default MAX_FILE_BYTES, 50 MiB.
+const TEST_MAX_FILE_BYTES = 52_428_800
+// 5 MiB, the request limit on /mcp that a text upload keeps.
+const TEXT_UPLOAD_MAX_BYTES = 5_242_880
 
-const createTestLinks = (): UploadLinks => {
-  return createUploadLinks({ vaultPath: "/test-vault", uploadUrl: UPLOAD_URL })
+const createTestLinks = (maxFileBytes = TEST_MAX_FILE_BYTES): UploadLinks => {
+  return createUploadLinks({ vaultPath: "/test-vault", uploadUrl: UPLOAD_URL, maxFileBytes })
 }
 
 const createTestLink = (uploadLinks: UploadLinks, path = "attachments/scan.pdf"): string => {
@@ -43,11 +47,46 @@ describe("createLink", () => {
     )
 
     expect(link.code).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect({ url: link.url, path: link.path, expiresAt: link.expiresAt.toUTC().toISO() }).toEqual({
+    expect({
+      url: link.url,
+      path: link.path,
+      maxBytes: link.maxBytes,
+      expiresAt: link.expiresAt.toUTC().toISO(),
+    }).toEqual({
       url: UPLOAD_URL,
       path: "attachments/scan.pdf",
+      maxBytes: TEST_MAX_FILE_BYTES,
       expiresAt: "2026-12-19T12:05:00.000Z",
     })
+  })
+
+  it.each([
+    { label: "a PDF", path: "attachments/scan.pdf", maxBytes: TEST_MAX_FILE_BYTES },
+    {
+      label: "an image in upper case",
+      path: "attachments/photo.JPG",
+      maxBytes: TEST_MAX_FILE_BYTES,
+    },
+    { label: "a canvas", path: "boards/plan.canvas", maxBytes: TEXT_UPLOAD_MAX_BYTES },
+    { label: "an SVG", path: "attachments/diagram.svg", maxBytes: TEXT_UPLOAD_MAX_BYTES },
+    { label: "a CSV", path: "data/export.csv", maxBytes: TEXT_UPLOAD_MAX_BYTES },
+  ])("limits a link for $label to $maxBytes bytes", ({ path, maxBytes }) => {
+    const uploadLinks = createTestLinks()
+
+    const link = uploadLinks.createLink({ path, overwrite: false, approvedBy: undefined }, logger)
+
+    expect(link.maxBytes).toBe(maxBytes)
+  })
+
+  it("limits a text link to MAX_FILE_BYTES when that is under 5 MiB", () => {
+    const uploadLinks = createTestLinks(1_000_000)
+
+    const link = uploadLinks.createLink(
+      { path: "boards/plan.canvas", overwrite: false, approvedBy: undefined },
+      logger,
+    )
+
+    expect(link.maxBytes).toBe(1_000_000)
   })
 
   it("gives each link a different code", () => {
@@ -155,6 +194,7 @@ describe("claimUpload", () => {
         codeHash: expect.stringMatching(/^[0-9a-f]{64}$/),
         linkId: expect.stringMatching(/^[0-9a-f]{12}$/),
         path: "attachments/photo.jpg",
+        maxBytes: TEST_MAX_FILE_BYTES,
         overwrite: true,
         approvedBy: "Robin",
       },

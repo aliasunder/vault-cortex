@@ -127,7 +127,11 @@ const registerToolsCaptured = (
   const registerToolSpy = vi.spyOn(server, "registerTool")
   const uploadLinks =
     params.uploadLinks ??
-    createUploadLinks({ vaultPath: params.vaultPath, uploadUrl: TEST_UPLOAD_URL })
+    createUploadLinks({
+      vaultPath: params.vaultPath,
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+    })
   registerTools({ ...params, uploadLinks, server })
 
   return registerToolSpy.mock.calls.map((call) => {
@@ -2050,7 +2054,11 @@ describe("vault_get_upload_link", () => {
     onTestFinished(() => {
       vi.useRealTimers()
     })
-    const uploadLinks = createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL })
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+    })
     const [, , handler] = uploadLinkCallWith({ uploadLinks })
 
     const result = toToolResult(
@@ -2082,6 +2090,25 @@ describe("vault_get_upload_link", () => {
     })
   })
 
+  it("reports the link's own size limit, 5 MiB for a canvas", async () => {
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+    })
+    const [, , handler] = uploadLinkCallWith({ uploadLinks })
+
+    const result = toToolResult(
+      await handler(
+        { path: "boards/plan.canvas", overwrite: false },
+        { mcpReq: { id: "test-1" }, sessionId: "session-1" },
+      ),
+    )
+    const payload = uploadLinkPayloadSchema.parse(JSON.parse(requireTextContent(result)))
+
+    expect(payload.max_bytes).toBe(5_242_880)
+  })
+
   it("refuses a markdown note path and records no link", async () => {
     const createLink = vi.fn()
     const [, , handler] = uploadLinkCallWith({
@@ -2106,7 +2133,11 @@ describe("vault_get_upload_link", () => {
 
   it("logs the call without the link's code", async () => {
     const logs: LogCall[] = []
-    const uploadLinks = createUploadLinks({ vaultPath: "/test-vault", uploadUrl: TEST_UPLOAD_URL })
+    const uploadLinks = createUploadLinks({
+      vaultPath: "/test-vault",
+      uploadUrl: TEST_UPLOAD_URL,
+      maxFileBytes: 52_428_800,
+    })
     const [, , handler] = uploadLinkCallWith({ uploadLinks, logs })
     const registrationLogCount = logs.length
 

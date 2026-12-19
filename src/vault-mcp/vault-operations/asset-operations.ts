@@ -467,6 +467,12 @@ const findBinaryFormatForPath = (kindPath: string): BinaryFileFormat | undefined
   return BINARY_FORMATS_BY_EXTENSION.get(posix.extname(kindPath).toLowerCase())
 }
 
+/** Whether a write to kindPath takes an image's or a PDF's bytes rather than
+ *  text. */
+const isBinaryFilePath = (kindPath: string): boolean => {
+  return findBinaryFormatForPath(kindPath) !== undefined
+}
+
 declare global {
   // Node 26 has Uint8Array.fromBase64, which TypeScript's ES2025 lib does not
   // declare yet, so this adds it to the built-in constructor's interface.
@@ -928,5 +934,6 @@ export const assetOperations = {
   writeAssetContent,
   writeAssetBytes,
   resolveWritableFilePath,
+  isBinaryFilePath,
   buildAssetListing,
 }

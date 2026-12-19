@@ -455,7 +455,8 @@ export type VaultConfig = Readonly<{
    *  Set via WINDOWS_MODE; safe to leave on for any Windows setup. */
   windowsBindMount: boolean
   /** Per-read byte cap for vault_read_file (memory guard), and the largest
-   *  file an upload link takes; a PDF above it is found in search by name only.
+   *  image or PDF an upload link takes; a PDF above it is found in search by
+   *  name only.
    *  Set via MAX_FILE_BYTES. */
   maxFileBytes: number
   /** Byte budget for image output after downscale/recompress, in binary bytes

@@ -346,6 +346,7 @@ export const startServer = async (): Promise<void> => {
     const uploadLinks = createUploadLinks({
       vaultPath,
       uploadUrl: `${serverUrl.origin}${UPLOAD_ROUTE_PATH}`,
+      maxFileBytes: config.maxFileBytes,
     })
 
     // Mounted only when the link tool is served, so with links off, in
@@ -355,7 +356,6 @@ export const startServer = async (): Promise<void> => {
       app.use(
         createUploadRoutes({
           vaultPath,
-          maxFileBytes: config.maxFileBytes,
           windowsBindMount: config.windowsBindMount,
           uploadLinks,
           resolveClientIp,
