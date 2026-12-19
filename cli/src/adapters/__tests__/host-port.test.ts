@@ -38,23 +38,24 @@ const holdPort = async (address: string): Promise<number> => {
 /**
  * Makes the next server isInUse creates fail its listen with the given code,
  * as a "::" listen does on a host without IPv6 (EAFNOSUPPORT) or with IPv6
- * turned off (EADDRNOTAVAIL); later servers are real.
+ * turned off (EADDRNOTAVAIL), or a listen on a port below 1024 does for a
+ * user who may not bind it (EACCES); later servers are real.
  */
-const failNextListenAsIpv4OnlyHost = (errorCode = "EAFNOSUPPORT"): void => {
-  const ipv4OnlyServer = createServer()
-  // Counts start here, so a test can tell that isInUse made two servers: the
-  // failing "::" one and the 0.0.0.0 fallback.
+const failNextListenWith = (errorCode: string): void => {
+  const failingServer = createServer()
+  // Counts start here, so a test can tell how many servers isInUse made: for
+  // an empty address, the failing "::" one and the 0.0.0.0 fallback.
   vi.mocked(createServer).mockClear()
   // An own property, so only this server's listen fails: vi.spyOn would
   // replace Server.prototype.listen, which every server shares.
-  ipv4OnlyServer.listen = () => {
+  failingServer.listen = () => {
     const listenError = Object.assign(new Error(`listen ${errorCode}`), {
       code: errorCode,
     })
-    process.nextTick(() => ipv4OnlyServer.emit("error", listenError))
-    return ipv4OnlyServer
+    process.nextTick(() => failingServer.emit("error", listenError))
+    return failingServer
   }
-  vi.mocked(createServer).mockImplementationOnce(() => ipv4OnlyServer)
+  vi.mocked(createServer).mockImplementationOnce(() => failingServer)
 }
 
 /** Whether this host can listen on ::1; hosts without IPv6 skip that test. */
@@ -84,6 +85,13 @@ describe("hostPort.isInUse", () => {
     expect(await hostPort.isInUse({ address: "192.0.2.1", port: 8000 })).toBe(false)
   })
 
+  it("counts a port this user may not bind (EACCES) as free, since Docker binds it with its own rights", async () => {
+    failNextListenWith("EACCES")
+
+    expect(await hostPort.isInUse({ address: "127.0.0.1", port: 80 })).toBe(false)
+    expect(vi.mocked(createServer)).toHaveBeenCalledTimes(1)
+  })
+
   it("reports a port held on every IPv4 address as in use for an empty address", async () => {
     const heldPort = await holdPort("0.0.0.0")
 
@@ -97,7 +105,7 @@ describe("hostPort.isInUse", () => {
     "falls back to 0.0.0.0 for an empty address on a host $label, and finds its holder",
     async ({ errorCode }) => {
       const heldPort = await holdPort("0.0.0.0")
-      failNextListenAsIpv4OnlyHost(errorCode)
+      failNextListenWith(errorCode)
 
       expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
       expect(vi.mocked(createServer)).toHaveBeenCalledTimes(2)
@@ -110,7 +118,7 @@ describe("hostPort.isInUse", () => {
     if (!releasedServer) throw new Error("cannot listen on 0.0.0.0")
     const releasedPort = portOf(releasedServer)
     await new Promise((resolveClose) => releasedServer.close(resolveClose))
-    failNextListenAsIpv4OnlyHost()
+    failNextListenWith("EAFNOSUPPORT")
 
     expect(await hostPort.isInUse({ address: "", port: releasedPort })).toBe(false)
     expect(vi.mocked(createServer)).toHaveBeenCalledTimes(2)
