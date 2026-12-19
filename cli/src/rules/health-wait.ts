@@ -68,9 +68,12 @@ export const stillWaitingLine = (mode: Mode): string => {
   return "Still waiting — some of these exits retry on their own."
 }
 
-/** Printed in place of the reason lines when the log could not be read. */
-export const unreadableReasonLine = (instanceName: string): string => {
-  return `Could not read why it exited — see: docker logs ${instanceName}`
+/**
+ * Printed in place of the reason lines when the log read failed or held no
+ * line besides the init system's own.
+ */
+export const missingReasonLine = (instanceName: string): string => {
+  return `Could not find why it exited in its log — see: docker logs ${instanceName}`
 }
 
 /**

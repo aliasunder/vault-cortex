@@ -12,7 +12,7 @@ import {
   REPEAT_EXIT_LINE,
   selectExitReasonLines,
   stillWaitingLine,
-  unreadableReasonLine,
+  missingReasonLine,
 } from "../rules/health-wait.js"
 import {
   buildContainerRemovalFailedMessage,
@@ -115,7 +115,7 @@ const printExitReason = (
   const { reasonLines, instanceName } = params
 
   if (reasonLines.length === 0) {
-    prompts.warn(unreadableReasonLine(instanceName))
+    prompts.warn(missingReasonLine(instanceName))
     return
   }
   prompts.print(reasonLines.join("\n"))

@@ -258,7 +258,7 @@ describe("containerStart.start", () => {
     expect(logReads).toEqual(["T1"])
     expect(scripted.prints).toEqual([])
     expect(scripted.warnings).toEqual([
-      "Could not read why it exited — see: docker logs vault-cortex",
+      "Could not find why it exited in its log — see: docker logs vault-cortex",
     ])
     expect(scripted.logs).toEqual([
       "Starting container...",
@@ -280,7 +280,7 @@ describe("containerStart.start", () => {
     expect(startStatus).toBe("restarting")
     expect(scripted.prints).toEqual([])
     expect(scripted.warnings).toEqual([
-      "Could not read why it exited — see: docker logs vault-cortex",
+      "Could not find why it exited in its log — see: docker logs vault-cortex",
       "The container keeps exiting. If the lines above name a setting, fix it in .env,\n" +
         "then apply it with:\n" +
         `  ${RESTART_COMMAND}`,
