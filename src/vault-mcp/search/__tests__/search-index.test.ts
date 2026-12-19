@@ -33,6 +33,7 @@ import {
 import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
 import { fileKeywordPaths, hybridSearchPaths } from "./helpers/search-result-paths.js"
+import { SMALLEST_LEG_POOL } from "./helpers/smallest-leg-pool.js"
 import { svgPathData } from "./helpers/svg-path-data.js"
 import {
   CHILD_DEADLINE_MS,
@@ -393,6 +394,12 @@ describe("schema creation", () => {
 describe("equal-score tie-breaking in retrieval legs", () => {
   const IDENTICAL_NOTE = "# Shared\n\nwalrus habitat survey notes\n"
 
+  // Two more names than a leg keeps, so a vector leg that reads only what it keeps leaves the
+  // first two out. A leg reads twice what it keeps, so it still reads every one of these.
+  const TIES_PAST_THE_POOL = Array.from({ length: SMALLEST_LEG_POOL + 2 }, (_, tieNumber) => {
+    return `tie-${String(tieNumber).padStart(2, "0")}`
+  })
+
   it("orders equal-bm25 notes by path regardless of insertion order", () => {
     const tieIndex = createSearchIndex(":memory:")
     // Reverse-alphabetical insertion — without the path tie-break, equal
@@ -688,10 +695,9 @@ describe("equal-score tie-breaking in retrieval legs", () => {
     const tieIndex = createSearchIndex(":memory:", createUniformEmbedder())
     // In-folder insertion order (mmm, zzz, aaa) differs from both path order
     // and its reverse, so the asserted order can come only from the secondary
-    // sort keys — whichever way a vec0 build returns tied distances. The
-    // equally-tied note outside the folder is dropped by hybrid-search's
-    // post-SQL note filter under either KNN statement — this pins the
-    // in-folder statement's ordering keys, not which statement ran.
+    // sort keys — whichever way a vec0 build returns tied distances. Only the
+    // in-folder statement leaves out the equally-tied note outside the folder,
+    // so this also shows that statement ran.
     for (const notePath of ["docs/mmm.md", "docs/zzz.md", "other/out.md", "docs/aaa.md"]) {
       const sourceVersion = tieIndex.upsertNote(
         withBodyTags({
@@ -752,21 +758,13 @@ describe("equal-score tie-breaking in retrieval legs", () => {
 
   it("keeps path order for note ties straddling the KNN window boundary", async () => {
     const tieIndex = createSearchIndex(":memory:", createUniformEmbedder())
-    // Eight tied notes against a window of six (limit 2 → candidateLimit 6):
-    // without over-fetch, vec0's tie order chooses which six enter, and
-    // aaa.md is inserted first so reverse-insertion emission drops it at the
-    // boundary. With over-fetch all eight are path-ordered before the window
-    // truncates, so aaa and bbb must top the results.
-    for (const notePath of [
-      "aaa.md",
-      "bbb.md",
-      "ccc.md",
-      "ddd.md",
-      "eee.md",
-      "fff.md",
-      "ggg.md",
-      "hhh.md",
-    ]) {
+    // More tied notes than the leg keeps: without over-fetch, vec0's tie order
+    // chooses which ones enter, and tie-00 is inserted first so
+    // reverse-insertion emission drops it at the boundary. With over-fetch
+    // every tie is path-ordered before the window truncates, so tie-00 and
+    // tie-01 must top the results.
+    for (const tieName of TIES_PAST_THE_POOL) {
+      const notePath = `${tieName}.md`
       const sourceVersion = tieIndex.upsertNote(
         withBodyTags({
           filePath: notePath,
@@ -782,7 +780,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
     }
 
     const { results } = await tieIndex.hybridSearch({ query: "orca", limit: 2 }, logger)
-    expect(results.map((result) => result.path)).toEqual(["aaa.md", "bbb.md"])
+    expect(results.map((result) => result.path)).toEqual(["tie-00.md", "tie-01.md"])
   })
 
   it("keeps path order for file ties straddling the KNN window boundary", async () => {
@@ -790,17 +788,9 @@ describe("equal-score tie-breaking in retrieval legs", () => {
       fileToolsEnabled: true,
     })
     const identicalFileContent = "walrus habitat survey notes"
-    // Same eight-versus-six construction as the note test above.
-    for (const filePath of [
-      "aaa.txt",
-      "bbb.txt",
-      "ccc.txt",
-      "ddd.txt",
-      "eee.txt",
-      "fff.txt",
-      "ggg.txt",
-      "hhh.txt",
-    ]) {
+    // Same construction as the note test above.
+    for (const tieName of TIES_PAST_THE_POOL) {
+      const filePath = `${tieName}.txt`
       tieIndex.upsertNonMdFile(filePath, 100)
       const sourceVersion = tieIndex.upsertFileContent(
         {
@@ -814,27 +804,17 @@ describe("equal-score tie-breaking in retrieval legs", () => {
     }
 
     const { results } = await tieIndex.hybridSearch({ query: "orca", limit: 2 }, logger)
-    expect(results.map((result) => result.path)).toEqual(["aaa.txt", "bbb.txt"])
+    expect(results.map((result) => result.path)).toEqual(["tie-00.txt", "tie-01.txt"])
   })
 
   it("keeps path order for note ties straddling the folder-scoped KNN window boundary", async () => {
     const tieIndex = createSearchIndex(":memory:", createUniformEmbedder())
-    // Eight tied in-folder notes against a window of six (limit 2 →
-    // candidateLimit 6): docs/aaa and docs/bbb are inserted first, so if the
-    // folder statement's over-fetch reverts, reverse-insertion emission drops
-    // both at the boundary. The equally-tied note outside the folder is
-    // excluded by the folder filter.
-    for (const notePath of [
-      "docs/aaa.md",
-      "docs/bbb.md",
-      "docs/ccc.md",
-      "other/out.md",
-      "docs/ddd.md",
-      "docs/eee.md",
-      "docs/fff.md",
-      "docs/ggg.md",
-      "docs/hhh.md",
-    ]) {
+    // More tied in-folder notes than the leg keeps: docs/tie-00 and
+    // docs/tie-01 are inserted first, so if the folder statement's over-fetch
+    // reverts, reverse-insertion emission drops both at the boundary. The
+    // equally-tied note outside the folder is excluded by the folder filter.
+    const notePaths = TIES_PAST_THE_POOL.map((tieName) => `docs/${tieName}.md`)
+    for (const notePath of notePaths.toSpliced(3, 0, "other/out.md")) {
       const sourceVersion = tieIndex.upsertNote(
         withBodyTags({
           filePath: notePath,
@@ -853,7 +833,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
       { query: "orca", filters: { folder: "docs" }, limit: 2 },
       logger,
     )
-    expect(results.map((result) => result.path)).toEqual(["docs/aaa.md", "docs/bbb.md"])
+    expect(results.map((result) => result.path)).toEqual(["docs/tie-00.md", "docs/tie-01.md"])
   })
 
   it("keeps path order for file ties straddling the folder-scoped KNN window boundary", async () => {
@@ -861,22 +841,12 @@ describe("equal-score tie-breaking in retrieval legs", () => {
       fileToolsEnabled: true,
     })
     const identicalFileContent = "walrus habitat survey notes"
-    // Same eight-versus-six construction as the folder-scoped note test
-    // above. File legs scope to the folder in SQL alone, and assets/out.txt
-    // sorts before every docs/ path — with folder scoping intact the window
-    // never contains it, while the plain KNN statement would rank it first
-    // and fail the assertion.
-    for (const filePath of [
-      "docs/aaa.txt",
-      "docs/bbb.txt",
-      "docs/ccc.txt",
-      "assets/out.txt",
-      "docs/ddd.txt",
-      "docs/eee.txt",
-      "docs/fff.txt",
-      "docs/ggg.txt",
-      "docs/hhh.txt",
-    ]) {
+    // Same construction as the folder-scoped note test above. File legs scope
+    // to the folder in SQL alone, and assets/out.txt sorts before every docs/
+    // path — with folder scoping intact the window never contains it, while
+    // the plain KNN statement would rank it first and fail the assertion.
+    const filePaths = TIES_PAST_THE_POOL.map((tieName) => `docs/${tieName}.txt`)
+    for (const filePath of filePaths.toSpliced(3, 0, "assets/out.txt")) {
       tieIndex.upsertNonMdFile(filePath, 100)
       const sourceVersion = tieIndex.upsertFileContent(
         {
@@ -893,7 +863,7 @@ describe("equal-score tie-breaking in retrieval legs", () => {
       { query: "orca", filters: { folder: "docs" }, limit: 2 },
       logger,
     )
-    expect(results.map((result) => result.path)).toEqual(["docs/aaa.txt", "docs/bbb.txt"])
+    expect(results.map((result) => result.path)).toEqual(["docs/tie-00.txt", "docs/tie-01.txt"])
   })
 })
 
@@ -16518,10 +16488,14 @@ describe("deep parts: a file's text past its search row", () => {
 
   it("counts files, not deep parts, toward the search's candidate window", async () => {
     const fileIndex = createFileIndex()
-    // Each of multi.csv's seven parts holds the word 50 times, so all seven outrank single.csv's
-    // one part, and a limit of 2 keeps six candidates per search leg
+    // Each of multi.csv's parts holds the word 50 times, so they all outrank single.csv's one
+    // part, and there are more of them than the leg keeps candidates
     const densePart = `${"multiword ".repeat(50)}\n${filler(80_000)}\n`
-    upsertTextFile(fileIndex, "multi.csv", `${filler(102_400)}\n${densePart.repeat(7)}`)
+    upsertTextFile(
+      fileIndex,
+      "multi.csv",
+      `${filler(102_400)}\n${densePart.repeat(SMALLEST_LEG_POOL + 1)}`,
+    )
     upsertTextFile(fileIndex, "single.csv", `${filler(150_000)}\nmultiword\n${filler(50_000)}`)
 
     const { results } = await fileIndex.hybridSearch({ query: "multiword", limit: 2 }, logger)

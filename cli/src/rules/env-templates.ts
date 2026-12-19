@@ -120,7 +120,8 @@ EMBEDDING_ENABLED=true
 
 # Reranking mode for hybrid search results (default: blended).
 # "blended" uses a cross-encoder to refine result ordering with
-# position-aware score blending (~200ms added latency).
+# position-aware score blending, adding about 0.2 to 2 seconds per
+# search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
 # language, because the reranker is trained on English.
 # Only takes effect when EMBEDDING_ENABLED=true.
@@ -334,7 +335,8 @@ EMBEDDING_ENABLED=true
 
 # Reranking mode for hybrid search results (default: blended).
 # "blended" uses a cross-encoder to refine result ordering with
-# position-aware score blending (~200ms added latency).
+# position-aware score blending, adding about 0.2 to 2 seconds per
+# search on a two-core server.
 # "none" skips reranking for lower latency, and suits a vault in another
 # language, because the reranker is trained on English.
 # Only takes effect when EMBEDDING_ENABLED=true.
