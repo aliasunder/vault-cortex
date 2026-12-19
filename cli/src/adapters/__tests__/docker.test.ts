@@ -69,6 +69,12 @@ describe("buildDockerRunArgs", () => {
       "3",
       "--health-start-period",
       "20s",
+      "--log-driver",
+      "json-file",
+      "--log-opt",
+      "max-size=10m",
+      "--log-opt",
+      "max-file=3",
       LOCAL_IMAGE,
     ])
   })
@@ -285,6 +291,12 @@ describe("buildDockerRunArgs", () => {
       "3",
       "--health-start-period",
       "20s",
+      "--log-driver",
+      "json-file",
+      "--log-opt",
+      "max-size=10m",
+      "--log-opt",
+      "max-file=3",
       LOCAL_IMAGE,
     ])
   })
@@ -345,7 +357,34 @@ describe("buildDockerRunArgs", () => {
     ])
   })
 
-  it("includes remote-specific log rotation and longer healthcheck timings", () => {
+  it.each([
+    { label: "local", mode: "local" as const, vaultPath: "/home/user/MyVault", image: LOCAL_IMAGE },
+    { label: "remote", mode: "remote" as const, vaultPath: undefined, image: REMOTE_IMAGE },
+  ])(
+    "rotates the container log at three files of 10 MB in $label mode",
+    ({ mode, vaultPath, image }) => {
+      const args = buildDockerRunArgs({
+        mode,
+        instanceName: "vault-cortex",
+        envFilePath: "/tmp/.env",
+        port: 8000,
+        bindAddress: "127.0.0.1",
+        ...(vaultPath ? { vaultPath } : {}),
+      })
+
+      expect(args.slice(-7)).toEqual([
+        "--log-driver",
+        "json-file",
+        "--log-opt",
+        "max-size=10m",
+        "--log-opt",
+        "max-file=3",
+        image,
+      ])
+    },
+  )
+
+  it("uses longer health check timings in remote mode", () => {
     const args = buildDockerRunArgs({
       mode: "remote",
       instanceName: "vault-cortex",
@@ -353,11 +392,6 @@ describe("buildDockerRunArgs", () => {
       port: 8000,
       bindAddress: "",
     })
-
-    expect(args).toContain("--log-driver")
-    expect(args).toContain("json-file")
-    expect(args).toContain("--log-opt")
-    expect(args).toContain("max-size=10m")
 
     const retriesIndex = args.indexOf("--health-retries")
     expect(args[retriesIndex + 1]).toBe("5")

@@ -189,10 +189,14 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
     // completion before the MCP server boots, so /healthz appears late on
     // fresh deploys.
     args.push("--health-start-period", "180s")
-    args.push("--log-driver", "json-file")
-    args.push("--log-opt", "max-size=10m")
-    args.push("--log-opt", "max-file=3")
   }
+
+  // Docker keeps a container's log for as long as the container exists, so
+  // without rotation it grows until the disk is full. Three files of 10 MB
+  // each are the values both deploy/ compose files set.
+  args.push("--log-driver", "json-file")
+  args.push("--log-opt", "max-size=10m")
+  args.push("--log-opt", "max-file=3")
 
   args.push(image)
   return args
