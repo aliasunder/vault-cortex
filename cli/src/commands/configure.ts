@@ -37,7 +37,7 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   if (!initialized) return 1
   const { targetDir, envFilePath, envContent, mode, instanceName } = initialized
   const daemonRunning = docker.daemonStatus() === "running"
-  const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+  const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
   const portsInUse = portsOfOtherContainers(publishedPorts, instanceName)
   const pickedSettings = await askOptionalSettings({ mode, envContent, portsInUse }, prompts)
 

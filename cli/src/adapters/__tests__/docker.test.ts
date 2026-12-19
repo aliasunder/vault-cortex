@@ -13,7 +13,7 @@ import {
   isVaultCortexImage,
   LOCAL_IMAGE,
   mergeTimestampedLogLines,
-  parseContainerImage,
+  parseFoundContainer,
   parseContainerState,
   parsePublishedHostPorts,
   REMOTE_IMAGE,
@@ -527,38 +527,71 @@ describe("classifyDaemonStatus", () => {
 })
 
 describe("parsePublishedHostPorts", () => {
-  it("lists each published host port with its container, with or without a leading slash", () => {
+  it("lists each binding's host port, address and protocol with its container", () => {
     const inspectOutput = [
-      "/vault-cortex 8000",
-      "/work 8001 9443",
-      "podman-app 7000",
-      "/no-ports",
-      "/runtime-picked ",
+      "/vault-cortex true 8000/tcp|127.0.0.1|8000",
+      "/work false 8000/tcp||8001 9443/udp|::1|9443",
+      "podman-app true 80/tcp|0.0.0.0|7000",
+      "/no-ports true",
+      "/runtime-picked true 8000/tcp|127.0.0.1|",
       "",
     ].join("\n")
 
     expect(parsePublishedHostPorts(inspectOutput)).toEqual([
-      { hostPort: 8000, containerName: "vault-cortex" },
-      { hostPort: 8001, containerName: "work" },
-      { hostPort: 9443, containerName: "work" },
-      { hostPort: 7000, containerName: "podman-app" },
+      {
+        hostPort: 8000,
+        containerName: "vault-cortex",
+        hostAddress: "127.0.0.1",
+        protocol: "tcp",
+        running: true,
+      },
+      { hostPort: 8001, containerName: "work", hostAddress: "", protocol: "tcp", running: false },
+      {
+        hostPort: 9443,
+        containerName: "work",
+        hostAddress: "::1",
+        protocol: "udp",
+        running: false,
+      },
+      {
+        hostPort: 7000,
+        containerName: "podman-app",
+        hostAddress: "0.0.0.0",
+        protocol: "tcp",
+        running: true,
+      },
     ])
   })
 
   it("counts every port of a published host-port range", () => {
-    expect(parsePublishedHostPorts("/ranged 18690-18692\n")).toEqual([
-      { hostPort: 18690, containerName: "ranged" },
-      { hostPort: 18691, containerName: "ranged" },
-      { hostPort: 18692, containerName: "ranged" },
+    expect(parsePublishedHostPorts("/ranged true 8000/tcp||18690-18692\n")).toEqual([
+      { hostPort: 18690, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
+      { hostPort: 18691, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
+      { hostPort: 18692, containerName: "ranged", hostAddress: "", protocol: "tcp", running: true },
     ])
   })
 
   it("keeps every container that publishes the same host port", () => {
-    const inspectOutput = ["/vault-cortex 8000", "/stopped-test 8000"].join("\n")
+    const inspectOutput = [
+      "/vault-cortex true 8000/tcp||8000",
+      "/stopped-test false 8000/tcp||8000",
+    ].join("\n")
 
     expect(parsePublishedHostPorts(inspectOutput)).toEqual([
-      { hostPort: 8000, containerName: "vault-cortex" },
-      { hostPort: 8000, containerName: "stopped-test" },
+      {
+        hostPort: 8000,
+        containerName: "vault-cortex",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      },
+      {
+        hostPort: 8000,
+        containerName: "stopped-test",
+        hostAddress: "",
+        protocol: "tcp",
+        running: false,
+      },
     ])
   })
 })
@@ -578,22 +611,28 @@ describe("isContainerNamed", () => {
   })
 })
 
-describe("parseContainerImage", () => {
-  it("reads the image of the container with the exact name", () => {
+describe("parseFoundContainer", () => {
+  it("reads the image and ID of the container with the exact name", () => {
     expect(
-      parseContainerImage({
-        inspectOutput: "/work ghcr.io/aliasunder/vault-cortex:remote\n",
+      parseFoundContainer({
+        inspectOutput: "/work ghcr.io/aliasunder/vault-cortex:remote 3f9c2b\n",
         instanceName: "work",
       }),
-    ).toBe("ghcr.io/aliasunder/vault-cortex:remote")
+    ).toEqual({ id: "3f9c2b", image: "ghcr.io/aliasunder/vault-cortex:remote" })
   })
 
   it("returns undefined for a container that inspect found by an ID prefix", () => {
     expect(
-      parseContainerImage({
-        inspectOutput: "/remote-boot-relative-index-db postgres:16\n",
+      parseFoundContainer({
+        inspectOutput: "/remote-boot-relative-index-db postgres:16 2025ab\n",
         instanceName: "2025",
       }),
+    ).toBeUndefined()
+  })
+
+  it("returns undefined when the output has no ID", () => {
+    expect(
+      parseFoundContainer({ inspectOutput: "/work postgres:16\n", instanceName: "work" }),
     ).toBeUndefined()
   })
 })

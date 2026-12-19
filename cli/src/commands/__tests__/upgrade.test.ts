@@ -19,6 +19,9 @@ import {
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
+
 // Upgrade refuses a VAULT_PATH that names no folder, so the fixtures point at
 // a folder that always exists. The stub Docker never writes to it.
 const FIXTURE_VAULT_PATH = tmpdir()
@@ -325,7 +328,7 @@ describe("runUpgrade", () => {
     const pulledImages: string[] = []
     const docker: DockerRunner = {
       ...dockerReady,
-      containerImage: () => "postgres:16",
+      findContainer: () => ({ id: "foreign-container-id", image: "postgres:16" }),
       pullImage: (image) => {
         pulledImages.push(image)
         return true
@@ -391,7 +394,48 @@ describe("runUpgrade", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual(["docker run failed — see output above."])
+    expect(scripted.errors).toEqual([
+      "docker run failed — see output above.\n" +
+        "If it says the port is in use or already allocated, choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
+  })
+
+  it("refuses a port another running container publishes before pulling", async () => {
+    const targetDir = makeTempTargetDir()
+    writeLocalEnv(targetDir)
+    const pulledImages: string[] = []
+    const dockerPortTaken: DockerRunner = {
+      ...dockerReady,
+      pullImage: (image) => {
+        pulledImages.push(image)
+        return true
+      },
+      publishedHostPorts: () => [
+        {
+          hostPort: 8000,
+          containerName: "other-app",
+          hostAddress: "",
+          protocol: "tcp",
+          running: true,
+        },
+      ],
+    }
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerPortTaken, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(pulledImages).toEqual([])
+    expect(scripted.errors).toEqual([
+      'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
+        "Your current server, if any, is still running.\n" +
+        "Free the port, or choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 
   it("reports success when the health check passes", async () => {

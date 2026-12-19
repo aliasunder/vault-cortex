@@ -201,6 +201,40 @@ export const buildContainerRemovalFailedMessage = (instanceName: string): string
   return `Could not remove the container — check: docker rm -f ${instanceName}`
 }
 
+/**
+ * The refusal when another container or program holds the install's port.
+ * It runs before any removal, so the user's current server keeps running.
+ */
+export const buildPortTakenMessage = (params: {
+  port: number
+  targetDir: string
+  /** The running container that publishes the port, when Docker named one. */
+  containerName?: string
+}): string => {
+  const { port, targetDir, containerName } = params
+  const holder = containerName
+    ? `the "${containerName}" container publishes it`
+    : "another program on this machine holds it"
+  const waitLine = containerName
+    ? ""
+    : "If you just stopped a server, wait a few seconds and run this again.\n"
+  return (
+    `Port ${port} is in use — ${holder}, so the server can't publish it.\n` +
+    "Your current server, if any, is still running.\n" +
+    waitLine +
+    `Free the port, or choose another with:\n  ${vaultCortexCommand("configure", targetDir)}`
+  )
+}
+
+/** The error after a failed `docker run`, whose own output is printed above it. */
+export const buildDockerRunFailedMessage = (targetDir: string): string => {
+  return (
+    "docker run failed — see output above.\n" +
+    "If it says the port is in use or already allocated, choose another with:\n" +
+    `  ${vaultCortexCommand("configure", targetDir)}`
+  )
+}
+
 // Start guidance prints `start`, not `upgrade` — telling a user who has never
 // started anything to run "upgrade" reads as updating something they don't
 // have. `start` runs the same re-create cycle and pulls the image on demand.

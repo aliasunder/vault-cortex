@@ -100,7 +100,20 @@ const volumeMountArgs = (mode: Mode, instanceName: string): string[] => {
  */
 export type DaemonStatus = "running" | "not-running" | "permission-denied" | "not-installed"
 
-export type PublishedPort = { hostPort: number; containerName: string }
+/** One host port a container publishes, from its run settings. */
+export type PublishedPort = {
+  hostPort: number
+  containerName: string
+  /** The host address it is published on; empty for every address. */
+  hostAddress: string
+  /** "tcp" or "udp". */
+  protocol: string
+  /** Whether the container is running now, so the port is held. */
+  running: boolean
+}
+
+/** The container that holds an install's name. */
+export type FoundContainer = { id: string; image: string }
 
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
@@ -119,22 +132,22 @@ export type DockerRunner = {
   /** Pulls the latest image from the registry. */
   pullImage: (image: string) => boolean
   /**
-   * Stops and removes the named container. False when that fails, which
-   * engines older than 23 also report when no container has the name.
+   * Stops and removes a container by name or ID. False when that fails,
+   * which engines older than 23 also report when no container matches.
    */
-  stopAndRemoveContainer: (instanceName: string) => boolean
+  stopAndRemoveContainer: (nameOrId: string) => boolean
   /**
-   * The image the container with this exact name was created from, running
-   * or stopped, or undefined when no container has the name.
+   * The container with this exact name, running or stopped: its full ID and
+   * the image it was created from. Undefined when no container has the name.
    */
-  containerImage: (instanceName: string) => string | undefined
+  findContainer: (instanceName: string) => FoundContainer | undefined
   /** True when a named volume exists. */
   volumeExists: (volumeName: string) => boolean
   /**
    * Host ports that existing containers publish, stopped ones included: one
-   * entry per container and port. Empty when the runtime can't list them.
+   * entry per container and port. Undefined when the runtime can't list them.
    */
-  publishedHostPorts: () => ReadonlyArray<PublishedPort>
+  publishedHostPorts: () => ReadonlyArray<PublishedPort> | undefined
   /**
    * Streams `docker logs` to the terminal; resolves with the docker
    * process's exit code once the stream ends.
@@ -388,33 +401,33 @@ export const isContainerNamed = (params: {
   return inspectedName.trim().replace(/^\//, "") === instanceName
 }
 
-/** Go template that prints a container's name and image: "/work ghcr.io/aliasunder/vault-cortex:latest". */
-const NAME_AND_IMAGE_FORMAT = "{{.Name}} {{.Config.Image}}"
+/**
+ * Go template that prints a container's name, image and full ID:
+ * "/work ghcr.io/aliasunder/vault-cortex:latest 3f9c…".
+ */
+const NAME_IMAGE_AND_ID_FORMAT = "{{.Name}} {{.Config.Image}} {{.Id}}"
 
-/** Reads NAME_AND_IMAGE_FORMAT output into the image, or undefined when it names another container. */
-export const parseContainerImage = (params: {
+/** Reads NAME_IMAGE_AND_ID_FORMAT output, or undefined when it names another container. */
+export const parseFoundContainer = (params: {
   inspectOutput: string
   instanceName: string
-}): string | undefined => {
-  const [inspectedName, image] = params.inspectOutput.trim().split(/\s+/)
+}): FoundContainer | undefined => {
+  const [inspectedName, image, id] = params.inspectOutput.trim().split(/\s+/)
 
-  if (!image || !isContainerNamed({ inspectedName, instanceName: params.instanceName })) {
+  if (!image || !id || !isContainerNamed({ inspectedName, instanceName: params.instanceName })) {
     return undefined
   }
-  return image
+  return { id, image }
 }
 
 /**
- * Go template that prints a container's name, then each host port it
- * publishes: "/work 8001".
- * - PortBindings is the container's run setting, so a stopped container's
- *   ports print too.
- * - The bind address is left out, so a port counts as taken whatever address
- *   it is published on: a port published on every address also blocks it on
- *   127.0.0.1, where a local install publishes by default.
+ * Go template that prints a container's name and whether it runs, then each
+ * binding as `<container port>/<protocol>|<host address>|<host port>`:
+ * "/work true 8000/tcp|127.0.0.1|8001". PortBindings is the container's run
+ * setting, so a stopped container's ports print too.
  */
 const PUBLISHED_PORTS_FORMAT =
-  "{{.Name}}{{range $containerPort, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{.HostPort}}{{end}}{{end}}"
+  "{{.Name}} {{.State.Running}}{{range $containerPort, $bindings := .HostConfig.PortBindings}}{{range $bindings}} {{$containerPort}}|{{.HostIp}}|{{.HostPort}}{{end}}{{end}}"
 
 /**
  * A published host port ("8000"), or a range ("8000-8010") the runtime picks one
@@ -432,18 +445,33 @@ const expandHostPort = (hostPort: string): number[] => {
   return Array.from({ length: lastPort - firstPort + 1 }, (_, offset) => firstPort + offset)
 }
 
+/** Reads one `<container port>/<protocol>|<host address>|<host port>` binding into its host ports. */
+const readBinding = (
+  binding: string,
+  container: { containerName: string; running: boolean },
+): PublishedPort[] => {
+  const [containerPort = "", hostAddress = "", hostPortValue = ""] = binding.split("|")
+  const protocol = containerPort.split("/")[1] ?? "tcp"
+  return expandHostPort(hostPortValue).map((hostPort) => {
+    return { hostPort, hostAddress, protocol, ...container }
+  })
+}
+
 /**
  * Reads PUBLISHED_PORTS_FORMAT output into one entry per container and port,
  * so a port two containers publish keeps both.
  */
 export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<PublishedPort> => {
   return inspectOutput.split("\n").flatMap((line) => {
-    const [inspectedName, ...hostPorts] = line.trim().split(/\s+/)
+    const [inspectedName, runningText, ...bindings] = line.trim().split(/\s+/)
 
     if (!inspectedName) return []
     // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
-    const containerName = inspectedName.replace(/^\//, "")
-    return hostPorts.flatMap(expandHostPort).map((hostPort) => ({ hostPort, containerName }))
+    const container = {
+      containerName: inspectedName.replace(/^\//, ""),
+      running: runningText === "true",
+    }
+    return bindings.flatMap((binding) => readBinding(binding, container))
   })
 }
 
@@ -491,20 +519,20 @@ export const createDockerRunner = (): DockerRunner => ({
     )
   },
   pullImage: (image) => spawnSync("docker", ["pull", image], { stdio: "inherit" }).status === 0,
-  stopAndRemoveContainer: (instanceName) => {
-    return spawnSync("docker", ["rm", "-f", instanceName]).status === 0
+  stopAndRemoveContainer: (nameOrId) => {
+    return spawnSync("docker", ["rm", "-f", nameOrId]).status === 0
   },
   // The printed name is compared because Docker falls back to container-ID
   // prefixes, so an all-hex name ("2025") could match another container.
-  containerImage: (instanceName) => {
+  findContainer: (instanceName) => {
     const inspectResult = spawnSync(
       "docker",
-      ["container", "inspect", "--format", NAME_AND_IMAGE_FORMAT, instanceName],
+      ["container", "inspect", "--format", NAME_IMAGE_AND_ID_FORMAT, instanceName],
       { encoding: "utf8" },
     )
 
     if (inspectResult.status !== 0) return undefined
-    return parseContainerImage({ inspectOutput: inspectResult.stdout, instanceName })
+    return parseFoundContainer({ inspectOutput: inspectResult.stdout, instanceName })
   },
   volumeExists: (volumeName) => {
     return spawnSync("docker", ["volume", "inspect", volumeName]).status === 0
@@ -512,7 +540,7 @@ export const createDockerRunner = (): DockerRunner => ({
   publishedHostPorts: () => {
     const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
 
-    if (listResult.status !== 0) return []
+    if (listResult.status !== 0) return undefined
     const containerIds = listResult.stdout.split("\n").filter(Boolean)
 
     if (containerIds.length === 0) return []
@@ -522,7 +550,7 @@ export const createDockerRunner = (): DockerRunner => ({
       { encoding: "utf8" },
     )
 
-    if (inspectResult.error) return []
+    if (inspectResult.error) return undefined
     // Read whatever the exit status: a container removed after the listing
     // makes inspect exit 1, but it still prints the others.
     return parsePublishedHostPorts(inspectResult.stdout)

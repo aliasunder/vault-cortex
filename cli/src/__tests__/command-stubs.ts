@@ -173,7 +173,7 @@ export const dockerReady: DockerRunner = {
   dockerRun: () => true,
   pullImage: () => true,
   stopAndRemoveContainer: () => true,
-  containerImage: () => LOCAL_IMAGE,
+  findContainer: () => ({ id: "own-container-id", image: LOCAL_IMAGE }),
   volumeExists: () => true,
   publishedHostPorts: () => [],
   streamLogs: async () => 0,
@@ -187,7 +187,7 @@ export const dockerReady: DockerRunner = {
  */
 export const dockerReadyEmptyHost: DockerRunner = {
   ...dockerReady,
-  containerImage: () => undefined,
+  findContainer: () => undefined,
   volumeExists: () => false,
 }
 
@@ -212,9 +212,10 @@ export const createRecordingDocker = (): {
   const logsParams: DockerLogsParams[] = []
   const docker: DockerRunner = {
     ...dockerReady,
-    containerImage: (instanceName) => {
+    // The ID is the name, so a removal by ID records the same `rm:<name>`.
+    findContainer: (instanceName) => {
       calls.push(`inspect:${instanceName}`)
-      return LOCAL_IMAGE
+      return { id: instanceName, image: LOCAL_IMAGE }
     },
     stopAndRemoveContainer: (instanceName) => {
       calls.push(`rm:${instanceName}`)
@@ -240,7 +241,7 @@ export const dockerDown: DockerRunner = {
   dockerRun: () => false,
   pullImage: () => false,
   stopAndRemoveContainer: () => false,
-  containerImage: () => undefined,
+  findContainer: () => undefined,
   volumeExists: () => false,
   publishedHostPorts: () => [],
   streamLogs: async () => 1,

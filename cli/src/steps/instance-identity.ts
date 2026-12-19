@@ -80,7 +80,7 @@ const isInstanceNameInUse = (
   params: { mode: Mode; instanceName: string },
   docker: DockerRunner,
 ): boolean => {
-  return Boolean(docker.containerImage(params.instanceName)) || hasInstanceVolumes(params, docker)
+  return Boolean(docker.findContainer(params.instanceName)) || hasInstanceVolumes(params, docker)
 }
 
 const EXAMPLE_INSTANCE_NAME = "work"
@@ -310,7 +310,7 @@ export const resolveInstanceIdentity = async (
       return { kind: "exit" }
     }
     const daemonRunning = docker.daemonStatus() === "running"
-    const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+    const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
     const portsInUse = portsOfOtherContainers(publishedPorts, carriedName)
 
     // A kept port is the install's own; only a new --port can collide.
@@ -334,12 +334,12 @@ export const resolveInstanceIdentity = async (
   if (!daemonRunning) prompts.warn(nameCheckSkippedMessage(requestedName))
   // This repeats isInstanceNameInUse inline because the other-app check below
   // needs the same image, and Docker is asked for it only once.
-  const requestedNameImage = daemonRunning ? docker.containerImage(requestedName) : undefined
+  const requestedNameImage = daemonRunning ? docker.findContainer(requestedName)?.image : undefined
   const requestedNameInUse =
     daemonRunning &&
     (Boolean(requestedNameImage) ||
       hasInstanceVolumes({ mode, instanceName: requestedName }, docker))
-  const publishedPorts = daemonRunning ? docker.publishedHostPorts() : []
+  const publishedPorts = daemonRunning ? (docker.publishedHostPorts() ?? []) : []
   // A new install has no container yet, so every published port is taken.
   const portsInUse = buildPortsInUse(publishedPorts)
   // A new folder's .env starts from the template's device name, so a name

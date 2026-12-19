@@ -24,6 +24,9 @@ import {
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
+
 // Creates a temp target dir and registers its removal at creation time, so
 // the suite self-cleans even when an assertion throws mid-test.
 const makeTempTargetDir = (prefix: string): string => {
@@ -166,7 +169,7 @@ describe("runDown", () => {
     const removeCalls: string[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return true
@@ -313,7 +316,7 @@ describe("runLogs", () => {
     const streamCalls: DockerLogsParams[] = []
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       streamLogs: async (params) => {
         streamCalls.push(params)
         return 0
@@ -868,7 +871,11 @@ describe("runRestart", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual(["docker run failed — see output above."])
+    expect(scripted.errors).toEqual([
+      "docker run failed — see output above.\n" +
+        "If it says the port is in use or already allocated, choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 
   it("exits 1 without starting when an existing container cannot be removed", async () => {
@@ -909,7 +916,7 @@ describe("runRestart", () => {
     const removeCalls: string[] = []
     const dockerFirstStart: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       stopAndRemoveContainer: () => {
         removeCalls.push("called")
         return false
@@ -1191,7 +1198,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const dockerNoContainer: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
     }
 
     const exitCode = await runDown(
@@ -1245,7 +1252,7 @@ describe("commands on an install with a custom INSTANCE_NAME", () => {
 
     const exitCode = await runLogs(
       { dir: targetDir },
-      { prompts: scripted.prompts, docker: { ...dockerReady, containerImage: () => undefined } },
+      { prompts: scripted.prompts, docker: { ...dockerReady, findContainer: () => undefined } },
     )
 
     expect(exitCode).toBe(1)
@@ -1355,9 +1362,9 @@ describe("a container under the install's name that runs another image", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      containerImage: (instanceName) => {
+      findContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return "postgres:16"
+        return { id: "db", image: "postgres:16" }
       },
     }
     return { docker, calls: recording.calls }

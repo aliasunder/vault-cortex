@@ -19,6 +19,9 @@ import {
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
+
 // Creates a temp target dir and registers its removal at creation time, so
 // the suite self-cleans even when an assertion throws mid-test.
 const makeTempTargetDir = (): string => {
@@ -329,8 +332,20 @@ describe("runConfigure with picked settings", () => {
       ...createRecordingDocker().docker,
       publishedHostPorts: () => {
         return [
-          { hostPort: 8000, containerName: "vault-cortex" },
-          { hostPort: 9100, containerName: "other-app" },
+          {
+            hostPort: 8000,
+            containerName: "vault-cortex",
+            hostAddress: "",
+            protocol: "tcp",
+            running: true,
+          },
+          {
+            hostPort: 9100,
+            containerName: "other-app",
+            hostAddress: "",
+            protocol: "tcp",
+            running: true,
+          },
         ]
       },
     }
@@ -586,7 +601,7 @@ describe("runConfigure with picked settings", () => {
     writeLocalEnv(targetDir)
     const dockerRunFails: DockerRunner = {
       ...dockerReady,
-      containerImage: () => undefined,
+      findContainer: () => undefined,
       dockerRun: () => false,
     }
     const scripted = createScriptedPrompts([
@@ -601,6 +616,10 @@ describe("runConfigure with picked settings", () => {
     )
 
     expect(exitCode).toBe(1)
-    expect(scripted.errors).toEqual(["docker run failed — see output above."])
+    expect(scripted.errors).toEqual([
+      "docker run failed — see output above.\n" +
+        "If it says the port is in use or already allocated, choose another with:\n" +
+        `  npx vault-cortex@latest configure --dir '${targetDir}'`,
+    ])
   })
 })

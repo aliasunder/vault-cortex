@@ -305,11 +305,11 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
     { prompts, docker },
   )
 
-  if (instanceContainer === "foreign") return "not-started"
+  if (instanceContainer.kind === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
   const startQuestion =
-    instanceContainer === "own"
+    instanceContainer.kind === "own"
       ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
       : "Start the server now?"
   const startNow = await prompts.confirm(startQuestion, true)

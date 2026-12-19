@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ContainerState, DockerRunner } from "../../adapters/docker.js"
+import type { ContainerState, DockerRunner, PublishedPort } from "../../adapters/docker.js"
+import { hostPort } from "../../adapters/host-port.js"
 import { createScriptedPrompts, dockerReady } from "../../__tests__/command-stubs.js"
 import { containerStart } from "../container-start.js"
-import type { Deployment } from "../deployment.js"
+import type { Deployment, InstanceContainer } from "../deployment.js"
+
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
 
 // The wait pauses 2 s between health requests and runs for up to 2 minutes,
 // so its tests run on fake timers; Date.now() is faked with them.
@@ -13,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.mocked(hostPort.isInUse).mockClear()
 })
 
 const LOCAL_DEPLOYMENT: Deployment = {
@@ -61,7 +66,7 @@ const createWaitDocker = (params: {
   const inspectTimeouts: number[] = []
   const docker: DockerRunner = {
     ...dockerReady,
-    containerImage: () => undefined,
+    findContainer: () => undefined,
     containerState: async ({ timeoutMs }) => {
       inspectTimeouts.push(timeoutMs)
       return remainingStates.length > 1 ? remainingStates.shift() : remainingStates[0]
@@ -75,11 +80,16 @@ const createWaitDocker = (params: {
 }
 
 /** Runs the start sequence to its end, letting every fake timer fire. */
-const runStart = async (deps: { docker: DockerRunner; fetchFn: typeof fetch }) => {
+const runStart = async (deps: {
+  docker: DockerRunner
+  fetchFn: typeof fetch
+  instanceContainer?: Exclude<InstanceContainer, { kind: "foreign" }>
+}) => {
+  const { instanceContainer = { kind: "none" }, ...startDeps } = deps
   const scripted = createScriptedPrompts()
   const startPromise = containerStart.start(
-    { deployment: LOCAL_DEPLOYMENT, instanceContainer: "none" },
-    { prompts: scripted.prompts, ...deps },
+    { deployment: LOCAL_DEPLOYMENT, instanceContainer },
+    { prompts: scripted.prompts, ...startDeps },
   )
   await vi.runAllTimersAsync()
   const startStatus = await startPromise
@@ -240,5 +250,136 @@ describe("containerStart.start", () => {
     await runStart({ docker, fetchFn: fetchReplying(["down"]) })
 
     expect(Date.now() - startedAt).toBe(120_000)
+  })
+})
+
+const PORT_TAKEN_BY_PROGRAM =
+  "Port 8000 is in use — another program on this machine holds it, so the server can't publish it.\n" +
+  "Your current server, if any, is still running.\n" +
+  "If you just stopped a server, wait a few seconds and run this again.\n" +
+  "Free the port, or choose another with:\n" +
+  "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'"
+
+/** A running container's TCP publication of port 8000 on every address. */
+const publishedBy = (
+  containerName: string,
+  overrides: Partial<PublishedPort> = {},
+): PublishedPort => {
+  return {
+    hostPort: 8000,
+    containerName,
+    hostAddress: "",
+    protocol: "tcp",
+    running: true,
+    ...overrides,
+  }
+}
+
+/**
+ * A ready daemon whose containers publish these ports, recording every
+ * removal and run, and whose started server answers at once.
+ */
+const createPortDocker = (
+  publishedPorts: ReadonlyArray<PublishedPort> | undefined,
+): { docker: DockerRunner; calls: string[] } => {
+  const calls: string[] = []
+  const docker: DockerRunner = {
+    ...dockerReady,
+    publishedHostPorts: () => publishedPorts,
+    stopAndRemoveContainer: (nameOrId) => {
+      calls.push(`rm:${nameOrId}`)
+      return true
+    },
+    dockerRun: () => {
+      calls.push("run")
+      return true
+    },
+  }
+  return { docker, calls }
+}
+
+const OWN_CONTAINER = { kind: "own", containerId: "3f9c2b" } as const
+
+describe("containerStart.start port checks", () => {
+  it("refuses a port another program holds before removing the old container", async () => {
+    // Held at the first test and still held after the 2 s pause.
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    const { docker, calls } = createPortDocker([])
+
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["serving"]),
+      instanceContainer: OWN_CONTAINER,
+    })
+
+    expect(startStatus).toBe("not-started")
+    expect(calls).toEqual([])
+    expect(scripted.errors).toEqual([PORT_TAKEN_BY_PROGRAM])
+  })
+
+  it("starts once a port still held after the first test is released within 2 seconds", async () => {
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    const { docker, calls } = createPortDocker([])
+
+    const { startStatus } = await runStart({ docker, fetchFn: fetchReplying(["serving"]) })
+
+    expect(startStatus).toBe("running")
+    expect(calls).toEqual(["run"])
+  })
+
+  it("refuses a port another running container publishes, naming it, without the bind test", async () => {
+    const { docker, calls } = createPortDocker([publishedBy("other-app")])
+
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["serving"]),
+    })
+
+    expect(startStatus).toBe("not-started")
+    expect(calls).toEqual([])
+    expect(vi.mocked(hostPort.isInUse)).not.toHaveBeenCalled()
+    expect(scripted.errors).toEqual([
+      'Port 8000 is in use — the "other-app" container publishes it, so the server can\'t publish it.\n' +
+        "Your current server, if any, is still running.\n" +
+        "Free the port, or choose another with:\n" +
+        "  npx vault-cortex@latest configure --dir '/srv/vault-cortex'",
+    ])
+  })
+
+  it("restarts the install when its own running container is what holds the port, removing it by ID", async () => {
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true)
+    const { docker, calls } = createPortDocker([publishedBy("vault-cortex")])
+
+    const { startStatus } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["serving"]),
+      instanceContainer: OWN_CONTAINER,
+    })
+
+    expect(startStatus).toBe("running")
+    expect(calls).toEqual(["rm:3f9c2b", "run"])
+  })
+
+  it("lets the start go on when the runtime cannot list its ports and the port is held", async () => {
+    vi.mocked(hostPort.isInUse).mockResolvedValueOnce(true)
+    const { docker, calls } = createPortDocker(undefined)
+
+    const { startStatus } = await runStart({ docker, fetchFn: fetchReplying(["serving"]) })
+
+    expect(startStatus).toBe("running")
+    expect(calls).toEqual(["run"])
+  })
+
+  it("tests an IPv6 BIND_ADDRESS without its brackets", async () => {
+    const { docker } = createPortDocker([])
+    const scripted = createScriptedPrompts()
+
+    await containerStart.checkPort(
+      { deployment: { ...LOCAL_DEPLOYMENT, bindAddress: "[::1]" } },
+      { prompts: scripted.prompts, docker },
+    )
+
+    expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(hostPort.isInUse)).toHaveBeenCalledWith({ address: "::1", port: 8000 })
   })
 })

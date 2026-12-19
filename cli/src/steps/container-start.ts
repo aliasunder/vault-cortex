@@ -1,6 +1,7 @@
-import type { ContainerState, DockerRunner } from "../adapters/docker.js"
+import type { ContainerState, DockerRunner, PublishedPort } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import { PROBE_TIMEOUT_MS, probeHealth } from "../adapters/health.js"
+import { hostPort } from "../adapters/host-port.js"
 import type { Prompts } from "../adapters/prompts.js"
 import { hostHealthUrl } from "../rules/bind-address.js"
 import {
@@ -15,11 +16,14 @@ import {
 } from "../rules/health-wait.js"
 import {
   buildContainerRemovalFailedMessage,
+  buildDockerRunFailedMessage,
+  buildPortTakenMessage,
   buildServerAddressMessage,
   buildSetupModeMessage,
   vaultCortexCommand,
   type StartStatus,
 } from "../rules/messages.js"
+import { findConflictingContainer, ownContainerHoldsPort, withoutBrackets } from "../rules/ports.js"
 import { classifyInstanceContainer, type Deployment, type InstanceContainer } from "./deployment.js"
 
 type ContainerStartDeps = { prompts: Prompts; docker: DockerRunner; fetchFn: typeof fetch }
@@ -82,6 +86,10 @@ type WaitContext = {
 }
 
 const timeLeftMs = (deadline: number): number => Math.max(0, deadline - Date.now())
+
+const pause = (pauseMs: number): Promise<void> => {
+  return new Promise((resolvePause) => setTimeout(resolvePause, pauseMs))
+}
 
 /**
  * Prints why the container's runs before `until` ended, stopping the spinner
@@ -184,58 +192,78 @@ const waitForServer = async (
     }
     const pauseMs = Math.min(HEALTH_POLL_INTERVAL_MS, timeLeftMs(deadline))
 
-    if (pauseMs > 0) {
-      await new Promise((resolvePause) => setTimeout(resolvePause, pauseMs))
-    }
+    if (pauseMs > 0) await pause(pauseMs)
   }
   return "timed-out"
 }
 
+/** The pause before a taken port is tested again, so a container that just stopped can release it. */
+const PORT_RELEASE_WAIT_MS = 2_000
+
 /**
- * The start sequence every command shares, run after the caller's daemon and
- * instance-container checks:
- * 1. removes the install's own container, since docker run refuses a name in use;
- * 2. runs a new container from the .env on disk;
- * 3. waits for /healthz on this machine, watching the container's restarts;
- * 4. probes a remote PUBLIC_URL once, informationally, when the server answers.
- * Returns how the start ended (StartStatus).
- * healthWaitLabel, when given, replaces the health-wait spinner's default text.
+ * Whether a program outside the install holds the host port. The install's
+ * own running container publishing the port is the holder a start replaces,
+ * and a holder the runtime can't name (its port list failed) is let through,
+ * as before this check. Anything else gets one more test after a pause.
  */
-const start = async (
-  params: {
-    deployment: Deployment
-    instanceContainer: Exclude<InstanceContainer, "foreign">
-    healthWaitLabel?: string
-  },
+const isPortHeldOutsideInstall = async (params: {
+  deployment: Deployment
+  publishedPorts: ReadonlyArray<PublishedPort> | undefined
+}): Promise<boolean> => {
+  const { deployment, publishedPorts } = params
+  const { instanceName, port, bindAddress } = deployment
+  const address = withoutBrackets(bindAddress)
+
+  if (!(await hostPort.isInUse({ address, port }))) return false
+  if (!publishedPorts) return false
+  if (ownContainerHoldsPort({ publishedPorts, instanceName, port })) return false
+  await pause(PORT_RELEASE_WAIT_MS)
+  return hostPort.isInUse({ address, port })
+}
+
+/**
+ * Refuses a start whose host port is taken, before anything is removed, so
+ * the user's current server keeps running:
+ * 1. another running container publishes the port on an overlapping address
+ *    (Docker's own record, which holds on every runtime and platform);
+ * 2. a program outside Docker listens on it (a test listen on this machine).
+ * Returns whether the start may go on; a refusal is reported here.
+ */
+const checkPort = async (
+  params: { deployment: Deployment },
+  deps: { prompts: Prompts; docker: DockerRunner },
+): Promise<boolean> => {
+  const { deployment } = params
+  const { prompts, docker } = deps
+  const { instanceName, port, bindAddress, targetDir } = deployment
+  const publishedPorts = docker.publishedHostPorts()
+  const conflictingContainer = publishedPorts
+    ? findConflictingContainer({ publishedPorts, instanceName, port, bindAddress })
+    : undefined
+
+  if (conflictingContainer) {
+    prompts.error(buildPortTakenMessage({ port, targetDir, containerName: conflictingContainer }))
+    return false
+  }
+
+  if (await isPortHeldOutsideInstall({ deployment, publishedPorts })) {
+    prompts.error(buildPortTakenMessage({ port, targetDir }))
+    return false
+  }
+  return true
+}
+
+/**
+ * Waits for the started server and reports how the wait ended: the spinner's
+ * last line, and for a restart loop the fix-or-wait message.
+ */
+const waitAndReport = async (
+  params: { deployment: Deployment; healthWaitLabel: string },
   deps: ContainerStartDeps,
-): Promise<StartStatus> => {
-  const { deployment, instanceContainer, healthWaitLabel = DEFAULT_HEALTH_WAIT_LABEL } = params
-  const { prompts, docker, fetchFn } = deps
-  const { mode, instanceName, envFilePath, port, bindAddress, targetDir } = deployment
-
-  // docker run --env-file keeps quotes as part of a value, so the .env's
-  // quoted values are unquoted in place first. This runs before the removal,
-  // so a .env that cannot be rewritten leaves the running container alone.
-  envFile.stripQuotedValues(envFilePath)
-
-  // `docker rm -f` on a missing container exits non-zero on engines < 23,
-  // so the bare return value can't distinguish "nothing to remove" from a
-  // real failure — only treat removal as failed when a container exists.
-  // Proceeding after a genuine failure would surface as a confusing
-  // "container name already in use" from docker run.
-  if (instanceContainer === "own" && !docker.stopAndRemoveContainer(instanceName)) {
-    prompts.error(buildContainerRemovalFailedMessage(instanceName))
-    return "not-started"
-  }
-  prompts.log("Starting container...")
-  const containerStarted = docker.dockerRun(deployment)
-
-  if (!containerStarted) {
-    prompts.error("docker run failed — see output above.")
-    return "not-started"
-  }
-
-  const spinner = prompts.spinner()
+): Promise<WaitOutcome> => {
+  const { deployment, healthWaitLabel } = params
+  const { mode, instanceName, port, bindAddress, targetDir } = deployment
+  const spinner = deps.prompts.spinner()
   spinner.start(healthWaitLabel)
   const timeoutMs = healthPollTimeoutMs(mode)
   const waitOutcome = await waitForServer(
@@ -252,20 +280,85 @@ const start = async (
   switch (waitOutcome) {
     case "timed-out":
       spinner.stop(healthTimeoutMessage({ mode, timeoutMs, instanceName }))
-      return "starting"
+      break
     case "restarting":
-      prompts.warn(
+      deps.prompts.warn(
         buildRestartLoopMessage({
           instanceName,
           restartCommand: vaultCortexCommand("restart", targetDir),
         }),
       )
-      return "restarting"
+      break
     case "setup":
       spinner.stop("Server is up — waiting at its Obsidian Sync sign-in page.")
       break
     case "serving":
       spinner.stop("Server is up — health check passed.")
+      break
+  }
+  return waitOutcome
+}
+
+/**
+ * The start sequence every command shares, run after the caller's daemon and
+ * instance-container checks:
+ * 1. refuses a taken host port, before anything is removed;
+ * 2. removes the install's own container (the one the caller checked, by
+ *    ID), since docker run refuses a name in use;
+ * 3. runs a new container from the .env on disk;
+ * 4. waits for /healthz on this machine, watching the container's restarts;
+ * 5. probes a remote PUBLIC_URL once, informationally, when the server answers.
+ * Returns how the start ended (StartStatus).
+ * healthWaitLabel, when given, replaces the health-wait spinner's default text.
+ */
+const start = async (
+  params: {
+    deployment: Deployment
+    instanceContainer: Exclude<InstanceContainer, { kind: "foreign" }>
+    healthWaitLabel?: string
+  },
+  deps: ContainerStartDeps,
+): Promise<StartStatus> => {
+  const { deployment, instanceContainer, healthWaitLabel = DEFAULT_HEALTH_WAIT_LABEL } = params
+  const { prompts, docker, fetchFn } = deps
+  const { mode, instanceName, envFilePath, targetDir } = deployment
+
+  // docker run --env-file keeps quotes as part of a value, so the .env's
+  // quoted values are unquoted in place first. This runs before the removal,
+  // so a .env that cannot be rewritten leaves the running container alone.
+  envFile.stripQuotedValues(envFilePath)
+
+  if (!(await checkPort({ deployment }, deps))) return "not-started"
+
+  // `docker rm -f` on a missing container exits non-zero on engines < 23,
+  // so the bare return value can't distinguish "nothing to remove" from a
+  // real failure — only treat removal as failed when a container exists.
+  // Proceeding after a genuine failure would surface as a confusing
+  // "container name already in use" from docker run. The ID is the one the
+  // caller's image check read, so a container another command put under the
+  // name since then is never removed.
+  if (
+    instanceContainer.kind === "own" &&
+    !docker.stopAndRemoveContainer(instanceContainer.containerId)
+  ) {
+    prompts.error(buildContainerRemovalFailedMessage(instanceName))
+    return "not-started"
+  }
+  prompts.log("Starting container...")
+
+  if (!docker.dockerRun(deployment)) {
+    prompts.error(buildDockerRunFailedMessage(targetDir))
+    return "not-started"
+  }
+  const waitOutcome = await waitAndReport({ deployment, healthWaitLabel }, deps)
+
+  switch (waitOutcome) {
+    case "timed-out":
+      return "starting"
+    case "restarting":
+      return "restarting"
+    case "setup":
+    case "serving":
       break
   }
 
@@ -301,7 +394,7 @@ const recreate = async (
     deps,
   )
 
-  if (instanceContainer === "foreign") return 1
+  if (instanceContainer.kind === "foreign") return 1
   const startStatus = await start({ deployment, instanceContainer }, deps)
 
   switch (startStatus) {
@@ -321,4 +414,4 @@ const recreate = async (
   }
 }
 
-export const containerStart = { start, recreate }
+export const containerStart = { checkPort, start, recreate }

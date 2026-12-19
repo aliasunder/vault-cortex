@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest"
 
+import type { PublishedPort } from "../../adapters/docker.js"
 import {
   buildPortsInUse,
   decidePort,
+  findConflictingContainer,
   isValidPort,
+  ownContainerHoldsPort,
   portsOfOtherContainers,
   suggestFreePort,
+  withoutBrackets,
 } from "../ports.js"
 
 describe("isValidPort", () => {
@@ -39,7 +43,13 @@ describe("suggestFreePort", () => {
     // One container can publish a whole host-port range, and 50,000 taken ports
     // overflow the stack of a search that recurses once per port.
     const takenPorts = Array.from({ length: 50_000 }, (_, offset) => {
-      return { hostPort: 8000 + offset, containerName: "ranged" }
+      return {
+        hostPort: 8000 + offset,
+        containerName: "ranged",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      }
     })
 
     expect(suggestFreePort(buildPortsInUse(takenPorts))).toBe("58000")
@@ -47,7 +57,13 @@ describe("suggestFreePort", () => {
 
   it("suggests no port when containers publish every port from the default to 65535", () => {
     const takenPorts = Array.from({ length: 65535 - 8000 + 1 }, (_, offset) => {
-      return { hostPort: 8000 + offset, containerName: "ranged" }
+      return {
+        hostPort: 8000 + offset,
+        containerName: "ranged",
+        hostAddress: "",
+        protocol: "tcp",
+        running: true,
+      }
     })
 
     expect(suggestFreePort(buildPortsInUse(takenPorts))).toBeUndefined()
@@ -58,8 +74,20 @@ describe("portsOfOtherContainers", () => {
   it("leaves out the install's own ports", () => {
     const portsInUse = portsOfOtherContainers(
       [
-        { hostPort: 8000, containerName: "vault-cortex" },
-        { hostPort: 9100, containerName: "other-app" },
+        {
+          hostPort: 8000,
+          containerName: "vault-cortex",
+          hostAddress: "",
+          protocol: "tcp",
+          running: true,
+        },
+        {
+          hostPort: 9100,
+          containerName: "other-app",
+          hostAddress: "",
+          protocol: "tcp",
+          running: true,
+        },
       ],
       "vault-cortex",
     )
@@ -74,7 +102,7 @@ describe("portsOfOtherContainers", () => {
     "keeps a port another container also publishes, listed $label the install's own",
     ({ containerNames }) => {
       const publishedPorts = containerNames.map((containerName) => {
-        return { hostPort: 8000, containerName }
+        return { hostPort: 8000, containerName, hostAddress: "", protocol: "tcp", running: true }
       })
 
       expect(portsOfOtherContainers(publishedPorts, "vault-cortex")).toEqual(
@@ -124,5 +152,112 @@ describe("decidePort", () => {
     expect(decidePort({ request: { kind: "unknown" }, portsInUse: new Map() })).toEqual({
       kind: "ask",
     })
+  })
+})
+
+/** A running container publishing TCP port 8000 on this address, unless the test says otherwise. */
+const published = (overrides: Partial<PublishedPort>): PublishedPort => {
+  return {
+    hostPort: 8000,
+    containerName: "other-app",
+    hostAddress: "",
+    protocol: "tcp",
+    running: true,
+    ...overrides,
+  }
+}
+
+describe("findConflictingContainer", () => {
+  it.each([
+    { label: "the same address", hostAddress: "127.0.0.1", bindAddress: "127.0.0.1" },
+    {
+      label: "every address against a loopback install",
+      hostAddress: "",
+      bindAddress: "127.0.0.1",
+    },
+    {
+      label: "a loopback holder against an every-address install",
+      hostAddress: "127.0.0.1",
+      bindAddress: "",
+    },
+    {
+      label: "every IPv4 address against an IPv4 install",
+      hostAddress: "0.0.0.0",
+      bindAddress: "127.0.0.1",
+    },
+    {
+      label: "every IPv6 address against an IPv6 install",
+      hostAddress: "::",
+      bindAddress: "[::1]",
+    },
+    { label: "an IPv6 holder printed without brackets", hostAddress: "::1", bindAddress: "[::1]" },
+  ])("names a running TCP holder on $label", ({ hostAddress, bindAddress }) => {
+    expect(
+      findConflictingContainer({
+        publishedPorts: [published({ hostAddress })],
+        instanceName: "vault-cortex",
+        port: 8000,
+        bindAddress,
+      }),
+    ).toBe("other-app")
+  })
+
+  it.each([
+    { label: "a different specific address", holder: published({ hostAddress: "192.168.1.5" }) },
+    {
+      label: "every IPv6 address against an IPv4 install",
+      holder: published({ hostAddress: "::" }),
+    },
+    { label: "a UDP publication", holder: published({ protocol: "udp" }) },
+    { label: "a stopped container", holder: published({ running: false }) },
+    { label: "another port", holder: published({ hostPort: 8001 }) },
+    { label: "the install's own container", holder: published({ containerName: "vault-cortex" }) },
+  ])("finds no conflict for $label", ({ holder }) => {
+    expect(
+      findConflictingContainer({
+        publishedPorts: [holder],
+        instanceName: "vault-cortex",
+        port: 8000,
+        bindAddress: "127.0.0.1",
+      }),
+    ).toBeUndefined()
+  })
+})
+
+describe("ownContainerHoldsPort", () => {
+  it("is true when the install's running container publishes the port", () => {
+    expect(
+      ownContainerHoldsPort({
+        publishedPorts: [published({ containerName: "vault-cortex" })],
+        instanceName: "vault-cortex",
+        port: 8000,
+      }),
+    ).toBe(true)
+  })
+
+  it.each([
+    {
+      label: "it is stopped",
+      holder: published({ containerName: "vault-cortex", running: false }),
+    },
+    {
+      label: "it publishes another port",
+      holder: published({ containerName: "vault-cortex", hostPort: 8001 }),
+    },
+    { label: "another container publishes it", holder: published({}) },
+  ])("is false when $label", ({ holder }) => {
+    expect(
+      ownContainerHoldsPort({ publishedPorts: [holder], instanceName: "vault-cortex", port: 8000 }),
+    ).toBe(false)
+  })
+})
+
+describe("withoutBrackets", () => {
+  it("strips the brackets BIND_ADDRESS puts around an IPv6 address", () => {
+    expect(withoutBrackets("[::1]")).toBe("::1")
+  })
+
+  it("leaves an IPv4 address and an empty address alone", () => {
+    expect([withoutBrackets("127.0.0.1"), withoutBrackets("")]).toEqual(["127.0.0.1", ""])
   })
 })

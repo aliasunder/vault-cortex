@@ -1,0 +1,66 @@
+import { createServer, type Server } from "node:net"
+import { describe, expect, it, onTestFinished } from "vitest"
+
+import { hostPort } from "../host-port.js"
+
+/** Listens on a port the OS picks on this address; undefined when the host lacks the address. */
+const listenOn = async (address: string): Promise<Server | undefined> => {
+  const server = createServer()
+  const listening = await new Promise<boolean>((resolveListen) => {
+    server.once("error", () => resolveListen(false))
+    server.listen({ host: address, port: 0, exclusive: true }, () => resolveListen(true))
+  })
+  return listening ? server : undefined
+}
+
+const portOf = (server: Server): number => {
+  const serverAddress = server.address()
+
+  if (typeof serverAddress !== "object" || !serverAddress) throw new Error("server has no port")
+  return serverAddress.port
+}
+
+/** Holds a port on the address until the test ends, and returns it. */
+const holdPort = async (address: string): Promise<number> => {
+  const server = await listenOn(address)
+
+  if (!server) throw new Error(`cannot listen on ${address}`)
+  onTestFinished(() => {
+    server.close()
+  })
+  return portOf(server)
+}
+
+/** Whether this host can listen on ::1; hosts without IPv6 skip that test. */
+const ipv6LoopbackServer = await listenOn("::1")
+ipv6LoopbackServer?.close()
+
+describe("hostPort.isInUse", () => {
+  it("reports a port another program listens on at that address as in use", async () => {
+    const heldPort = await holdPort("127.0.0.1")
+
+    expect(await hostPort.isInUse({ address: "127.0.0.1", port: heldPort })).toBe(true)
+  })
+
+  it("reports a port nothing holds as free", async () => {
+    const releasedServer = await listenOn("127.0.0.1")
+
+    if (!releasedServer) throw new Error("cannot listen on 127.0.0.1")
+    const releasedPort = portOf(releasedServer)
+    await new Promise((resolveClose) => releasedServer.close(resolveClose))
+
+    expect(await hostPort.isInUse({ address: "127.0.0.1", port: releasedPort })).toBe(false)
+  })
+
+  it("reports a port held on every IPv4 address as in use for an empty address", async () => {
+    const heldPort = await holdPort("0.0.0.0")
+
+    expect(await hostPort.isInUse({ address: "", port: heldPort })).toBe(true)
+  })
+
+  it.skipIf(!ipv6LoopbackServer)("reports a port held on ::1 as in use", async () => {
+    const heldPort = await holdPort("::1")
+
+    expect(await hostPort.isInUse({ address: "::1", port: heldPort })).toBe(true)
+  })
+})

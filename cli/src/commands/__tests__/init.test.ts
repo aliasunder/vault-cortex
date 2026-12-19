@@ -32,6 +32,9 @@ import {
   runOnFakeTimers,
 } from "../../__tests__/command-stubs.js"
 
+// The port check listens on the host; these tests treat every port as free.
+vi.mock("../../adapters/host-port.js", () => ({ hostPort: { isInUse: vi.fn(async () => false) } }))
+
 // Creates a temp folder and registers its removal at creation time, so the
 // suite self-cleans even when an assertion throws mid-test.
 const makeTempDir = (prefix: string): string => {
@@ -2192,8 +2195,10 @@ describe("runInit health-timeout returns starting status", () => {
 const dockerWithExisting = (existingNames: ReadonlyArray<string>): DockerRunner => {
   return {
     ...dockerDaemonOnly,
-    containerImage: (instanceName) => {
-      return existingNames.includes(instanceName) ? LOCAL_IMAGE : undefined
+    findContainer: (instanceName) => {
+      return existingNames.includes(instanceName)
+        ? { id: instanceName, image: LOCAL_IMAGE }
+        : undefined
     },
     volumeExists: (volumeName) => existingNames.includes(volumeName),
   }
@@ -2207,7 +2212,9 @@ const dockerWithPorts = (params: {
   return {
     ...dockerWithExisting(params.existingNames),
     publishedHostPorts: () => {
-      return params.publishedPorts.map(([hostPort, containerName]) => ({ hostPort, containerName }))
+      return params.publishedPorts.map(([hostPort, containerName]) => {
+        return { hostPort, containerName, hostAddress: "", protocol: "tcp", running: true }
+      })
     },
   }
 }
@@ -2737,8 +2744,8 @@ describe("runInit when the instance name is already in use", () => {
     ])
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      containerImage: (instanceName) => {
-        return instanceName === "vault-cortex" ? "postgres:16" : undefined
+      findContainer: (instanceName) => {
+        return instanceName === "vault-cortex" ? { id: "db", image: "postgres:16" } : undefined
       },
     }
 
@@ -2770,8 +2777,8 @@ describe("runInit when the instance name is already in use", () => {
     const scripted = createScriptedPrompts()
     const docker: DockerRunner = {
       ...dockerWithExisting([]),
-      containerImage: (instanceName) => {
-        return instanceName === "work" ? "postgres:16" : undefined
+      findContainer: (instanceName) => {
+        return instanceName === "work" ? { id: "db", image: "postgres:16" } : undefined
       },
     }
 
@@ -2804,9 +2811,9 @@ describe("runInit when the instance name is already in use", () => {
     const recording = createRecordingDocker()
     const docker: DockerRunner = {
       ...recording.docker,
-      containerImage: (instanceName) => {
+      findContainer: (instanceName) => {
         recording.calls.push(`inspect:${instanceName}`)
-        return "postgres:16"
+        return { id: "db", image: "postgres:16" }
       },
     }
 

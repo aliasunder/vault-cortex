@@ -41,7 +41,10 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
     { prompts, docker },
   )
 
-  if (instanceContainer === "foreign") return 1
+  if (instanceContainer.kind === "foreign") return 1
+  // Checked before the pull too, so a taken port never costs a download;
+  // the start checks again after it, since the pull can take minutes.
+  if (!(await containerStart.checkPort({ deployment }, { prompts, docker }))) return 1
 
   const spinner = prompts.spinner()
   spinner.start(`Pulling ${image}`)
