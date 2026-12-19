@@ -24,28 +24,20 @@ const LINE_BREAK = /[\r\n\u2028\u2029]/
 const CONTROL_CHARACTER = /\p{Cc}/u
 
 /**
- * Validates a candidate Obsidian vault path. A missing or non-directory
- * path is an error; a directory without a `.obsidian/` folder is only a
+ * The absolute folder a vault path names: trimmed, `~` expanded, and a
+ * relative path resolved against the working folder, as Docker resolves a
+ * relative bind source.
+ */
+export const resolveVaultPath = (input: string): string => {
+  return resolve(expandTilde(input.trim()))
+}
+
+/**
+ * Checks that an absolute vault path names a folder. A missing path or a
+ * file is an error; a folder without a `.obsidian/` folder is only a
  * warning — vault-cortex works on any folder of Markdown files.
  */
-export const validateVaultPath = (input: string): VaultPathValidation => {
-  const trimmed = input.trim()
-
-  if (trimmed === "") return { kind: "error", message: "Vault path is required." }
-  // The checks below read the resolved path, which is what .env and the
-  // messages hold, so a relative path is checked along with the working folder.
-  const absolutePath = resolve(expandTilde(trimmed))
-
-  // The path is written into .env as one line.
-  if (LINE_BREAK.test(absolutePath)) {
-    return { kind: "error", message: "Vault path must not contain a line break." }
-  }
-  if (/[*?[]/.test(trimmed)) {
-    return {
-      kind: "error",
-      message: "Vault path must not contain glob characters (*, ?, [).",
-    }
-  }
+export const checkVaultFolder = (absolutePath: string): VaultPathValidation => {
   // Each message below prints the path, and a terminal acts on a control
   // character instead of showing it.
   if (CONTROL_CHARACTER.test(absolutePath)) {
@@ -68,4 +60,30 @@ export const validateVaultPath = (input: string): VaultPathValidation => {
     }
   }
   return { kind: "ok", path: absolutePath }
+}
+
+/**
+ * Validates a vault path typed at init. Beyond checkVaultFolder, it refuses:
+ * - an empty answer;
+ * - a line break, because the path is written into .env as one line;
+ * - glob characters, which the setup guides say VAULT_PATH must not hold.
+ */
+export const validateVaultPath = (input: string): VaultPathValidation => {
+  const trimmed = input.trim()
+
+  if (trimmed === "") return { kind: "error", message: "Vault path is required." }
+  // The checks below read the resolved path, which is what .env and the
+  // messages hold, so a relative path is checked along with the working folder.
+  const absolutePath = resolveVaultPath(trimmed)
+
+  if (LINE_BREAK.test(absolutePath)) {
+    return { kind: "error", message: "Vault path must not contain a line break." }
+  }
+  if (/[*?[]/.test(trimmed)) {
+    return {
+      kind: "error",
+      message: "Vault path must not contain glob characters (*, ?, [).",
+    }
+  }
+  return checkVaultFolder(absolutePath)
 }

@@ -1272,6 +1272,30 @@ describe("runInit with a kept existing .env", () => {
     false, // .env differs — keep the existing file
   ]
 
+  it("exits 1 without starting when the kept .env names a vault folder that moved", async () => {
+    const vaultDir = makeVault()
+    const targetDir = makeTargetDir()
+    mkdirSync(targetDir, { recursive: true })
+    const movedVaultDir = join(vaultDir, "moved-away")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=existing\nVAULT_PATH=${movedVaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const recording = createRecordingDocker()
+    const scripted = createScriptedPrompts(keepEnvAnswers(vaultDir, targetDir))
+
+    const exitCode = await runInit(
+      {},
+      { prompts: scripted.prompts, docker: recording.docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH can't be used: Path does not exist: ${movedVaultDir}. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(recording.runParams).toEqual([])
+  })
+
   it("points the connect message at the existing token instead of the unwritten one", async () => {
     const vaultDir = makeVault()
     const targetDir = makeTargetDir()

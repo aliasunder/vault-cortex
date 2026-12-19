@@ -17,10 +17,14 @@ import {
   fetchOk,
 } from "../../__tests__/command-stubs.js"
 
+// Upgrade refuses a VAULT_PATH that names no folder, so the fixtures point at
+// a folder that always exists. The stub Docker never writes to it.
+const FIXTURE_VAULT_PATH = tmpdir()
+
 const writeLocalEnv = (targetDir: string): void => {
   writeFileSync(
     join(targetDir, ".env"),
-    "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=http://localhost:8000\n",
+    `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nPUBLIC_URL=http://localhost:8000\n`,
   )
 }
 
@@ -90,6 +94,43 @@ describe("runUpgrade", () => {
     ])
   })
 
+  it("exits 1 before pulling when the vault folder is missing", async () => {
+    const targetDir = makeTempTargetDir()
+    const missingVaultDir = join(targetDir, "moved-away")
+    writeFileSync(
+      join(targetDir, ".env"),
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
+    )
+    const dockerCalls: string[] = []
+    const dockerSpy: DockerRunner = {
+      ...dockerReady,
+      pullImage: (image) => {
+        dockerCalls.push(`pull:${image}`)
+        return true
+      },
+      stopAndRemoveContainer: (instanceName) => {
+        dockerCalls.push(`rm:${instanceName}`)
+        return true
+      },
+      dockerRun: (params) => {
+        dockerCalls.push(`run:${params.instanceName}`)
+        return true
+      },
+    }
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runUpgrade(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker: dockerSpy, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH can't be used: Path does not exist: ${missingVaultDir}. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(dockerCalls).toEqual([])
+  })
+
   it("detects local mode and runs with the vault path from .env", async () => {
     const targetDir = makeTempTargetDir()
     writeLocalEnv(targetDir)
@@ -117,7 +158,7 @@ describe("runUpgrade", () => {
           envFilePath: join(targetDir, ".env"),
           port: 8000,
           bindAddress: "127.0.0.1",
-          vaultPath: "/home/user/MyVault",
+          vaultPath: FIXTURE_VAULT_PATH,
         },
       ],
     ])
@@ -393,7 +434,7 @@ describe("runUpgrade", () => {
     const targetDir = makeTempTargetDir()
     writeFileSync(
       join(targetDir, ".env"),
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/vault\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nPORT=9000\nPUBLIC_URL=http://localhost:9000\n`,
     )
     const fetchedUrls: string[] = []
     const fetchRecorder: typeof fetch = async (url) => {

@@ -28,8 +28,11 @@ const makeTempTargetDir = (): string => {
   return targetDir
 }
 
-const LOCAL_ENV_CONTENT =
-  "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=true\nPORT=8000\n"
+// A restart refuses a VAULT_PATH that names no folder, so the fixtures point
+// at a folder that always exists. The stub Docker never writes to it.
+const FIXTURE_VAULT_PATH = tmpdir()
+
+const LOCAL_ENV_CONTENT = `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=true\nPORT=8000\n`
 
 const writeLocalEnv = (targetDir: string): string => {
   const envFilePath = join(targetDir, ".env")
@@ -239,7 +242,7 @@ describe("runConfigure with picked settings", () => {
         envFilePath,
         port: 8000,
         bindAddress: "127.0.0.1",
-        vaultPath: "/home/user/MyVault",
+        vaultPath: FIXTURE_VAULT_PATH,
       },
     ])
   })
@@ -274,7 +277,7 @@ describe("runConfigure with picked settings", () => {
         envFilePath,
         port: 9100,
         bindAddress: "127.0.0.1",
-        vaultPath: "/home/user/MyVault",
+        vaultPath: FIXTURE_VAULT_PATH,
       },
     ])
     expect(fetchedUrls).toEqual(["http://127.0.0.1:9100/healthz"])
@@ -455,7 +458,7 @@ describe("runConfigure with picked settings", () => {
     // fails resolveDeployment's start validation: no PUBLIC_URL.
     writeFileSync(
       envFilePath,
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nMEMORY_ENABLED=true\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nMEMORY_ENABLED=true\n`,
     )
     const { docker, runParams } = createRecordingDocker()
     const scripted = createScriptedPrompts([
@@ -478,11 +481,41 @@ describe("runConfigure with picked settings", () => {
     // The settings edit itself succeeded before the restart failed — and the
     // user is told so, with the way to apply once the .env issue is fixed.
     expect(readFileSync(envFilePath, "utf8")).toBe(
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nMEMORY_ENABLED=false\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nMEMORY_ENABLED=false\n`,
     )
     expect(scripted.warnings).toEqual([
       `The restart did not run — your settings are saved. Fix the issue above, then apply them with: npx vault-cortex@latest restart --dir '${targetDir}'`,
     ])
+  })
+
+  it("keeps the saved change and exits 1 when the vault folder is missing", async () => {
+    const targetDir = makeTempTargetDir()
+    const envFilePath = join(targetDir, ".env")
+    const missingVaultDir = join(targetDir, "moved-away")
+    writeFileSync(
+      envFilePath,
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=true\n`,
+    )
+    const { docker, calls } = createRecordingDocker()
+    const scripted = createScriptedPrompts([
+      ["MEMORY_ENABLED"],
+      false, // disable the memory layer
+      true, // restart now
+    ])
+
+    const exitCode = await runConfigure(
+      { dir: targetDir },
+      { prompts: scripted.prompts, docker, fetchFn: fetchNever },
+    )
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([
+      `VAULT_PATH can't be used: Path does not exist: ${missingVaultDir}. Fix it in ${targetDir}/.env.`,
+    ])
+    expect(calls).toEqual([])
+    expect(readFileSync(envFilePath, "utf8")).toBe(
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=false\n`,
+    )
   })
 
   it("warns when a PORT change leaves a custom PUBLIC_URL untouched", async () => {
@@ -490,7 +523,7 @@ describe("runConfigure with picked settings", () => {
     const envFilePath = join(targetDir, ".env")
     writeFileSync(
       envFilePath,
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=https://vault.example.com\nPORT=8000\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nPUBLIC_URL=https://vault.example.com\nPORT=8000\n`,
     )
     const scripted = createScriptedPrompts([
       ["PORT"],
@@ -505,7 +538,7 @@ describe("runConfigure with picked settings", () => {
     expect(exitCode).toBe(0)
     // A custom PUBLIC_URL is the user's own — never rewritten, only flagged.
     expect(readFileSync(envFilePath, "utf8")).toBe(
-      "MCP_AUTH_TOKEN=abc123\nVAULT_PATH=/home/user/MyVault\nPUBLIC_URL=https://vault.example.com\nPORT=9100\n",
+      `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${FIXTURE_VAULT_PATH}\nPUBLIC_URL=https://vault.example.com\nPORT=9100\n`,
     )
     expect(scripted.warnings).toEqual([
       "PORT changed — make sure PUBLIC_URL (https://vault.example.com) still reaches the server.",

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import { isVaultCortexImage, type DockerRunner, type Mode } from "../adapters/docker.js"
 import { envFile } from "../adapters/env-file.js"
 import type { Prompts } from "../adapters/prompts.js"
-import { expandTilde } from "../adapters/vault.js"
+import { checkVaultFolder, expandTilde, resolveVaultPath } from "../adapters/vault.js"
 import { describeUnreachableLoopbackPublicUrl } from "../rules/bind-address.js"
 import {
   detectMode,
@@ -36,7 +36,7 @@ export type Deployment = {
   port: number
   /** The host address Docker publishes the port on; empty publishes on every address. */
   bindAddress: string
-  /** Present only in local mode. */
+  /** The absolute vault folder the container mounts; present only in local mode. */
   vaultPath?: string
   /** PUBLIC_URL without trailing slashes, so a path appends to it directly. */
   publicUrl: string
@@ -130,10 +130,40 @@ const missingPublicUrlFix = (mode: Mode, port: number): string => {
   return "Set it to the address your MCP clients reach this server at, for example:\n  PUBLIC_URL=https://vault.example.com"
 }
 
+type LocalVaultPathRead = { kind: "ok"; vaultPath: string } | { kind: "invalid"; problem: string }
+
+/**
+ * The vault folder a local install mounts: VAULT_PATH resolved to an absolute
+ * path, or why it can't be mounted. Docker would create a missing folder
+ * empty and serve it, so a missing path or a file is refused here. Init's
+ * stricter input rules (glob characters) are left out, because the container
+ * never sees the host path.
+ */
+const readLocalVaultPath = (envValues: EnvValues): LocalVaultPathRead => {
+  const rawVaultPath = readEnvVaultPath(envValues)
+
+  if (!rawVaultPath) {
+    return {
+      kind: "invalid",
+      problem: "VAULT_PATH is empty or missing — the container cannot start without it.",
+    }
+  }
+  const folderCheck = checkVaultFolder(resolveVaultPath(rawVaultPath))
+
+  if (folderCheck.kind === "error") {
+    // A message that ends with a path has no period of its own.
+    const { message } = folderCheck
+    const sentence = message.endsWith(".") ? message : `${message}.`
+    return { kind: "invalid", problem: `VAULT_PATH can't be used: ${sentence}` }
+  }
+  // A folder without .obsidian was accepted at init, so it starts unannounced.
+  return { kind: "ok", vaultPath: folderCheck.path }
+}
+
 /**
  * Resolves --dir to the on-disk deployment and validates its .env for a
- * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local), and
- * PUBLIC_URL (present, and one the server accepts).
+ * container start: mode detection, PORT, BIND_ADDRESS, VAULT_PATH (local: a
+ * folder that exists), and PUBLIC_URL (present, and one the server accepts).
  * Reports each failure via prompts.error and returns undefined, and warns
  * when BIND_ADDRESS leaves a loopback PUBLIC_URL unreachable.
  * Shared by init, start, restart, upgrade and configure so their precondition checks can't drift.
@@ -161,17 +191,13 @@ export const resolveDeployment = (
     return undefined
   }
   const { bindAddress } = bindAddressRead
-  const vaultPath = mode === "local" ? readEnvVaultPath(envValues) : undefined
+  const vaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
 
-  if (mode === "local" && !vaultPath) {
-    prompts.error(
-      describeEnvFix({
-        problem: "VAULT_PATH is empty or missing — the container cannot start without it.",
-        targetDir,
-      }),
-    )
+  if (vaultPathRead?.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: vaultPathRead.problem, targetDir }))
     return undefined
   }
+  const vaultPath = vaultPathRead?.vaultPath
   const publicUrl = readEnvPublicUrl(envValues)
 
   if (!publicUrl) {
