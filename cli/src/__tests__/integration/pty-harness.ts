@@ -196,12 +196,16 @@ const createPtyWorkDir = (): { vaultDir: string; configDir: string } => {
   return { vaultDir, configDir }
 }
 
-/** Simulate an already-initialized deployment for lifecycle commands. */
-const seedEnv = (configDir: string): void => {
+/**
+ * Simulate an already-initialized deployment for lifecycle commands. The
+ * vault folder must exist, because start refuses a VAULT_PATH that names none.
+ */
+const seedEnv = (params: { configDir: string; vaultDir: string }): void => {
+  const { configDir, vaultDir } = params
   mkdirSync(configDir, { recursive: true })
   writeFileSync(
     join(configDir, ".env"),
-    "MCP_AUTH_TOKEN=test-token\nVAULT_PATH=/tmp/vault\nPUBLIC_URL=http://localhost:8000\n",
+    `MCP_AUTH_TOKEN=test-token\nVAULT_PATH=${vaultDir}\nPUBLIC_URL=http://localhost:8000\n`,
   )
 }
 

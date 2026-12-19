@@ -251,6 +251,16 @@ describe("readEnvVaultPath", () => {
     ).toBeUndefined()
   })
 
+  it("returns undefined for a quoted value of only spaces", () => {
+    expect(readEnvVaultPath(parseEnvValues('VAULT_PATH="   "\n'))).toBeUndefined()
+  })
+
+  it("trims spaces around a quoted path", () => {
+    expect(readEnvVaultPath(parseEnvValues('VAULT_PATH=" /home/user/MyVault "\n'))).toBe(
+      "/home/user/MyVault",
+    )
+  })
+
   it("returns the vault path from an uncommented line", () => {
     expect(
       readEnvVaultPath(parseEnvValues("MCP_AUTH_TOKEN=abc\nVAULT_PATH=/home/user/MyVault\n")),

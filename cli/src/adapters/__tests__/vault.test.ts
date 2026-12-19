@@ -4,7 +4,12 @@ import { join } from "node:path"
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { runsAsRoot } from "../../../../src/__tests__/runs-as-root.js"
-import { expandTilde, validateVaultPath } from "../vault.js"
+import {
+  validateVaultFolder,
+  expandTilde,
+  toAbsoluteVaultPath,
+  validateVaultPath,
+} from "../vault.js"
 
 // Creates a temp folder and registers its removal at creation time, so the
 // suite self-cleans even when an assertion throws mid-test.
@@ -39,6 +44,46 @@ describe("expandTilde", () => {
     const expanded = expandTilde("/data/~backup", "/Users/somebody")
 
     expect(expanded).toBe("/data/~backup")
+  })
+})
+
+describe("toAbsoluteVaultPath", () => {
+  it("expands ~/ and returns an absolute path", () => {
+    vi.stubEnv("HOME", "/Users/somebody")
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+
+    expect(toAbsoluteVaultPath("~/Notes")).toBe("/Users/somebody/Notes")
+  })
+
+  it("resolves a relative path against the working folder", () => {
+    vi.spyOn(process, "cwd").mockReturnValue("/home/user/work")
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    expect(toAbsoluteVaultPath("./notes")).toBe("/home/user/work/notes")
+  })
+})
+
+describe("validateVaultFolder", () => {
+  // Glob characters are an init input rule; a folder already named with one
+  // is still a folder.
+  it("accepts a folder whose name holds a glob character", () => {
+    const vaultDir = join(makeTempDir(), "Notes [old]")
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+
+    expect(validateVaultFolder(vaultDir)).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("returns an error when the folder is missing", () => {
+    const missingPath = join(makeTempDir(), "moved-away")
+
+    expect(validateVaultFolder(missingPath)).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${missingPath}.`,
+    })
   })
 })
 
@@ -86,7 +131,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path does not exist: ${missingPath}`,
+      message: `Path does not exist: ${missingPath}.`,
     })
   })
 
@@ -138,7 +183,7 @@ describe("validateVaultPath", () => {
       try {
         expect(validateVaultPath(pathBehindLockedDir)).toEqual({
           kind: "error",
-          message: `Path does not exist: ${pathBehindLockedDir}`,
+          message: `Path does not exist: ${pathBehindLockedDir}.`,
         })
       } finally {
         // The temp folder's removal needs the locked folder readable again.
@@ -157,7 +202,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path does not exist: ${pathThroughFile}`,
+      message: `Path does not exist: ${pathThroughFile}.`,
     })
   })
 
@@ -170,7 +215,7 @@ describe("validateVaultPath", () => {
 
     expect(validation).toEqual({
       kind: "error",
-      message: `Path is not a directory: ${filePath}`,
+      message: `Path is not a directory: ${filePath}.`,
     })
   })
 
@@ -184,6 +229,13 @@ describe("validateVaultPath", () => {
       path: tempDir,
       message: `${tempDir} doesn't look like an Obsidian vault (no .obsidian folder).`,
     })
+  })
+
+  it("accepts a typed path with spaces around it", () => {
+    const tempDir = makeTempDir()
+    mkdirSync(join(tempDir, ".obsidian"))
+
+    expect(validateVaultPath(`  ${tempDir}  `)).toEqual({ kind: "ok", path: tempDir })
   })
 
   it("returns ok for a directory containing .obsidian", () => {
