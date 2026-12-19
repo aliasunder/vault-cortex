@@ -38,6 +38,7 @@ import {
 import { tempDiskIgnoresLetterCase } from "../helpers/temp-disk-ignores-letter-case.js"
 import { createSyncClientDb } from "../helpers/sync-client-db.js"
 import { runsAsRoot } from "../runs-as-root.js"
+import { ONE_PIXEL_PNG_BASE64 } from "../helpers/binary-file-fixtures.js"
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -3733,11 +3734,7 @@ describe("vault_write_file refusals", () => {
     expect(result).toEqual(toolError('not a file: "Projects/alpha.md" is a markdown note'))
   })
 
-  // A one-pixel PNG; its last 12 bytes are the IEND chunk
-  const onePixelPng = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==",
-    "base64",
-  )
+  const onePixelPng = Buffer.from(ONE_PIXEL_PNG_BASE64, "base64")
 
   it.each([
     {

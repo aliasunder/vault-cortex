@@ -73,6 +73,7 @@ import { atomicWriteFileExclusive, vaultFs } from "../vault-filesystem.js"
 import { fitImageToByteBudget } from "../../../utils/fit-image-to-byte-budget.js"
 import { readFileBytePrefixOrNull, statOrNull } from "../../../utils/fs.js"
 import { withExclusiveFileLock } from "../../../utils/file-write-lock.js"
+import { MINIMAL_PDF_TEXT } from "../../../__tests__/helpers/binary-file-fixtures.js"
 
 const mockedReadAsset = vi.mocked(vaultFs.readAsset)
 const mockedListAssets = vi.mocked(vaultFs.listAssets)
@@ -1615,10 +1616,7 @@ const pngBytes = await sharp({
   .png()
   .toBuffer()
 const jpegBytes = await sharp(pngBytes).jpeg().toBuffer()
-const pdfBytes = Buffer.from(
-  "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
-  "latin1",
-)
+const pdfBytes = Buffer.from(MINIMAL_PDF_TEXT, "latin1")
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
