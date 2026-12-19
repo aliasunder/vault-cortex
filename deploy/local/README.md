@@ -363,8 +363,8 @@ writes work with or without it — it only changes how re-indexing, creating
 files and moving files are done.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
-native filesystem events are lighter than polling, and `WINDOWS_MODE` can stay
-`false`:
+native filesystem events are lighter than polling, and you can set
+`WINDOWS_MODE=false`:
 
 ```bash
 # inside WSL (e.g. Ubuntu) — vault lives on ext4

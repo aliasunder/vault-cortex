@@ -108,7 +108,8 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
  * Validates one form of a typed vault path. Beyond validateVaultFolder, it
  * refuses:
  * - an empty answer;
- * - a space at either end, which reading .env back would trim off;
+ * - a space at the end, which reading .env back would trim off, or at the
+ *   start, which would put the path under the working folder;
  * - a line break, because the path is written into .env as one line;
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
  */
