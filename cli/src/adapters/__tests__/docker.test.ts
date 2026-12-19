@@ -55,8 +55,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8000:8000",
-      "-v",
-      "/home/user/MyVault:/vault:rw",
+      "--mount",
+      "type=bind,src=/home/user/MyVault,dst=/vault",
       "-v",
       "vault-cortex_mcp_data:/data",
       "--health-cmd",
@@ -71,6 +71,43 @@ describe("buildDockerRunArgs", () => {
       "20s",
       LOCAL_IMAGE,
     ])
+  })
+
+  // Docker reads the --mount value as CSV: a comma would end the field and a
+  // bare quote would break it, so such a source is quoted with quotes doubled.
+  it.each([
+    {
+      label: "a plain path, unquoted",
+      vaultPath: "/home/user/My Vault",
+      mountSpec: "type=bind,src=/home/user/My Vault,dst=/vault",
+    },
+    {
+      label: "a path with a comma, quoted",
+      vaultPath: "/home/user/Notes, Work",
+      mountSpec: 'type=bind,"src=/home/user/Notes, Work",dst=/vault',
+    },
+    {
+      label: "a path with quotes, quoted with each quote doubled",
+      vaultPath: '/home/user/My "Vault"',
+      mountSpec: 'type=bind,"src=/home/user/My ""Vault""",dst=/vault',
+    },
+    {
+      label: "a Windows path, unquoted with its backslashes as written",
+      vaultPath: "C:\\Users\\you\\MyVault",
+      mountSpec: "type=bind,src=C:\\Users\\you\\MyVault,dst=/vault",
+    },
+  ])("mounts the vault with --mount for $label", ({ vaultPath, mountSpec }) => {
+    const args = buildDockerRunArgs({
+      mode: "local",
+      instanceName: "vault-cortex",
+      envFilePath: "/tmp/.env",
+      port: 8000,
+      bindAddress: "127.0.0.1",
+      vaultPath,
+    })
+
+    const mountIndex = args.indexOf("--mount")
+    expect(args.slice(mountIndex, mountIndex + 2)).toEqual(["--mount", mountSpec])
   })
 
   it("produces the correct args for remote mode", () => {
@@ -271,8 +308,8 @@ describe("buildDockerRunArgs", () => {
       "INDEX_DB_PATH=/data/index.db",
       "-p",
       "127.0.0.1:8001:8000",
-      "-v",
-      "/home/user/WorkVault:/vault:rw",
+      "--mount",
+      "type=bind,src=/home/user/WorkVault,dst=/vault",
       "-v",
       "work_mcp_data:/data",
       "--health-cmd",

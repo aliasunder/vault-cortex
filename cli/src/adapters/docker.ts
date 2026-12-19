@@ -127,7 +127,7 @@ const CONTAINER_PORT = 8000
 
 /**
  * Container-internal env vars that must override the user's .env values.
- * VAULT_PATH in .env is the host path (for the -v mount); the container
+ * VAULT_PATH in .env is the host path (for the vault mount); the container
  * must see /vault. PORT/HOST/INDEX_DB_PATH are hardcoded infrastructure.
  */
 const CONTAINER_ENV_OVERRIDES = [
@@ -136,6 +136,19 @@ const CONTAINER_ENV_OVERRIDES = [
   "HOST=0.0.0.0",
   "INDEX_DB_PATH=/data/index.db",
 ]
+
+/**
+ * The `--mount` value for the vault. Docker reads it as CSV, so a source
+ * holding a comma or a quote is quoted with its quotes doubled. A plain source
+ * stays unquoted, because Podman before 4.1 and nerdctl split on bare commas
+ * and would read a quoted `"src` as an unknown key.
+ */
+const buildVaultMountSpec = (vaultPath: string): string => {
+  const sourceField = `src=${vaultPath}`
+  const needsQuoting = /[,"]/.test(vaultPath)
+  const csvSourceField = needsQuoting ? `"${sourceField.replaceAll('"', '""')}"` : sourceField
+  return `type=bind,${csvSourceField},dst=/vault`
+}
 
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
@@ -169,7 +182,9 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
     if (!vaultPath) {
       throw new Error("vaultPath is required for local mode")
     }
-    args.push("-v", `${vaultPath}:/vault:rw`)
+    // --mount, unlike -v, refuses a missing source instead of creating it
+    // empty, at docker run and at every restart after a reboot.
+    args.push("--mount", buildVaultMountSpec(vaultPath))
     args.push(...volumeMountArgs(mode, instanceName))
     args.push("--health-cmd", HEALTH_CMD)
     args.push("--health-interval", "15s")
