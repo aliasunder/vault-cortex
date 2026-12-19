@@ -6,8 +6,11 @@
  *  (cli/src/steps/obsidian-sign-in.ts) carries its own copy of the sign-in
  *  call; the two packages share no code. */
 
-import { NEWEST_SUPPORTED_ENCRYPTION_VERSION, isSupportedEncryptionVersion } from "./vault-key.js"
-import type { SupportedEncryptionVersion } from "./vault-key.js"
+import {
+  NEWEST_SUPPORTED_ENCRYPTION_VERSION,
+  isSupportedEncryptionVersion,
+} from "../utils/vault-key.js"
+import type { SupportedEncryptionVersion } from "../utils/vault-key.js"
 
 const REQUEST_TIMEOUT_MS = 30_000
 

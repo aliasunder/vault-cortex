@@ -16,7 +16,7 @@ import { describeError } from "../../utils/describe-error.js"
 import { forbidCaching } from "../http/middleware/forbid-caching.js"
 import { securityHeaders } from "../http/middleware/security-headers.js"
 import { createSetupRoutes } from "./setup-routes.js"
-import type { HostingPlatform } from "./setup-page.js"
+import type { HostingPlatform } from "./pages/setup-page.js"
 
 /** Which container hosting platform the page is served from, read from the
  *  variable each platform sets on its services. Checked in the same order

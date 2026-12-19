@@ -17,11 +17,11 @@ import {
   isMfaCodeError,
   isMfaRequiredError,
   obsidianApi,
-} from "./obsidian-api.js"
-import type { RemoteVault, SignInResult, VaultKeyStatus } from "./obsidian-api.js"
-import { deriveVaultKeyHash } from "./vault-key.js"
-import { renderSetupPage, settingsLocation } from "./setup-page.js"
-import type { HostingPlatform, PreflightProblem } from "./setup-page.js"
+} from "./clients/obsidian-api.js"
+import type { RemoteVault, SignInResult, VaultKeyStatus } from "./clients/obsidian-api.js"
+import { deriveVaultKeyHash } from "./utils/vault-key.js"
+import { renderSetupPage, settingsLocation } from "./pages/setup-page.js"
+import type { HostingPlatform, PreflightProblem } from "./pages/setup-page.js"
 import { syncTokenStore } from "./sync-token-store.js"
 
 type SetupRoutesOptions = {

@@ -3,8 +3,8 @@
  *  the MCP token comes from, and what happens next. Same visual shell as the
  *  OAuth consent page. */
 
-import { escapeHtml } from "../../utils/escape-html.js"
-import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "./vault-key.js"
+import { escapeHtml } from "../../../utils/escape-html.js"
+import { NEWEST_SUPPORTED_ENCRYPTION_VERSION } from "../utils/vault-key.js"
 
 /** Why sign-in cannot finish: the deployment's own settings would make the
  *  next boot fail, so the token is not written until they are fixed. */

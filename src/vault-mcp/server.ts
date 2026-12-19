@@ -18,7 +18,7 @@ import { watchVaultAndBuildIndex } from "./search/file-watcher.js"
 import { createOAuthProvider } from "./oauth/oauth-provider.js"
 import { createOAuthRoutes } from "./oauth/oauth-routes.js"
 import { createMcpRoutes } from "./mcp-core/mcp-routes.js"
-import { renderSetupPage } from "./setup/setup-page.js"
+import { renderSetupPage } from "./setup/pages/setup-page.js"
 import {
   loadConfig,
   MIN_UNGUESSABLE_TOKEN_LENGTH,

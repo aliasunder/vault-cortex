@@ -6,8 +6,8 @@ import {
   isMfaRequiredError,
   obsidianApi,
 } from "../obsidian-api.js"
-import { startFakeObsidianApi } from "./fake-obsidian-api.js"
-import type { FakeApiRequest, FakeApiResponse } from "./fake-obsidian-api.js"
+import { startFakeObsidianApi } from "../../__tests__/fake-obsidian-api.js"
+import type { FakeApiRequest, FakeApiResponse } from "../../__tests__/fake-obsidian-api.js"
 
 const startApi = async (respond: (request: FakeApiRequest) => FakeApiResponse) => {
   const api = await startFakeObsidianApi(respond)
