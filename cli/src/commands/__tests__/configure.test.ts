@@ -516,6 +516,9 @@ describe("runConfigure with picked settings", () => {
     expect(readFileSync(envFilePath, "utf8")).toBe(
       `MCP_AUTH_TOKEN=abc123\nVAULT_PATH=${missingVaultDir}\nPUBLIC_URL=http://localhost:8000\nMEMORY_ENABLED=false\n`,
     )
+    expect(scripted.warnings).toEqual([
+      `The restart did not run — your settings are saved. Fix the issue above, then apply them with: npx vault-cortex@latest restart --dir '${targetDir}'`,
+    ])
   })
 
   it("warns when a PORT change leaves a custom PUBLIC_URL untouched", async () => {

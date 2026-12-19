@@ -188,16 +188,16 @@ export const dockerReadyEmptyHost: DockerRunner = {
   volumeExists: () => false,
 }
 
-/**
- * A ready daemon whose container exists, recording the name every inspect,
- * remove, run and logs call targets, in call order, as `<operation>:<name>`.
- */
 /** The vault folder a recorded docker run mounts; undefined for a remote run. */
 export const mountedVaultPath = (params: DockerRunParams): string | undefined => {
   if (params.mode === "local") return params.vaultPath
   return undefined
 }
 
+/**
+ * A ready daemon whose container exists, recording the name every inspect,
+ * remove, run and logs call targets, in call order, as `<operation>:<name>`.
+ */
 export const createRecordingDocker = (): {
   docker: DockerRunner
   calls: string[]
