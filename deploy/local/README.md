@@ -261,9 +261,9 @@ docker restart vault-cortex
 
 The container also restarts automatically on crash (`restart: unless-stopped`
 policy), Docker daemon restart, or system reboot. If the vault folder is
-missing at that moment, such as on a drive that isn't connected yet, the
-container stays stopped. To start it again, follow **the server isn't running
-after a reboot** under [Troubleshooting](#troubleshooting).
+missing when Docker or the computer restarts, such as on a drive that isn't
+connected yet, the container stays stopped. To start it again, follow **the
+server isn't running after a reboot** under [Troubleshooting](#troubleshooting).
 
 ## Stop
 
@@ -603,9 +603,9 @@ secret was copied, because a missing or extra character is the usual cause:
   `MEMBER_SECRETS` entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
-isn't running after a reboot.** The server never starts on a missing vault
-folder, when you start it or when Docker restarts it after a reboot, so your
-agent never writes into an empty folder where your vault should be.
+isn't running after a reboot.** The vault folder is missing: the vault was moved
+or renamed, or its drive isn't connected yet. The server stays stopped instead
+of serving an empty folder in its place, so your agent never writes notes there.
 
 **Set up with the CLI?**
 
@@ -618,13 +618,15 @@ agent never writes into an empty folder where your vault should be.
 
 **Set up with Docker Compose?**
 
-1. From the folder with `docker-compose.yml`, run `docker compose up -d`. A
-   missing vault folder stops it with `bind source path does not exist` and
-   the path.
-2. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
+1. The vault moved or was renamed? Set `VAULT_PATH` to its new location in the
    `.env` beside `docker-compose.yml`. On a drive that wasn't connected?
    Reconnect it.
-3. Run `docker compose up -d` again.
+2. Start Docker if it isn't running. After a reboot, Docker Desktop starts on
+   its own only when its settings have it start when you sign in.
+3. From the folder with `docker-compose.yml`, run
+   `docker compose up -d --force-recreate`. If the vault folder is still
+   missing, it stops with `bind source path does not exist` and the path (on a
+   Mac, the path starts with `/host_mnt`).
 
 **"container name vault-cortex already in use" on start or upgrade.** A
 container from a different management method is still running. The CLI
