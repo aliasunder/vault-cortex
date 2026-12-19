@@ -247,3 +247,80 @@ describe("validateVaultPath", () => {
     expect(validation).toEqual({ kind: "ok", path: tempDir })
   })
 })
+
+describe("validateVaultPath with a pasted or dragged path", () => {
+  // Creates a vault folder with the given name inside a fresh temp folder.
+  const makeNamedVault = (folderName: string): { tempDir: string; vaultDir: string } => {
+    const tempDir = makeTempDir()
+    const vaultDir = join(tempDir, folderName)
+    mkdirSync(join(vaultDir, ".obsidian"), { recursive: true })
+    return { tempDir, vaultDir }
+  }
+
+  it.each([
+    { label: "double quotes on Linux", quote: '"', platform: "linux" as const },
+    { label: "single quotes on Linux", quote: "'", platform: "linux" as const },
+    { label: "double quotes on Windows", quote: '"', platform: "win32" as const },
+    { label: "single quotes on Windows", quote: "'", platform: "win32" as const },
+  ])("accepts a folder in $label", ({ quote, platform }) => {
+    const { vaultDir } = makeNamedVault("My Vault")
+
+    expect(validateVaultPath(`${quote}${vaultDir}${quote} `, platform)).toEqual({
+      kind: "ok",
+      path: vaultDir,
+    })
+  })
+
+  it("accepts a backslash-escaped folder off Windows", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = vaultDir.replaceAll(" ", "\\ ")
+
+    expect(validateVaultPath(draggedPath, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("keeps backslashes on Windows, where they separate folders", () => {
+    const { vaultDir } = makeNamedVault("Mobile Documents")
+    const draggedPath = vaultDir.replaceAll(" ", "\\ ")
+
+    expect(validateVaultPath(draggedPath, "win32")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${draggedPath}.`,
+    })
+  })
+
+  it("keeps a backslash inside quotes as part of the folder name", () => {
+    const { tempDir, vaultDir } = makeNamedVault("A\\B")
+    mkdirSync(join(tempDir, "AB", ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(`'${vaultDir}'`, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("picks the folder as typed when its unescaped twin also exists", () => {
+    const { tempDir, vaultDir } = makeNamedVault("My\\ Vault")
+    mkdirSync(join(tempDir, "My Vault", ".obsidian"), { recursive: true })
+
+    expect(validateVaultPath(vaultDir, "linux")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("does not unescape a relative path, so an escaped ~ never names the home folder", () => {
+    const workingDir = makeTempDir()
+    vi.spyOn(process, "cwd").mockReturnValue(workingDir)
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
+    expect(validateVaultPath("\\~/My Vault", "linux")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${join(workingDir, "\\~/My Vault")}.`,
+    })
+  })
+
+  it("names the unwrapped path when a pasted path does not exist", () => {
+    const missingPath = join(makeTempDir(), "Missing Vault")
+
+    expect(validateVaultPath(`"${missingPath}"`, "linux")).toEqual({
+      kind: "error",
+      message: `Path does not exist: ${missingPath}.`,
+    })
+  })
+})
