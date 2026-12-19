@@ -321,7 +321,8 @@ mobile app), but the PR body and labels always survive.
 
 A breaking PR that changes `cli/` and none of the files the server image is
 built or installed from (the list is in `generate-notes.sh`) is announced in
-the CLI notes only. The server notes still list it, without a ⚠ line.
+the CLI notes only. The server notes still list it, with no line in the ⚠
+section.
 
 To mark a PR as breaking, add a **`BREAKING CHANGE:` footer** (its own
 paragraph) at the **end of the PR description**. Its text becomes the
