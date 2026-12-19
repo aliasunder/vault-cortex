@@ -380,7 +380,7 @@ Example: vault_get_upload_link({ path: "attachments/photo.jpg", overwrite: true 
 
 When to use: The file is on a machine where you can run curl, and is more than a few KB, too large to send as base64${whenToolEnabledText("vault_write_file", " to vault_write_file")}.${whenToolEnabledText("vault_write_note", " For .md notes use vault_write_note.")}
 
-Behavior: The link writes one file at path, once, within 10 minutes, up to ${config.maxFileBytes} bytes. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; the third failure ends the link. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
+Behavior: The link writes one file at path, once, within 5 minutes, up to ${config.maxFileBytes} bytes. The upload gets the checks of a write: an image (${imageExtensions}) or a PDF must be the format its extension names and must not end early; any other file must be UTF-8 text. A refused upload can be sent again; the third failure ends the link. Once the file is written the link is used, even if curl's answer is lost${whenToolEnabledText("vault_list_files", ", so check with vault_list_files before asking for another")}.
 
 Errors:
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}

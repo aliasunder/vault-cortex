@@ -2067,7 +2067,7 @@ describe("vault_get_upload_link", () => {
       url: TEST_UPLOAD_URL,
       method: "PUT",
       headers: { Authorization: `Bearer ${code}` },
-      expires_at: DateTime.fromISO("2026-12-19T12:10:00.000Z").toISO(),
+      expires_at: DateTime.fromISO("2026-12-19T12:05:00.000Z").toISO(),
       max_bytes: 52428800,
       command: `curl -sS --fail-with-body --retry 3 -T '<local file>' -H 'Authorization: Bearer ${code}' '${TEST_UPLOAD_URL}'`,
     })

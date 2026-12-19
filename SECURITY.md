@@ -505,7 +505,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   travels in a header, never the URL, so proxy and gateway access logs never
   record it
 - **What a leaked code allows** — one write of the one path the link names,
-  within 10 minutes, up to `MAX_FILE_BYTES`, with every check
+  within 5 minutes, up to `MAX_FILE_BYTES`, with every check
   `vault_write_file` makes and the link's own `overwrite` choice. The code
   sits in the agent's transcript and, once the command runs, in its shell
   history

@@ -8,9 +8,11 @@ import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 import { assetOperations } from "../vault-operations/asset-operations.js"
 
-// 10 minutes covers an agent running the returned command right away, and
-// keeps a leaked code useful for no longer than a pending sign-in.
-const UPLOAD_LINK_TTL_S = 10 * 60
+// The code is a credential on its own and sits in the agent's transcript and
+// shell history, so its window is short: 5 minutes covers an agent preparing
+// the file and running the returned command, and expiry is judged only when an
+// upload starts, so a slow upload begun in time still finishes.
+const UPLOAD_LINK_TTL_S = 5 * 60
 // A refused upload (a wrong format, a cut file, a body over the limit) can be
 // sent again after a fix; the third failure ends the link.
 const MAX_UPLOAD_ATTEMPTS = 3
@@ -18,7 +20,7 @@ const MAX_UPLOAD_ATTEMPTS = 3
 // hold up to this many times MAX_FILE_BYTES.
 const MAX_CONCURRENT_UPLOADS = 2
 // Only keeps a looping client from growing the map without bound: a record
-// holds a path of at most 4,095 bytes, and 100 links in 10 minutes is beyond
+// holds a path of at most 4,095 bytes, and 100 links in 5 minutes is beyond
 // any batch the tool's use calls for.
 const MAX_PENDING_LINKS = 100
 // 32 random bytes cannot be guessed, so the route needs no rate limit.

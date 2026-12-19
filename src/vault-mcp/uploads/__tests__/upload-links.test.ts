@@ -33,7 +33,7 @@ const useFakeClock = (): void => {
 }
 
 describe("createLink", () => {
-  it("returns a 43-character base64url code, the upload address and the path, expiring in 10 minutes", () => {
+  it("returns a 43-character base64url code, the upload address and the path, expiring in 5 minutes", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
 
@@ -46,7 +46,7 @@ describe("createLink", () => {
     expect({ url: link.url, path: link.path, expiresAt: link.expiresAt.toUTC().toISO() }).toEqual({
       url: UPLOAD_URL,
       path: "attachments/scan.pdf",
-      expiresAt: "2026-12-19T12:10:00.000Z",
+      expiresAt: "2026-12-19T12:05:00.000Z",
     })
   })
 
@@ -111,7 +111,7 @@ describe("createLink", () => {
     for (let linkIndex = 0; linkIndex < 100; linkIndex += 1) {
       createTestLink(uploadLinks, `attachments/file-${linkIndex}.png`)
     }
-    vi.advanceTimersByTime(10 * 60 * 1000)
+    vi.advanceTimersByTime(5 * 60 * 1000)
 
     expect(createTestLink(uploadLinks)).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
@@ -190,7 +190,7 @@ describe("claimUpload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    vi.advanceTimersByTime(10 * 60 * 1000)
+    vi.advanceTimersByTime(5 * 60 * 1000)
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
@@ -200,7 +200,7 @@ describe("claimUpload", () => {
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
 
-    vi.advanceTimersByTime(10 * 60 * 1000 - 1000)
+    vi.advanceTimersByTime(5 * 60 * 1000 - 1000)
 
     expect(uploadLinks.claimUpload(code).status).toBe("claimed")
   })
@@ -262,7 +262,7 @@ describe("settleUpload", () => {
     const code = createTestLink(uploadLinks)
     const upload = requireClaim(uploadLinks, code)
 
-    vi.advanceTimersByTime(10 * 60 * 1000)
+    vi.advanceTimersByTime(5 * 60 * 1000)
     uploadLinks.settleUpload({ upload, written: false })
     vi.setSystemTime(new Date("2026-12-19T12:00:00.000Z"))
 
@@ -271,13 +271,13 @@ describe("settleUpload", () => {
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })
   })
 
-  it("keeps a link's upload admitted before expiry: it settles as written after the 10 minutes pass", () => {
+  it("keeps a link's upload admitted before expiry: it settles as written after the 5 minutes pass", () => {
     useFakeClock()
     const uploadLinks = createTestLinks()
     const code = createTestLink(uploadLinks)
     const upload = requireClaim(uploadLinks, code)
 
-    vi.advanceTimersByTime(15 * 60 * 1000)
+    vi.advanceTimersByTime(8 * 60 * 1000)
     uploadLinks.settleUpload({ upload, written: true })
 
     expect(uploadLinks.claimUpload(code)).toEqual({ status: "not_found" })

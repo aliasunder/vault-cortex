@@ -196,7 +196,7 @@ describe("PUT /upload", () => {
     const server = await startUploadServer()
     const code = server.createLink("attachments/dot.png")
 
-    vi.advanceTimersByTime(10 * 60 * 1000)
+    vi.advanceTimersByTime(5 * 60 * 1000)
     const answer = await upload({ port: server.port, code, body: pngBytes })
 
     expect({ status: answer.status, text: answer.text }).toEqual({
@@ -222,7 +222,7 @@ describe("PUT /upload", () => {
 
     clientRequest.write(pngBytes.subarray(0, 10))
     await vi.waitFor(() => expect(claimUpload).toHaveBeenCalledTimes(1))
-    vi.advanceTimersByTime(11 * 60 * 1000)
+    vi.advanceTimersByTime(6 * 60 * 1000)
     clientRequest.end(pngBytes.subarray(10))
 
     expect((await answer).status).toBe(200)

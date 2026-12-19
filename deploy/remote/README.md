@@ -726,10 +726,10 @@ Set `UPLOAD_LINKS_ENABLED=true` to let an agent that can run `curl` save a
 large image, PDF or other file without sending its bytes through the
 conversation. The agent asks `vault_get_upload_link` for a link to one path,
 then runs the `curl` command it returns. Each link writes one file, once,
-within 10 minutes, up to `MAX_FILE_BYTES`, and the file gets the same checks
+within 5 minutes, up to `MAX_FILE_BYTES`, and the file gets the same checks
 as a `vault_write_file` write. The link's one-time code is its only
 credential, so `/upload` answers without your `MCP_AUTH_TOKEN`: anyone who
-copies a code from the agent's transcript within those 10 minutes can write
+copies a code from the agent's transcript within those 5 minutes can write
 that one file.
 
 Obsidian Sync carries files up to 5 MB on Sync Standard and 200 MB on Sync
