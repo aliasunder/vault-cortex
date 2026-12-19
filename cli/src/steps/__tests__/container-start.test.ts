@@ -246,6 +246,32 @@ describe("containerStart.start", () => {
     ])
   })
 
+  it("points at docker logs at the first restart when its log cannot be read, and keeps waiting", async () => {
+    const { docker, logReads } = createWaitDocker({ states: [runState(1, "T1")] })
+
+    const { startStatus, scripted } = await runStart({
+      docker,
+      fetchFn: fetchReplying(["down", "down", "serving"]),
+    })
+
+    expect(startStatus).toBe("running")
+    expect(logReads).toEqual(["T1"])
+    expect(scripted.prints).toEqual([])
+    expect(scripted.warnings).toEqual([
+      "Could not read why it exited — see: docker logs vault-cortex",
+    ])
+    expect(scripted.logs).toEqual([
+      "Starting container...",
+      "Still waiting — Docker restarts it after each exit.",
+    ])
+    expect(scripted.spinnerMessages).toEqual([
+      "start: Waiting for the server to come up",
+      "stop: The container exited and Docker restarted it. Why:",
+      "start: Waiting for the server to come up",
+      "stop: Server is up — health check passed.",
+    ])
+  })
+
   it("points at docker logs when the earlier run's log cannot be read", async () => {
     const { docker } = createWaitDocker({ states: [runState(2, "T2")] })
 

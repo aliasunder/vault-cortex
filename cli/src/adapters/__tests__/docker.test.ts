@@ -774,6 +774,28 @@ describe("publishedHostPorts", () => {
     expect(createDockerRunner().publishedHostPorts()).toBeUndefined()
   })
 
+  it("asks docker inspect for each listed container's name, running flag and port bindings", () => {
+    // The stand-in lists two IDs, then writes the inspect's arguments, one
+    // per line, to an args file in its folder.
+    const binDir = installFakeDocker(
+      [
+        'if [ "$2" = "ls" ]; then echo id-one; echo id-two; exit 0; fi',
+        'printf "%s\\n" "$@" > "${0%/*}/args"',
+      ].join("\n"),
+    )
+
+    createDockerRunner().publishedHostPorts()
+
+    expect(readFileSync(join(binDir, "args"), "utf8")).toBe(
+      "container\n" +
+        "inspect\n" +
+        "--format\n" +
+        "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}\n" +
+        "id-one\n" +
+        "id-two\n",
+    )
+  })
+
   it("keeps the ports inspect printed when it exits 1 for a container removed after the listing", () => {
     installFakeDocker(
       [
