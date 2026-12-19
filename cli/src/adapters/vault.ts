@@ -81,15 +81,14 @@ const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
 /**
- * The path a terminal paste or drag meant, or the trimmed input:
+ * The path a terminal paste or drag meant, or the input unchanged:
  * - a quoted path (a Windows "Copy as path", a GNOME or KDE drag) loses its
  *   quotes and keeps any backslash inside them;
  * - off Windows, an unquoted absolute path (a macOS Terminal or iTerm2 drag)
  *   loses its backslash escapes.
  */
 const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
-  const trimmedInput = input.trim()
-  const quotedPathParts = QUOTED_PATH.exec(trimmedInput)?.groups
+  const quotedPathParts = QUOTED_PATH.exec(input)?.groups
   // An empty pair ("") is a quoted path too, so the check is for undefined.
   const quotedPath = quotedPathParts?.path
 
@@ -99,10 +98,10 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
   }
   if (quotedPath !== undefined) return quotedPath
   // On Windows a backslash is a folder separator, never an escape.
-  if (platform === "win32") return trimmedInput
+  if (platform === "win32") return input
   // A relative path keeps its escapes, so a typed `\~` never becomes the home folder.
-  if (!trimmedInput.startsWith("/")) return trimmedInput
-  return trimmedInput.replace(BACKSLASH_ESCAPE, "$<escaped>")
+  if (!input.startsWith("/")) return input
+  return input.replace(BACKSLASH_ESCAPE, "$<escaped>")
 }
 
 /**
@@ -147,8 +146,5 @@ export const validateVaultPath = (
   const typedValidation = validateVaultPathCandidate(typedPath)
 
   if (typedValidation.kind !== "error") return typedValidation
-  const pastedPath = unwrapPastedPath(input, platform)
-
-  if (pastedPath === typedPath) return typedValidation
-  return validateVaultPathCandidate(pastedPath)
+  return validateVaultPathCandidate(unwrapPastedPath(typedPath, platform))
 }
