@@ -603,13 +603,18 @@ secret was copied, because a missing or extra character is the usual cause:
   `MEMBER_SECRETS` entry.
 
 **"VAULT_PATH can't be used", "bind source path does not exist", or the server
-isn't running after a reboot.** Docker isn't running, or the vault folder is
-missing: the vault was moved or renamed, or its drive isn't connected yet. After
-a reboot, Docker Desktop starts on its own only if you set it to start when you
-sign in. The steps below start the server only once the folder is back, so your
-agent never writes notes into an empty folder where your vault should be. On a
-Mac, `docker start` and `docker restart` would create that empty folder, so
-don't use them here.
+isn't running after a reboot.** One of two things stops the server:
+
+- **Docker isn't running.** After a reboot, Docker Desktop starts on its own
+  only if you set it to start when you sign in.
+- **The vault folder is missing.** The vault was moved or renamed, or its drive
+  isn't connected yet.
+
+The steps below start the server only once the folder is back, so your agent
+never writes notes into an empty folder where your vault should be.
+
+On a Mac, don't use `docker start` or `docker restart` here: they would create
+that empty folder.
 
 **Set up with the CLI?**
 
