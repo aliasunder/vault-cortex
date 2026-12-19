@@ -47,6 +47,16 @@ const ENABLED_SET_OVER_READONLY_FLAG_RESTRICTIONS = [
  *  layer blocks ban it. */
 const SRC_INFRASTRUCTURE_MODULES = ["**/functions/**", "**/auth.js", "**/jwt.js", "**/logger.js"]
 
+/** The protocol folders and vault-mcp/'s wiring files. Every layer below them
+ *  bans their runtime import, so a new protocol folder or wiring file goes here. */
+const PROTOCOL_AND_WIRING = [
+  "**/mcp-core/**",
+  "**/oauth/**",
+  "**/setup/**",
+  "**/config.js",
+  "**/server.js",
+]
+
 /**
  * The CLI's outside world (files, child processes, the terminal prompts) is
  * reached only through cli/src/adapters/, so rules, steps and commands ban
@@ -396,14 +406,10 @@ export default defineConfig(
     patterns: [
       {
         group: [
+          ...PROTOCOL_AND_WIRING,
           "**/vault-operations/**",
           "**/search/**",
-          "**/mcp-core/**",
-          "**/oauth/**",
-          "**/setup/**",
           "**/http/**",
-          "**/config.js",
-          "**/server.js",
           ...SRC_INFRASTRUCTURE_MODULES,
           "**/utils/**",
           // A "!" pattern re-allows what an earlier pattern bans, so each
@@ -454,15 +460,7 @@ export default defineConfig(
     files: "src/vault-mcp/vault-operations/**/*.ts",
     patterns: [
       {
-        group: [
-          "**/search/**",
-          "**/mcp-core/**",
-          "**/oauth/**",
-          "**/setup/**",
-          "**/http/**",
-          "**/config.js",
-          "**/server.js",
-        ],
+        group: [...PROTOCOL_AND_WIRING, "**/search/**", "**/http/**"],
         allowTypeImports: true,
         message:
           "vault-operations/ builds on parsers and utils only — no runtime imports of search/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
@@ -475,15 +473,7 @@ export default defineConfig(
     files: "src/vault-mcp/search/**/*.ts",
     patterns: [
       {
-        group: [
-          "**/vault-operations/**",
-          "**/mcp-core/**",
-          "**/oauth/**",
-          "**/setup/**",
-          "**/http/**",
-          "**/config.js",
-          "**/server.js",
-        ],
+        group: [...PROTOCOL_AND_WIRING, "**/vault-operations/**", "**/http/**"],
         allowTypeImports: true,
         message:
           "search/ builds on parsers and utils only — no runtime imports of vault-operations/, mcp-core/, oauth/, setup/, http/, config.js or server.js (AGENTS.md → Module layering)",
@@ -497,14 +487,10 @@ export default defineConfig(
     patterns: [
       {
         group: [
-          "**/oauth/**",
-          "**/setup/**",
-          "**/mcp-core/**",
+          ...PROTOCOL_AND_WIRING,
           "**/search/**",
           "**/vault-operations/**",
           "**/obsidian-markdown/**",
-          "**/config.js",
-          "**/server.js",
         ],
         allowTypeImports: true,
         message:
