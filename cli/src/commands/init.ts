@@ -29,7 +29,6 @@ import {
   resolveDeployment,
   resolveTargetDir,
   type Deployment,
-  type InstanceContainer,
 } from "../steps/deployment.js"
 import { resolveInstanceIdentity } from "../steps/instance-identity.js"
 import { captureObsidianToken } from "../steps/obsidian-sign-in.js"
@@ -284,18 +283,6 @@ const writeGeneratedEnv = async (
   return true
 }
 
-const buildStartQuestion = (
-  instanceContainer: Exclude<InstanceContainer, "foreign">,
-  instanceName: string,
-): string => {
-  switch (instanceContainer) {
-    case "none":
-      return "Start the server now?"
-    case "own":
-      return `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
-  }
-}
-
 /**
  * Offers to start the container, walking a gate ladder where each failed
  * gate degrades to instructions instead of an error: daemon running → no
@@ -326,7 +313,10 @@ const offerDockerRun = async (deployment: Deployment, deps: InitDeps): Promise<S
   if (instanceContainer === "foreign") return "not-started"
   // docker run refuses a name an existing container already holds, so a yes
   // replaces that container the way `start` does, and the question says so.
-  const startQuestion = buildStartQuestion(instanceContainer, instanceName)
+  const startQuestion =
+    instanceContainer === "own"
+      ? `Start the server now? This stops and replaces the existing "${instanceName}" container. Its data volumes are kept.`
+      : "Start the server now?"
   const startNow = await prompts.confirm(startQuestion, true)
 
   if (!startNow) return "not-started"
