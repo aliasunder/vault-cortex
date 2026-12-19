@@ -493,10 +493,12 @@ export default defineConfig(
           "**/search/**",
           "**/vault-operations/**",
           "**/obsidian-markdown/**",
+          "**/config.js",
+          "**/server.js",
         ],
         allowTypeImports: true,
         message:
-          "http/ builds on utils/ and the src/ infrastructure only — no runtime imports of a domain folder (AGENTS.md → Module layering)",
+          "http/ builds on utils/ and the src/ infrastructure only — no runtime imports of a domain folder, config.js or server.js (AGENTS.md → Module layering)",
       },
     ],
   }),
