@@ -9,17 +9,19 @@ describe("securityHeaders", () => {
     const response = await fetch(`${baseUrl}/page`)
 
     expect({
+      status: response.status,
       frameOptions: response.headers.get("x-frame-options"),
       contentSecurityPolicy: response.headers.get("content-security-policy"),
       contentTypeOptions: response.headers.get("x-content-type-options"),
       referrerPolicy: response.headers.get("referrer-policy"),
+      body: await response.text(),
     }).toEqual({
+      status: 200,
       frameOptions: "DENY",
       contentSecurityPolicy: "frame-ancestors 'none'",
       contentTypeOptions: "nosniff",
       referrerPolicy: "same-origin",
+      body: "page body",
     })
-    expect(response.status).toBe(200)
-    await expect(response.text()).resolves.toBe("page body")
   })
 })
