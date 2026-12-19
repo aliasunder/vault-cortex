@@ -294,8 +294,9 @@ Errors:
 - "file already exists" — set overwrite: true to replace it
 - "not a file: … is a markdown note" — the path ends in .md; ${writeMarkdownNoteRemedy}
 - "… is not valid base64" — send standard base64 with = padding
-- "… is not a <format> file" / "… is not a valid GIF file" — send the file under its real format's extension
-- "… ends early" — the base64 holds only part of the file; send all of it
+- "… is not a <format> file" — send the file under its real format's extension
+- "… is not a valid <format> file" — the bytes are damaged; send the original
+- "… ends early" — send the whole file
 - "cannot write file …: that path is not a file" — a folder or a broken symlink already has this name; choose another path
 ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write to this file is in flight; re-read it and retry
