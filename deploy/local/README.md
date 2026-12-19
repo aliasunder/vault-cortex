@@ -353,18 +353,18 @@ VAULT_PATH=C:\Users\you\MyVault
 WINDOWS_MODE=true
 ```
 
-`npx vault-cortex@latest init` writes `WINDOWS_MODE=true` when it runs on
-Windows. Run inside WSL, it writes `false`. For a vault on a Windows drive
-there (a `/mnt/c/` path), set `WINDOWS_MODE=true` in `.env`, then run
-`npx vault-cortex@latest restart` from the folder you ran `init` in.
+**Set up with the CLI?** On Windows, `init` writes `WINDOWS_MODE=true` for you.
+Inside WSL it writes `false`; for a vault on a Windows drive seen from WSL (a
+`/mnt/c/` path), set `WINDOWS_MODE=true` in `.env`, then run
+[`npx vault-cortex@latest restart`](#restart) from the folder you ran `init` in.
 
 `WINDOWS_MODE` is safe to leave on for any Windows setup; reading, search, and other
 writes work with or without it — it only changes how re-indexing, creating
 files and moving files are done.
 
 **For best performance**, keep the vault inside the WSL2 filesystem (ext4) instead —
-native filesystem events are lighter than polling, and you can set
-`WINDOWS_MODE=false`:
+native filesystem events are lighter than polling, and `WINDOWS_MODE` can stay
+`false`:
 
 ```bash
 # inside WSL (e.g. Ubuntu) — vault lives on ext4
