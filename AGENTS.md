@@ -228,15 +228,28 @@ violation.
 
 **A file's name and folder show what kind of file it is.** This covers every new
 file and every file a change already touches; never reorganise a folder on its
-own.
+own. Lint checks the endings, where middleware and pages go, and that `utils/`
+and `pages/` never import the folder above them.
 
 - **Helpers without Express:** `src/utils/` when they know no domain (admission
-  below), else the domain's `utils/`.
-- **Main logic:** the top of the folder, or a subject subfolder (`oauth/apps/`).
-- **Express middleware:** `http/middleware/`, or the domain's `middleware/`.
-- **Handlers and routes:** the domain's top, ending `-handler` or `-routes`.
-- **Pages:** `pages/`, ending `-page`. **Service wrappers:** `clients/`.
-  **SQL:** `db/`, ending `-store`.
+  below), else the domain's `utils/`. A small domain helper used in one place
+  goes in the file that uses it.
+- **Main logic** stays at the top of the folder, or, when the folder covers more
+  than one subject, goes in a subfolder named for its subject (`oauth/apps/` for
+  who is asking, `oauth/sign-ins/` for what a person approved). A file is main
+  logic when it is a step you would name while explaining to a newcomer how the
+  folder does its job. In `oauth/`, checking an app's document against the rules
+  is such a step, and telling whether an IP address is public is a detail inside
+  one, so it goes in `oauth/utils/`.
+- **What the Lambda shares:** `src/`.
+- **Express middleware:** `http/middleware/` when any route can use it,
+  otherwise the domain's `middleware/`.
+- **Request handlers** (`-handler`, `-handlers`) and **functions returning a
+  `Router`** (`-routes`): the top of the domain folder.
+- **Pages:** the domain's `pages/`, ending `-page`. **Service wrappers:** the
+  domain's `clients/`, named for the service.
+- **SQL:** the domain's `db/`, ending `-store` for a table's reads and writes; a
+  schema or database file is named for what it sets up.
 
 **`src/utils/` admission:** a helper belongs here only if it is **generic with zero
 domain knowledge** (no vault, Markdown, MCP, HTTP or sign-in concepts) **and**
