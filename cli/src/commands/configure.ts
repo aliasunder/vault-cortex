@@ -99,7 +99,10 @@ export const runConfigure = async (flags: ConfigureFlags, deps: ConfigureDeps): 
   return containerStart.recreate(
     {
       deployment,
-      completion: { log: "Applied the current .env settings.", outro: "Configure complete." },
+      completionWhenRunning: {
+        log: "Applied the current .env settings.",
+        outro: "Configure complete.",
+      },
     },
     { prompts, docker, fetchFn },
   )

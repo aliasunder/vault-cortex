@@ -190,10 +190,10 @@ export const resolveDeployment = (
     return undefined
   }
   const { bindAddress } = bindAddressRead
-  const vaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
+  const localVaultPathRead = mode === "local" ? readLocalVaultPath(envValues) : undefined
 
-  if (vaultPathRead?.kind === "invalid") {
-    prompts.error(describeEnvFix({ problem: vaultPathRead.message, targetDir }))
+  if (localVaultPathRead?.kind === "invalid") {
+    prompts.error(describeEnvFix({ problem: localVaultPathRead.message, targetDir }))
     return undefined
   }
   const publicUrl = readEnvPublicUrl(envValues)
@@ -224,8 +224,10 @@ export const resolveDeployment = (
   if (unreachablePublicUrlWarning) prompts.warn(unreachablePublicUrlWarning)
   const settings = { instanceName, targetDir, envFilePath, port, bindAddress, publicUrl }
 
-  // vaultPathRead exists exactly when the mode is local.
-  if (vaultPathRead) return { ...settings, mode: "local", vaultPath: vaultPathRead.vaultPath }
+  // localVaultPathRead exists exactly when the mode is local.
+  if (localVaultPathRead) {
+    return { ...settings, mode: "local", vaultPath: localVaultPathRead.vaultPath }
+  }
   return { ...settings, mode: "remote" }
 }
 

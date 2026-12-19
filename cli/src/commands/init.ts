@@ -182,8 +182,9 @@ const askVaultName = async (prompts: Prompts): Promise<string> => {
 const keepExisting = async (): Promise<boolean> => false
 
 /** Interactive conflict policy: ask about a differing .env, defaulting to keep. */
-const confirmOverwrite = (prompts: Prompts) => (): Promise<boolean> =>
-  prompts.confirm(".env already exists and differs — overwrite?", false)
+const confirmOverwrite = (prompts: Prompts): (() => Promise<boolean>) => {
+  return () => prompts.confirm(".env already exists and differs — overwrite?", false)
+}
 
 /** The target folder's .env values, or undefined when it has no .env yet. */
 const readTargetEnvValues = (targetDir: string): EnvValues | undefined => {

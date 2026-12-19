@@ -145,7 +145,7 @@ const readContainerState = async (
  * - the first restart seen prints why the earlier run exited, and the wait
  *   goes on, since some of the image's exits are retries it designed;
  * - a count of two or more ends the wait, after printing the latest failed
- *   run's reason when the lines printed so far came from an earlier run;
+ *   run's reason;
  * - the deadline ends it as timed out.
  *
  * Each health request is bounded by the per-request cap AND the time left
@@ -163,9 +163,9 @@ const waitForServer = async (
 ): Promise<WaitOutcome> => {
   const { url, deadline, spinner, spinnerLabel } = context
   const { docker, fetchFn } = deps
-  // The run start used as `until` for the reason lines printed so far; it
-  // changes as the wait sees newer runs, so it is loop state.
-  let reasonPrintedUntil: string | undefined
+  // Set once the first restart's reason is printed, so it is loop state; a
+  // later exit's reason then prints under the repeat headline.
+  let firstExitReasonPrinted = false
 
   while (Date.now() < deadline) {
     const attemptTimeoutMs = Math.min(PROBE_TIMEOUT_MS, timeLeftMs(deadline))
@@ -174,26 +174,19 @@ const waitForServer = async (
     if (healthAnswer !== "down") return healthAnswer
     const containerState = await readContainerState(context, docker)
     const restartCount = containerState?.restartCount ?? 0
-    const latestRunReasonShown = reasonPrintedUntil === containerState?.startedAt
 
     if (containerState && restartCount >= 2) {
-      // printExitReason stops the spinner with its headline; otherwise the
-      // spinner stops here.
-      if (latestRunReasonShown) {
-        spinner.stop(REPEAT_EXIT_LINE)
-        return "restarting"
-      }
-      const headline = reasonPrintedUntil ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE
+      const headline = firstExitReasonPrinted ? REPEAT_EXIT_LINE : FIRST_RESTART_LINE
       await printExitReason({ context, until: containerState.startedAt, headline }, deps)
       return "restarting"
     }
 
-    if (containerState && restartCount === 1 && !reasonPrintedUntil) {
+    if (containerState && restartCount === 1 && !firstExitReasonPrinted) {
       await printExitReason(
         { context, until: containerState.startedAt, headline: FIRST_RESTART_LINE },
         deps,
       )
-      reasonPrintedUntil = containerState.startedAt
+      firstExitReasonPrinted = true
       deps.prompts.log(STILL_WAITING_LINE)
       spinner.start(spinnerLabel)
     }
@@ -214,12 +207,12 @@ const PORT_RELEASE_WAIT_MS = 2_000
  * as before this check. Anything else gets one more test after a pause.
  */
 const isPortHeldOutsideInstall = async (params: {
-  deployment: Deployment
+  address: string
+  port: number
+  instanceName: string
   publishedPorts: ReadonlyArray<PublishedPort> | undefined
 }): Promise<boolean> => {
-  const { deployment, publishedPorts } = params
-  const { instanceName, port, bindAddress } = deployment
-  const address = withoutBrackets(bindAddress)
+  const { address, port, instanceName, publishedPorts } = params
 
   if (!(await hostPort.isInUse({ address, port }))) return false
   if (!publishedPorts) return false
@@ -243,9 +236,10 @@ const checkPort = async (
   const { deployment } = params
   const { prompts, docker } = deps
   const { instanceName, port, bindAddress, targetDir } = deployment
+  const address = withoutBrackets(bindAddress)
   const publishedPorts = docker.publishedHostPorts()
   const conflictingContainer = publishedPorts
-    ? findConflictingContainer({ publishedPorts, instanceName, port, bindAddress })
+    ? findConflictingContainer({ publishedPorts, instanceName, port, bindAddress: address })
     : undefined
 
   if (conflictingContainer) {
@@ -253,7 +247,7 @@ const checkPort = async (
     return false
   }
 
-  if (await isPortHeldOutsideInstall({ deployment, publishedPorts })) {
+  if (await isPortHeldOutsideInstall({ address, port, instanceName, publishedPorts })) {
     prompts.error(buildPortTakenMessage({ port, targetDir }))
     return false
   }
@@ -383,17 +377,17 @@ const SETUP_MODE_OUTRO = "Started — waiting for Obsidian Sync sign-in."
  * Re-creates the install's container without asking: the instance-container
  * check, then the start sequence, then what the user does next. Returns a
  * process exit code:
- * - running: the server's address, then the caller's completion lines; 0;
+ * - running: the server's address, then completionWhenRunning's lines; 0;
  * - setup: the sign-in steps and a setup outro; 0, since the next step is the
  *   user's sign-in, not a fix;
  * - any other outcome: only what the start sequence printed; 1.
  * Callers own the daemon check and any image-pull step.
  */
 const recreate = async (
-  params: { deployment: Deployment; completion: { log: string; outro: string } },
+  params: { deployment: Deployment; completionWhenRunning: { log: string; outro: string } },
   deps: ContainerStartDeps,
 ): Promise<number> => {
-  const { deployment, completion } = params
+  const { deployment, completionWhenRunning } = params
   const { prompts } = deps
   const { mode, publicUrl, targetDir } = deployment
   const instanceContainer = classifyInstanceContainer(
@@ -407,8 +401,8 @@ const recreate = async (
   switch (startStatus) {
     case "running":
       prompts.log(buildServerAddressMessage({ mode, publicUrl, targetDir }))
-      prompts.log(completion.log)
-      prompts.outro(completion.outro)
+      prompts.log(completionWhenRunning.log)
+      prompts.outro(completionWhenRunning.outro)
       return 0
     case "setup":
       prompts.warn(buildSetupModeMessage({ publicUrl, targetDir }))

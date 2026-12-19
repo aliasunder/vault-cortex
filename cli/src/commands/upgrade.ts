@@ -59,7 +59,7 @@ export const runUpgrade = async (flags: UpgradeFlags, deps: UpgradeDeps): Promis
   return containerStart.recreate(
     {
       deployment,
-      completion: {
+      completionWhenRunning: {
         log: "Your vault data, search index, and settings are preserved.",
         outro: "Upgrade complete.",
       },

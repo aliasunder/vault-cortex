@@ -55,7 +55,7 @@ export const selectExitReasonLines = (logLines: ReadonlyArray<string>): string[]
 /** Printed above the reason lines when the container first exits during the wait. */
 export const FIRST_RESTART_LINE = "The container exited and Docker restarted it. Why:"
 
-/** Printed above the reason lines, or alone, when the container exits again and the wait ends. */
+/** Printed above the reason lines when the container exits again and the wait ends. */
 export const REPEAT_EXIT_LINE = "The container exited again. Why:"
 
 /** Printed after the reason lines at the first restart. */
