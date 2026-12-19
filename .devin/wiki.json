@@ -30,12 +30,12 @@
     },
     {
       "title": "Server and Transport",
-      "purpose": "How the Express server bootstraps (server.ts), the two MCP protocols served at /mcp (mcp-core/mcp-router.ts for the guards and the choice of handler, mcp-core/session-handler.ts for the sessions of the 2025 protocol, mcp-core/sessionless-handler.ts for 2026-07-28, and mcp-core/mcp-server-factory.ts for the server both build), and the logger chain that flows context (sessionId or httpRequestId, clientIp, requestId, tool) through child loggers.",
+      "purpose": "How the Express server bootstraps (server.ts), the two MCP protocols served at /mcp (mcp-core/mcp-routes.ts for the guards and the choice of handler, mcp-core/session-handler.ts for the sessions of the 2025 protocol, mcp-core/sessionless-handler.ts for 2026-07-28, and mcp-core/mcp-server-factory.ts for the server both build), and the logger chain that flows context (sessionId or httpRequestId, clientIp, requestId, tool) through child loggers.",
       "parent": "Architecture"
     },
     {
       "title": "Authentication and Security",
-      "purpose": "The two-layer auth model: the AWS Lambda authorizer (src/functions/authorizer.ts) and the OAuth 2.1 provider (src/vault-mcp/oauth/), with the two ways a client introduces itself (oauth/apps/): a Client ID Metadata Document, read through the guarded download in oauth/utils/, and dynamic registration; what a person approved, from the pending request to the tokens (oauth/sign-ins/); plus the shared utilities in src/auth.ts and src/jwt.ts, and the client-IP resolution in src/client-ip.ts that the rate limiters key on. Also covers the runtime-hardening posture — derive the specifics from ARCHITECTURE.md's Data integrity section and SECURITY.md.",
+      "purpose": "The two-layer auth model: the AWS Lambda authorizer (src/functions/authorizer.ts) and the OAuth 2.1 provider (src/vault-mcp/oauth/), with the two ways a client introduces itself (oauth/apps/): a Client ID Metadata Document, read through the guarded download in oauth/utils/, and dynamic registration; what a person approved, from the pending request to the tokens (oauth/sign-ins/); plus the shared utilities in src/auth.ts and src/jwt.ts, and the client-IP resolution in src/vault-mcp/http/client-ip.ts that the rate limiters key on. Also covers the runtime-hardening posture — derive the specifics from ARCHITECTURE.md's Data integrity section and SECURITY.md.",
       "parent": "Architecture"
     },
     {
