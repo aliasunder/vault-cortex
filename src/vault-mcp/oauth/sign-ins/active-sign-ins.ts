@@ -222,8 +222,8 @@ export const createActiveSignIns = ({
 
     const row = refreshTokens.findToken(storageKey)
 
-    if (row && signIns.findTokenOwner(row.client_id)?.appId === appId) {
-      if (row.expires_at < nowSeconds) {
+    if (row && signIns.findTokenOwner(row.signInId)?.appId === appId) {
+      if (row.expiresAt < nowSeconds) {
         // An expired token was never presentable again, so its deletion
         // needs no consumed record — a later replay is a plain miss.
         refreshTokens.deleteToken(storageKey)
@@ -231,12 +231,12 @@ export const createActiveSignIns = ({
       }
       consumeLiveRefreshRow({
         storageKey,
-        signInId: row.client_id,
-        expiresAt: row.expires_at,
+        signInId: row.signInId,
+        expiresAt: row.expiresAt,
       })
       return {
         status: "consumed",
-        signInId: row.client_id,
+        signInId: row.signInId,
         scopes: row.scopes.split(" "),
         storageKey,
       }
@@ -250,7 +250,7 @@ export const createActiveSignIns = ({
     const consumedRow = refreshTokens.findUnexpiredConsumedToken(storageKey, nowSeconds)
 
     if (consumedRow) {
-      return { status: "reuse", signInId: consumedRow.client_id }
+      return { status: "reuse", signInId: consumedRow.signInId }
     }
     return { status: "not_found" }
   }
@@ -344,13 +344,13 @@ export const createActiveSignIns = ({
     const storageKey = refreshTokenStorageKey(token)
     const liveRow = refreshTokens.findToken(storageKey)
 
-    if (liveRow) return { type: "refresh_token", signInId: liveRow.client_id, storageKey }
+    if (liveRow) return { type: "refresh_token", signInId: liveRow.signInId, storageKey }
     const consumedRow = refreshTokens.findUnexpiredConsumedToken(
       storageKey,
       DateTime.now().toUnixInteger(),
     )
 
-    if (consumedRow) return { type: "consumed_refresh_token", signInId: consumedRow.client_id }
+    if (consumedRow) return { type: "consumed_refresh_token", signInId: consumedRow.signInId }
     const accessClaims = accessTokens.verifyAccessJwt(token)
 
     if (accessClaims) return { type: "access_token", signInId: accessClaims.sub }

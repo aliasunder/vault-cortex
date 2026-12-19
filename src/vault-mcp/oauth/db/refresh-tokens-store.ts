@@ -18,7 +18,7 @@ export type RefreshTokensStore = {
   }) => void
   findToken: (
     storageKey: string,
-  ) => { client_id: string; scopes: string; expires_at: number } | undefined
+  ) => { signInId: string; scopes: string; expiresAt: number } | undefined
   deleteToken: (storageKey: string) => void
   deleteExpiredTokens: (nowSeconds: number) => void
   deleteTokensBySignIn: (signInId: string) => void
@@ -26,7 +26,7 @@ export type RefreshTokensStore = {
   findUnexpiredConsumedToken: (
     storageKey: string,
     nowSeconds: number,
-  ) => { client_id: string } | undefined
+  ) => { signInId: string } | undefined
   deleteConsumedToken: (storageKey: string) => void
   deleteExpiredConsumedTokens: (nowSeconds: number) => void
   deleteConsumedTokensBySignIn: (signInId: string) => void
@@ -40,8 +40,10 @@ export const createRefreshTokensStore = (db: Database.Database): RefreshTokensSt
   )
   const selectRefreshTokenStmt = db.prepare<
     [string],
-    { client_id: string; scopes: string; expires_at: number }
-  >("SELECT client_id, scopes, expires_at FROM refresh_tokens WHERE token = ?")
+    { signInId: string; scopes: string; expiresAt: number }
+  >(
+    "SELECT client_id AS signInId, scopes, expires_at AS expiresAt FROM refresh_tokens WHERE token = ?",
+  )
   const deleteRefreshTokenStmt = db.prepare<[string]>("DELETE FROM refresh_tokens WHERE token = ?")
   const deleteExpiredRefreshTokensStmt = db.prepare<[number]>(
     "DELETE FROM refresh_tokens WHERE expires_at < ?",
@@ -59,8 +61,8 @@ export const createRefreshTokensStore = (db: Database.Database): RefreshTokensSt
   // reuse that ends the sign-in, no matter when the purge last ran. Whoever comes
   // back that late signs in again, and a device that has renewed since stays
   // connected.
-  const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { client_id: string }>(
-    "SELECT client_id FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
+  const selectConsumedRefreshTokenStmt = db.prepare<[string, number], { signInId: string }>(
+    "SELECT client_id AS signInId FROM consumed_refresh_tokens WHERE token = ? AND expires_at >= ?",
   )
   const deleteConsumedRefreshTokenStmt = db.prepare<[string]>(
     "DELETE FROM consumed_refresh_tokens WHERE token = ?",

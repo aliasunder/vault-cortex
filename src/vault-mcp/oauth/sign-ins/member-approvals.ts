@@ -26,10 +26,13 @@ export type MemberApprovals = {
   endSignInsOfUnlistedMemberSecrets: () => void
 }
 
-const isSameApproval = (earlierApproval: MemberApproval, approval: MemberApproval): boolean => {
+const isSameApproval = (
+  listedApproval: MemberApproval,
+  storedApproval: MemberApproval,
+): boolean => {
   return (
-    earlierApproval.name === approval.name &&
-    earlierApproval.secretFingerprint === approval.secretFingerprint
+    listedApproval.name === storedApproval.name &&
+    listedApproval.secretFingerprint === storedApproval.secretFingerprint
   )
 }
 

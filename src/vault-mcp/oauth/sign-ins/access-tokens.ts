@@ -139,7 +139,7 @@ export const createAccessTokens = ({
 
     // Not `<=`: an earlier version could end a sign-in and start the next one
     // under the same ID within one second, and stored that second as the cutoff.
-    const mintedBeforeCutoff = Boolean(cutoff && mintedAt < cutoff.revoked_at)
+    const mintedBeforeCutoff = Boolean(cutoff && mintedAt < cutoff)
 
     if (mintedBeforeCutoff) {
       oauthLogger.warn("oauth_token_rejected", {

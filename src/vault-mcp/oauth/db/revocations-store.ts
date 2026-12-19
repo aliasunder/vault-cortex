@@ -10,7 +10,7 @@ export type RevocationsStore = {
   /** Returns how many it deleted. */
   deleteTokensRevokedBefore: (revokedBefore: number) => number
   setSignInCutoff: (signInId: string, cutoff: number) => void
-  findSignInCutoff: (signInId: string) => { revoked_at: number } | undefined
+  findSignInCutoff: (signInId: string) => number | undefined
   /** Returns how many it deleted. */
   deleteSignInCutoffsBefore: (cutoffBefore: number) => number
 }
@@ -46,7 +46,7 @@ export const createRevocationsStore = (db: Database.Database): RevocationsStore 
     setSignInCutoff: (signInId, cutoff) => {
       insertCutoffStmt.run(signInId, cutoff)
     },
-    findSignInCutoff: (signInId) => selectCutoffStmt.get(signInId),
+    findSignInCutoff: (signInId) => selectCutoffStmt.get(signInId)?.revoked_at,
     deleteSignInCutoffsBefore: (cutoffBefore) => {
       return deleteExpiredCutoffsStmt.run(cutoffBefore).changes
     },
