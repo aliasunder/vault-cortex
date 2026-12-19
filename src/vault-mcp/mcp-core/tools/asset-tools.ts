@@ -302,7 +302,7 @@ ${PATH_SAFETY_ERROR_ENTRY}
 - "concurrent write in progress" — a write to this file is in flight; re-read it and retry
 ${CONTENT_CONTROL_CHARACTER_ERROR_ENTRY}
 - "invalid .canvas JSON" / "invalid JSON" / "invalid .base YAML" — fix what the message names
-- "cannot overwrite …: it holds binary data" — the file at the path holds a NUL byte near its start; replace or remove it outside the server, or write to another path
+- "cannot overwrite …: it holds binary data" — a text write over a file that holds a NUL byte near its start; replace or remove it outside the server, or write to another path
 ${FILESYSTEM_ERROR_ENTRY}
 
 Obsidian syntax: .canvas is JSON Canvas 1.0: nodes carry id, type (text, file, link or group), x, y, width and height, plus text, file, url or label; edges carry id, fromNode and toNode. .base is Obsidian Bases YAML (filters, formulas, properties, views).
