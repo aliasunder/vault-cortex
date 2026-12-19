@@ -208,11 +208,23 @@ describe("list tokenizer", () => {
     { label: "tight paragraphs", document: "- a\n- b" },
     { label: "loose item", document: "- a\n\n  b\n- c" },
     { label: "trailing indented blank lines", document: "- a\n  \n  \n- b" },
+    { label: "blank lines between items", document: "- a\n\n\n- b\n\n- c" },
+    { label: "blank lines between the list and a paragraph", document: "- a\n\n\ntext" },
+    {
+      label: "five spaces after a bullet, whose content starts one space in",
+      document: "-     a\n\n  b\n- c",
+    },
     { label: "CRLF lines", document: "- a\r\n\r\n  b\r\n- c" },
     { label: "a single CRLF line break", document: "- a\r\n- b" },
     { label: "task and nested items", document: "- [x] a\n\n  b\n  - c" },
     { label: "a dash and no-break space, which is no bullet", document: "- a\n-\u00a0\n- b" },
   ])("preserves the upstream AST for $label", ({ document }) => {
+    expect(parseList(document, list)).toEqual(parseList(document))
+  })
+
+  it("keeps an item's line that follows more blank lines than one call can take as arguments", () => {
+    const document = `- a${"\n".repeat(200_000)}  b`
+
     expect(parseList(document, list)).toEqual(parseList(document))
   })
 })

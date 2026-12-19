@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import Database from "better-sqlite3"
@@ -8,13 +8,19 @@ import { createSearchIndex } from "../search-index.js"
 import { IndexIntegrityError } from "../search-helpers.js"
 import type { SearchFilters, SearchIndex } from "../search-index.js"
 import { logger } from "../../../logger.js"
-import { withBodyTags } from "./body-tag-test-helpers.js"
+import { unusedPdfExtractor } from "../../../__tests__/helpers/pdf-extractor.js"
+import { inProcessBodyTagParser, withBodyTags } from "./body-tag-test-helpers.js"
 import { DEFAULT_MODEL_STUB } from "./helpers/default-model-stub.js"
+import { SMALLEST_LEG_POOL } from "./helpers/smallest-leg-pool.js"
 
 const testStat = (mtimeMs: number, size = 100): { mtimeMs: number; size: number } => ({
   mtimeMs,
   size,
 })
+
+/** One more decoy than a vector leg reads at limit 1, so a filter applied after the read would
+ *  see only decoys. */
+const DECOYS_PAST_EVERY_LEG = SMALLEST_LEG_POOL * 2 + 1
 
 /** Query-side sibling of installStatementPoison (search-index.test.ts):
  *  patches the matching statement's .all (read queries) to throw while armed.
@@ -164,6 +170,24 @@ the Lightsail budget estimates for next quarter.
         error: "[Error]: model unavailable",
       })
     })
+  })
+
+  it("returns a keyword search's own scores when only notes' keywords match", async () => {
+    const keywordIndex = createSearchIndex(":memory:")
+    keywordIndex.upsertNote(
+      withBodyTags({ filePath: "a.md", rawContent: NOTE_A, fileStat: testStat(1000) }),
+      logger,
+    )
+    keywordIndex.upsertNote(
+      withBodyTags({ filePath: "b.md", rawContent: NOTE_B, fileStat: testStat(1000) }),
+      logger,
+    )
+
+    const keywordResults = keywordIndex.fullTextSearch({ query: "project" }, logger)
+    const searchResult = await keywordIndex.hybridSearch({ query: "project" }, logger)
+
+    expect(keywordResults.map((result) => result.path)).toEqual(["b.md", "a.md"])
+    expect(searchResult).toEqual({ results: keywordResults, search_mode: "fts", reranked: false })
   })
 
   // Sanitizing drops every term of a query made only of operators, so only
@@ -756,8 +780,7 @@ Content about quarterly planning and roadmaps.
       body?: string | undefined
       mtimeMs?: number | undefined
     }): VectorFilterNote[] => {
-      // limit 1 fetches six rows (three candidates, doubled), so ten nearer chunks fill every row.
-      return Array.from({ length: 10 }, (_, noteNumber) => {
+      return Array.from({ length: DECOYS_PAST_EVERY_LEG }, (_, noteNumber) => {
         const embedding = seededEmbedding(0)
         const angle = (noteNumber + 1) / 100
         embedding[0] = Math.cos(angle)
@@ -1261,6 +1284,35 @@ The main content discusses RESTful API design and GraphQL alternatives.
         body: "This is a reference document about API design patterns.",
       })
     })
+
+    it("includes leading callout for keyword results when requested", async () => {
+      const keywordIndex = createSearchIndex(":memory:")
+      keywordIndex.upsertNote(
+        withBodyTags({
+          filePath: "ref.md",
+          rawContent:
+            "> [!info] Quick reference\n> How the API is versioned.\n\nThe main content.\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+
+      const { results } = await keywordIndex.hybridSearch(
+        { query: "versioned", include_leading_callout: true },
+        logger,
+      )
+
+      expect(results.map(({ path, leading_callout }) => ({ path, leading_callout }))).toEqual([
+        {
+          path: "ref.md",
+          leading_callout: {
+            type: "info",
+            title: "Quick reference",
+            body: "How the API is versioned.",
+          },
+        },
+      ])
+    })
   })
 
   describe("filters — related and properties", () => {
@@ -1410,6 +1462,52 @@ This is a note with many words that should be truncated when using a small snipp
       // buildSnippetFromChunkText takes first 5 words of the chunk text
       // (title-prefixed body) and appends "..."
       expect(verboseResult.snippet).toBe("Verbose Note This is a...")
+    })
+
+    it("truncates keyword snippets to the specified token count", async () => {
+      const keywordIndex = createSearchIndex(":memory:")
+      keywordIndex.upsertNote(
+        withBodyTags({
+          filePath: "verbose.md",
+          rawContent: "Findmeword opens a line of many more words than the limit allows.\n",
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+
+      const { results } = await keywordIndex.hybridSearch(
+        { query: "findmeword", snippet_tokens: 5 },
+        logger,
+      )
+
+      expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+        { path: "verbose.md", snippet: "Findmeword opens a line of..." },
+      ])
+    })
+
+    it("truncates a vector-only file's snippet to the specified token count", async () => {
+      const fileIndex = createSearchIndex(":memory:", createHybridMockEmbedder(), undefined, {
+        fileToolsEnabled: true,
+      })
+      fileIndex.upsertNonMdFile("verbose.txt", 100)
+      const sourceVersion = fileIndex.upsertFileContent(
+        {
+          filePath: "verbose.txt",
+          rawContent: "This is a file with many more words than the limit allows.",
+          fileStat: testStat(1000),
+        },
+        logger,
+      )
+      await fileIndex.embedFileContent({ sourceVersion, filePath: "verbose.txt" }, logger)
+
+      const { results } = await fileIndex.hybridSearch(
+        { query: "zzz_no_fts_match", snippet_tokens: 5 },
+        logger,
+      )
+
+      expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+        { path: "verbose.txt", snippet: "verbose This is a file..." },
+      ])
     })
   })
 
@@ -1666,6 +1764,35 @@ This is a note with many words that should be truncated when using a small snipp
       })
     })
 
+    it("orders results whose blended scores tie by path, not by their place before reranking", async () => {
+      const mockEmbedder = createHybridMockEmbedder()
+      mockEmbedder.embedQuery.mockResolvedValue(seededEmbedding(0))
+      // Fused rank 2 has the lowest rerank score, and rank 4 the one that lifts its blend to
+      // rank 2's: 0.75 × 0.4039 = 0.5 × 0.6058, to four digits
+      const mockReranker = createMockReranker([1, 0, 0, 0.6058])
+      const tieIndex = createSearchIndex(":memory:", mockEmbedder, mockReranker)
+      const notePathsNearestFirst = ["first.md", "second.md", "third.md", "fourth.md"]
+      for (const [index, notePath] of notePathsNearestFirst.entries()) {
+        const sourceVersion = tieIndex.upsertNote(
+          withBodyTags({ filePath: notePath, rawContent: NOTE_A, fileStat: testStat(1000) }),
+          logger,
+        )
+        const embedding = seededEmbedding(0)
+        embedding[1] = index / 10
+        mockEmbedder.embedPassage.mockResolvedValueOnce(embedding)
+        await tieIndex.embedNote({ sourceVersion, notePath, rawContent: NOTE_A }, logger)
+      }
+
+      const { results } = await tieIndex.hybridSearch({ query: "zzqq" }, logger)
+
+      expect(results.map(({ path, score }) => ({ path, score }))).toEqual([
+        { path: "first.md", score: 1 },
+        { path: "fourth.md", score: 0.3029 },
+        { path: "second.md", score: 0.3029 },
+        { path: "third.md", score: 0.2991 },
+      ])
+    })
+
     it("skips reranking when only one result in merged set", async () => {
       const mockEmbedder = createHybridMockEmbedder()
       const mockReranker = createMockReranker([0.9])
@@ -1690,7 +1817,7 @@ This is a note with many words that should be truncated when using a small snipp
         paths: ["a.md"],
         reranked: false,
       })
-      // The reranker should not have been called — mergedResults.length <= 1
+      // One candidate has no order to change, so the reranker is not called
       expect(mockReranker.rerankPairs).not.toHaveBeenCalled()
     })
   })
@@ -1762,6 +1889,38 @@ describe("hybridSearch — file content vector search", () => {
     expect(results.map(({ path, kind, extension }) => ({ path, kind, extension }))).toEqual([
       { path: "docs/guide.txt", kind: "file", extension: ".txt" },
       { path: "notes/career.md", kind: "note", extension: undefined },
+    ])
+  })
+
+  it("keeps the keyword snippet of a note and a file their vectors found too", async () => {
+    const fileIndex = createSearchIndex(":memory:", createHybridMockEmbedder(), undefined, {
+      fileToolsEnabled: true,
+    })
+    const noteVersion = fileIndex.upsertNote(
+      withBodyTags({
+        filePath: "plan.md",
+        rawContent: "Deployment plan.",
+        fileStat: testStat(1000),
+      }),
+      logger,
+    )
+    await fileIndex.embedNote(
+      { sourceVersion: noteVersion, notePath: "plan.md", rawContent: "Deployment plan." },
+      logger,
+    )
+    fileIndex.upsertNonMdFile("guide.txt", 100)
+    const fileVersion = fileIndex.upsertFileContent(
+      { filePath: "guide.txt", rawContent: "Deployment guide.", fileStat: testStat(1000) },
+      logger,
+    )
+    await fileIndex.embedFileContent({ sourceVersion: fileVersion, filePath: "guide.txt" }, logger)
+
+    const { results } = await fileIndex.hybridSearch({ query: "deployment" }, logger)
+
+    // A snippet cut from a vector chunk would open with the title: "plan Deployment plan."
+    expect(results.map(({ path, snippet }) => ({ path, snippet }))).toEqual([
+      { path: "plan.md", snippet: "Deployment plan." },
+      { path: "guide.txt", snippet: "Deployment guide." },
     ])
   })
 
@@ -2124,10 +2283,10 @@ describe("hybridSearch — file content FTS folder filter", () => {
       fileToolsEnabled: true,
     })
 
-    // limit 1 → candidateLimit 3. Ten short out-of-folder matches outrank the
-    // one in-folder match (bm25 favors short documents), so a folder filter
-    // applied after the SQL LIMIT would never see the in-folder file.
-    for (const fileNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    // The short out-of-folder matches outrank the one in-folder match (bm25
+    // favors short documents), so a folder filter applied after the SQL LIMIT
+    // would never see the in-folder file.
+    for (let fileNumber = 1; fileNumber <= DECOYS_PAST_EVERY_LEG; fileNumber++) {
       seedTextFile(fileIndex, `Archive/outside-${fileNumber}.txt`, "deployment notes")
     }
     seedTextFile(
@@ -2211,9 +2370,9 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
     const mockEmbedder = createContentKeyedEmbedder()
     const hybridIndex = createSearchIndex(":memory:", mockEmbedder)
 
-    // limit 1 → candidateLimit 3. Ten out-of-folder notes at distance 0 fill
-    // a vault-wide top-3 many times over; the only Work/ note is the furthest.
-    for (const noteNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    // The out-of-folder notes at distance 0 fill every row a vault-wide KNN
+    // returns; the only Work/ note is the furthest.
+    for (let noteNumber = 1; noteNumber <= DECOYS_PAST_EVERY_LEG; noteNumber++) {
       const notePath = `Archive/outside-${noteNumber}.md`
       const rawContent = `# Outside ${noteNumber}\n\nUnrelated archive material.\n`
       const sourceVersion = hybridIndex.upsertNote(
@@ -2256,7 +2415,7 @@ describe("hybridSearch — folder-scoped vector candidate window", () => {
       fileToolsEnabled: true,
     })
 
-    for (const fileNumber of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    for (let fileNumber = 1; fileNumber <= DECOYS_PAST_EVERY_LEG; fileNumber++) {
       const filePath = `Archive/outside-${fileNumber}.txt`
       fileIndex.upsertNonMdFile(filePath, 100)
       const sourceVersion = fileIndex.upsertFileContent(
@@ -3010,6 +3169,308 @@ describe("hybridSearch — files found only in their deep parts", () => {
       // The 5-word display snippet; the 64-word one would hold 63 words after the ticket
       "deep\n\nzqticket word word word word...",
       "alpha\n\nunrelated text with a vector hit",
+    ])
+  })
+})
+
+describe("hybridSearch — limits below the ranking minimum", () => {
+  const QUERY = "zzledger"
+
+  /** The query's vector turned by the given angle, so a wider angle is a farther note. */
+  const embeddingAtAngle = (radians: number): Float32Array => {
+    const embedding = new Float32Array(384).fill(0)
+    embedding[0] = Math.cos(radians)
+    embedding[1] = Math.sin(radians)
+    return embedding
+  }
+
+  type RerankPairs = (query: string, documents: readonly string[]) => Promise<number[]>
+
+  /** Scores the ledger file far above every note. */
+  const preferLedger: RerankPairs = async (_query, documents) => {
+    return documents.map((document) => (document.includes(QUERY) ? 10 : 0))
+  }
+
+  /** Seven notes found only by their vectors, nearest first, and one file found only by its
+   *  keyword. Fusion puts the file fourth, because a file's keyword match counts at half weight. */
+  const createLedgerIndex = async (rerankPairs?: RerankPairs): Promise<SearchIndex> => {
+    const embedder = {
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockResolvedValue(embeddingAtAngle(0)),
+      embedPassage: vi.fn(),
+      embedPassages: vi.fn(),
+    }
+    const index = createSearchIndex(
+      ":memory:",
+      embedder,
+      rerankPairs ? { rerankPairs } : undefined,
+      { fileToolsEnabled: true },
+    )
+    for (let noteNumber = 1; noteNumber <= 7; noteNumber++) {
+      const notePath = `near-${noteNumber}.md`
+      const rawContent = `Planning note ${noteNumber}.\n`
+      const sourceVersion = index.upsertNote(
+        withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
+        logger,
+      )
+      embedder.embedPassage.mockResolvedValueOnce(embeddingAtAngle(noteNumber / 10))
+      await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+    }
+    index.upsertNonMdFile("ledger.csv", 20)
+    index.upsertFileContent(
+      { filePath: "ledger.csv", rawContent: `${QUERY} total`, fileStat: testStat(1000, 20) },
+      logger,
+    )
+    return index
+  }
+
+  it.each([{ limit: 1 }, { limit: 2 }, { limit: 3 }, { limit: 4 }])(
+    "returns the first results of a limit-5 search at limit $limit",
+    async ({ limit }) => {
+      const index = await createLedgerIndex(preferLedger)
+
+      const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+      const atSmallLimit = await index.hybridSearch({ query: QUERY, limit }, logger)
+
+      expect(atFive.results.map((result) => result.path)).toEqual([
+        "near-1.md",
+        "ledger.csv",
+        "near-2.md",
+        "near-3.md",
+        "near-4.md",
+      ])
+      expect(atSmallLimit).toEqual({
+        results: atFive.results.slice(0, limit),
+        search_mode: "hybrid",
+        reranked: true,
+      })
+    },
+  )
+
+  it("returns the first results of a limit-5 search at limit 4 when only keywords can match", async () => {
+    const index = createSearchIndex(":memory:", undefined, undefined, { fileToolsEnabled: true })
+    for (const notePath of ["note-a.md", "note-b.md", "note-c.md"]) {
+      index.upsertNote(
+        withBodyTags({
+          filePath: notePath,
+          rawContent: `${QUERY} entry\n`,
+          fileStat: testStat(1000),
+        }),
+        logger,
+      )
+    }
+    for (const filePath of ["file-a.txt", "file-b.txt"]) {
+      index.upsertNonMdFile(filePath, 20)
+      index.upsertFileContent(
+        { filePath, rawContent: `${QUERY} total`, fileStat: testStat(1000, 20) },
+        logger,
+      )
+    }
+
+    const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+    const atFour = await index.hybridSearch({ query: QUERY, limit: 4 }, logger)
+
+    expect(atFive.results.map((result) => result.path)).toEqual([
+      "note-a.md",
+      "note-b.md",
+      "note-c.md",
+      "file-a.txt",
+      "file-b.txt",
+    ])
+    expect(atFour).toEqual({
+      results: atFive.results.slice(0, 4),
+      search_mode: "fts",
+      reranked: false,
+    })
+  })
+
+  it("counts a note's fifteenth place by meaning beside its keyword match at limit 1", async () => {
+    const embedder = {
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockResolvedValue(embeddingAtAngle(0)),
+      embedPassage: vi.fn(),
+      embedPassages: vi.fn(),
+    }
+    const index = createSearchIndex(":memory:", embedder)
+    const nearerNotes = Array.from({ length: 14 }, (_, noteNumber) => ({
+      notePath: `near-${noteNumber}.md`,
+      rawContent: "Planning note.\n",
+    }))
+    const notesNearestFirst = [
+      ...nearerNotes,
+      { notePath: "wanted.md", rawContent: `${QUERY} entry\n` },
+    ]
+    for (const [place, { notePath, rawContent }] of notesNearestFirst.entries()) {
+      const sourceVersion = index.upsertNote(
+        withBodyTags({ filePath: notePath, rawContent, fileStat: testStat(1000) }),
+        logger,
+      )
+      embedder.embedPassage.mockResolvedValueOnce(embeddingAtAngle((place + 1) / 100))
+      await index.embedNote({ sourceVersion, notePath, rawContent }, logger)
+    }
+
+    const { results } = await index.hybridSearch({ query: QUERY, limit: 1 }, logger)
+
+    // First by keyword alone scores 0.06639, a tie with near-0.md that the path order gives to
+    // near-0.md. Fifteenth by meaning adds 1 / 75.
+    expect(results.map(({ path, score }) => ({ path, score }))).toEqual([
+      { path: "wanted.md", score: 0.07973 },
+    ])
+  })
+
+  it("gives the reranker five candidates at limit 1", async () => {
+    const rerankPairs = vi.fn(preferLedger)
+    const index = await createLedgerIndex(rerankPairs)
+
+    await index.hybridSearch({ query: QUERY, limit: 1 }, logger)
+
+    expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(QUERY, [
+      "near-1\n\nPlanning note 1.",
+      "near-2\n\nPlanning note 2.",
+      "near-3\n\nPlanning note 3.",
+      "zzledger total",
+      "near-4\n\nPlanning note 4.",
+    ])
+  })
+
+  it("gives the reranker as many candidates as a limit above five asks for", async () => {
+    const rerankPairs = vi.fn(preferLedger)
+    const index = await createLedgerIndex(rerankPairs)
+
+    await index.hybridSearch({ query: QUERY, limit: 6 }, logger)
+
+    expect(rerankPairs).toHaveBeenCalledExactlyOnceWith(QUERY, [
+      "near-1\n\nPlanning note 1.",
+      "near-2\n\nPlanning note 2.",
+      "near-3\n\nPlanning note 3.",
+      "zzledger total",
+      "near-4\n\nPlanning note 4.",
+      "near-5\n\nPlanning note 5.",
+    ])
+  })
+
+  it.each([
+    { label: "is off", rerankPairs: undefined, failuresPerSearch: 0 },
+    {
+      label: "fails",
+      rerankPairs: () => Promise.reject(new Error("model not loaded")),
+      failuresPerSearch: 1,
+    },
+  ])(
+    "returns the first two of the fused results at limit 2 when the reranker $label",
+    async ({ rerankPairs, failuresPerSearch }) => {
+      const index = await createLedgerIndex(rerankPairs)
+      const atFive = await index.hybridSearch({ query: QUERY, limit: 5 }, logger)
+      const warnSpy = vi.spyOn(logger, "warn")
+      onTestFinished(() => warnSpy.mockRestore())
+
+      const atTwo = await index.hybridSearch({ query: QUERY, limit: 2 }, logger)
+
+      // A failed reranker logs one warning, so the failing case proves the search called it
+      expect(warnSpy).toHaveBeenCalledTimes(failuresPerSearch)
+      expect(atFive.results.map((result) => result.path)).toEqual([
+        "near-1.md",
+        "near-2.md",
+        "near-3.md",
+        "ledger.csv",
+        "near-4.md",
+      ])
+      expect(atTwo).toEqual({
+        results: atFive.results.slice(0, 2),
+        search_mode: "hybrid",
+        reranked: false,
+      })
+    },
+  )
+})
+
+describe("hybridSearch — vectors of a path the index has no row for", () => {
+  /** An index over a vault folder on disk where every text gets the same vector, so vector hits
+   *  tie and sort by path. */
+  const createVaultIndex = async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hybrid-rowless-vectors-"))
+    onTestFinished(() => rm(directory, { recursive: true, force: true }))
+    const vaultPath = join(directory, "vault")
+    await mkdir(vaultPath)
+    const databasePath = join(directory, "index.db")
+    const embedder = {
+      ...DEFAULT_MODEL_STUB,
+      embedQuery: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassage: vi.fn().mockResolvedValue(new Float32Array(384).fill(0.1)),
+      embedPassages: vi.fn(),
+    }
+    const index = createSearchIndex(databasePath, embedder, undefined, { fileToolsEnabled: true })
+    const rebuild = () => {
+      return index.rebuildFromVault(
+        {
+          vaultPath,
+          bodyTagParser: inProcessBodyTagParser,
+          pdfExtractor: unusedPdfExtractor,
+          maxFileBytes: 1000,
+        },
+        logger,
+      )
+    }
+    return { vaultPath, databasePath, embedder, index, rebuild }
+  }
+
+  it("leaves out a deleted file whose vectors the embedding pass has not removed yet", async () => {
+    const { vaultPath, embedder, index, rebuild } = await createVaultIndex()
+    await mkdir(join(vaultPath, "docs"))
+    await writeFile(join(vaultPath, "docs/gone.txt"), "Planning text.")
+    await writeFile(join(vaultPath, "docs/kept.txt"), "Planning text.")
+    await writeFile(join(vaultPath, "note.md"), "First version.")
+    const firstRebuild = await rebuild()
+    await firstRebuild.embedding
+    await rm(join(vaultPath, "docs/gone.txt"))
+    await writeFile(join(vaultPath, "note.md"), "Second version.")
+
+    // The pass removes deleted files' vectors after it embeds the notes, so holding the changed
+    // note's vector keeps gone.txt's
+    const heldVector = Promise.withResolvers<Float32Array>()
+    embedder.embedPassage.mockReturnValueOnce(heldVector.promise)
+    const secondRebuild = await rebuild()
+    onTestFinished(async () => {
+      heldVector.resolve(new Float32Array(384).fill(0.1))
+      await secondRebuild.embedding
+    })
+
+    const { results } = await index.hybridSearch(
+      { query: "zzqq", filters: { folder: "docs" } },
+      logger,
+    )
+
+    // kept.txt scores as the second file, so gone.txt's vector still matched, in first place
+    expect(results.map(({ path, score }) => ({ path, score }))).toEqual([
+      { path: "docs/kept.txt", score: 0.01806 },
+    ])
+  })
+
+  it("leaves out a note that a rebuild failed to index, though its vectors stay", async () => {
+    const { vaultPath, databasePath, index, rebuild } = await createVaultIndex()
+    await writeFile(join(vaultPath, "failed.md"), "Planning note.")
+    await writeFile(join(vaultPath, "kept.md"), "Planning note.")
+    const firstRebuild = await rebuild()
+    await firstRebuild.embedding
+    const database = new Database(databasePath)
+    onTestFinished(() => {
+      database.close()
+    })
+    database.exec(`
+      CREATE TRIGGER reject_note BEFORE INSERT ON notes
+      WHEN NEW.path = 'failed.md'
+      BEGIN
+        SELECT RAISE(ABORT, 'controlled note write failure');
+      END;
+    `)
+    const secondRebuild = await rebuild()
+    await secondRebuild.embedding
+
+    const { results } = await index.hybridSearch({ query: "zzqq" }, logger)
+
+    // kept.md scores as the second note, so failed.md's vector still matched, in first place
+    expect(results.map(({ path, score }) => ({ path, score }))).toEqual([
+      { path: "kept.md", score: 0.03613 },
     ])
   })
 })

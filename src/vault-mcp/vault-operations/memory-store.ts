@@ -1,4 +1,5 @@
-/** Memory store factory — heading-aware parser/writer for semantic memory files. */
+/** The memory store reads, appends to and deletes from the dated-entry files
+ *  in the memory folder, and seeds the folder's templates on first boot. */
 
 import { readFile, readdir, mkdir, access } from "node:fs/promises"
 import { constants, type Dirent } from "node:fs"
@@ -32,9 +33,18 @@ import {
 } from "../obsidian-markdown/memory-entries.js"
 import { parseLeadingCallout } from "../obsidian-markdown/callouts.js"
 import type { LeadingCallout } from "../obsidian-markdown/callouts.js"
-import { findEndBeforeTrailingComment, parseHeadings } from "../obsidian-markdown/headings.js"
+import {
+  describeHeadingMissingSuffix,
+  findNearMissSection,
+  findSection,
+  headingWithNewestFirstSuffix,
+  listSectionHeadings,
+  parseMemoryHeadings,
+  parseSections,
+  type ParsedSection,
+} from "../obsidian-markdown/memory-sections.js"
+import { findEndBeforeTrailingComment } from "../obsidian-markdown/headings.js"
 import { splitIntoLines } from "../obsidian-markdown/lines.js"
-import { isWithinEditDistance } from "../../utils/levenshtein-distance.js"
 import { DateTime } from "luxon"
 import type { Logger } from "../../logger.js"
 
@@ -83,16 +93,6 @@ const INVALID_MEMORY_ENTRY_DATE_MESSAGE =
   "date must be a real ISO calendar date (YYYY-MM-DD, e.g. 2026-07-02)"
 
 const isString = (value: unknown): value is string => typeof value === "string"
-
-/** Appends "(newest first)" when absent (case-insensitive match). Trailing
- *  spaces are dropped, so "Notes " writes the heading a later "Notes" finds. */
-const headingWithNewestFirstSuffix = (sectionName: string): string => {
-  const trimmedName = sectionName.trimEnd()
-
-  return trimmedName.toLowerCase().endsWith("(newest first)")
-    ? trimmedName
-    : `${trimmedName} (newest first)`
-}
 
 /** Matches runs of non-alphanumeric characters (replaced with hyphens in kebab-case). */
 const NON_ALPHANUMERIC_RUN_PATTERN = /[^a-z0-9]+/g
@@ -147,194 +147,60 @@ export type MemoryFileOutline = Readonly<{
  *  that an identical entry already existed and nothing was written). */
 type UpdateMemoryOutcome = "created-file" | "created-section" | "appended" | "unchanged"
 
-type ParsedSection = Readonly<{
-  heading: string
-  level: 1 | 2
-  bodyStartLine: number
-  bodyEndLine: number
-  /** The section's dated entries, from parseMemoryEntries. Every count,
-   *  duplicate check, top insert point and delete span reads these, so the store
-   *  and the memory reads agree on where each entry starts and ends. Empty
-   *  for the H1, which holds no entries. */
-  entries: readonly MemoryEntry[]
+/** What one updateMemory call writes: the memory file it names and the dated
+ *  bullet for the section name the caller sent. */
+type MemoryEntryWrite = Readonly<{
+  file: string
+  filePath: string
+  section: string
+  bullet: string
+  date: string
 }>
 
-// ── Internal helpers ────────────────────────────────────────────
+/** A memory file's text as updateMemory read it under the file's write lock. */
+type ExistingMemoryFile = Readonly<{
+  content: string
+  textBeforeBody: string
+  contentLines: readonly string[]
+}>
 
-/**
- * Parses a memory file's H1/H2 sections, each with its dated entries.
- *
- * Section spans come from the shared heading parser (headings.ts), so memory
- * files resolve sections exactly the way vault_read_note and vault_patch_note do
- * — including its fence-awareness, so a "## ..."-looking line inside a code block
- * is not mistaken for a section. Memory headings are only ever H1 (title) or H2,
- * so deeper headings are filtered out. Entries are matched to their H2 by its
- * line, so two H2s with the same text keep their own entries.
- */
-const parseSections = (lines: readonly string[]): ParsedSection[] => {
-  // One lookup per heading; filtering every entry for each heading would
-  // take time proportional to headings times entries.
-  const entriesBySectionLine = Map.groupBy(parseMemoryEntries(lines), (entry) => {
-    return entry.sectionStartLine
-  })
-  const sections: ParsedSection[] = []
-  for (const heading of parseHeadings(lines)) {
-    if (heading.level !== 1 && heading.level !== 2) continue
-    sections.push({
-      heading: heading.text,
-      level: heading.level,
-      bodyStartLine: heading.bodyStartLine,
-      bodyEndLine: heading.bodyEndLine,
-      entries: entriesBySectionLine.get(heading.startLine) ?? [],
-    })
-  }
-  return sections
-}
-
-/** Case-insensitive section lookup by heading text. */
-const findSection = (
-  sections: readonly ParsedSection[],
-  sectionName: string,
-  level: 1 | 2,
-): ParsedSection | undefined => {
-  // Memory headings are canonically suffixed "(newest first)"; resolve the
-  // caller's name to that form so a short name matches the stored heading
-  // (and update_memory doesn't append a duplicate section).
-  const normalizedSectionName = headingWithNewestFirstSuffix(sectionName).trim().toLowerCase()
-  return sections.find((section) => {
-    return section.level === level && section.heading.toLowerCase() === normalizedSectionName
-  })
-}
-
-/** Matches the HTML character entities the decoder understands — decimal
- *  ("&#38;"), hex ("&#x26;"), and the common named forms — capturing the
- *  entity body between "&" and ";". */
-const HTML_ENTITY_PATTERN = /&(#\d+|#x[0-9a-f]+|amp|lt|gt|quot|apos|nbsp);/gi
-
-/** Replacement values for the named entities in HTML_ENTITY_PATTERN. */
-const NAMED_ENTITY_VALUES: Readonly<Record<string, string>> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-}
-
-/** Decodes the common HTML character entities (named, decimal, and hex) that
- *  agents occasionally introduce into section names (e.g. "&amp;" for "&").
- *  Used only to *detect* near-duplicate section names — stored headings are
- *  never rewritten. Decoding is a single pass over the input, so produced
- *  text is never re-scanned ("&amp;lt;" yields the literal "&lt;", not "<" —
- *  double-unescaping would misread deliberately double-encoded names). An
- *  out-of-range numeric entity is left as-is rather than thrown on: this
- *  feeds a similarity comparison, not a renderer. */
-const decodeBasicHtmlEntities = (text: string): string => {
-  return text.replace(HTML_ENTITY_PATTERN, (entity, entityBody: string) => {
-    const loweredEntityBody = entityBody.toLowerCase()
-
-    if (loweredEntityBody.startsWith("#x")) {
-      const codePoint = Number.parseInt(loweredEntityBody.slice(2), 16)
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
-    }
-    if (loweredEntityBody.startsWith("#")) {
-      const codePoint = Number(loweredEntityBody.slice(1))
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
-    }
-    return NAMED_ENTITY_VALUES[loweredEntityBody] ?? entity
-  })
-}
-
-/** Matches the canonical "(newest first)" suffix, and any whitespace after
- *  it, at the end of a section name. Whitespace before the suffix is left to
- *  sectionComparisonForm's trim: matching it here would let a match start at
- *  every character of a long whitespace run, which takes time quadratic in
- *  the run's length. */
-const NEWEST_FIRST_SUFFIX_PATTERN = /\(newest first\)\s*$/i
-
-/** Canonical comparison form for near-duplicate detection: entity decoding,
- *  case folding, whitespace collapsing, and the "(newest first)" suffix
- *  stripped — so an entity-encoded or lightly mangled name lands next to the
- *  heading it was meant to be, and edit distances measure the meaningful part
- *  of the name rather than the shared suffix. Deliberately broader than
- *  findSection's own normalization — the matcher stays strict; only the
- *  create-guard uses this looser fold. */
-const sectionComparisonForm = (sectionName: string): string => {
-  return decodeBasicHtmlEntities(sectionName)
-    .toLowerCase()
-    .replace(NEWEST_FIRST_SUFFIX_PATTERN, "")
-    .trim()
-    .replace(/\s+/g, " ")
-}
-
-/** Matches every digit run so the near-miss guard can exempt sections that
- *  differ only in their numbers ("2025" vs "2026"). */
-const DIGIT_RUN_PATTERN = /\d+/g
-
-/** Edit-distance budget for fuzzy near-miss detection, scaled to the shorter
- *  of the two names (canonical suffix excluded).
- *  - Very short names get no fuzzy budget, because "A" and "B" are distinct
- *    sections, not typos of each other.
- *  - Long prose headings tolerate the common slips (dropped letter, stray
- *    plural, transposed pair).
- *  - One edit is allowed from 4 characters and two from 8, so the budget
- *    never exceeds a quarter of the name. */
-const nearMissEditBudget = (shorterNameLength: number): number => {
-  if (shorterNameLength <= 3) return 0
-  if (shorterNameLength <= 7) return 1
-  return 2
-}
-
-/** Finds an existing H2 section whose heading the requested name is likely a
- *  mangled form of — an HTML-entity slip, a case/whitespace/suffix variation,
- *  or a typo within the length-scaled edit budget. Names that differ only in
- *  digits are deliberately NOT near misses: numeric pairs ("2025" / "2026")
- *  are how distinct year- or version-named sections legitimately coexist. */
-const findNearMissSection = (
-  sections: readonly ParsedSection[],
-  sectionName: string,
-): ParsedSection | undefined => {
-  const requestedForm = sectionComparisonForm(sectionName)
-  const requestedFormWithoutDigits = requestedForm.replace(DIGIT_RUN_PATTERN, "")
-  const isNearMissOfRequested = (section: ParsedSection): boolean => {
-    if (section.level !== 2) return false
-    const existingForm = sectionComparisonForm(section.heading)
-
-    // Catches what findSection's stricter normalization misses — e.g.
-    // "&amp;" decoded to "&", or extra whitespace collapsed.
-    if (existingForm === requestedForm) return true
-    const differsOnlyInDigits =
-      existingForm.replace(DIGIT_RUN_PATTERN, "") === requestedFormWithoutDigits
-
-    if (differsOnlyInDigits) return false
-    const shorterNameLength = Math.min(existingForm.length, requestedForm.length)
-    const editBudget = nearMissEditBudget(shorterNameLength)
-
-    if (editBudget === 0) return false
-    return isWithinEditDistance({
-      first: existingForm,
-      second: requestedForm,
-      maxDistance: editBudget,
-    })
-  }
-  return sections.find(isNearMissOfRequested)
-}
-
-/** Comma-joined H2 headings for error messages, so a caller can self-correct
- *  without a second lookup call. Unlike `formatHeadingList` in headings.ts,
- *  it lists every section, since a memory file typically holds only a few H2
- *  sections. */
-const listSectionHeadings = (sections: readonly ParsedSection[]): string => {
-  const sectionHeadings = sections
-    .filter((section) => section.level === 2)
-    .map((section) => section.heading)
-    .join(", ")
-  return sectionHeadings || "(none)"
-}
+type MemoryStore = Readonly<{
+  getMemory: (
+    params: { vaultPath: string; file?: string | undefined; section?: string | undefined },
+    logger: Logger,
+  ) => Promise<string>
+  getMemoryEntries: (
+    params: {
+      vaultPath: string
+      file: string
+      section?: string | undefined
+      onOrAfter?: string | undefined
+    },
+    logger: Logger,
+  ) => Promise<readonly MemoryEntry[]>
+  updateMemory: (
+    params: {
+      vaultPath: string
+      file: string
+      section: string
+      entry: string
+      date?: string | undefined
+      position?: "top" | "bottom" | undefined
+    },
+    logger: Logger,
+  ) => Promise<UpdateMemoryOutcome>
+  listMemoryFiles: (params: { vaultPath: string }, logger: Logger) => Promise<MemoryFileOutline[]>
+  listMemoryFileNames: (params: { vaultPath: string }, logger: Logger) => Promise<string[]>
+  deleteMemory: (
+    params: { vaultPath: string; file: string; section: string; date: string; entry: string },
+    logger: Logger,
+  ) => Promise<void>
+  bootstrapMemoryDir: (params: { vaultPath: string }, logger: Logger) => Promise<void>
+}>
 
 // ── Factory ────────────────────────────────────────────────────
 
-export const createMemoryStore = (options: { memoryDir: string }) => {
+export const createMemoryStore = (options: { memoryDir: string }): MemoryStore => {
   const { memoryDir } = options
 
   /** Large memory folders must not exhaust file handles by reading every file at once. */
@@ -661,20 +527,20 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         // The caller sends only the file's name; MEMORY_DIR, the server's
         // setting, names the folders, so the walk starts at the memory folder
         // and lists no folder above it.
-        const { names } = await readStoredPath({
+        const { names: storedNames } = await readStoredPath({
           rootPath: join(params.vaultPath, memoryDir),
           fullPath: filePath,
         })
-        return names.at(-1)
+        return storedNames.at(-1)
       } catch (error) {
         logger.warn("cannot read memory file", { file: filename, error: describeError(error) })
         throw memoryReadError({ filename, error })
       }
     }
 
-    // memoryFilePath refuses a hidden name as sent, and a mount can also open
-    // a hidden file under a visible name, so the name the file is stored under
-    // is checked too.
+    // memoryFilePath refuses a hidden name as sent. Some mounts open one entry
+    // under several spellings (stored-path.ts), so a visible name can open a
+    // hidden file, and the name the file is stored under is checked too.
     const storedFileName = await readStoredFileName()
 
     if (storedFileName && isHiddenName(storedFileName)) {
@@ -703,9 +569,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     return content
   }
 
-  /** Resolves a named H2 section, throwing with the file's available headings
-   *  when none matches. Shared so the section, entries, and delete reads
-   *  resolve a section name by the same rules. */
+  /** Resolves a named H2 section. When none matches, it throws with the
+   *  file's headings and names a heading that lacks only the "(newest first)"
+   *  suffix. Shared so the section, entries, and delete reads resolve a
+   *  section name by the same rules. */
   const resolveSection = ({
     lines,
     section,
@@ -716,20 +583,23 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     file: string
   }): ParsedSection => {
     const sections = parseSections(lines)
-    const match = findSection(sections, section, 2)
+    const match = findSection(sections, section)
 
-    if (!match) {
-      throw new Error(
-        `section not found: "${section}" in ${memoryDir}/${file}.md. Available sections: ${listSectionHeadings(sections)}`,
-      )
-    }
-    return match
+    if (match) return match
+
+    const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
+    const notFoundSentences = [
+      `section not found: "${section}" in ${memoryDir}/${file}.md.`,
+      missingSuffixSentence,
+      `Available sections: ${listSectionHeadings(sections)}`,
+    ]
+    throw new Error(notFoundSentences.filter(Boolean).join(" "))
   }
 
   /** Builds a new memory file with frontmatter, H1 title, H2 section, and initial entry. */
   const buildNewMemoryFile = (params: {
     fileName: string
-    section: string
+    sectionHeading: string
     bullet: string
   }): string => {
     const created = DateTime.now().toISO()
@@ -737,6 +607,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     if (!created) {
       throw new Error("DateTime.now().toISO() returned null")
     }
+
     const frontmatter = {
       title: params.fileName,
       type: "profile",
@@ -746,6 +617,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       tags: ["memory", toKebabCase(params.fileName)],
       created,
     }
+
     // New file names have no known scope, so seed a placeholder for the caller.
     // Known bootstrap files use the scopes in MEMORY_TEMPLATE_SPECS.
     const body = [
@@ -756,7 +628,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
       "> **Contains:** (describe what belongs in this file — and what doesn't)",
       "> **Convention:** append newest first; never overwrite dated entries; ISO dates only.",
       "",
-      `## ${params.section}`,
+      `## ${params.sectionHeading}`,
       params.bullet,
       "",
     ].join("\n")
@@ -765,14 +637,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
 
   // ── Exported functions ──────────────────────────────────────────
 
-  const getMemory = async (
-    params: {
-      vaultPath: string
-      file?: string | undefined
-      section?: string | undefined
-    },
-    logger: Logger,
-  ): Promise<string> => {
+  const getMemory: MemoryStore["getMemory"] = async (params, logger) => {
     if (!params.file) {
       const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
       const contents = await mapWithConcurrency({
@@ -808,15 +673,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     return body
   }
 
-  const getMemoryEntries = async (
-    params: {
-      vaultPath: string
-      file: string
-      section?: string | undefined
-      onOrAfter?: string | undefined
-    },
-    logger: Logger,
-  ): Promise<readonly MemoryEntry[]> => {
+  const getMemoryEntries: MemoryStore["getMemoryEntries"] = async (params, logger) => {
     const { onOrAfter } = params
 
     if (onOrAfter && !isValidMemoryEntryDate(onOrAfter)) {
@@ -851,17 +708,233 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     return filteredEntries
   }
 
-  const updateMemory = async (
+  /** Runs under the file's write lock, after the read found no file there. */
+  const createMemoryFile = async (
+    params: { vaultPath: string; entryWrite: MemoryEntryWrite },
+    logger: Logger,
+  ): Promise<"created-file"> => {
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const sectionHeading = headingWithNewestFirstSuffix(section)
+
+    // The read reports a folder at the path as no file. The write below
+    // renames over the path, which would replace a symlink that points
+    // at a folder, so the write stops when the path leads to anything
+    // but a file.
+    const occupant = await statOrNull(filePath)
+
+    if (occupant && !occupant.isFile()) {
+      throw new Error(`cannot write memory file "${memoryDir}/${file}.md": that path is not a file`)
+    }
+
+    const folderCollision = await findMemoryFolderCollision(params.vaultPath)
+
+    // Checked apart from assertNoSecondSpellingAndCreateParents, whose
+    // message tells the caller to use the other spelling. The caller cannot
+    // name the folder, which is a server setting.
+    if (folderCollision) {
+      throw new Error(
+        `cannot create memory folder "${memoryDir}": the vault already has "${folderCollision.existingPath}"`,
+      )
+    }
+
+    try {
+      await assertNoSecondSpellingAndCreateParents({
+        vaultPath: params.vaultPath,
+        fullPath: filePath,
+      })
+    } catch (error) {
+      // The folder is server configuration (MEMORY_DIR), so anything in
+      // its way is the vault owner's to fix, not the caller's. mkdir
+      // reports a file at the folder's own path as EEXIST, a file at a
+      // folder above it as ENOTDIR, and a broken symlink at its path as
+      // ENOENT:
+      // - those failures are wrapped without their code, because the tool
+      //   layer's remedy hints for those codes (coded-error-remedy.ts)
+      //   tell the caller to choose another path or to retry; the memory
+      //   tools' Errors entry names the owner's fix instead;
+      // - other failures pass through unchanged. The tool layer appends its
+      //   remedy hint to one with a code, and the refusal of a second
+      //   spelling has no code and states its own remedy.
+      const folderPathBlocked =
+        isErrnoException(error, "EEXIST") ||
+        isErrnoException(error, "ENOTDIR") ||
+        isErrnoException(error, "ENOENT")
+
+      if (!folderPathBlocked) throw error
+
+      logger.warn("cannot create memory folder", {
+        folder: memoryDir,
+        error: describeError(error),
+      })
+      throw new Error(`cannot create memory folder "${memoryDir}"`, { cause: error })
+    }
+
+    const content = buildNewMemoryFile({
+      fileName: file,
+      sectionHeading,
+      bullet,
+    })
+    await atomicWriteFile({ filePath, content }, logger)
+    logger.info("created memory file", {
+      file,
+      section: sectionHeading,
+      date,
+      outcome: "created-file",
+      beforeBytes: 0,
+      afterBytes: Buffer.byteLength(content, "utf8"),
+    })
+    return "created-file"
+  }
+
+  /** Runs under the file's write lock when no section in the file has the
+   *  caller's name. It refuses a name that matches a heading lacking
+   *  "(newest first)", or that nearly matches an existing heading; otherwise
+   *  the section goes at the end of the file. */
+  const addMemorySection = async (
     params: {
-      vaultPath: string
-      file: string
-      section: string
-      entry: string
-      date?: string | undefined
-      position?: "top" | "bottom" | undefined
+      entryWrite: MemoryEntryWrite
+      existingFile: ExistingMemoryFile
+      sections: readonly ParsedSection[]
     },
     logger: Logger,
-  ): Promise<UpdateMemoryOutcome> => {
+  ): Promise<"created-section"> => {
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
+    const { sections } = params
+
+    // A heading that differs from the name only by the missing suffix is the
+    // section the caller means.
+    // - Creating "<name> (newest first)" beside it would split one section in
+    //   two, so the caller adds the suffix first.
+    // - The near-miss check below also catches this heading but does not name
+    //   the suffix, so this check runs first.
+    const missingSuffixSentence = describeHeadingMissingSuffix(sections, section)
+
+    if (missingSuffixSentence) {
+      throw new Error(
+        `section not created: "${section}" names an existing section. ${missingSuffixSentence} Existing sections: ${listSectionHeadings(sections)}`,
+      )
+    }
+
+    // A name that is a mangled form of an existing heading (an HTML entity
+    // such as "&amp;", a typo, extra spacing) is the section the caller means.
+    // - Creating it would split the file into near-duplicate sections, and
+    //   the new entry would be unreachable through the real heading.
+    // - The store refuses the name and lists both headings, so the caller can
+    //   pick the existing one.
+    const nearMiss = findNearMissSection(sections, section)
+
+    if (nearMiss) {
+      throw new Error(
+        `section not created: "${section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
+      )
+    }
+
+    const sectionHeading = headingWithNewestFirstSuffix(section)
+
+    // The section goes above a trailing %% comment block. Below a comment
+    // that never closes, it would be inside the comment, where neither the
+    // memory tools nor Obsidian read it, and each retry would add another.
+    const insertIndex = findEndBeforeTrailingComment(contentLines)
+    const sectionLines = [`## ${sectionHeading}`, bullet]
+
+    // - Above a comment block, the insert point is also above the block's
+    //   blank lines, so the heading needs a blank line of its own.
+    // - At the end of a body that ends in a line break, the empty last line
+    //   from splitIntoLines is that blank line.
+    // - A body with no final line break gets the heading on the next line.
+    const isAboveCommentBlock = insertIndex < contentLines.length
+    const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
+    const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")
+    const serialized = joinMemoryFile({
+      body: newContent,
+      textBeforeBody,
+      filename: `${file}.md`,
+    })
+    const beforeBytes = Buffer.byteLength(existingContent, "utf8")
+    const afterBytes = Buffer.byteLength(serialized, "utf8")
+    guardAgainstShrink({ beforeBytes, afterBytes, operation: "creating memory section" })
+    await atomicWriteFile({ filePath, content: serialized }, logger)
+    logger.info("created memory section", {
+      file,
+      section: sectionHeading,
+      date,
+      outcome: "created-section",
+      beforeBytes,
+      afterBytes,
+    })
+    return "created-section"
+  }
+
+  /** Runs under the file's write lock. An identical dated bullet already in
+   *  the section means nothing is written. */
+  const appendMemoryEntry = async (
+    params: {
+      entryWrite: MemoryEntryWrite
+      existingFile: ExistingMemoryFile
+      match: ParsedSection
+      position: "top" | "bottom"
+    },
+    logger: Logger,
+  ): Promise<"appended" | "unchanged"> => {
+    const { file, filePath, section, bullet, date } = params.entryWrite
+    const { content: existingContent, textBeforeBody, contentLines } = params.existingFile
+    const { match, position } = params
+
+    // An exact duplicate means the entry already landed, typically from an
+    // MCP client retrying after a gateway timeout. The same bullet under a
+    // different heading is a distinct entry and does not suppress the append.
+    const isDuplicate = match.entries.some((entry) => contentLines[entry.startLine] === bullet)
+
+    if (isDuplicate) {
+      logger.info("memory entry unchanged", {
+        file,
+        section,
+        date,
+        outcome: "unchanged",
+      })
+      return "unchanged"
+    }
+
+    // Where the new bullet goes:
+    // - "top": before the first existing entry (newest-first ordering).
+    // - "bottom": at bodyEndLine, which parseHeadings puts at the next H1 or
+    //   H2 heading, or for the file's last section at its end or before a
+    //   trailing %% comment block. That lands below any ### subsection in
+    //   the section, which the last entry's endLine can sit above.
+    // - A section with no entries takes bodyEndLine for both positions.
+    const topInsertIndex = match.entries.at(0)?.startLine ?? match.bodyEndLine
+    const bottomInsertIndex = match.bodyEndLine
+    const insertIndex = position === "top" ? topInsertIndex : bottomInsertIndex
+
+    const newContent = contentLines.toSpliced(insertIndex, 0, bullet).join("\n")
+    const serialized = joinMemoryFile({
+      body: newContent,
+      textBeforeBody,
+      filename: `${file}.md`,
+    })
+    const beforeBytes = Buffer.byteLength(existingContent, "utf8")
+    const afterBytes = Buffer.byteLength(serialized, "utf8")
+    guardAgainstShrink({ beforeBytes, afterBytes, operation: "updating memory entry" })
+    await atomicWriteFile({ filePath, content: serialized }, logger)
+    logger.info("updated memory", {
+      file,
+      section,
+      date,
+      outcome: "appended",
+      beforeBytes,
+      afterBytes,
+    })
+    return "appended"
+  }
+
+  /** Adds one dated entry to a memory section under the file's write lock and
+   *  returns what it did:
+   *  - "created-file": the file was missing, so it was created with the section;
+   *  - "created-section": the file had no such section, so one was added;
+   *  - "appended": the entry was added to the existing section;
+   *  - "unchanged": the section already held the same dated entry. */
+  const updateMemory: MemoryStore["updateMemory"] = async (params, logger) => {
     // updateMemory writes an entry as one dated bullet line. A multiline entry
     // would write a block that neither the duplicate guard below nor deleteMemory's
     // exact line match can ever see — reject loudly at the boundary instead
@@ -871,6 +944,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         "entry must be a single line: memory entries are single dated bullets — collapse newlines or append multiple entries",
       )
     }
+
     // An omitted date is fine (it defaults to today below); anything supplied
     // that isn't a real bare YYYY-MM-DD date (a line break, a timestamp, free
     // text, an impossible calendar value) would corrupt the bullet the same
@@ -879,6 +953,7 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     if (params.date !== undefined && !isValidMemoryEntryDate(params.date)) {
       throw new Error(INVALID_MEMORY_ENTRY_DATE_MESSAGE)
     }
+
     // A section name with a line break would write a corrupted multi-line
     // "## heading" that findSection can never match again — every subsequent
     // call would append yet another broken section instead of reaching the
@@ -888,8 +963,10 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         "section must be a single line: section names become H2 headings — remove line breaks",
       )
     }
+
     assertNoControlCharacters(params.entry, "entry")
     assertNoControlCharacters(params.section, "section")
+
     const filePath = memoryWritePath(params.vaultPath, params.file)
 
     // Serialize the read-modify-write so concurrent appends to the same file
@@ -904,189 +981,27 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         logger,
       )
 
-      // File does not exist — create directory + file with section and entry
+      const entryWrite = { file: params.file, filePath, section: params.section, bullet, date }
+
       if (existingContent === null) {
-        const newSection = headingWithNewestFirstSuffix(params.section)
-        // The read reports a folder at the path as no file. The write below
-        // renames over the path, which would replace a symlink that points
-        // at a folder, so the write stops when the path leads to anything
-        // but a file.
-        const occupant = await statOrNull(filePath)
-
-        if (occupant && !occupant.isFile()) {
-          throw new Error(
-            `cannot write memory file "${memoryDir}/${params.file}.md": that path is not a file`,
-          )
-        }
-
-        const folderCollision = await findMemoryFolderCollision(params.vaultPath)
-
-        // Checked apart from assertNoSecondSpellingAndCreateParents, whose
-        // message tells the caller to use the other spelling. The caller cannot
-        // name the folder, which is a server setting.
-        if (folderCollision) {
-          throw new Error(
-            `cannot create memory folder "${memoryDir}": the vault already has "${folderCollision.existingPath}"`,
-          )
-        }
-
-        try {
-          await assertNoSecondSpellingAndCreateParents({
-            vaultPath: params.vaultPath,
-            fullPath: filePath,
-          })
-        } catch (error) {
-          // The folder is server configuration (MEMORY_DIR), so anything in
-          // its way is the vault owner's to fix, not the caller's. mkdir
-          // reports a file at the folder's own path as EEXIST, a file at a
-          // folder above it as ENOTDIR, and a broken symlink at its path as
-          // ENOENT:
-          // - those failures are wrapped without their code, because the tool
-          //   layer's remedy hints for those codes (coded-error-remedy.ts)
-          //   tell the caller to choose another path or to retry; the memory
-          //   tools' Errors entry names the owner's fix instead;
-          // - other failures pass through unchanged. The tool layer appends its
-          //   remedy hint to one with a code, and the refusal of a second
-          //   spelling has no code and states its own remedy.
-          const folderPathBlocked =
-            isErrnoException(error, "EEXIST") ||
-            isErrnoException(error, "ENOTDIR") ||
-            isErrnoException(error, "ENOENT")
-
-          if (!folderPathBlocked) throw error
-
-          logger.warn("cannot create memory folder", {
-            folder: memoryDir,
-            error: describeError(error),
-          })
-          throw new Error(`cannot create memory folder "${memoryDir}"`, { cause: error })
-        }
-
-        const content = buildNewMemoryFile({
-          fileName: params.file,
-          section: newSection,
-          bullet,
-        })
-        await atomicWriteFile({ filePath, content }, logger)
-        logger.info("created memory file", {
-          file: params.file,
-          section: newSection,
-          date,
-          outcome: "created-file",
-          beforeBytes: 0,
-          afterBytes: Buffer.byteLength(content, "utf8"),
-        })
-        return "created-file"
+        return createMemoryFile({ vaultPath: params.vaultPath, entryWrite }, logger)
       }
 
       const { textBeforeBody, body } = splitNoteKeepingBlock(existingContent)
-      const contentLines = splitIntoLines(body)
-      const sections = parseSections(contentLines)
-      const match = findSection(sections, params.section, 2)
-
-      // File exists but section does not — add a new H2 + entry at the end
-      if (!match) {
-        // A missing section is normally created — but a name that is merely
-        // a mangled form of an existing heading (entity slip, typo, spacing)
-        // would silently fragment the file into near-duplicate sections,
-        // with the new entry unreachable via the real heading. Explicit
-        // rejection over silent normalization: refuse and name both
-        // headings so the caller can self-correct.
-        const nearMiss = findNearMissSection(sections, params.section)
-
-        if (nearMiss) {
-          throw new Error(
-            `section not created: "${params.section}" is nearly identical to existing section "${nearMiss.heading}". Existing sections: ${listSectionHeadings(sections)}`,
-          )
-        }
-        const newSection = headingWithNewestFirstSuffix(params.section)
-
-        // The section goes above a trailing %% comment block. Below a comment
-        // that never closes, it would be inside the comment, where neither the
-        // memory tools nor Obsidian read it, and each retry would add another.
-        const insertIndex = findEndBeforeTrailingComment(contentLines)
-        const sectionLines = [`## ${newSection}`, bullet]
-
-        // - Above a comment block, the insert point is also above the block's
-        //   blank lines, so the heading needs a blank line of its own.
-        // - At the end of a body that ends in a line break, the empty last line
-        //   from splitIntoLines is that blank line.
-        // - A body with no final line break gets the heading on the next line.
-        const isAboveCommentBlock = insertIndex < contentLines.length
-        const insertedLines = isAboveCommentBlock ? ["", ...sectionLines] : sectionLines
-        const newContent = contentLines.toSpliced(insertIndex, 0, ...insertedLines).join("\n")
-        const serialized = joinMemoryFile({
-          body: newContent,
-          textBeforeBody,
-          filename: `${params.file}.md`,
-        })
-        const beforeBytes = Buffer.byteLength(existingContent, "utf8")
-        const afterBytes = Buffer.byteLength(serialized, "utf8")
-        guardAgainstShrink({ beforeBytes, afterBytes, operation: "creating memory section" })
-        await atomicWriteFile({ filePath, content: serialized }, logger)
-        logger.info("created memory section", {
-          file: params.file,
-          section: newSection,
-          date,
-          outcome: "created-section",
-          beforeBytes,
-          afterBytes,
-        })
-        return "created-section"
-      }
-
-      // An exact duplicate means the entry already landed, typically from an
-      // MCP client retrying after a gateway timeout. The same bullet under a
-      // different heading is a distinct entry and does not suppress the append.
-      const isDuplicate = match.entries.some((entry) => contentLines[entry.startLine] === bullet)
-
-      if (isDuplicate) {
-        logger.info("memory entry unchanged", {
-          file: params.file,
-          section: params.section,
-          date,
-          outcome: "unchanged",
-        })
-        return "unchanged"
-      }
-
-      // Where the new bullet goes:
-      // - "top": before the first existing entry (newest-first ordering).
-      // - "bottom": at bodyEndLine, which parseHeadings puts at the next H1 or
-      //   H2 heading, or for the file's last section at its end or before a
-      //   trailing %% comment block. That lands below any ### subsection in
-      //   the section, which the last entry's endLine can sit above.
-      // - A section with no entries takes bodyEndLine for both positions.
-      const topInsertIndex = match.entries.at(0)?.startLine ?? match.bodyEndLine
-      const bottomInsertIndex = match.bodyEndLine
-      const insertIndex = position === "top" ? topInsertIndex : bottomInsertIndex
-
-      const newContent = contentLines.toSpliced(insertIndex, 0, bullet).join("\n")
-      const serialized = joinMemoryFile({
-        body: newContent,
+      const existingFile = {
+        content: existingContent,
         textBeforeBody,
-        filename: `${params.file}.md`,
-      })
-      const beforeBytes = Buffer.byteLength(existingContent, "utf8")
-      const afterBytes = Buffer.byteLength(serialized, "utf8")
-      guardAgainstShrink({ beforeBytes, afterBytes, operation: "updating memory entry" })
-      await atomicWriteFile({ filePath, content: serialized }, logger)
-      logger.info("updated memory", {
-        file: params.file,
-        section: params.section,
-        date,
-        outcome: "appended",
-        beforeBytes,
-        afterBytes,
-      })
-      return "appended"
+        contentLines: splitIntoLines(body),
+      }
+      const sections = parseSections(existingFile.contentLines)
+      const match = findSection(sections, params.section)
+
+      if (!match) return addMemorySection({ entryWrite, existingFile, sections }, logger)
+      return appendMemoryEntry({ entryWrite, existingFile, match, position }, logger)
     })
   }
 
-  const listMemoryFiles = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<MemoryFileOutline[]> => {
+  const listMemoryFiles: MemoryStore["listMemoryFiles"] = async (params, logger) => {
     const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
     const outlines = await mapWithConcurrency({
       items: mdFiles,
@@ -1098,15 +1013,14 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
         const title = isString(parsed.data.title) ? parsed.data.title : name
         const lines = splitIntoLines(parsed.content)
         const leadingCallout = parseLeadingCallout(lines)
-        const sections = parseSections(lines)
 
-        const headings: MemoryHeading[] = sections.map((section) => {
-          return section.level === 1
-            ? { level: 1 as const, text: section.heading }
+        const headings: MemoryHeading[] = parseMemoryHeadings(lines).map((parsedHeading) => {
+          return parsedHeading.level === 1
+            ? { level: 1 as const, text: parsedHeading.heading }
             : {
                 level: 2 as const,
-                text: section.heading,
-                entry_count: section.entries.length,
+                text: parsedHeading.heading,
+                entry_count: parsedHeading.entries.length,
               }
         })
 
@@ -1130,26 +1044,14 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
    *  readdir, filter, and symlink check with no file-content reads or parsing
    *  — so it's safe to call on a hot path like prompt-arg autocomplete, which
    *  fires per keystroke. */
-  const listMemoryFileNames = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<string[]> => {
+  const listMemoryFileNames: MemoryStore["listMemoryFileNames"] = async (params, logger) => {
     const mdFiles = await listVisibleMemoryFilenames(params.vaultPath, logger)
     const names = mdFiles.map((filename) => basename(filename, ".md"))
     logger.debug("listed memory file names", { count: names.length })
     return names
   }
 
-  const deleteMemory = async (
-    params: {
-      vaultPath: string
-      file: string
-      section: string
-      date: string
-      entry: string
-    },
-    logger: Logger,
-  ): Promise<void> => {
+  const deleteMemory: MemoryStore["deleteMemory"] = async (params, logger) => {
     const targetBullet = `- **${params.date}**: ${params.entry}`
 
     // The entry parser decides which lines a delete can match, so the bullet
@@ -1223,16 +1125,13 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
   }
 
   /** Idempotent — seeds the memory directory with template files on first boot. */
-  const bootstrapMemoryDir = async (
-    params: { vaultPath: string },
-    logger: Logger,
-  ): Promise<void> => {
+  const bootstrapMemoryDir: MemoryStore["bootstrapMemoryDir"] = async (params, logger) => {
     const dirPath = join(params.vaultPath, memoryDir)
     try {
       await access(dirPath, constants.F_OK)
       return
-    } catch (err) {
-      if (!isErrnoException(err, "ENOENT")) throw err
+    } catch (error) {
+      if (!isErrnoException(error, "ENOENT")) throw error
     }
 
     const folderCollision = await findMemoryFolderCollision(params.vaultPath)
@@ -1248,13 +1147,15 @@ export const createMemoryStore = (options: { memoryDir: string }) => {
     }
 
     // A plain mkdir is enough, because this runs at startup, before a tool call
-    // can create another spelling
+    // can create another spelling.
     await mkdir(dirPath, { recursive: true })
+
     const created = DateTime.now().toISO()
 
     if (!created) {
       throw new Error("DateTime.now().toISO() returned null")
     }
+
     const templates = MEMORY_TEMPLATE_SPECS.map((spec) => {
       return renderMemoryTemplate(spec, created)
     })

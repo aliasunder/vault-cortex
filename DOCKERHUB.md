@@ -147,7 +147,7 @@ Settings are environment variables, set in `.env`, or in the service's **Variabl
 | `PUBLIC_URL` | Remote | — | Public URL clients connect to, used for OAuth discovery. Filled in automatically on Render and Railway when left unset |
 | `VAULT_NAME` | Remote | — | Exact name of your Obsidian vault (case-sensitive) |
 | `EMBEDDING_ENABLED` | — | `true` | Set `false` for keyword-only search: no model download, no vector index, no hybrid search. |
-| `RERANK_MODE` | — | `blended` | `blended` reranks results with the cross-encoder (~200ms added latency); `none` skips reranking. Only takes effect when `EMBEDDING_ENABLED` is true. |
+| `RERANK_MODE` | — | `blended` | `blended` reranks results with the cross-encoder, adding about 0.2 to 2 seconds per search on a two-core server; `none` skips reranking. Only takes effect when `EMBEDDING_ENABLED` is true. |
 | `MEMORY_ENABLED` | — | `true` | Set `false` to hide the memory tools and skip creating the memory folder. |
 | `FILE_TOOLS_ENABLED` | — | `true` | Set `false` to hide the file tools and leave file content out of search. To keep reading files but turn off writing, deleting and moving them, set `DISABLED_TOOLS=vault_write_file,vault_delete_file,vault_move_file` instead. |
 | `READONLY_MODE` | — | `false` | Set `true` to hide every tool that changes the vault and skip memory folder auto-creation — connected clients can read and search but never edit. |

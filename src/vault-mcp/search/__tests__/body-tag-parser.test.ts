@@ -24,6 +24,10 @@ const latestWorker = (): Worker => {
  *  shortcut cannot answer it. */
 const SLOW_BODY = `${"a_b ".repeat(16_000)}#slow`
 
+/** A limit SLOW_BODY always passes, and a small note's parse never does, even
+ *  on a machine busy with other test files. */
+const SHORT_LIMIT_MS = 500
+
 /** Nesting deep enough to overflow the parser's stack inside the worker. */
 const THROWING_BODY = `${"> ".repeat(16_384)}#deep`
 
@@ -44,6 +48,12 @@ const hasSettled = async (promise: Promise<unknown>): Promise<boolean> => {
   )
   const winner = await Promise.race([promise, nextTurn])
   return winner !== stillPending
+}
+
+/** Holds the main thread, as a long synchronous database query does, while the
+ *  worker threads keep running. */
+const blockMainThread = (milliseconds: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
 }
 
 /** Waits for a worker to start and report ready, so a short limit in the next
@@ -71,7 +81,7 @@ describe("createBodyTagParser", () => {
   })
 
   it("stops a note that passes the limit, logs it, and parses the next note in a fresh worker", async () => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     const requestLogger = createErrorLogger()
     await warmUp(parser)
     const slowWorker = latestWorker()
@@ -83,14 +93,14 @@ describe("createBodyTagParser", () => {
     expect(requestLogger.error).toHaveBeenCalledTimes(1)
     expect(requestLogger.error).toHaveBeenCalledWith(
       "body-tag parsing passed its time limit; indexed without body tags",
-      { path: "slow.md", timeoutMs: 50 },
+      { path: "slow.md", timeoutMs: SHORT_LIMIT_MS },
     )
     expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
     expect(latestWorker()).not.toBe(slowWorker)
   })
 
   it("keeps a note over-limit when its reply arrives while the worker is stopping", async () => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     const requestLogger = createErrorLogger()
     await warmUp(parser)
     const slowWorker = latestWorker()
@@ -102,7 +112,7 @@ describe("createBodyTagParser", () => {
       slowWorker.postMessage(request)
     })
     vi.mocked(slowWorker.terminate).mockImplementationOnce(() => {
-      // A reply already on its way when the limit fires
+      // A reply that lands once the parser is stopping the worker
       for (const requestId of postedRequestIds) {
         slowWorker.emit("message", { kind: "parsed", requestId, tags: ["late"] })
       }
@@ -111,12 +121,67 @@ describe("createBodyTagParser", () => {
 
     const slowResult = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, requestLogger)
 
-    expect(postedRequestIds).toHaveLength(1)
+    // The warm-up was request 0
+    expect(postedRequestIds).toEqual([1])
+    expect(vi.mocked(slowWorker.terminate)).toHaveBeenCalled()
     expect(slowResult).toEqual({ outcome: "over-limit" })
   })
 
+  it("finishes closing only once the worker of a note that passed the limit has stopped", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    await warmUp(parser)
+    const handleExit = vi.fn()
+    latestWorker().once("exit", handleExit)
+
+    const result = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger())
+    // The note is settled before its worker has stopped
+    expect(handleExit).not.toHaveBeenCalled()
+    await parser.close()
+
+    expect(result).toEqual({ outcome: "over-limit" })
+    expect(handleExit).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives a note its tags when its answer waited unread past the limit behind a blocked main thread", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    const requestLogger = createErrorLogger()
+    await warmUp(parser)
+    const readyWorker = latestWorker()
+    vi.mocked(readyWorker.postMessage).mockImplementationOnce((request) => {
+      readyWorker.postMessage(request)
+      blockMainThread(2 * SHORT_LIMIT_MS)
+    })
+
+    // After a setImmediate callback, Node runs due timers before it reads
+    // messages, so the limit comes due while the answer is still unread
+    await setImmediateAsync()
+    const result = await parser.parse({ notePath: "small.md", body: "#small" }, requestLogger)
+
+    expect(result).toEqual({ outcome: "parsed", tags: ["small"] })
+    expect(requestLogger.error).not.toHaveBeenCalled()
+  })
+
+  it("settles a note closed without logging when close() comes right after its limit", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    const requestLogger = createErrorLogger()
+    await warmUp(parser)
+    const readyWorker = latestWorker()
+    vi.mocked(readyWorker.postMessage).mockImplementationOnce((request) => {
+      readyWorker.postMessage(request)
+      // Set after the limit timer and for the same time, so it runs right
+      // after it, before the parser has had its turn of the event loop
+      setTimeout(() => void parser.close(), SHORT_LIMIT_MS)
+      blockMainThread(2 * SHORT_LIMIT_MS)
+    })
+
+    const result = await parser.parse({ notePath: "slow.md", body: SLOW_BODY }, requestLogger)
+
+    expect(result).toEqual({ outcome: "closed" })
+    expect(requestLogger.error).not.toHaveBeenCalled()
+  })
+
   it("gives notes queued behind a slow one their tags, because the limit starts when a note is posted", async () => {
-    const parser = createTestParser(300)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
 
     const results = await Promise.all([
@@ -130,6 +195,24 @@ describe("createBodyTagParser", () => {
       { outcome: "parsed", tags: ["first"] },
       { outcome: "parsed", tags: ["second"] },
     ])
+  })
+
+  it("starts no fresh worker for a queued note until the one that passed the limit has stopped", async () => {
+    const parser = createTestParser(SHORT_LIMIT_MS)
+    await warmUp(parser)
+    const slowWorker = latestWorker()
+    const { promise: latestWorkerAtExit, resolve: recordLatestWorker } =
+      Promise.withResolvers<Worker>()
+    slowWorker.once("exit", () => recordLatestWorker(latestWorker()))
+
+    const results = await Promise.all([
+      parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger()),
+      parser.parse({ notePath: "queued.md", body: "#queued" }, logger),
+    ])
+
+    expect(results).toEqual([{ outcome: "over-limit" }, { outcome: "parsed", tags: ["queued"] }])
+    expect(await latestWorkerAtExit).toBe(slowWorker)
+    expect(latestWorker()).not.toBe(slowWorker)
   })
 
   it("reports a parser throw inside the worker as a failed note and keeps going", async () => {
@@ -205,6 +288,47 @@ describe("createBodyTagParser", () => {
     expect(latestWorker()).not.toBe(exitedWorker)
   })
 
+  it("parses the next note in a fresh worker after an idle worker crashes", async () => {
+    const parser = createTestParser(10_000)
+    await warmUp(parser)
+    const idleWorker = latestWorker()
+    onTestFinished(async () => {
+      await idleWorker.terminate()
+    })
+
+    // Emitting "error" with no listener throws here, as Node would on the
+    // main thread
+    idleWorker.emit("error", new RangeError("out of memory"))
+    const nextResult = await parser.parse({ notePath: "next.md", body: "#after" }, logger)
+
+    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(latestWorker()).not.toBe(idleWorker)
+  })
+
+  it("keeps its fresh worker when the crashed one it replaced exits late", async () => {
+    const parser = createTestParser(10_000)
+    await warmUp(parser)
+    const crashedWorker = latestWorker()
+    onTestFinished(async () => {
+      await crashedWorker.terminate()
+    })
+
+    crashedWorker.emit("error", new RangeError("out of memory"))
+    const firstResult = await parser.parse({ notePath: "first.md", body: "#first" }, logger)
+    const freshWorker = latestWorker()
+    // Emits the crashed worker's "exit" once the fresh worker is in place
+    const exitCode = await crashedWorker.terminate()
+    const secondResult = await parser.parse({ notePath: "second.md", body: "#second" }, logger)
+
+    expect(exitCode).toBe(1)
+    expect([firstResult, secondResult]).toEqual([
+      { outcome: "parsed", tags: ["first"] },
+      { outcome: "parsed", tags: ["second"] },
+    ])
+    expect(freshWorker).not.toBe(crashedWorker)
+    expect(latestWorker()).toBe(freshWorker)
+  })
+
   it("settles a note unavailable and logs it when its worker fails to start, then starts a fresh worker for the next note", async () => {
     const parser = createTestParser(10_000)
     const requestLogger = createErrorLogger()
@@ -225,6 +349,27 @@ describe("createBodyTagParser", () => {
     expect(vi.mocked(failedWorker.postMessage)).not.toHaveBeenCalled()
     expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
     expect(latestWorker()).not.toBe(failedWorker)
+  })
+
+  it("settles a note unavailable and logs it when its worker exits before it is ready, then starts a fresh worker for the next note", async () => {
+    const parser = createTestParser(10_000)
+    const requestLogger = createErrorLogger()
+
+    const startingParse = parser.parse({ notePath: "a.md", body: "#alpha" }, requestLogger)
+    const exitedWorker = latestWorker()
+    // Stopped from outside the parser, so it reports "exit" and no "error"
+    const exitCode = await exitedWorker.terminate()
+    const startResult = await startingParse
+    const nextResult = await parser.parse({ notePath: "next.md", body: "#after" }, logger)
+
+    expect(startResult).toEqual({ outcome: "unavailable" })
+    expect(requestLogger.error).toHaveBeenCalledTimes(1)
+    expect(requestLogger.error).toHaveBeenCalledWith(
+      "body-tag worker failed to start; note keeps its stored body tags",
+      { path: "a.md", error: `[Error]: worker exited with code ${exitCode} before it was ready` },
+    )
+    expect(nextResult).toEqual({ outcome: "parsed", tags: ["after"] })
+    expect(latestWorker()).not.toBe(exitedWorker)
   })
 
   it("settles a note unavailable and logs it when the worker cannot be created, then starts one for the next note", async () => {
@@ -260,7 +405,7 @@ describe("createBodyTagParser", () => {
       reply: { kind: "parsed", requestId: 1, tags: ["stale", 7] },
     },
   ])("ignores $label and waits for the note's own reply", async ({ reply }) => {
-    const parser = createTestParser(50)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
 
     const slowParse = parser.parse({ notePath: "slow.md", body: SLOW_BODY }, createErrorLogger())
@@ -299,7 +444,7 @@ describe("createBodyTagParser", () => {
   })
 
   it("drops a queued note whose signal aborted before it started", async () => {
-    const parser = createTestParser(200)
+    const parser = createTestParser(SHORT_LIMIT_MS)
     await warmUp(parser)
     const abortedRequest = new AbortController()
 

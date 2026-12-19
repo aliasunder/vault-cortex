@@ -27,8 +27,10 @@ const MEMORY_FILE_IS_FOLDER_ERROR_ENTRY =
 const MEMORY_FOLDER_ERROR_ENTRY =
   '- "cannot create memory folder …" — a file, or the folder in another letter case, is in its place; ask the vault\'s owner to rename it'
 
-const SECTION_NOT_FOUND_ERROR_ENTRY =
-  '- "section not found: …" — no H2 heading matches; the message lists the file\'s sections'
+/** How every memory tool's section name matches a heading. One string keeps
+ *  the three tools' parameter text in step. */
+const SECTION_NAME_MATCHING_TEXT =
+  'Case-insensitive. The note\'s H2 must end in "(newest first)". This argument may omit it.'
 
 /** A memory write keeps the file's properties block, so it refuses only a
  *  file with no block whose opening lines would become one once saved:
@@ -62,6 +64,11 @@ export const registerMemoryTools = ({
   // The memory store wraps a failed read without the Node error's code, so the
   // filesystem-error entry's code names never match this message.
   const memoryFileReadErrorEntry = `- "cannot read memory file …" — the file can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to fix its permissions`
+
+  // A heading without "(newest first)" is fixed in the note itself, so the
+  // remedy names the note editor while it is served.
+  const addMissingSuffixRemedy = `add the H2's "(newest first)"${whenToolEnabledText("vault_replace_in_note", " with vault_replace_in_note")}`
+  const sectionNotFoundErrorEntry = `- "section not found: …" — check the listed H2s; ${addMissingSuffixRemedy}.`
 
   // Tools a reader follows vault_list_memory_files with. Every one of them —
   // the read tool included — can be dropped individually via DISABLED_TOOLS,
@@ -104,7 +111,7 @@ export const registerMemoryTools = ({
 Example: vault_get_memory({ file: "Principles" }) — the whole file
 Example: vault_get_memory({ file: "Principles", section: "Decision heuristics (newest first)" })
 Example: vault_get_memory({ file: "Opinions", section: "Code patterns", on_or_after: "2026-09-01" })
-Example: vault_get_memory({ file: "Opinions", on_or_after: "2026-09-01" }) — every section's entries since the date
+Example: vault_get_memory({ file: "Opinions", on_or_after: "2026-09-01" })
 
 When to use: Reading user preferences, principles, opinions, or other persistent context stored in ${config.memoryDir}/ files.${whenToolEnabledText("vault_list_memory_files", " Call vault_list_memory_files first to discover valid file and section names.")}${memoryReadAlternativesLine}
 
@@ -117,7 +124,7 @@ Errors:
 - "section requires a file" / "on_or_after requires a file" — add file
 - "memory file not found" — ${memoryFileNotFoundRemedy}
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-${SECTION_NOT_FOUND_ERROR_ENTRY}
+${sectionNotFoundErrorEntry}
 - "date must be a real ISO calendar date" — on_or_after must be a valid YYYY-MM-DD date
 - "cannot read memory file …" / "cannot list memory folder …" — a memory file, or the ${config.memoryDir}/ folder itself on a call without file, can't be read: ${memoryFileNameCheckRemedy}; otherwise ask the vault's owner to check the folder
 
@@ -135,7 +142,7 @@ Returns: Without on_or_after, raw markdown with the properties block stripped. W
           .min(1)
           .optional()
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively, with or without the "(newest first)" suffix.',
+            `H2 section heading (e.g. "Decision heuristics (newest first)"). ${SECTION_NAME_MATCHING_TEXT}`,
           ),
         on_or_after: z.string().min(1).optional().describe("Inclusive date filter (YYYY-MM-DD)."),
       },
@@ -356,7 +363,8 @@ Errors:
 - "date must be a real ISO calendar date" — pass options.date as an existing calendar date in bare YYYY-MM-DD form, not a timestamp.
 - "entry contains a control character" / "section contains a control character" — remove the character the message names.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
-- "section not created: … is nearly identical to existing section …" — pass the exact existing heading (listed in the error) to append there, or choose a clearly different name for a new section.
+- "names an existing section" — ${addMissingSuffixRemedy}.
+- "is nearly identical" — use the existing heading or a clearly different name.
 ${memoryFileReadErrorEntry}
 ${MEMORY_FILE_IS_FOLDER_ERROR_ENTRY}
 ${FILESYSTEM_ERROR_ENTRY}
@@ -373,7 +381,7 @@ Returns: "Added entry to ${config.memoryDir}/<file>.md → ## <section>", plus a
           .string()
           .min(1)
           .describe(
-            'H2 section heading (e.g. "Decision heuristics (newest first)"). Matched case-insensitively, with or without the "(newest first)" suffix.',
+            `H2 section heading (e.g. "Decision heuristics (newest first)"). ${SECTION_NAME_MATCHING_TEXT}`,
           ),
         entry: z
           .string()
@@ -466,7 +474,7 @@ Errors:
 - "memory file not found" — ${memoryFileNotFoundRemedy}.
 ${MEMORY_FILE_NAME_ERROR_ENTRY}
 - "date must be YYYY-MM-DD" — pass the entry's date exactly as the file shows it, zero-padded.
-${SECTION_NOT_FOUND_ERROR_ENTRY}
+${sectionNotFoundErrorEntry}
 - "no entry matching …" — ${entryNotFoundRemedy}.
 - "ambiguous: N entries match …" — remove the extra copy with ${whenToolEnabledText("vault_delete_span", "vault_delete_span (first_match: true) or ")}a manual edit, then retry.
 - "refusing memory write: … would shrink content" — the delete would remove more than half the file; ${whenToolEnabledText("vault_get_memory", "re-read it with vault_get_memory, and ")}remove an entry that really is that large with ${whenToolEnabledText("vault_delete_span", "vault_delete_span or ")}a manual edit.
@@ -483,9 +491,7 @@ Returns: "Deleted entry from ${config.memoryDir}/<file>.md → ## <section>".`,
         section: z
           .string()
           .min(1)
-          .describe(
-            'H2 section heading containing the entry. Matched case-insensitively, with or without the "(newest first)" suffix.',
-          ),
+          .describe(`H2 section heading containing the entry. ${SECTION_NAME_MATCHING_TEXT}`),
         date: z.string().min(1).describe('ISO YYYY-MM-DD date of the entry (e.g. "2026-05-01").'),
         entry: z
           .string()

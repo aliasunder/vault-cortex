@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { hasTagCandidate, parseBodyTags } from "../body-tags.js"
 import { parseNoteSkippingUnreadableBlock } from "../frontmatter.js"
+import { assertLinearGrowth, measureCpuMedians, TIMING_FLOOR_MS } from "./helpers/linear-timing.js"
 import vectorFile from "./fixtures/obsidian-body-tag-vectors.json" with { type: "json" }
 
 type BodyTagVector = { label: string; input: string; expected: string[] }
@@ -76,6 +77,46 @@ describe("parseBodyTags tag starts", () => {
   })
 })
 
+describe("parseBodyTags beside text that cannot hold a tag", () => {
+  it.each([
+    { label: "<a ", body: 'text <a href="u">\n\n[#foo](u)' },
+    { label: "<A ", body: 'text <A HREF="u">\n\n[#foo](u)' },
+  ])("reads $label in a paragraph with no tag, so a later link is plain text", ({ body }) => {
+    expect(parseBodyTags(body)).toEqual([])
+  })
+
+  it.each([
+    { label: "</a>", body: '#x <a href="u">\n\ntext </a>\n\n[#foo](u)' },
+    { label: "</A>", body: '#x <a href="u">\n\ntext </A>\n\n[#foo](u)' },
+  ])("reads $label in a paragraph with no tag, so a later link is a link again", ({ body }) => {
+    expect(parseBodyTags(body)).toEqual(["x", "foo"])
+  })
+
+  it("finds the tag of one paragraph beside a long one in time that grows with the note", () => {
+    const createBody = (words: number): string => `${"a_b ".repeat(words)}\n\nsee #tag`
+    // Reading the long paragraph takes seconds at the larger size, and
+    // skipping it less than the timing floor, so the floor sets the bound
+    const sizes = [1_000, 4_000]
+
+    expect(parseBodyTags(createBody(4_000))).toEqual(["tag"])
+    const medians = measureCpuMedians({
+      sizes,
+      prepareRun: (words) => {
+        const body = createBody(words)
+        return () => {
+          parseBodyTags(body)
+        }
+      },
+    })
+    assertLinearGrowth({
+      label: "a long paragraph with no tag",
+      sizes,
+      medians,
+      floorMs: TIMING_FLOOR_MS,
+    })
+  }, 60_000)
+})
+
 describe("hasTagCandidate", () => {
   it("is true for a hash followed by a tag-name character", () => {
     expect(hasTagCandidate("see #a")).toBe(true)
@@ -83,6 +124,17 @@ describe("hasTagCandidate", () => {
 
   it("is false for a hash followed by a space or nothing", () => {
     expect(hasTagCandidate("# heading #")).toBe(false)
+  })
+
+  it.each(["see #123", "\\#45", "#1984, #2"])(
+    "is false for $0, whose only names are digits",
+    (body) => {
+      expect(hasTagCandidate(body)).toBe(false)
+    },
+  )
+
+  it("is true for a name that starts with digits and holds another character", () => {
+    expect(hasTagCandidate("see #12a")).toBe(true)
   })
 
   it.each(vectors)("never skips a body Obsidian finds tags in: $label", ({ input, expected }) => {

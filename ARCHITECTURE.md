@@ -374,6 +374,8 @@ whole files/sections, or date-scoped entries across them with `on_or_after`;
 - **Startup:** when the memory folder is missing, `MEMORY_ENABLED` is true and `READONLY_MODE` is false, the server seeds it with the template files `MEMORY_TEMPLATE_SPECS` in `memory-store.ts` defines (Me, Opinions, Principles, Routines, Agents; `templates/memory/` holds copies for a manual setup), each file opening with a `> [!info] Scope of this file` callout.
 - **Write-time:** `vault_update_memory` creates a missing file or section on write; a new file gets a placeholder scope callout, and a new section heading gets "(newest first)".
 
+**Section names:** every section heading must end in "(newest first)", and a caller's section name may leave the suffix off. A hand-written heading without it matches no name, and `vault_get_memory`, `vault_update_memory` and `vault_delete_memory` refuse and name that heading. A lookup that accepted both forms would keep `## Tax` working, so nothing would prompt anyone to add the suffix and files would mix the two forms.
+
 **Listing:** `vault_list_memory_files` lists only the files a memory tool can name, so it skips hidden files and a file whose name ends in `.md` twice (`Opinions.md.md`), whether or not a file has frontmatter or a scope callout; [Memory file name rejection](#path-traversal--boundary-enforcement) has the name rules.
 
 **Opt-out:** `MEMORY_ENABLED=false` removes the memory tools (**Tool gating** under [MCP Tools](#mcp-tools)) and the `memory-review` prompt, skips auto-initialization, and stops memory-entry indexing. Every reference to a memory tool disappears with it, and vault CRUD and search work as before.
@@ -578,12 +580,12 @@ Alongside tools, the server registers MCP **prompts** (`prompts/list` / `prompts
 
 `vault_search` combines FTS5 keyword results with sqlite-vec vector similarity using [Reciprocal Rank Fusion](https://github.com/tobi/qmd#score-normalization--fusion) (RRF), refined by a cross-encoder reranker. All models run in-process — no external API, fully rebuildable from vault files. The `search/` folder separates index writes from read queries and pure logic; [Module decomposition](#module-decomposition) lists what each module owns.
 
-| Component      | Model                                                                                    | Download | Query latency          | Peak memory |
-| -------------- | ---------------------------------------------------------------------------------------- | -------- | ---------------------- | ----------- |
-| **Embedding**  | [bge-small-en-v1.5](https://huggingface.co/Xenova/bge-small-en-v1.5) (33M, q8)           | ~35MB    | ~8ms                   | ~200MB      |
-| **Reranker**   | [ms-marco-MiniLM-L-6-v2](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2) (22M, q8) | ~24MB    | ~200ms (20 candidates) | ~100MB      |
-| **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | <1ms                   | negligible  |
-| **RRF fusion** | application-layer                                                                        | —        | <1ms                   | negligible  |
+| Component      | Model                                                                                    | Download | Query latency           | Peak memory |
+| -------------- | ---------------------------------------------------------------------------------------- | -------- | ----------------------- | ----------- |
+| **Embedding**  | [bge-small-en-v1.5](https://huggingface.co/Xenova/bge-small-en-v1.5) (33M, q8)           | ~35MB    | ~8ms                    | ~200MB      |
+| **Reranker**   | [ms-marco-MiniLM-L-6-v2](https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2) (22M, q8) | ~24MB    | ~10–100ms per candidate | ~100MB      |
+| **Vector KNN** | sqlite-vec (brute-force)                                                                 | in DB    | ~300ms at 4,000 notes   | negligible  |
+| **RRF fusion** | application-layer                                                                        | —        | <1ms                    | negligible  |
 
 Both models lazy-load on first use (~1–2 s cold start each, kept in memory after). The first load downloads each model in the table from a pinned Hugging Face commit, so every install that keeps the defaults runs the same weights. The files are kept in `models/` beside the search index, on the data volume, so a recreated container reuses them.
 
@@ -625,6 +627,8 @@ After RRF fusion, the cross-encoder model from the component table above rescore
 - **Ranks 11+:** 40% RRF / 60% reranker — let the reranker rescue demoted results
 
 Both scores are min-max normalized to [0, 1] before blending. Reranker failure is non-fatal — the pipeline falls back to RRF-only ordering with a warning log, the ordering `RERANK_MODE=none` gives on purpose.
+
+The reranker reads the top `limit` candidates and never fewer than five (`MIN_RANKING_LIMIT`): a search with a smaller `limit` ranks five and returns the first `limit` of them. With fewer, a file found only by its keywords, which fusion counts at half weight, is more often cut before the reranker can lift it.
 
 **Hybrid query flow:**
 
@@ -1682,11 +1686,12 @@ Docker hardening, and durability seatbelts above.
   section, `updateMemory` no-ops — prevents duplicate entries from MCP
   client retries after gateway timeouts.
 - **Near-duplicate section guard** (`findNearMissSection` in
-  `memory-store.ts`): `updateMemory` refuses to create a section whose name
-  differs from an existing H2 heading only by an HTML-entity slip, a typo
-  within a length-scaled edit budget, or spacing ("section not created"),
-  so entries do not split across near-identical headings. Names
-  that differ only in their digits ("2025" vs "2026") count as different.
+  `obsidian-markdown/memory-sections.ts`): `updateMemory` refuses to create
+  a section whose name differs from an existing H2 heading only by an
+  HTML-entity slip, a typo within a length-scaled edit budget, or spacing
+  ("section not created"), so entries do not split across near-identical
+  headings. Names that differ only in their digits ("2025" vs "2026") count
+  as different.
 - **Line-break rejection**: entry text, date, and section name all reject
   `\r` and `\n` — a multiline entry would corrupt the dated-bullet format
   and evade the duplicate guard.
@@ -1737,5 +1742,5 @@ Any VPS with comparable specs works — the table above prices the Lightsail ref
 | Express 5 over Fastify/Hono                 | Ecosystem maturity, middleware compatibility. Express 5's native async error handling eliminated wrapper boilerplate. MCP SDK reference implementation uses Express.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Atomic writes + per-file mutex              | MCP handlers are concurrent — two tools could write the same file. Write-to-tmp-then-rename prevents partial writes, `link()` no-clobber closes the TOCTOU race on moves and on new notes and files, and a per-file mutex prevents conflicting operations — fail-fast for intent-based writes, serializing for read-inside-lock writes, all-or-nothing multi-file locking for moves. (→ [Data Integrity](#data-integrity))                                                                                                                                                                                                                                                                                                                                                                   |
 | Hybrid search over LightRAG                 | FTS-only misses natural-language queries whose words differ from the vault's: on a real vault, 6 of 20 such queries returned nothing with keywords alone and 3 more only tangential results, and those nine are the vocabulary-mismatch evaluation the rows below score. Vector-only loses precision on exact terms and technical jargon — hybrid keeps both strengths. LightRAG requires a ≥32B LLM for entity extraction (far too heavy for a VPS), and the vault's wikilinks already encode a hand-authored knowledge graph. [qmd](https://github.com/tobi/qmd) demonstrated the lightweight pattern — FTS5 + sqlite-vec + RRF in a single SQLite file — and vault-cortex applies it with far lighter ONNX models; opt-out via `EMBEDDING_ENABLED=false` with graceful FTS-only fallback. |
-| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, with ~8ms added latency for the query embedding. Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                                                                                                                                                                                   |
-| Position-aware blending over full reranker  | RRF alone bridged vocabulary gaps but missed intent-heavy queries; a pure reranker sort fixed those but over-prioritized topical relevance, demoting structurally correct results — both scored 8/9. Blending the two scores with position-dependent weights (top retrieval hits protected, lower ranks reranker-led — weights in [Hybrid Search](#hybrid-search)) was the only approach that scored 9/9 with 0 regressions, at ~200ms added latency. Opt-out via `RERANK_MODE=none`.                                                                                                                                                                                                                                                                                                        |
+| RRF fusion (k=60)                           | Merges FTS keyword and vector similarity ranked lists by rank position, not score — BM25 scores and cosine distances are on incomparable scales, so any score-based combination would need normalization. Small top-rank bonuses reward results that either system placed highly. Validated at 8/9 on the vocabulary-mismatch evaluation, at the cost of a query embedding and a vector search (times in [Hybrid Search](#hybrid-search)). Inspired by [qmd](https://github.com/tobi/qmd).                                                                                                                                                                                                                                                                                                   |
+| Position-aware blending over full reranker  | RRF alone bridged vocabulary gaps but missed intent-heavy queries; a pure reranker sort fixed those but over-prioritized topical relevance, demoting structurally correct results — both scored 8/9. Blending the two scores with position-dependent weights (top retrieval hits protected, lower ranks reranker-led — weights and times in [Hybrid Search](#hybrid-search)) was the only approach that scored 9/9 with 0 regressions, at the cost of running the reranker over every candidate. Opt-out via `RERANK_MODE=none`.                                                                                                                                                                                                                                                             |

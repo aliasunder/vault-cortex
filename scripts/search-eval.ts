@@ -22,9 +22,11 @@
  *     of the first expected result, file pollution in the top 5 (or the
  *     limit when smaller — the report labels the measured window), and
  *     latency. The requested limit shapes the candidate and rerank
- *     windows, so the production default (20) is the primary reading, and
- *     the smaller limits show which expected results drop out when those
- *     windows shrink.
+ *     windows, so vault_search's default limit (20) is the primary reading,
+ *     and the smaller limits show which expected results drop out. The
+ *     windows never shrink below their size at MIN_RANKING_LIMIT (5, in
+ *     hybrid-search.ts), so a limit-3 run ranks the same candidates as a
+ *     limit-5 run and returns the first three.
  *
  *  Ranking overrides map to createSearchIndex's `ranking` option:
  *  - --file-leg-weight sets how much the keyword and vector ranks over file
@@ -87,17 +89,17 @@ import {
  *  "vector search" line's knnHits and uniqueNotes for the diversity report. */
 const createRecordingLogger = (): {
   logger: Logger
-  problems: EvalSearchProblem[]
-  vectorSearchStats: { knnHits: number; uniqueNotes: number }[]
+  loggedProblems: EvalSearchProblem[]
+  loggedVectorSearchStats: { knnHits: number; uniqueNotes: number }[]
 } => {
-  const problems: EvalSearchProblem[] = []
-  const vectorSearchStats: { knnHits: number; uniqueNotes: number }[] = []
+  const loggedProblems: EvalSearchProblem[] = []
+  const loggedVectorSearchStats: { knnHits: number; uniqueNotes: number }[] = []
   const recordProblem = (
     level: "warn" | "error",
     message: string,
     data: Record<string, unknown> | undefined,
   ): void => {
-    problems.push({ level, message })
+    loggedProblems.push({ level, message })
     if (data) {
       console.error(`[${level}] ${message}`, data)
       return
@@ -115,7 +117,7 @@ const createRecordingLogger = (): {
       const hasNumericCounts = typeof knnHits === "number" && typeof uniqueNotes === "number"
 
       if (hasNumericCounts) {
-        vectorSearchStats.push({ knnHits, uniqueNotes })
+        loggedVectorSearchStats.push({ knnHits, uniqueNotes })
       }
     },
     warn: (message, data) => {
@@ -126,7 +128,7 @@ const createRecordingLogger = (): {
     },
     child: () => logger,
   }
-  return { logger, problems, vectorSearchStats }
+  return { logger, loggedProblems, loggedVectorSearchStats }
 }
 
 // ── Scoring ────────────────────────────────────────────────────
@@ -218,7 +220,7 @@ const main = async (): Promise<void> => {
     })
   }
 
-  const { logger, problems, vectorSearchStats } = createRecordingLogger()
+  const { logger, loggedProblems, loggedVectorSearchStats } = createRecordingLogger()
 
   // The work dir outlives each run, so later runs reuse the downloaded models. The eval scores the
   // default models only, so an EMBEDDING_* variable in the shell doesn't change its numbers.
@@ -277,7 +279,7 @@ const main = async (): Promise<void> => {
       // error lines fail the run, while a real vault's other warnings do not.
       // The lines are found by their wording, so a message renamed without
       // "embed" in it would slip past the check.
-      const embedProblems = problems.filter((problem) => {
+      const embedProblems = loggedProblems.filter((problem) => {
         return problem.message.includes("embed")
       })
 
@@ -310,12 +312,12 @@ const main = async (): Promise<void> => {
 
   // The probe's vault-wide KNN rows would dilute the diversity ratio, so only
   // stats recorded from here on belong to the scoring runs.
-  const vectorSearchStatsBeforeScoring = vectorSearchStats.length
+  const vectorSearchStatsBeforeScoring = loggedVectorSearchStats.length
 
   const scores: QueryScore[] = []
   for (const judgmentQuery of judgment.queries) {
     for (const limit of limits) {
-      const problemsBeforeQuery = problems.length
+      const problemsBeforeQuery = loggedProblems.length
       const queryStartMs = performance.now()
       const searchResult = await search.hybridSearch(
         {
@@ -330,7 +332,7 @@ const main = async (): Promise<void> => {
       assertHealthyEvalResult({
         queryId: judgmentQuery.id,
         searchResult,
-        problems: problems.slice(problemsBeforeQuery),
+        problems: loggedProblems.slice(problemsBeforeQuery),
       })
 
       const pollutionWindow = Math.min(POLLUTION_WINDOW, limit)
@@ -348,7 +350,7 @@ const main = async (): Promise<void> => {
           pollutionWindow,
         ),
         latencyMs,
-        topPaths: searchResult.results.slice(0, POLLUTION_WINDOW).map((result) => result.path),
+        topPaths: searchResult.results.slice(0, pollutionWindow).map((result) => result.path),
       })
     }
   }
@@ -380,7 +382,7 @@ const main = async (): Promise<void> => {
   // The note-KNN diversity ratio covers the scoring runs. When a repeated
   // metadata prefix lets one note's chunks flood the window, hits rise
   // while unique notes fall, so a shrinking ratio is the warning sign.
-  const scoringVectorSearchStats = vectorSearchStats.slice(vectorSearchStatsBeforeScoring)
+  const scoringVectorSearchStats = loggedVectorSearchStats.slice(vectorSearchStatsBeforeScoring)
   const totalKnnHits = scoringVectorSearchStats.reduce((sum, stats) => sum + stats.knnHits, 0)
   const totalPerQueryUniqueNotes = scoringVectorSearchStats.reduce(
     (sum, stats) => sum + stats.uniqueNotes,
