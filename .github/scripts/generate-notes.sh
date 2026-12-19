@@ -195,10 +195,12 @@ SERVER_ROOT_FILES = {
 }
 DEPLOY_INSTALL_FILES = {"docker-compose.yml", ".env.example"}
 
+# A test under a server folder changes no server behaviour, so a CLI commit that
+# also edits a shared test still ships in the CLI alone.
 def is_server_path(path):
     file_name = path.rpartition("/")[2]
     return (
-        path.startswith(SERVER_FOLDERS)
+        (path.startswith(SERVER_FOLDERS) and "/__tests__/" not in path)
         or path in SERVER_ROOT_FILES
         or path.startswith("Dockerfile")
         or (path.startswith("deploy/") and file_name in DEPLOY_INSTALL_FILES)

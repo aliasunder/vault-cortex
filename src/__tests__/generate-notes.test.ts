@@ -616,6 +616,10 @@ describe("generate-notes.sh", () => {
           "AGENTS.md": "setup\n",
         },
       },
+      {
+        label: "cli/ and a test under src/",
+        changes: { "cli/src/bin.ts": "setup\n", "src/__tests__/setup.test.ts": "setup\n" },
+      },
     ])("lists a commit that changes $label without a breaking line", ({ changes }) => {
       const repo = createReleaseRepo()
       repo.commit("feat!: rename the search tool\n\nBREAKING CHANGE: search is now find", {
