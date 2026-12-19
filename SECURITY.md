@@ -18,6 +18,10 @@ notes below describe what the maintainer uses.
 - **Express server** — handles MCP protocol messages, OAuth flows, and the
   consent page. On the `:remote` image it also serves the `/setup` sign-in
   page in setup mode (see [Setup mode](#setup-mode-remote-image))
+- **Upload links** — off by default. With `UPLOAD_LINKS_ENABLED=true`,
+  `PUT /upload` writes one file for whoever holds a one-time code the
+  `vault_get_upload_link` tool handed a signed-in client (see
+  [Upload links](#upload-links))
 - **Outbound download at sign-in** — a client can name an `https` address that
   the server downloads its details from, before anyone has signed in (see
   [Client metadata documents](#client-metadata-documents))
@@ -46,7 +50,7 @@ project itself — adopters may use any hosting, reverse proxy, and CI/CD setup:
 - **API Gateway + Lambda authorizer** — checks bearer tokens on protected
   routes before Express. It forwards signed, deployment-bound expired JWTs so
   Express can return 401 and enforce expiry and revocation. OAuth endpoints
-  bypass the Lambda.
+  and `PUT /upload`, whose code is its own credential, bypass the Lambda.
 - **CI/CD workflows** — GitHub Actions with OIDC AWS auth, SSH to Lightsail,
   GHCR image push
 - **Port 8000 hardening (optional)** — `ORIGIN_URL` routes the gateway through
@@ -319,6 +323,9 @@ The server, and the `:remote` image's setup mode, set these headers:
   without a valid token is refused before its body is read, and validates the
   token again once the body has arrived, so a token revoked during a slow
   upload runs nothing
+- `PUT /upload` reads a body only after its code is claimed, refuses a
+  declared length over `MAX_FILE_BYTES` before reading, and stops reading
+  once a body passes it; at most two upload bodies are held at a time
 - A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
   matched in a worker thread stopped after 2 seconds, so no glob can hold the
   server's main thread
@@ -485,6 +492,31 @@ error:
 - **A request without a session stays with its own sign-in** — a request of MCP
   2026-07-28 has no session to share, so it acts only under the sign-in, and
   the member name, that its own token names
+
+### Upload links
+
+`PUT /upload` takes no bearer token: a link's one-time code is its only
+credential, sent as `Authorization: Bearer <code>`. The route exists only with
+`UPLOAD_LINKS_ENABLED=true` and while `vault_get_upload_link` is served, so
+`READONLY_MODE` and a disabled `vault_write_file` remove it too.
+
+- **The code can't be guessed and isn't logged** — 256 random bits. The server
+  keeps only its SHA-256 and logs a 12-character prefix of that hash. It
+  travels in a header, never the URL, so proxy and gateway access logs never
+  record it
+- **What a leaked code allows** — one write of the one path the link names,
+  within 10 minutes, up to `MAX_FILE_BYTES`, with every check
+  `vault_write_file` makes and the link's own `overwrite` choice. The code
+  sits in the agent's transcript and, once the command runs, in its shell
+  history
+- **One write, few tries** — a written file uses the link up, even when the
+  answer never reaches the client; a third failed upload ends it; a code
+  claimed by a running upload, used, expired or unknown gets one identical 404
+- **No rate limit** — a limiter that counted requests before checking the
+  code would let anyone sharing the owner's IP block valid uploads, and an
+  unguessable code needs none. At most 100 links wait at once
+- **Errors stay in the route** — the route answers its own errors, so no
+  upload reaches the shared error handler's log line
 
 ### Client metadata documents
 

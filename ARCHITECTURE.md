@@ -417,13 +417,14 @@ Link queries use a `links` table populated during indexing:
 
 ### Files
 
-| Tool                | Input                                      | Annotation      |
-| ------------------- | ------------------------------------------ | --------------- |
-| `vault_read_file`   | `path, raw?, start_line?, limit?`          | readOnlyHint    |
-| `vault_write_file`  | `path, content, overwrite?`                | destructiveHint |
-| `vault_delete_file` | `path, prune_empty_folders?`               | destructiveHint |
-| `vault_move_file`   | `old_path, new_path, prune_empty_folders?` | destructiveHint |
-| `vault_list_files`  | `folder?, extensions?, glob?, limit?`      | readOnlyHint    |
+| Tool                    | Input                                      | Annotation      |
+| ----------------------- | ------------------------------------------ | --------------- |
+| `vault_read_file`       | `path, raw?, start_line?, limit?`          | readOnlyHint    |
+| `vault_write_file`      | `path, content, overwrite?`                | destructiveHint |
+| `vault_get_upload_link` | `path, overwrite?`                         | destructiveHint |
+| `vault_delete_file`     | `path, prune_empty_folders?`               | destructiveHint |
+| `vault_move_file`       | `old_path, new_path, prune_empty_folders?` | destructiveHint |
+| `vault_list_files`      | `folder?, extensions?, glob?, limit?`      | readOnlyHint    |
 
 `vault_read_file` reads non-markdown vault files, dispatching on the file's kind to the most useful representation per type. `obsidian-markdown/file-kinds.ts` maps the lowercased extension to a kind, so `Report.PDF` is a PDF, and reads, writes, indexing, the mover and the link tools all take the kind from it. The representations are these:
 
@@ -466,6 +467,15 @@ The routing above is the `vault-operations/asset-operations.ts` use-case. Before
    - Images and PDFs: the base64 must decode strictly, match the extension's format and reach the end the format declares (`utils/binary-file-format.ts`). A changed byte inside the file passes, so the result returns the size and SHA-256 for the caller to compare.
 3. **Inside the fail-fast write lock:** the names the path's entries are stored under get items 1 and 2 again and the hidden-name check (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)), and a new name some filesystems would store as a note is refused (`SAVED_AS_NOTE_NAME_RE`). An existing file is refused without `overwrite`, and with it when the read side's item 5 treats the file as binary.
 4. **The save follows [Data Integrity](#data-integrity).** A path missing at the existence check is created exclusively even with `overwrite`, so a file Obsidian Sync delivers between the check and the save fails the create rather than being replaced unchecked. Without hard links, the reserve-then-rename fallback holds the path from the reserve on, so a delivery that lands after the reserve is replaced by the rename. An existing file is replaced by rename, and the last writer wins, as for notes.
+
+`vault_get_upload_link` and `PUT /upload` (`src/vault-mcp/uploads/`) exist only with `UPLOAD_LINKS_ENABLED=true` and while `vault_write_file` is served, so a file too large for base64 reaches the vault without passing through the model. The tool checks the path as item 1 above does, then `upload-links.ts` records a link and returns its URL and a `curl` command. The route writes the body through `assetOperations.writeAssetBytes`, which builds the same content union from raw bytes (an image or PDF as it is, any other file as strict UTF-8, saved as received) and runs items 2–4 above.
+
+- **The credential:** 32 random bytes in base64url, sent as `Authorization: Bearer <code>` and never in the URL, because the reference deployment's gateway access log and the shared error handler record the path. The store keys its records by the code's SHA-256 and logs the first 12 hex characters.
+- **One claim at a time:** the route looks a code up and claims it (`pending` → `uploading`) in one synchronous step before reading the body, so two requests with one code cannot both be admitted. Expiry (10 minutes) is judged there; an admitted upload finishes even if its link expires while the body arrives.
+- **Settling:** a written file deletes the record, even when the answer never reaches the client, because the save has already published the file. Any other outcome (a refusal, a 413, an aborted body, a disk failure) counts an attempt and returns the link to `pending` until the third attempt or expiry. The record is settled only after the save resolves, so a running save never frees its link.
+- **Memory:** the route reads the body itself, up to `MAX_FILE_BYTES`, and refuses a larger declared length before reading. Two uploads are read at a time (a third valid code gets 503 with `Retry-After` and costs no attempt), and at most 100 links wait. Node's default 300-second request timeout ends a body that trickles in.
+- **No rate limit:** a limiter that counted requests before the code check would let anyone sharing the owner's IP block uploads, the reason `/mcp` has none for a generated token; a 256-bit code cannot be guessed.
+- **Restart:** links live in memory, so a restart drops them and the agent asks for a new one.
 
 `vault_delete_file` deletes any non-markdown file, images and PDFs included, through `vaultFs.deleteAsset`. It and `vault_delete_note` wrap one core, `deleteCanonicalPath` in `vault-filesystem.ts`, so the two tools share one protected-path rule, one fail-fast lock, one trash move with its retention bookkeeping, and one pruning step. Each wrapper checks its own side of the `.md` boundary first. The note wrapper checks the path as sent; the file wrapper checks the canonical path in any letter case, because canonicalizing drops a trailing separator, so `owned.md\` as sent would pass as a file and delete the note, and a case-insensitive mount opens `Plan.MD` as the note `Plan.md`. The file wrapper then checks the name the entry is stored under (see Stored-entry checks under [Path traversal + boundary enforcement](#path-traversal--boundary-enforcement)).
 

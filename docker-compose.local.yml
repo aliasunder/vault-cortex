@@ -47,6 +47,7 @@ services:
       RERANK_MODE: ${RERANK_MODE:-blended}
       MEMORY_ENABLED: ${MEMORY_ENABLED:-true}
       FILE_TOOLS_ENABLED: ${FILE_TOOLS_ENABLED:-true}
+      UPLOAD_LINKS_ENABLED: ${UPLOAD_LINKS_ENABLED:-false}
       # Note: the vault mount below is :ro, so write tool calls fail at the
       # filesystem — change the mount to :rw to exercise writes for real.
       READONLY_MODE: ${READONLY_MODE:-false}
