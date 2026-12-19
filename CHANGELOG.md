@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.7.3] — 2026-12-19
+
+### Bug Fixes
+
+- Server start check for a missing or file VAULT_PATH (#935)
+- Compose and registry installs refuse a missing vault folder (#934)
+- **cli:** Start check and --mount for a missing local vault folder (#933)
+- **cli:** Container log rotation for local installs (#931)
+
+### Refactoring
+
+- **oauth:** Oauth-provider.ts split into apps/ and sign-ins/ (#923)
+
+### CI / Infrastructure
+
+- **release:** Server release notes without a breaking line for CLI-only commits (#932)
+- Node 26 CLI smoke check required (#930)
+
 ## [1.7.2] — 2026-12-19
 
 ### Bug Fixes
