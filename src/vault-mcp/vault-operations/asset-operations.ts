@@ -57,8 +57,8 @@ import type { Logger } from "../../logger.js"
  *   when paging params are supplied.
  * - `writeAssetContent` creates or replaces one file: an image or PDF from
  *   base64 checked against its format, any other file from text, refusing
- *   malformed `.canvas`/`.json`/`.base` content and replacing no existing
- *   file the read side treats as binary.
+ *   malformed `.canvas`/`.json`/`.base` content and never saving text over an
+ *   existing file the read side refuses as binary data.
  * - `buildAssetListing` browses many: extension- and glob-filtered, counted
  *   per extension over the full filtered set, and capped to a statted slice.
  *   There is no pagination — `limit` caps the returned entries, and
@@ -489,7 +489,7 @@ const DATA_URL_PREFIX_REGEX = /^\s*data:[^,]*;base64,/
 
 /** Decodes standard base64 with its = padding, skipping ASCII whitespace.
  *  Unlike Buffer.from, which drops characters outside the alphabet, it refuses
- *  them, so a mistyped character never changes the saved bytes unseen. */
+ *  them, so a stray character is refused rather than silently dropped. */
 const decodeBase64Content = (params: { path: string; content: string }): Uint8Array => {
   const base64Text = params.content.replace(DATA_URL_PREFIX_REGEX, "")
 
