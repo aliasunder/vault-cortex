@@ -81,7 +81,7 @@ const QUOTED_PATH = /^(?<quote>["'])(?<path>.*)\k<quote>$/
 const BACKSLASH_ESCAPE = /\\(?<escaped>.)/g
 
 /**
- * The path a terminal paste or drag meant, or the input unchanged:
+ * The path a trimmed terminal paste or drag meant, or the input unchanged:
  * - a quoted path (a Windows "Copy as path", a GNOME or KDE drag) loses its
  *   quotes and keeps any backslash inside them;
  * - off Windows, an unquoted absolute path (a macOS Terminal or iTerm2 drag)
@@ -108,11 +108,15 @@ const unwrapPastedPath = (input: string, platform: NodeJS.Platform): string => {
  * Validates one form of a typed vault path. Beyond validateVaultFolder, it
  * refuses:
  * - an empty answer;
+ * - a space at either end, which reading .env back would trim off;
  * - a line break, because the path is written into .env as one line;
  * - glob characters, which the setup guides say VAULT_PATH must not hold.
  */
 const validateVaultPathCandidate = (candidatePath: string): VaultPathValidation => {
   if (candidatePath === "") return { kind: "error", message: "Vault path is required." }
+  if (candidatePath !== candidatePath.trim()) {
+    return { kind: "error", message: "Vault path must not start or end with a space." }
+  }
   // - The line-break and folder checks read the resolved path, which is what
   //   .env and the messages hold.
   // - The glob check reads the candidate path, because the home or working

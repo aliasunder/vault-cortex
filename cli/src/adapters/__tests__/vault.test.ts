@@ -292,6 +292,22 @@ describe("validateVaultPath with a pasted or dragged path", () => {
     })
   })
 
+  it("drops the drag's trailing space after a folder name ending in an escaped backslash", () => {
+    const { vaultDir } = makeNamedVault("Notes\\")
+    const draggedPath = `${vaultDir.replaceAll("\\", "\\\\")} `
+
+    expect(validateVaultPath(draggedPath, "darwin")).toEqual({ kind: "ok", path: vaultDir })
+  })
+
+  it("refuses a quoted path that ends in a space, which .env cannot hold", () => {
+    const { vaultDir } = makeNamedVault("My Vault ")
+
+    expect(validateVaultPath(`'${vaultDir}'`, "linux")).toEqual({
+      kind: "error",
+      message: "Vault path must not start or end with a space.",
+    })
+  })
+
   it("reads an apostrophe that a GNOME or KDE drag writes as '\\'' inside single quotes", () => {
     const { vaultDir } = makeNamedVault("John's Vault")
     const draggedPath = `'${vaultDir.replaceAll("'", "'\\''")}' `
