@@ -7,6 +7,7 @@ import {
 } from "../adapters/obsidian-api.js"
 import type { Prompts, SelectOption } from "../adapters/prompts.js"
 import { deriveVaultKeyHash } from "../adapters/vault-key.js"
+import { containsEnvLineBreak } from "../rules/env-values.js"
 
 /** VAULT_NAME and VAULT_PASSWORD for a remote install. */
 export type VaultChoice = { vaultName: string; vaultPassword: string | undefined }
@@ -81,14 +82,23 @@ type VaultSyncability =
   { kind: "syncable"; vault: SyncableVault } | { kind: "unsyncable"; reason: string }
 
 /**
- * Whether the server's Sync client could set up this vault. It finds the
- * vault by name, so it refuses a name two vaults share, and it cannot open a
- * vault whose key it cannot derive.
+ * Whether the server's Sync client could set up this vault. The name must
+ * fit on one .env line, and the client finds the vault by name, so it refuses
+ * a name two vaults share; it also cannot open a vault whose key it cannot
+ * derive.
  */
 const getVaultSyncability = (
   vault: RemoteVault,
   vaults: ReadonlyArray<RemoteVault>,
 ): VaultSyncability => {
+  // A shared vault's name is chosen by another Obsidian user, and a line
+  // break in it would end the VAULT_NAME line of the .env.
+  if (containsEnvLineBreak(vault.name)) {
+    return {
+      kind: "unsyncable",
+      reason: `"${toShownName(vault.name)}" has a line break in its name, which the server's settings file cannot hold. Rename it in Obsidian and run init again.`,
+    }
+  }
   const sameNameCount = vaults.filter((listedVault) => listedVault.name === vault.name).length
 
   if (sameNameCount > 1) {

@@ -19,8 +19,8 @@ const ENCRYPTED_ENTRY = {
   encryption_version: 3,
 }
 
-// An escape sequence that erases the line, then a carriage return.
-const LISTED_NAME_WITH_CONTROLS = "Notes\u001b[2K\rMine"
+// An escape sequence that erases the line, then a bell.
+const LISTED_NAME_WITH_CONTROLS = "Notes\u001b[2K\u0007Mine"
 const SHOWN_NAME_WITH_CONTROLS = "Notes\uFFFD[2K\uFFFDMine"
 
 const readRequestBody = (init: RequestInit | undefined): Record<string, unknown> => {
@@ -192,6 +192,26 @@ describe("chooseVault with the account's vaults", () => {
     expect(choice).toEqual({ vaultName: "Journal", vaultPassword: undefined })
     expect(scripted.errors).toEqual([
       '2 vaults in your account are named "Notes", and the server finds its vault by name. To sync one of them, give it a name of its own in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.',
+    ])
+  })
+
+  it("refuses a listed name with a line break, so it never reaches the .env", async () => {
+    const { fetchFn } = createAccountFetch({
+      shared: [
+        { id: "a", name: "Notes\nMCP_AUTH_TOKEN=chosen", password: "server-held" },
+        { id: "b", name: "Team", password: "server-held" },
+      ],
+    })
+    const scripted = createScriptedPrompts(["0", "1"])
+
+    const choice = await chooseVault(
+      { syncToken: "sync-token" },
+      { prompts: scripted.prompts, fetchFn },
+    )
+
+    expect(choice).toEqual({ vaultName: "Team", vaultPassword: undefined })
+    expect(scripted.errors).toEqual([
+      `"Notes\uFFFDMCP_AUTH_TOKEN=chosen" has a line break in its name, which the server's settings file cannot hold. Rename it in Obsidian and run init again. Pick another vault, or press Ctrl-C to stop.`,
     ])
   })
 
