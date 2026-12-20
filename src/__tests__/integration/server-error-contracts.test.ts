@@ -3924,6 +3924,35 @@ describe("undecodable image", () => {
   })
 })
 
+// ── Refusals that need no file ──────────────────────────────
+
+describe("image and raw-page read refusals", () => {
+  it.each([
+    {
+      label: "raw on an image",
+      args: { path: "Missing.png", raw: true },
+      text: '[Error]: raw source is not available for images: "Missing.png" is binary — its image block is the delivered form',
+    },
+    {
+      label: "a line range on an image",
+      args: { path: "Missing.png", limit: 10 },
+      text: '[Error]: line range is not available for images: "Missing.png" is binary — its image block is the delivered form',
+    },
+    {
+      label: "a line range on a raw PDF read",
+      args: { path: "Missing.pdf", raw: true, start_line: 2 },
+      text: '[Error]: line range is not available for rendered PDF pages: "Missing.pdf" delivers page images, not text',
+    },
+  ])(
+    "vault_read_file refuses $label before reading, so a missing file reports the refusal",
+    async ({ args, text }) => {
+      const result = await callTool({ client, name: "vault_read_file", args })
+
+      expect(result).toEqual({ content: [{ type: "text", text }], isError: true })
+    },
+  )
+})
+
 // ── Unreadable PDF ───────────────────────────────────────────
 
 describe("unreadable PDF", () => {
@@ -4428,6 +4457,105 @@ describe("isolated PDF extraction error contracts", () => {
       stdout: server.stdout,
       matches: (entry) => entry.message === "SIGTERM received, draining",
     })
+  }, 45_000)
+})
+
+// A 1×1 PNG, so an image read reaches the child with a file that decodes.
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+)
+
+describe("isolated image decoding and page rendering error contracts", () => {
+  it.each([
+    {
+      label: "an image read",
+      path: "Stopped.png",
+      args: { path: "Stopped.png" },
+      kind: "image",
+      text: '[Error]: image decoding stopped: "Stopped.png" could not be completed; provide a smaller copy of the image',
+    },
+    {
+      label: "a raw PDF read",
+      path: "Stopped.pdf",
+      args: { path: "Stopped.pdf", raw: true },
+      kind: "pages",
+      text: '[Error]: PDF page rendering stopped: "Stopped.pdf" could not be completed; split or re-export the PDF',
+    },
+  ])(
+    "returns the stopped error for $label after its dispatched child is killed, and recovers",
+    async ({ path, args, kind, text }) => {
+      const pdfPaths = path.endsWith(".pdf") ? [path] : []
+      const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(pdfPaths)
+
+      if (!path.endsWith(".pdf")) await writeFile(join(server.vaultPath, path), ONE_PIXEL_PNG)
+      signalPdfChild(childPid, "SIGSTOP")
+      const pending = callTool({ client: ownClient, name: "vault_read_file", args })
+      const dispatched = await waitForExtractionLog({
+        stdout: server.stdout,
+        matches: (entry) =>
+          entry.message === "PDF extraction dispatched" &&
+          entry.path === path &&
+          entry.kind === kind,
+      })
+      expect(dispatched.childPid).toBe(childPid)
+      signalPdfChild(childPid, "SIGKILL")
+      expect(await pending).toEqual({ content: [{ type: "text", text }], isError: true })
+      await waitForExtractionLog({
+        stdout: server.stdout,
+        matches: (entry) =>
+          entry.message === "PDF extraction reader discarded" &&
+          entry.extractionRequestId === dispatched.extractionRequestId &&
+          entry.kind === kind &&
+          entry.signal === "SIGKILL",
+      })
+      await assertRecovery()
+    },
+    45_000,
+  )
+
+  it("returns the image start failure when a replacement child dies before it is ready, then recovers", async () => {
+    const preloadUrl = new URL("./helpers/kill-first-pdf-replacement.ts", import.meta.url)
+    const { server, ownClient, childPid, assertRecovery } = await startPdfFailureServer(
+      ["Stopped.pdf"],
+      { NODE_OPTIONS: `--import=${preloadUrl.href}` },
+    )
+    await writeFile(join(server.vaultPath, "Start.png"), ONE_PIXEL_PNG)
+    // The warmed child is reaped under an active read, so the next read must start a replacement.
+    signalPdfChild(childPid, "SIGSTOP")
+    const stopped = callTool({
+      client: ownClient,
+      name: "vault_read_file",
+      args: { path: "Stopped.pdf" },
+    })
+    const dispatched = await waitForExtractionLog({
+      stdout: server.stdout,
+      matches: (entry) =>
+        entry.message === "PDF extraction dispatched" &&
+        entry.path === "Stopped.pdf" &&
+        entry.kind === "read",
+    })
+    signalPdfChild(childPid, "SIGKILL")
+    expect(await stopped).toEqual(
+      expectedStoppedExtraction({ path: "Stopped.pdf", remedy: "split" }),
+    )
+    await waitForExtractionLog({
+      stdout: server.stdout,
+      matches: (entry) =>
+        entry.message === "PDF extraction reader discarded" &&
+        entry.extractionRequestId === dispatched.extractionRequestId &&
+        entry.signal === "SIGKILL",
+    })
+
+    expect(
+      await callTool({ client: ownClient, name: "vault_read_file", args: { path: "Start.png" } }),
+    ).toEqual({
+      content: [
+        { type: "text", text: '[Error]: image reader could not start: "Start.png"; retry later' },
+      ],
+      isError: true,
+    })
+    await assertRecovery()
   }, 45_000)
 })
 
