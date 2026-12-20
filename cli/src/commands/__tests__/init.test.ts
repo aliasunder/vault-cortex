@@ -3996,3 +3996,104 @@ describe("runInit re-run keeps the instance identity", () => {
     expect(dockerRun).not.toHaveBeenCalled()
   })
 })
+
+describe("runInit names the installs already on the machine", () => {
+  const listingOneInstall = (
+    installDir: string | undefined,
+  ): DockerRunner["listInstallSources"] => {
+    return () => ({
+      containers: [
+        {
+          name: "vault-cortex",
+          vaultCortexImage: true,
+          status: "running",
+          hostPort: 8000,
+          installDir,
+          mounts: [{ type: "bind", name: "", destination: "/vault" }],
+        },
+      ],
+      volumeNames: ["vault-cortex_mcp_data"],
+    })
+  }
+
+  it("names the existing install's folder in the name-in-use question", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listInstallSources: listingOneInstall("/home/jane/vault-cortex"),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.asked[0]).toBe(
+      'An install named "vault-cortex" already exists on this machine, in /home/jane/vault-cortex.\n' +
+        "To use that install instead, press Ctrl-C and pass that folder to its commands with --dir.\n" +
+        "What should this install do?",
+    )
+  })
+
+  it("keeps the plain name-in-use question when Docker knows no folder", async () => {
+    const scripted = createScriptedPrompts(["own-name", "work", "8001", [], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: makeTargetDir() },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerWithExisting(["vault-cortex"]),
+          listInstallSources: listingOneInstall(undefined),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(scripted.asked[0]).toBe(IN_USE_QUESTION)
+  })
+
+  it("names the other installs before setting up a new one under a free name", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    const exitCode = await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      {
+        prompts: scripted.prompts,
+        docker: {
+          ...dockerReadyEmptyHost,
+          listInstallSources: listingOneInstall("/home/jane/vault-cortex"),
+        },
+        fetchFn: fetchNever,
+      },
+    )
+
+    expect(exitCode).toBe(0)
+    expect(scripted.logs).toEqual([
+      "This machine already has Vault Cortex installs: vault-cortex (/home/jane/vault-cortex).\n" +
+        "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir.",
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+
+  it("names no other installs on a machine that has none", async () => {
+    const targetDir = makeTargetDir()
+    const scripted = createScriptedPrompts([[], false])
+
+    await runInit(
+      { mode: "local", vaultPath: makeVault(), dir: targetDir, instanceName: "work" },
+      { prompts: scripted.prompts, docker: dockerReadyEmptyHost, fetchFn: fetchNever },
+    )
+
+    expect(scripted.logs).toEqual([
+      `${join(targetDir, ".env")} — created`,
+      "Generated MCP auth token (saved to .env).",
+    ])
+  })
+})

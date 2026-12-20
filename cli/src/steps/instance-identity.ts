@@ -21,6 +21,7 @@ import {
   type EnvValues,
 } from "../rules/env-values.js"
 import { withPublicUrlOverride, type InstanceIdentity } from "../rules/env-edits.js"
+import { buildInstallList, describeOtherInstalls, type InstallRow } from "../rules/install-list.js"
 import { describeEnvFix, vaultCortexCommand } from "../rules/messages.js"
 import {
   DEFAULT_PORT,
@@ -82,6 +83,23 @@ const isInstanceNameInUse = (
   docker: DockerRunner,
 ): boolean => {
   return Boolean(docker.findContainer(params.instanceName)) || hasInstanceVolumes(params, docker)
+}
+
+/** The Vault Cortex installs Docker shows; none when Docker isn't running or can't list them. */
+const readInstallRows = (docker: DockerRunner): InstallRow[] => {
+  const installSources = docker.listInstallSources()
+  return installSources ? buildInstallList(installSources) : []
+}
+
+/**
+ * Before a new install is set up, names the installs already on the machine,
+ * since a user in the wrong folder reaches this point without being asked
+ * anything when their install has its own name.
+ */
+const noteOtherInstalls = (deps: { prompts: Prompts; docker: DockerRunner }): void => {
+  const installRows = readInstallRows(deps.docker)
+
+  if (installRows.length > 0) deps.prompts.log(describeOtherInstalls(installRows))
 }
 
 /** The host ports containers publish, where a runtime that can't list them counts as publishing none. */
@@ -179,6 +197,26 @@ const nameInUseWithYesFlagMessage = (instanceName: string): string => {
 }
 
 /**
+ * The question init asks when the name is taken. When Docker knows the
+ * existing install's folder, it names it, so a user who ran init from the
+ * wrong folder can stop and use that install.
+ */
+const inUseNameQuestion = (requestedName: string, docker: DockerRunner): string => {
+  const existingInstallDir = readInstallRows(docker).find((row) => {
+    return row.instanceName === requestedName
+  })?.installDir
+
+  if (!existingInstallDir) {
+    return `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`
+  }
+  return (
+    `An install named "${requestedName}" already exists on this machine, in ${existingInstallDir}.\n` +
+    "To use that install instead, press Ctrl-C and pass that folder to its commands with --dir.\n" +
+    "What should this install do?"
+  )
+}
+
+/**
  * How a new install goes on when its name is already in use:
  * - --instance-name names the install whose data to reuse;
  * - another app's container holds no install's data, so the install takes its own name;
@@ -190,9 +228,10 @@ const chooseInUseNameAction = async (
     instanceNameFlagged: boolean
     otherAppImage: string | undefined
   },
-  prompts: Prompts,
+  deps: { prompts: Prompts; docker: DockerRunner },
 ): Promise<"reuse" | "own-name"> => {
   const { requestedName, instanceNameFlagged, otherAppImage } = params
+  const { prompts, docker } = deps
 
   if (instanceNameFlagged) {
     prompts.log(`Reusing the data of the existing "${requestedName}" install.`)
@@ -200,7 +239,7 @@ const chooseInUseNameAction = async (
   }
   if (otherAppImage) return "own-name"
   return prompts.select(
-    `An install named "${requestedName}" already exists on this machine (its container or data volumes are here). What should this install do?`,
+    inUseNameQuestion(requestedName, docker),
     [
       {
         value: "own-name",
@@ -357,6 +396,7 @@ export const resolveInstanceIdentity = async (
 
   // A name not in use, or one Docker could not check, starts a new install.
   if (!requestedNameInUse) {
+    noteOtherInstalls(deps)
     const portSetting = await choosePort(
       { request: requestNewInstallPort(flags), portsInUse, interactive: !flags.yes },
       prompts,
@@ -390,7 +430,7 @@ export const resolveInstanceIdentity = async (
   }
   const choice = await chooseInUseNameAction(
     { requestedName, instanceNameFlagged: Boolean(flags.instanceName), otherAppImage },
-    prompts,
+    deps,
   )
 
   if (choice === "reuse") {

@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest"
+
+import { instanceVolumeNames, type InspectedContainer } from "../../adapters/docker.js"
+import {
+  buildInstallList,
+  describeOtherInstalls,
+  formatInstallTable,
+  INSTALL_VOLUME_SUFFIXES,
+  type InstallRow,
+} from "../install-list.js"
+
+const vaultCortexContainer = (
+  overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
+): InspectedContainer => {
+  return {
+    vaultCortexImage: true,
+    status: "running",
+    hostPort: 8000,
+    installDir: undefined,
+    mounts: [],
+    ...overrides,
+  }
+}
+
+const bindVault = { type: "bind", name: "", destination: "/vault" }
+
+describe("INSTALL_VOLUME_SUFFIXES", () => {
+  it("names the same volumes as the adapter's local and remote volume sets", () => {
+    const adapterVolumeNames = [
+      ...instanceVolumeNames({ mode: "local", instanceName: "work" }),
+      ...instanceVolumeNames({ mode: "remote", instanceName: "work" }),
+    ]
+    const adapterSuffixes = [...new Set(adapterVolumeNames)].map((name) =>
+      name.slice("work".length),
+    )
+
+    expect(adapterSuffixes.toSorted()).toEqual([...INSTALL_VOLUME_SUFFIXES].toSorted())
+  })
+})
+
+describe("buildInstallList", () => {
+  it("reads each Vault Cortex container's mode, state, port and folder, sorted by name", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "work",
+          status: "restarting",
+          hostPort: 8001,
+          installDir: "/vaults/work",
+          mounts: [bindVault],
+        }),
+        vaultCortexContainer({
+          name: "remote-one",
+          status: "exited",
+          hostPort: undefined,
+          mounts: [{ type: "volume", name: "remote-one_vault_data", destination: "/vault" }],
+        }),
+        vaultCortexContainer({ name: "plain", status: "running", mounts: [] }),
+      ],
+      volumeNames: [],
+    })
+
+    expect(installRows).toEqual([
+      {
+        instanceName: "plain",
+        mode: "unknown",
+        state: "running",
+        hostPort: 8000,
+        installDir: undefined,
+      },
+      {
+        instanceName: "remote-one",
+        mode: "remote",
+        state: "stopped",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+      {
+        instanceName: "work",
+        mode: "local",
+        state: "restarting",
+        hostPort: 8001,
+        installDir: "/vaults/work",
+      },
+    ])
+  })
+
+  it("reads the remote guide's single-volume container as remote", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "vault-cortex",
+          mounts: [
+            { type: "volume", name: "vault-cortex_storage", destination: "/persist" },
+            { type: "volume", name: "0f3a9c", destination: "/vault" },
+          ],
+        }),
+      ],
+      volumeNames: ["vault-cortex_storage", "0f3a9c"],
+    })
+
+    expect(installRows.map((row) => row.mode)).toEqual(["remote"])
+  })
+
+  it("leaves out containers of other images", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({ name: "postgres", vaultCortexImage: false }),
+        vaultCortexContainer({ name: "work", mounts: [bindVault] }),
+      ],
+      volumeNames: [],
+    })
+
+    expect(installRows.map((row) => row.instanceName)).toEqual(["work"])
+  })
+
+  it("lists leftover volume sets with no container as data only, local or remote", () => {
+    const installRows = buildInstallList({
+      containers: [],
+      volumeNames: [
+        "old-local_mcp_data",
+        "old-remote_vault_data",
+        "old-remote_mcp_data",
+        "old-remote_obsidian_config",
+      ],
+    })
+
+    expect(installRows).toEqual([
+      {
+        instanceName: "old-local",
+        mode: "local",
+        state: "data only",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+      {
+        instanceName: "old-remote",
+        mode: "remote",
+        state: "data only",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+    ])
+  })
+
+  it("keeps a remote set remote after the guide's reset removes its obsidian_config volume", () => {
+    const installRows = buildInstallList({
+      containers: [],
+      volumeNames: ["reset_vault_data", "reset_mcp_data"],
+    })
+
+    expect(installRows.map((row) => [row.instanceName, row.mode])).toEqual([["reset", "remote"]])
+  })
+
+  it("lists a set that has only its vault_data volume left", () => {
+    const installRows = buildInstallList({ containers: [], volumeNames: ["lone_vault_data"] })
+
+    expect(installRows.map((row) => [row.instanceName, row.mode, row.state])).toEqual([
+      ["lone", "remote", "data only"],
+    ])
+  })
+
+  it("leaves out a data volume that a container of any image mounts", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "other-app",
+          vaultCortexImage: false,
+          mounts: [{ type: "volume", name: "app_mcp_data", destination: "/data" }],
+        }),
+      ],
+      volumeNames: ["app_mcp_data", "stray_mcp_data"],
+    })
+
+    expect(installRows.map((row) => row.instanceName)).toEqual(["stray"])
+  })
+
+  it("does not list a container's own volumes again as data only", () => {
+    const installRows = buildInstallList({
+      containers: [
+        vaultCortexContainer({
+          name: "work",
+          status: "exited",
+          mounts: [bindVault, { type: "volume", name: "work_mcp_data", destination: "/data" }],
+        }),
+      ],
+      volumeNames: ["work_mcp_data"],
+    })
+
+    expect(installRows.map((row) => [row.instanceName, row.state])).toEqual([["work", "stopped"]])
+  })
+
+  it("leaves out volumes whose name is not an install name, and other volume names", () => {
+    const installRows = buildInstallList({
+      containers: [],
+      volumeNames: ["_mcp_data", "-bad_mcp_data", "Work_mcp_data", "work_storage", "pgdata"],
+    })
+
+    expect(installRows).toEqual([])
+  })
+})
+
+describe("formatInstallTable", () => {
+  it("pads each column to its widest cell, with a dash for no port and unknown for no folder", () => {
+    const installRows: InstallRow[] = [
+      {
+        instanceName: "vault-cortex",
+        mode: "local",
+        state: "running",
+        hostPort: 8000,
+        installDir: "/home/jane/vault-cortex",
+      },
+      {
+        instanceName: "old",
+        mode: "remote",
+        state: "data only",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+    ]
+
+    expect(formatInstallTable(installRows)).toBe(
+      [
+        "NAME          MODE    STATE      PORT  FOLDER",
+        "vault-cortex  local   running    8000  /home/jane/vault-cortex",
+        "old           remote  data only  —     unknown",
+      ].join("\n"),
+    )
+  })
+})
+
+describe("describeOtherInstalls", () => {
+  it("names each install with its folder, an unknown folder, or data only", () => {
+    const installRows: InstallRow[] = [
+      {
+        instanceName: "old",
+        mode: "local",
+        state: "data only",
+        hostPort: undefined,
+        installDir: undefined,
+      },
+      {
+        instanceName: "vault-cortex",
+        mode: "local",
+        state: "stopped",
+        hostPort: 8000,
+        installDir: undefined,
+      },
+      {
+        instanceName: "work",
+        mode: "local",
+        state: "running",
+        hostPort: 8001,
+        installDir: "/vaults/work",
+      },
+    ]
+
+    expect(describeOtherInstalls(installRows)).toBe(
+      "This machine already has Vault Cortex installs: old (data only), vault-cortex (folder unknown), work (/vaults/work).\n" +
+        "To manage one of them instead, press Ctrl-C and pass its folder to its commands with --dir.",
+    )
+  })
+})

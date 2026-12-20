@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest"
+
+import type { DockerRunner, InspectedContainer } from "../../adapters/docker.js"
+import {
+  createScriptedPrompts,
+  dockerDown,
+  dockerReady,
+  notRunningGuidance,
+} from "../../__tests__/command-stubs.js"
+import { runList } from "../list.js"
+
+const container = (
+  overrides: Partial<InspectedContainer> & Pick<InspectedContainer, "name">,
+): InspectedContainer => {
+  return {
+    vaultCortexImage: true,
+    status: "running",
+    hostPort: 8000,
+    installDir: undefined,
+    mounts: [{ type: "bind", name: "", destination: "/vault" }],
+    ...overrides,
+  }
+}
+
+const dockerListing = (sources: ReturnType<DockerRunner["listInstallSources"]>): DockerRunner => {
+  return { ...dockerReady, listInstallSources: () => sources }
+}
+
+const UNKNOWN_FOLDER_NOTE =
+  "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
+  "Its folder is where its .env is, by default vault-cortex inside the folder you first ran init from."
+
+const DATA_ONLY_NOTE =
+  "Data only: volumes named like an install's data, with no container using them.\n" +
+  "Another app's volumes can match, so check them with docker volume inspect before removing any."
+
+describe("runList", () => {
+  it("prints every install in a table, with a note for each kind of gap it shows", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [
+        container({ name: "work", hostPort: 8001, installDir: "/vaults/work" }),
+        container({ name: "vault-cortex", status: "exited" }),
+      ],
+      volumeNames: ["old_mcp_data"],
+    })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([
+      [
+        "NAME          MODE   STATE      PORT  FOLDER",
+        "old           local  data only  —     unknown",
+        "vault-cortex  local  stopped    8000  unknown",
+        "work          local  running    8001  /vaults/work",
+      ].join("\n"),
+    ])
+    expect(scripted.logs).toEqual([UNKNOWN_FOLDER_NOTE, DATA_ONLY_NOTE])
+    expect(scripted.outros).toEqual(["Pass an install's folder with --dir to manage it."])
+  })
+
+  it("adds no note when every container has its folder and no data-only row shows", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [container({ name: "work", installDir: "/vaults/work" })],
+      volumeNames: [],
+    })
+
+    await runList({ prompts: scripted.prompts, docker })
+
+    expect(scripted.logs).toEqual([])
+  })
+
+  it("says so when the machine has no installs", async () => {
+    const scripted = createScriptedPrompts()
+    const docker = dockerListing({
+      containers: [container({ name: "postgres", vaultCortexImage: false })],
+      volumeNames: ["pgdata"],
+    })
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker })
+
+    expect(exitCode).toBe(0)
+    expect(scripted.prints).toEqual([])
+    expect(scripted.outros).toEqual([
+      "No containers or data volumes from the Vault Cortex image found on this machine.",
+    ])
+  })
+
+  it("exits 1 with the daemon guidance when Docker is not running", async () => {
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker: dockerDown })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual([notRunningGuidance()])
+    expect(scripted.prints).toEqual([])
+  })
+
+  it("exits 1 when Docker answers but cannot list its containers and volumes", async () => {
+    const scripted = createScriptedPrompts()
+
+    const exitCode = await runList({ prompts: scripted.prompts, docker: dockerListing(undefined) })
+
+    expect(exitCode).toBe(1)
+    expect(scripted.errors).toEqual(["Docker could not list its containers and volumes."])
+    expect(scripted.outros).toEqual([])
+  })
+})

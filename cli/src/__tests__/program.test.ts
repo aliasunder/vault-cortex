@@ -1,3 +1,4 @@
+import { CommanderError } from "commander"
 import { describe, expect, it } from "vitest"
 
 import { buildProgram } from "../program.js"
@@ -16,6 +17,7 @@ const buildCapturingProgram = () => {
   const logsCalls: LogsFlags[] = []
   const downCalls: DownFlags[] = []
   const getSyncTokenCalls: GetSyncTokenFlags[] = []
+  const listCallCount = { value: 0 }
   const program = buildProgram({
     version: "0.0.0-test",
     runInit: async (flags) => {
@@ -46,6 +48,10 @@ const buildCapturingProgram = () => {
       downCalls.push(flags)
       return 0
     },
+    runList: async () => {
+      listCallCount.value += 1
+      return 0
+    },
     runGetSyncToken: async (flags) => {
       getSyncTokenCalls.push(flags)
       return 0
@@ -65,8 +71,30 @@ const buildCapturingProgram = () => {
     logsCalls,
     downCalls,
     getSyncTokenCalls,
+    listCallCount,
   }
 }
+
+describe("buildProgram list", () => {
+  it("runs list", async () => {
+    const { program, listCallCount } = buildCapturingProgram()
+
+    await program.parseAsync(["list"], { from: "user" })
+
+    expect(listCallCount.value).toBe(1)
+  })
+
+  it("refuses --dir, since list reads every install on the machine", async () => {
+    const { program, listCallCount } = buildCapturingProgram()
+
+    await expect(
+      program.parseAsync(["list", "--dir", "/opt/vault-cortex"], { from: "user" }),
+    ).rejects.toThrow(
+      new CommanderError(1, "commander.unknownOption", "error: unknown option '--dir'"),
+    )
+    expect(listCallCount.value).toBe(0)
+  })
+})
 
 describe("buildProgram init", () => {
   it("passes all init flags through to runInit", async () => {

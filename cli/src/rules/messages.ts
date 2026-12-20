@@ -160,7 +160,8 @@ export const buildSettingsSavedWithoutRuntimeMessage = (params: {
   }
 }
 
-type CliCommand = "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "get-sync-token"
+type CliCommand =
+  "init" | "start" | "restart" | "configure" | "upgrade" | "down" | "list" | "get-sync-token"
 
 /**
  * Matches a folder path that stays literal inside quotes in every shell a
@@ -207,6 +208,36 @@ export const vaultCortexCommand = (
   const dirOption = targetDir ? ` --dir ${quoteFolderForShell(targetDir, platform)}` : ""
   return `npx vault-cortex@latest ${command}${dirOption}`
 }
+
+/**
+ * Said when a command finds no .env in its folder. The install may live in
+ * another folder, so the message names that case and `list` before it
+ * suggests a new install, which would get a new token and port.
+ */
+export const buildNoEnvFoundMessage = (targetDir: string): string => {
+  return (
+    `No .env found in ${targetDir}.\n` +
+    `If you set up Vault Cortex in another folder, pass that folder with --dir; \`${vaultCortexCommand("list")}\` shows each install's folder.\n` +
+    `To set up a new install here, run \`${vaultCortexCommand("init", targetDir)}\`.`
+  )
+}
+
+export const NO_INSTALLS_FOUND_MESSAGE =
+  "No containers or data volumes from the Vault Cortex image found on this machine."
+
+export const INSTALL_LIST_FAILED_MESSAGE = "Docker could not list its containers and volumes."
+
+/** Said under the table when a container carries no folder label. */
+export const UNKNOWN_FOLDER_NOTE =
+  "Folder unknown: a CLI install records its folder each time start, restart or upgrade re-creates it.\n" +
+  "Its folder is where its .env is, by default vault-cortex inside the folder you first ran init from."
+
+/** Said under the table when it shows volumes with no container. */
+export const DATA_ONLY_NOTE =
+  "Data only: volumes named like an install's data, with no container using them.\n" +
+  "Another app's volumes can match, so check them with docker volume inspect before removing any."
+
+export const LIST_OUTRO = "Pass an install's folder with --dir to manage it."
 
 /** A problem in a .env value, with where to fix it. */
 export const describeEnvFix = (params: { problem: string; targetDir: string }): string => {

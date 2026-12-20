@@ -1,0 +1,53 @@
+import type { DockerRunner } from "../adapters/docker.js"
+import type { Prompts } from "../adapters/prompts.js"
+import { buildInstallList, formatInstallTable } from "../rules/install-list.js"
+import {
+  DATA_ONLY_NOTE,
+  INSTALL_LIST_FAILED_MESSAGE,
+  LIST_OUTRO,
+  NO_INSTALLS_FOUND_MESSAGE,
+  UNKNOWN_FOLDER_NOTE,
+} from "../rules/messages.js"
+import { requireDaemonRunning } from "../steps/deployment.js"
+
+export type ListDeps = {
+  prompts: Prompts
+  docker: DockerRunner
+}
+
+/**
+ * Prints every Vault Cortex install Docker knows about: its containers, from
+ * any folder, CLI or Compose, and leftover data volumes with no container.
+ * It reads no .env, so it works from any folder.
+ */
+export const runList = async (deps: ListDeps): Promise<number> => {
+  const { prompts, docker } = deps
+
+  prompts.intro("vault-cortex list")
+
+  if (!requireDaemonRunning(docker, prompts)) return 1
+  const installSources = docker.listInstallSources()
+
+  if (!installSources) {
+    prompts.error(INSTALL_LIST_FAILED_MESSAGE)
+    return 1
+  }
+  const installRows = buildInstallList(installSources)
+
+  if (installRows.length === 0) {
+    prompts.outro(NO_INSTALLS_FOUND_MESSAGE)
+    return 0
+  }
+  // Plain output, so a folder path in the table stays copyable.
+  prompts.print(formatInstallTable(installRows))
+
+  const hasContainerWithUnknownFolder = installRows.some((row) => {
+    return row.state !== "data only" && !row.installDir
+  })
+  const hasDataOnlyRow = installRows.some((row) => row.state === "data only")
+
+  if (hasContainerWithUnknownFolder) prompts.log(UNKNOWN_FOLDER_NOTE)
+  if (hasDataOnlyRow) prompts.log(DATA_ONLY_NOTE)
+  prompts.outro(LIST_OUTRO)
+  return 0
+}

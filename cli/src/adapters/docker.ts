@@ -1,6 +1,7 @@
 /** Runs the docker CLI for one install and reads what it prints. */
 
 import { execFile, spawn, spawnSync } from "node:child_process"
+import { dirname } from "node:path"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -115,6 +116,36 @@ export type PublishedPort = {
 /** The container that holds an install's name. */
 export type FoundContainer = { id: string; image: string }
 
+/** One mount of a container, under the JSON keys Docker and Podman both print. */
+export type InspectedMount = {
+  /** "bind" or "volume" (others pass through as printed). */
+  type: string
+  /** The volume's name; empty for a bind. */
+  name: string
+  /** The path inside the container. */
+  destination: string
+}
+
+/** One container, whatever its image, as `list` needs it. */
+export type InspectedContainer = {
+  name: string
+  /** Whether it runs any tag or digest of the Vault Cortex image. */
+  vaultCortexImage: boolean
+  /** Docker's `.State.Status`: "running", "restarting", "exited", "created", … */
+  status: string
+  /** The first host port published for the server's port, when there is one. */
+  hostPort: number | undefined
+  /** The install's folder, from the CLI's label or Compose's, when either is set. */
+  installDir: string | undefined
+  mounts: ReadonlyArray<InspectedMount>
+}
+
+/** Every container and every volume name on the machine, for working out its installs. */
+export type InstallSources = {
+  containers: ReadonlyArray<InspectedContainer>
+  volumeNames: ReadonlyArray<string>
+}
+
 /** A container's current run, from `docker container inspect`. */
 export type ContainerState = {
   /**
@@ -155,6 +186,11 @@ export type DockerRunner = {
    * entry per container and port. Undefined when the runtime can't list them.
    */
   publishedHostPorts: () => ReadonlyArray<PublishedPort> | undefined
+  /**
+   * Every container (any image, running or stopped) and every volume name.
+   * Undefined when the runtime can't list them.
+   */
+  listInstallSources: () => InstallSources | undefined
   /**
    * Streams `docker logs` to the terminal; resolves with the docker
    * process's exit code once the stream ends.
@@ -210,6 +246,15 @@ const buildVaultMountSpec = (vaultPath: string): string => {
   return `type=bind,${csvSourceField},dst=/vault`
 }
 
+/**
+ * The label that records an install's folder (where its .env is), so `list`
+ * can show it. Display only: no command reads it to decide what to act on.
+ */
+const INSTALL_DIR_LABEL = "vault-cortex.install-dir"
+
+/** The label Docker Compose sets to the project's folder. */
+const COMPOSE_WORKING_DIR_LABEL = "com.docker.compose.project.working_dir"
+
 /** Node one-liner matching the compose healthcheck — exits 0 on HTTP 200. */
 const HEALTH_CMD = `node -e "fetch('http://127.0.0.1:${CONTAINER_PORT}/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"`
 
@@ -247,6 +292,8 @@ export const buildDockerRunArgs = (params: DockerRunParams): string[] => {
     ...CONTAINER_ENV_OVERRIDES.flatMap((override) => ["-e", override]),
     "-p",
     portMapping,
+    "--label",
+    `${INSTALL_DIR_LABEL}=${dirname(envFilePath)}`,
   ]
 
   if (params.mode === "local") {
@@ -546,6 +593,128 @@ export const parsePublishedHostPorts = (inspectOutput: string): ReadonlyArray<Pu
 }
 
 /**
+ * Go template that prints one container as one JSON object:
+ * `{"name":"/work","image":"ghcr.io/…:latest","status":"running","ports":{…},"labels":{…},"mounts":[…]}`.
+ * Every field prints through `json`, so a label value with spaces stays one
+ * JSON string, and the keys inside ports and mounts are the JSON keys Docker
+ * and Podman both marshal to.
+ */
+const INSPECTED_CONTAINER_FORMAT =
+  '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
+  '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}'
+
+/** The port the server publishes, as a PortBindings key. */
+const SERVER_PORT_KEY = `${CONTAINER_PORT}/tcp`
+
+const isInspectedMount = (
+  value: unknown,
+): value is { Type: string; Destination: string; Name?: unknown } => {
+  return (
+    isJsonObject(value) && typeof value.Type === "string" && typeof value.Destination === "string"
+  )
+}
+
+const readInspectedMounts = (mountsJson: unknown): InspectedMount[] => {
+  if (!Array.isArray(mountsJson)) return []
+  return mountsJson.filter(isInspectedMount).map((mount) => {
+    return {
+      type: mount.Type,
+      name: typeof mount.Name === "string" ? mount.Name : "",
+      destination: mount.Destination,
+    }
+  })
+}
+
+/** The first host port bound to the server's port; an empty HostPort (a random port) gives none. */
+const readServerHostPort = (portsJson: unknown): number | undefined => {
+  if (!isJsonObject(portsJson)) return undefined
+  const bindings = portsJson[SERVER_PORT_KEY]
+
+  if (!Array.isArray(bindings)) return undefined
+  const firstBinding = bindings.find(isHostPortBinding)
+  return firstBinding ? expandHostPort(firstBinding.HostPort).at(0) : undefined
+}
+
+/** The install folder from the CLI's label, else Compose's. Empty values count as missing. */
+const readInstallDir = (labelsJson: unknown): string | undefined => {
+  if (!isJsonObject(labelsJson)) return undefined
+  const cliLabel = labelsJson[INSTALL_DIR_LABEL]
+  const composeLabel = labelsJson[COMPOSE_WORKING_DIR_LABEL]
+
+  if (typeof cliLabel === "string" && cliLabel) return cliLabel
+  if (typeof composeLabel === "string" && composeLabel) return composeLabel
+  return undefined
+}
+
+/** One INSPECTED_CONTAINER_FORMAT line, or undefined when it is not that shape. */
+const readInspectedContainer = (line: string): InspectedContainer | undefined => {
+  const containerJson = parseJsonOrUndefined(line)
+
+  if (!isJsonObject(containerJson)) return undefined
+  const { name, image, status, ports, labels, mounts } = containerJson
+
+  if (typeof name !== "string" || typeof image !== "string" || typeof status !== "string") {
+    return undefined
+  }
+  return {
+    // Docker prints the name with a leading slash; Podman and nerdctl print it bare.
+    name: name.replace(/^\//, ""),
+    vaultCortexImage: isVaultCortexImage(image),
+    status,
+    hostPort: readServerHostPort(ports),
+    installDir: readInstallDir(labels),
+    mounts: readInspectedMounts(mounts),
+  }
+}
+
+/** Reads INSPECTED_CONTAINER_FORMAT output, one container per line; other lines give nothing. */
+export const parseInspectedContainers = (
+  inspectOutput: string,
+): ReadonlyArray<InspectedContainer> => {
+  return inspectOutput
+    .split("\n")
+    .map((line) => readInspectedContainer(line.trim()))
+    .filter((container) => container !== undefined)
+}
+
+/**
+ * Inspects the listed containers. A container removed after the listing makes
+ * inspect exit 1 while it still prints the others, so the output is read
+ * whatever the exit status. But IDs were listed, so no parsed line at all
+ * means the inspect failed (a template the runtime rejects, or a daemon that
+ * stopped answering): that is undefined, not an empty machine.
+ */
+const inspectContainers = (
+  containerIds: ReadonlyArray<string>,
+): ReadonlyArray<InspectedContainer> | undefined => {
+  const inspectResult = spawnSync(
+    "docker",
+    ["container", "inspect", "--format", INSPECTED_CONTAINER_FORMAT, ...containerIds],
+    { encoding: "utf8" },
+  )
+
+  if (inspectResult.error) return undefined
+  const containers = parseInspectedContainers(inspectResult.stdout)
+  return containers.length > 0 ? containers : undefined
+}
+
+const listContainerIds = (): string[] | undefined => {
+  const listResult = spawnSync("docker", ["container", "ls", "-aq"], { encoding: "utf8" })
+
+  if (listResult.status !== 0) return undefined
+  return listResult.stdout.split("\n").filter(Boolean)
+}
+
+const listVolumeNames = (): string[] | undefined => {
+  const listResult = spawnSync("docker", ["volume", "ls", "--format", "{{.Name}}"], {
+    encoding: "utf8",
+  })
+
+  if (listResult.status !== 0) return undefined
+  return listResult.stdout.split("\n").filter(Boolean)
+}
+
+/**
  * The most output one asynchronous docker read keeps. A thousand log lines
  * from the server, which caps each line it logs, fit well inside it.
  */
@@ -624,6 +793,18 @@ export const createDockerRunner = (): DockerRunner => ({
     // Read whatever the exit status: a container removed after the listing
     // makes inspect exit 1, but it still prints the others.
     return parsePublishedHostPorts(inspectResult.stdout)
+  },
+  listInstallSources: () => {
+    const containerIds = listContainerIds()
+
+    if (!containerIds) return undefined
+    const containers = containerIds.length === 0 ? [] : inspectContainers(containerIds)
+
+    if (!containers) return undefined
+    const volumeNames = listVolumeNames()
+
+    if (!volumeNames) return undefined
+    return { containers, volumeNames }
   },
   // Async spawn, not spawnSync: --follow streams until interrupted, and the
   // exit code must be observable after the stream closes.

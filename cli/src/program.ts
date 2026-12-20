@@ -15,6 +15,7 @@ export type ProgramOptions = {
   runRestart: (flags: RecreateFlags) => Promise<number>
   runLogs: (flags: LogsFlags) => Promise<number>
   runDown: (flags: DownFlags) => Promise<number>
+  runList: () => Promise<number>
   runGetSyncToken: (flags: GetSyncTokenFlags) => Promise<number>
 }
 
@@ -96,6 +97,15 @@ export const buildProgram = (options: ProgramOptions): Command => {
     .option("--dir <path>", "directory containing .env (default: ./vault-cortex)")
     .action(async (flags: DownFlags) => {
       process.exitCode = await options.runDown(flags)
+    })
+
+  program
+    .command("list")
+    .description(
+      "List the Vault Cortex installs on this machine: name, mode, state, port and folder",
+    )
+    .action(async () => {
+      process.exitCode = await options.runList()
     })
 
   program
