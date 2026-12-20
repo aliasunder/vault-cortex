@@ -42,11 +42,11 @@ const readRequestBody = (req: Request, maxBytes: number): Promise<BodyReadOutcom
 
   return new Promise((resolve) => {
     const chunks: Buffer[] = []
-    // The running size, which changes as chunks arrive
+    // The running size grows as each chunk arrives.
     let receivedBytes = 0
 
     // "close" follows "end" and "error", so finish can run twice; the promise
-    // keeps the first outcome
+    // keeps the first outcome.
     const finish = (outcome: BodyReadOutcome): void => {
       req.off("data", onData)
       resolve(outcome)

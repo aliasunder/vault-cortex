@@ -119,8 +119,9 @@ export const createUploadLinks = ({
 
   const isExpired = (record: UploadLinkRecord): boolean => record.expiresAt <= DateTime.now()
 
-  /** The slots claims hold: one per record being uploaded. The store holds at
-   *  most MAX_STORED_LINKS records, so the count stays cheap. */
+  /** Each claim holds its slot until settleUpload takes its record out of
+   *  "uploading"; nothing else deletes such a record. The store holds at most
+   *  MAX_STORED_LINKS records, so the count stays cheap. */
   const countActiveUploads = (): number => {
     return [...records.values()].filter((record) => record.state === "uploading").length
   }
