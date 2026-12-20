@@ -787,10 +787,22 @@ describe("publishedHostPorts", () => {
 
     createDockerRunner().publishedHostPorts()
 
-    expect(vi.mocked(spawnSync).mock.calls.map((call) => call[2])).toEqual([
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+    })
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
+      [
+        "container",
+        "inspect",
+        "--format",
+        "{{.Name}} {{.State.Running}} {{json .HostConfig.PortBindings}}",
+        "id-one",
+      ],
       { encoding: "utf8" },
-      { encoding: "utf8" },
-    ])
+    )
   })
 
   it("answers undefined when docker cannot list the containers", () => {
@@ -1215,22 +1227,31 @@ describe("listInstallSources", () => {
 
     createDockerRunner().listInstallSources()
 
-    expect(vi.mocked(spawnSync).mock.calls.map((call) => [call[1], call[2]])).toEqual([
-      [["container", "ls", "-aq"], { encoding: "utf8", timeout: 30_000 }],
+    expect(vi.mocked(spawnSync)).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(1, "docker", ["container", "ls", "-aq"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      2,
+      "docker",
       [
-        [
-          "container",
-          "inspect",
-          "--format",
-          '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
-            '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}',
-          "id-one",
-          "id-two",
-        ],
-        { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
+        "container",
+        "inspect",
+        "--format",
+        '{"name":{{json .Name}},"image":{{json .Config.Image}},"status":{{json .State.Status}},' +
+          '"ports":{{json .HostConfig.PortBindings}},"labels":{{json .Config.Labels}},"mounts":{{json .Mounts}}}',
+        "id-one",
+        "id-two",
       ],
-      [["volume", "ls", "--format", "{{.Name}}"], { encoding: "utf8", timeout: 30_000 }],
-    ])
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
+    )
+    expect(vi.mocked(spawnSync)).toHaveBeenNthCalledWith(
+      3,
+      "docker",
+      ["volume", "ls", "--format", "{{.Name}}"],
+      { encoding: "utf8", timeout: 30_000 },
+    )
   })
 
   it("returns every listed container and volume", () => {

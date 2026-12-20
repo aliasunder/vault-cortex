@@ -263,11 +263,6 @@ const INSTALL_LINE =
     ? "Install Docker Desktop: https://docs.docker.com/get-docker/"
     : "Install Docker Engine: https://docs.docker.com/engine/install/"
 
-/**
- * The guidance a command gives under dockerDown, ending with the start
- * command when there is one. On Linux it adds the Docker Engine line before
- * the start command, as the message does on the platform the tests run on.
- */
 /** What every command says when its folder holds no .env. */
 export const noEnvFoundMessage = (targetDir: string): string => {
   return (
@@ -277,6 +272,11 @@ export const noEnvFoundMessage = (targetDir: string): string => {
   )
 }
 
+/**
+ * The guidance a command gives under dockerDown, ending with the start
+ * command when there is one. On Linux it adds the Docker Engine line before
+ * the start command, as the message does on the platform the tests run on.
+ */
 export const notRunningGuidance = (startCommand?: string): string => {
   const startRuntimeLines =
     "Container runtime not running — start Docker Desktop, Colima,\n" +
