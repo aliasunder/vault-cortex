@@ -16,8 +16,8 @@ export type ListDeps = {
 }
 
 /**
- * Prints the Vault Cortex containers Docker knows about, CLI or Compose, from
- * any folder, and the volumes named like an install's data that no container uses.
+ * Prints the Vault Cortex containers Docker knows about, CLI or Compose, and the
+ * volumes named like an install's data that no container uses.
  * It reads no .env, so it works from any folder.
  */
 export const runList = async (deps: ListDeps): Promise<number> => {
@@ -27,6 +27,8 @@ export const runList = async (deps: ListDeps): Promise<number> => {
 
   if (!requireDaemonRunning(docker, prompts)) return 1
   const containers = docker.listContainers()
+  // After a failed container read, the volume read is skipped: on the same
+  // Docker it would only wait out its own timeout.
   const volumeNames = containers ? docker.listVolumeNames() : undefined
 
   if (!containers || !volumeNames) {

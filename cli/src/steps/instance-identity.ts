@@ -92,7 +92,7 @@ const isInstanceNameInUse = (
 
 /**
  * The Vault Cortex containers Docker shows; none when Docker can't list them.
- * Leftover data volumes are not read: they have no folder to go back to.
+ * Leftover data volumes are not read: Docker records no folder for them.
  */
 const readContainerInstalls = (docker: DockerRunner): ContainerInstall[] => {
   const containers = docker.listContainers()

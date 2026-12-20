@@ -684,12 +684,12 @@ export const parseInspectedContainers = (
 }
 
 /**
- * How long one read behind `list`, init's note of the other installs and the
- * folder its name-in-use question names (the container list, the container
- * inspect, the volume list) may take:
+ * How long one listing read (the container list, the container inspect, the
+ * volume list) may take. `list` makes all three; init makes the first two, to
+ * name the other installs and the folder of an install whose name is taken:
  * - Docker can answer `docker info` and then hang on a later call. A read
- *   still running at this limit counts as one Docker could not answer, and
- *   each caller then shows less, with nothing removed.
+ *   still running at this limit counts as one Docker could not answer: `list`
+ *   then fails, init leaves out its note or the folder, and nothing is removed.
  * - A machine with hundreds of containers answers in a few seconds.
  */
 const DOCKER_LISTING_TIMEOUT_MS = 30_000
@@ -698,9 +698,9 @@ const DOCKER_LISTING_TIMEOUT_MS = 30_000
  * The most output an inspect of every container keeps. Node's 1 MiB default
  * fails on a machine with a few hundred containers, or a few that publish
  * port ranges:
- * - The list template's line carries the image's labels, about 1.7 KB for the
- *   Vault Cortex image.
- * - The port template's line carries one entry per published port.
+ * - An INSPECTED_CONTAINER_FORMAT line carries the image's labels, about
+ *   1.7 KB for the Vault Cortex image.
+ * - A PUBLISHED_PORTS_FORMAT line carries one entry per published port.
  */
 const CONTAINER_INSPECT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
