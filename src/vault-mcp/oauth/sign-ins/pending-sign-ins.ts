@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 import { safeEqual } from "../../../auth.js"
 import type { Logger } from "../../../logger.js"
+import type { SignInApproval } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { VAULT_SCOPE, type AccessTokens } from "./access-tokens.js"
 import type { ApprovedSignIn } from "./active-sign-ins.js"
@@ -89,6 +90,21 @@ const verifierMatchesChallenge = (pkce: {
 }): boolean => {
   const verifierHash = createHash("sha256").update(pkce.codeVerifier).digest("base64url")
   return safeEqual(verifierHash, pkce.codeChallenge)
+}
+
+/** The member's name for the consent log line, or undefined for the server's
+ *  token, so the line leaves the field out. */
+const approvingMemberName = (approval: SignInApproval): string | undefined => {
+  switch (approval.approver) {
+    case "server_token":
+      return undefined
+    case "member":
+      return approval.name
+    default: {
+      const unhandledApproval: never = approval
+      throw new Error(`unhandled sign-in approver: ${JSON.stringify(unhandledApproval)}`)
+    }
+  }
 }
 
 export const createPendingSignIns = ({
@@ -220,7 +236,7 @@ export const createPendingSignIns = ({
       codeChallenge: pending.params.codeChallenge,
       expiresAt: DateTime.now().plus({ seconds: AUTH_CODE_TTL_S }),
     })
-    const approvedBy = tokenMatch.approval?.name
+    const approvedBy = approvingMemberName(tokenMatch.approval)
     reqLogger.info("oauth_consent_approved", { approvedBy })
     return { status: "approved", code }
   }

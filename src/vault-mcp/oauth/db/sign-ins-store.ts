@@ -8,9 +8,29 @@ import type Database from "better-sqlite3"
 import { randomUUID } from "node:crypto"
 import { DateTime } from "luxon"
 
-/** The member who approved a sign-in: their name, and a keyed fingerprint of
- *  their secret, so a secret replaced under the same name no longer matches. */
+/** The member who approved a sign-in, by name and a keyed fingerprint of their
+ *  secret, so a secret replaced under the same name no longer matches. */
 export type MemberApproval = { name: string; secretFingerprint: string }
+
+/** Who approved a sign-in, the server's own token (MCP_AUTH_TOKEN) or a member
+ *  with one of the MEMBER_SECRETS entries. */
+export type SignInApproval =
+  { approver: "server_token" } | ({ approver: "member" } & MemberApproval)
+
+const approvalToColumns = (
+  approval: SignInApproval,
+): { approvedBy: string | null; approvedKey: string | null } => {
+  switch (approval.approver) {
+    case "server_token":
+      return { approvedBy: null, approvedKey: null }
+    case "member":
+      return { approvedBy: approval.name, approvedKey: approval.secretFingerprint }
+    default: {
+      const unhandledApproval: never = approval
+      throw new Error(`unhandled sign-in approver: ${JSON.stringify(unhandledApproval)}`)
+    }
+  }
+}
 
 /** The row a token names as its owner: a sign-in, or the registration that
  *  earlier versions kept all of an app's sign-ins under. */
@@ -22,7 +42,7 @@ type TokenOwner = {
 }
 
 export type SignInsStore = {
-  addSignIn: (signIn: { appId: string; approval: MemberApproval | null }) => string
+  addSignIn: (signIn: { appId: string; approval: SignInApproval }) => string
   findTokenOwner: (ownerId: string) => TokenOwner | undefined
   stampSignedInIfStored: (ownerId: string) => boolean
   getApprovedBy: (ownerId: string) => string | undefined
@@ -65,10 +85,9 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
   )
 
   return {
-    /** Adds a sign-in and returns its ID. `approval` is null for MCP_AUTH_TOKEN.
-     *  Call it in the transaction that saves the sign-in's refresh token.
-     *  Nothing deletes sign-in rows, so one left without a token would stay
-     *  forever. */
+    /** Adds a sign-in and returns its ID. Call it in the transaction that saves
+     *  the sign-in's refresh token. Nothing deletes sign-in rows, so one left
+     *  without a token would stay forever. */
     addSignIn: ({ appId, approval }) => {
       const signInId = randomUUID()
       const signedInAt = DateTime.now().toUnixInteger()
@@ -76,8 +95,7 @@ export const createSignInsStore = (db: Database.Database): SignInsStore => {
         signInId,
         data: JSON.stringify({ app_id: appId }),
         signedInAt,
-        approvedBy: approval?.name ?? null,
-        approvedKey: approval?.secretFingerprint ?? null,
+        ...approvalToColumns(approval),
       })
 
       // Keeps the app's registration out of the sweep of those that never signed

@@ -7,7 +7,7 @@ import { DateTime } from "luxon"
 import type { OAuthTokens } from "@modelcontextprotocol/server"
 import type { Logger } from "../../../logger.js"
 import { REFRESH_TOKEN_KEY_PREFIX, type RefreshTokensStore } from "../db/refresh-tokens-store.js"
-import type { MemberApproval, SignInsStore } from "../db/sign-ins-store.js"
+import type { SignInApproval, SignInsStore } from "../db/sign-ins-store.js"
 import { OAuthError } from "../utils/oauth-error.js"
 import { ACCESS_TOKEN_TTL_S, type AccessTokens } from "./access-tokens.js"
 
@@ -29,8 +29,7 @@ export type ApprovedSignIn = {
   appId: string
   appName: string | undefined
   scopes: string[]
-  /** Null for MCP_AUTH_TOKEN. */
-  approval: MemberApproval | null
+  approval: SignInApproval
 }
 
 type ConsumeRefreshTokenResult =
@@ -149,7 +148,7 @@ export const createActiveSignIns = ({
       appId: string
       refreshToken: string
       scopes: string[]
-      approval: MemberApproval | null
+      approval: SignInApproval
     }): string => {
       const signInId = signIns.addSignIn({ appId, approval })
       saveRefreshToken({ token: refreshToken, signInId, scopes })

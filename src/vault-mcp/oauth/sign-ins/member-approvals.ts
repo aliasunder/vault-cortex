@@ -5,7 +5,7 @@ import { createHmac } from "node:crypto"
 import { safeEqual } from "../../../auth.js"
 import type { Logger } from "../../../logger.js"
 import type { MemberSecret } from "../../config.js"
-import type { MemberApproval, SignInsStore } from "../db/sign-ins-store.js"
+import type { MemberApproval, SignInApproval, SignInsStore } from "../db/sign-ins-store.js"
 import type { ActiveSignIns } from "./active-sign-ins.js"
 
 // Prepended to a member secret before hashing. Refresh-token storage keys and JWT
@@ -13,13 +13,7 @@ import type { ActiveSignIns } from "./active-sign-ins.js"
 // fingerprint from ever equaling one of them.
 const MEMBER_SECRET_FINGERPRINT_LABEL = "member-secret:"
 
-type ConsentTokenMatch =
-  | {
-      status: "matched"
-      /** Null for MCP_AUTH_TOKEN. */
-      approval: MemberApproval | null
-    }
-  | { status: "wrong_token" }
+type ConsentTokenMatch = { status: "matched"; approval: SignInApproval } | { status: "wrong_token" }
 
 export type MemberApprovals = {
   matchConsentToken: (submittedToken: string) => ConsentTokenMatch
@@ -60,17 +54,21 @@ export const createMemberApprovals = ({
     return { name, secretFingerprint: digest }
   }
 
-  /** Whose token a consent submission holds: MCP_AUTH_TOKEN, checked first and
-   *  standing for no member, or one MEMBER_SECRETS entry's secret. An empty
-   *  submission matches neither. */
+  /** Whose token a consent submission holds. MCP_AUTH_TOKEN is checked before
+   *  the MEMBER_SECRETS entries, and an empty submission matches neither. */
   const matchConsentToken = (submittedToken: string): ConsentTokenMatch => {
     if (!submittedToken) return { status: "wrong_token" }
-    if (safeEqual(submittedToken, authToken)) return { status: "matched", approval: null }
+    if (safeEqual(submittedToken, authToken)) {
+      return { status: "matched", approval: { approver: "server_token" } }
+    }
 
     const memberSecret = memberSecrets.find(({ secret }) => safeEqual(submittedToken, secret))
 
     if (!memberSecret) return { status: "wrong_token" }
-    return { status: "matched", approval: memberSecretToMemberApproval(memberSecret) }
+    return {
+      status: "matched",
+      approval: { approver: "member", ...memberSecretToMemberApproval(memberSecret) },
+    }
   }
 
   /** Ends every sign-in approved with a member secret MEMBER_SECRETS no longer
