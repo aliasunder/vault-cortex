@@ -146,10 +146,6 @@ const pickVault = async (
     firstVaultPosition,
   )
   const pickedVault = vaults[Number(pickedPosition)]
-
-  if (!pickedVault) {
-    throw new Error(`select returned a position outside the listing: ${pickedPosition}`)
-  }
   const syncability = getVaultSyncability(pickedVault, vaults)
 
   if (syncability.kind === "syncable") return syncability.vault
