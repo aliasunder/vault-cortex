@@ -35,6 +35,12 @@ export const MAX_INDEXED_HTML_OR_SCRIPT_BYTES = 16 * 1024 * 1024
  *  fully indexed. */
 const MAX_INDEXED_CANVAS_BYTES = 5 * 1024 * 1024
 
+/** True for a canvas over MAX_INDEXED_CANVAS_BYTES. Search never reads or parses such a
+ *  canvas, so it is found by its name only and adds no links. */
+export const isCanvasTooLargeToIndex = (fileBytes: number): boolean => {
+  return fileBytes > MAX_INDEXED_CANVAS_BYTES
+}
+
 /** How much of an SVG file's source search reads, the same 4 MiB keyword search reaches in a
  *  text file:
  *  - the SVG's text is extracted as the file is read, so the rebuild, which holds every file's
@@ -113,7 +119,7 @@ export const readFileSearchText = async (params: {
     // A canvas is read whole, because its links need the whole JSON, and it decodes leniently
     // like a text file.
     case "canvas":
-      if (params.fileBytes > MAX_INDEXED_CANVAS_BYTES) {
+      if (isCanvasTooLargeToIndex(params.fileBytes)) {
         return { status: "name-only", reason: "too-large" }
       }
       return { status: "text", text: await readFile(absolutePath, "utf8") }
@@ -157,6 +163,9 @@ export const fileTextToIndexedText = (params: {
 }): string => {
   switch (getFileKind(params.filePath)) {
     case "canvas":
+      // A canvas over the limit is never parsed, even when a caller passes its text in
+      // directly, as upsertFileNameOnly does with an empty text
+      if (isCanvasTooLargeToIndex(params.fileBytes)) return ""
       return linearizeCanvas(params.fileText)
     case "html":
       // Extraction blocks the main thread, so a page over the limit is never

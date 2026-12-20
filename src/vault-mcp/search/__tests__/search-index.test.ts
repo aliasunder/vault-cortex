@@ -7959,6 +7959,20 @@ describe("link rows", () => {
       },
     ])
   })
+
+  it("drops a canvas's links when it grows past the index limit and is indexed by name only", async () => {
+    const { searchIndex, readLinkRows } = await createLinkRowsIndex()
+    saveLinkTestCanvas(searchIndex, "board.canvas", [{ type: "file", file: "Plan.pdf" }])
+    // One byte over 5 MiB, a test-owned copy of the limit
+    const overLimitBytes = 5 * 1024 * 1024 + 1
+
+    searchIndex.upsertFileNameOnly(
+      { filePath: "board.canvas", fileStat: testStat(6000, overLimitBytes) },
+      logger,
+    )
+
+    expect(readLinkRows()).toEqual([])
+  })
 })
 
 describe("links after a file is added or removed", () => {

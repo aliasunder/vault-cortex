@@ -61,6 +61,7 @@ import { memoryRecall } from "./memory-recall.js"
 import { hybridSearch } from "./hybrid-search.js"
 import {
   fileTextToIndexedText,
+  isCanvasTooLargeToIndex,
   MAX_SEARCH_ROW_TEXT_BYTES,
   MAX_KEYWORD_INDEXED_FILE_TEXT_BYTES,
   readFileSearchText,
@@ -1889,7 +1890,9 @@ export const createSearchIndex = (
     logger: Logger,
   ): symbol => {
     const isCanvas = isCanvasPath(params.filePath)
-    const canvasLinks = isCanvas
+    // A canvas over the index limit is never parsed, so its row keeps no links
+    const canvasLinksParsed = isCanvas && !isCanvasTooLargeToIndex(params.fileStat.size)
+    const canvasLinks = canvasLinksParsed
       ? extractCanvasLinks(params.rawContent)
       : { fileCardPaths: [], textCardLinks: [] }
 
@@ -1994,7 +1997,8 @@ export const createSearchIndex = (
   /** Indexes a file by its name only: an empty-content row with the file's size and modified
    *  time, and no chunks or vectors. upsertFileContent gives the row a new source version, so an
    *  embed queued or running for earlier content writes nothing.
-   *  - Not for a canvas, whose upsert parses its JSON for links.
+   *  - Not for a canvas within the canvas index limit (isCanvasTooLargeToIndex), whose upsert
+   *    parses its JSON for links.
    *  - Not for a PDF the rebuild's PDF pass extracts, whose empty-text row keeps its chunks
    *    until the pass publishes its text. */
   const upsertFileNameOnly = (
