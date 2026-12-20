@@ -324,11 +324,10 @@ The server, and the `:remote` image's setup mode, set these headers:
   token again once the body has arrived, so a token revoked during a slow
   upload runs nothing
 - `PUT /upload` reads a body only after it has accepted the request's code,
-  refuses a declared length over the link's limit before reading, and stops
-  reading once a body passes it. At most two upload bodies are held in memory
-  at a time; a third upload is refused with 503 before its body is read. The
-  limit is `MAX_FILE_BYTES` for an image or PDF and the 5 MB of a `/mcp`
-  request for any other file
+  refuses a declared length over the link's limit ([Upload
+  links](#upload-links)) before reading, and stops reading once a body passes
+  it. At most two upload bodies are held in memory at a time; a third upload is
+  refused with 503 before its body is read
 - A `vault_list_notes` or `vault_list_files` glob in a `/mcp` request body is
   matched in a worker thread stopped after 2 seconds, so no glob can hold the
   server's main thread
@@ -509,7 +508,7 @@ credential, sent as `Authorization: Bearer <code>`. The route exists only with
   record it
 - **What a leaked code allows** — one write of the one path the link names,
   within 5 minutes, up to `MAX_FILE_BYTES` for an image or PDF and 5 MB for
-  any other file, with every check `vault_write_file` makes, and over an
+  a text file, with every check `vault_write_file` makes, and over an
   existing file only if the client asked for the link with `overwrite: true`.
   The code sits in the agent's transcript and, once the command runs, in its
   shell history

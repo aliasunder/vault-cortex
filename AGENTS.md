@@ -94,8 +94,8 @@ src/
 
 The `vault-mcp/` tree is organized in dependency layers — the leaf layer
 `src/utils/` → `obsidian-markdown/` parsers → I/O and use-cases
-(`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`, `uploads/`)
-→ wiring (`server.ts`).
+(`vault-operations/`, `search/`) → protocol (`mcp-core/`, `oauth/`, `setup/`)
+→ `uploads/` → wiring (`server.ts`).
 A module's folder is decided by **what it depends on**, not just its topic:
 
 - **`obsidian-markdown/`** — pure parsers/transforms over Obsidian's file
@@ -181,9 +181,7 @@ A module's folder is decided by **what it depends on**, not just its topic:
   page served while the container has no working Obsidian Sync token, the
   Obsidian account API client, and the token store. A sibling surface to
   `oauth/`, not a layer below it: builds on `config.ts`, `src/auth.ts`,
-  `src/client-ip.ts` and `utils/`; nothing lower imports it (lint-enforced:
-  each lower layer's `no-restricted-imports` bans `setup/`, `oauth/` and
-  `uploads/`).
+  `src/client-ip.ts` and `utils/`; nothing lower imports it (lint-enforced).
   The container starts `setup-server.ts` instead of `server.ts` when the
   init chain sets `SETUP_MODE` (ARCHITECTURE.md → Setup mode).
 - **`utils/`** (at `src/`) — generic cross-cutting helpers. A wrapper around an
@@ -197,7 +195,8 @@ Three rules keep this honest:
   block re-allows by name, never an I/O helper such as `utils/fs.ts`;
   re-allow another pure helper when a parser needs it, rather than copying
   it. `vault-operations/` and `search/` depend on those;
-  `mcp-core/` and the top-level wiring depend on everything. A _search_ module
+  `mcp-core/` depends on every layer below it (on `uploads/` for types only),
+  and the top-level wiring on everything. A _search_ module
   importing a _parser_ should read as "uses the shared parser," never as reaching
   sideways into `vault-operations/`.
 - **Group operations by shared dependency layer, not by topic.** A domain's

@@ -396,15 +396,24 @@ reading files but turn off writing, deleting and moving them.
 
 ### Upload links
 
-Set `UPLOAD_LINKS_ENABLED=true` to let an agent that can run `curl` save a
-large image, PDF or other file without sending its bytes through the
-conversation. The agent asks `vault_get_upload_link` for a link to one path,
-then runs the `curl` command it returns. Each link writes one file, once,
-within 5 minutes: an image or PDF up to `MAX_FILE_BYTES`, any other file up
-to 5 MB. The file gets the same checks as a `vault_write_file` write. The
-link's one-time code is its only credential, so `/upload` answers without your `MCP_AUTH_TOKEN`: anyone who
-copies a code from the agent's transcript within those 5 minutes can write
-that one file.
+Set `UPLOAD_LINKS_ENABLED=true` in your `.env` to let an agent that can run
+`curl` save a large image, PDF or text file without sending its bytes through
+the conversation. The agent asks `vault_get_upload_link` for a link to one
+path, then runs the `curl` command the tool returns, which sends the file to
+`/upload` at your `PUBLIC_URL`.
+
+- Each link writes one file, once, within 5 minutes: an image or PDF up to
+  `MAX_FILE_BYTES` (50 MiB by default), a text file up to 5 MB.
+- The upload gets the same checks as a `vault_write_file` write, and replaces
+  an existing file only when the agent asked for the link with `overwrite`.
+- The link's one-time code is its only credential, so `/upload` answers
+  without your `MCP_AUTH_TOKEN`: anyone who copies a code from the agent's
+  transcript within those 5 minutes can write that one file.
+
+A tunnel or proxy in front of the server (see
+[Sharing](#sharing-a-vault-with-several-people)) must accept a body up to
+`MAX_FILE_BYTES`; nginx refuses a body over 1 MB until you raise
+`client_max_body_size`.
 
 ## Read-only mode
 
@@ -494,7 +503,7 @@ the **Changed `.env`?** note under [Restart](#restart) says.
 | `DAILY_NOTES_FORMAT`        | from `daily-notes.json`                       | Sets the daily note filename format, with the same tokens as Obsidian's date format setting (see [Daily notes](#daily-notes)); `YYYY-MM-DD` when `daily-notes.json` is missing or unreadable                                                                                                                                                                                                                                            |
 | `TRASH_RETENTION_DAYS`      | `30`                                          | Days a note or file deleted under Obsidian's default "Move to system trash" setting stays in `.trash` before the server cleans it up; `none` keeps it forever. Only notes and files the server moved there are cleaned up (see [Deleting notes and files](#deleting-notes-and-files))                                                                                                                                                   |
 | `WINDOWS_MODE`              | `false`                                       | On Windows, set `true`: the file watcher switches to polling, and creating or moving a file stops using hard links, so a vault on a `C:` drive works through Docker Desktop (see [Windows](#windows-docker-desktop))                                                                                                                                                                                                                    |
-| `MAX_FILE_BYTES`            | `52428800` (50 MiB)                           | Largest file `vault_read_file` reads and an upload link takes, in bytes (5 MB at most for a file other than an image or PDF); a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                            |
+| `MAX_FILE_BYTES`            | `52428800` (50 MiB)                           | Largest file `vault_read_file` reads, and largest image or PDF an upload link takes, in bytes (a link takes a text file up to 5 MB); a larger file is refused, and a larger PDF is found in search by its name only                                                                                                                                                                                                                     |
 | `MAX_IMAGE_OUTPUT_BYTES`    | `49152` (48 KiB)                              | Byte budget for images `vault_read_file` returns, before base64 encoding; larger images are downscaled and recompressed to fit. Raise it for clients that accept larger responses                                                                                                                                                                                                                                                       |
 | `MAX_PDF_RENDER_PAGES`      | `5`                                           | At most this many PDF pages are rendered as images when `raw: true` is set on `vault_read_file`; `MAX_IMAGE_OUTPUT_BYTES` is divided across them, so fewer pages means higher quality each                                                                                                                                                                                                                                              |
 | `SERVICE_DOCUMENTATION_URL` | the GitHub repo URL                           | URL returned in OAuth discovery metadata                                                                                                                                                                                                                                                                                                                                                                                                |
