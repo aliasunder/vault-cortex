@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from "node:child_process"
-import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -990,6 +990,123 @@ describe("PDF extraction ownership", () => {
     expect(child.send).not.toHaveBeenCalled()
     expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL")
     child.emit("exit", null, "SIGKILL")
+  })
+
+  describe("retiring a child by its data use after a reply", () => {
+    // Above the kernel's largest process ID, so a prlimit that escaped its mock reaches no process.
+    const UNUSED_PID = 4_194_400
+    const STARTUP_DATA_KIB = 100_000
+    const RETIRE_ABOVE_KIB = 384 * 1024
+
+    const procStatus = (vmDataKiB: number): string => {
+      return `Name:\tnode\nVmData:\t  ${vmDataKiB} kB\nVmRSS:\t  40000 kB\n`
+    }
+
+    /** Puts a `prlimit` that succeeds without acting first on PATH, so the limit step passes for
+     *  a controlled child that has no real process. */
+    const stubPrlimit = async (): Promise<void> => {
+      const binPath = await mkdtemp(join(tmpdir(), "probe-pdf-prlimit-stub-"))
+      onTestFinished(() => rm(binPath, { recursive: true, force: true }))
+      await writeFile(join(binPath, "prlimit"), "#!/bin/sh\nexit 0\n")
+      await chmod(join(binPath, "prlimit"), 0o755)
+      vi.stubEnv("PATH", `${binPath}:${process.env.PATH ?? ""}`)
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
+    }
+
+    /** A controlled Linux child whose limit step succeeds, and which reads `afterReply` as its
+     *  proc status once it has replied: the status text, or the error its read fails with. */
+    const startLinuxChild = async (afterReply: string | Error) => {
+      const descriptor = Object.getOwnPropertyDescriptor(process, "platform")
+
+      if (!descriptor) throw new Error("process.platform has no descriptor")
+      await stubPrlimit()
+      const { extractor, child, children } = startControlledExtractor()
+      Object.assign(child, { pid: UNUSED_PID })
+      Object.defineProperty(process, "platform", { value: "linux" })
+      onTestFinished(() => {
+        Object.defineProperty(process, "platform", descriptor)
+      })
+      vi.mocked(readFile).mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+      if (afterReply instanceof Error) {
+        vi.mocked(readFile).mockRejectedValueOnce(afterReply)
+      } else {
+        vi.mocked(readFile).mockResolvedValueOnce(afterReply)
+      }
+      const requestLogger = { ...logger, info: vi.fn(), warn: vi.fn() }
+      const callerLogger = { ...logger, child: vi.fn(() => requestLogger) }
+      return { extractor, child, children, requestLogger, callerLogger }
+    }
+
+    it("replaces a child that a reply leaves above three quarters of its data budget", async () => {
+      const { extractor, child, children, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB + 1),
+      )
+      const replacement = createControlledChild(UNUSED_PID + 1)
+      children.push(replacement)
+
+      const read = extractor.readText({ path: "held.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "held.pdf")
+      expect(await read).toEqual({ kind: "text", path: "held.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.info).toHaveBeenCalledWith("PDF child retired", {
+        childPid: UNUSED_PID,
+        dataUseKiB: RETIRE_ABOVE_KIB + 1,
+        retireAboveKiB: RETIRE_ABOVE_KIB,
+      })
+      child.emit("exit", null, "SIGKILL")
+      vi.mocked(spawn).mockReturnValue(replacement)
+      vi.mocked(readFile)
+        .mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+        .mockResolvedValueOnce(procStatus(STARTUP_DATA_KIB))
+      const next = extractor.readText({ path: "next.pdf" }, callerLogger)
+      await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2))
+      await ready(replacement)
+      finishRead(replacement, 1, "next.pdf")
+      expect(await next).toEqual({ kind: "text", path: "next.pdf", text: "read text" })
+    })
+
+    it("keeps a child that a reply leaves at three quarters of its data budget", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        procStatus(STARTUP_DATA_KIB + RETIRE_ABOVE_KIB),
+      )
+
+      const read = extractor.readText({ path: "kept.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "kept.pdf")
+      expect(await read).toEqual({ kind: "text", path: "kept.pdf", text: "read text" })
+      const next = extractor.readText({ path: "next.pdf" }, callerLogger)
+      await vi.waitFor(() => expect(child.send).toHaveBeenCalledTimes(2))
+      finishRead(child, 1, "next.pdf")
+      expect(await next).toEqual({ kind: "text", path: "next.pdf", text: "read text" })
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(child.kill).not.toHaveBeenCalled()
+      // The only info line is the limit step's, so no retirement was logged.
+      expect(requestLogger.info).toHaveBeenCalledExactlyOnceWith("PDF child data limit applied", {
+        childPid: UNUSED_PID,
+        startupDataKiB: STARTUP_DATA_KIB,
+        dataLimitKiB: STARTUP_DATA_KIB + 512 * 1024,
+      })
+    })
+
+    it("replaces a child whose data use cannot be read after a reply", async () => {
+      const { extractor, child, requestLogger, callerLogger } = await startLinuxChild(
+        Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }),
+      )
+
+      const read = extractor.readText({ path: "unread.pdf" }, callerLogger)
+      await ready(child)
+      finishRead(child, 0, "unread.pdf")
+      expect(await read).toEqual({ kind: "text", path: "unread.pdf", text: "read text" })
+      await vi.waitFor(() => expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL"))
+      expect(requestLogger.warn).toHaveBeenCalledExactlyOnceWith(
+        "PDF child data use could not be read",
+        { childPid: UNUSED_PID, error: "[Error]: ENOENT: no such file" },
+      )
+      child.emit("exit", null, "SIGKILL")
+    })
   })
 
   it("rejects the job but logs no limit error when close() lands during the Linux limit step", async () => {

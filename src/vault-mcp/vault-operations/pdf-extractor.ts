@@ -59,6 +59,11 @@ const CHILD_HEAP_LIMIT_MIB = 512
 // fixed total, because the footprint differs by architecture (V8 maps a 512 MiB code region on
 // x64 that RLIMIT_DATA counts). A text-heavy 3,000-page PDF needs about 400 MiB of the budget.
 const LINUX_DATA_BUDGET_MIB = 512
+// A child that a reply leaves using more than this much of its budget is replaced before the next
+// request. A crafted PDF can leave nearly the whole budget held after its read, and every read on
+// that child then runs out. A run of legitimate reads leaves a child at about 270 MiB, and it keeps
+// serving them.
+const RETIRE_DATA_USE_MIB = (LINUX_DATA_BUDGET_MIB * 3) / 4
 /** Matches a process's current data allocation (VmData) in its Linux proc status. */
 const VM_DATA_PATTERN = /^VmData:\s+(?<vmDataKiB>\d+)\s+kB$/m
 const execFileAsync = promisify(execFile)
@@ -214,6 +219,8 @@ type ExtractionChild = {
   onFailure: ((failure: ChildFailure) => void) | undefined
   /** Settles once the process has exited; a spawn that never got a process ID settles on its error. */
   exited: Promise<void>
+  /** The child's data use when its Linux data limit was applied; unset elsewhere. */
+  startupDataKiB: number | undefined
 }
 
 /** How one request ended, whichever of the child, the deadline or close() ended it. */
@@ -271,6 +278,7 @@ const startChild = (): ExtractionChild => {
     failure: undefined,
     onFailure: undefined,
     exited: exit.promise,
+    startupDataKiB: undefined,
   }
   const markExited = (): void => {
     child.hasExited = true
@@ -307,26 +315,30 @@ const nextReply = async (child: ExtractionChild): Promise<PdfReply | undefined> 
   return parsed.success ? parsed.data : undefined
 }
 
+/** A process's current data allocation from its Linux proc status, or undefined when the status
+ *  has no readable VmData line. */
+const readVmDataKiB = async (pid: number, signal?: AbortSignal): Promise<number | undefined> => {
+  const processStatus = await readFile(`/proc/${pid}/status`, { encoding: "utf8", signal })
+  const vmDataKiB = Number(VM_DATA_PATTERN.exec(processStatus)?.groups?.vmDataKiB)
+
+  return Number.isSafeInteger(vmDataKiB) && vmDataKiB > 0 ? vmDataKiB : undefined
+}
+
 /**
- * Sets the child's RLIMIT_DATA to its own startup footprint plus LINUX_DATA_BUDGET_MIB. The
- * footprint is read from proc status, and prlimit comes with util-linux. Without either, the
- * limit cannot be applied, and the request fails as a start failure rather than running
- * unbounded.
+ * Sets the child's RLIMIT_DATA to its own startup footprint plus LINUX_DATA_BUDGET_MIB, and
+ * returns that footprint. The footprint is read from proc status, and prlimit comes with
+ * util-linux. Without either, the limit cannot be applied, and the request fails as a start
+ * failure rather than running unbounded.
  */
 const applyLinuxDataLimit = async (
   childProcess: ChildProcess,
   signal: AbortSignal,
   logger: Logger,
-): Promise<void> => {
+): Promise<number> => {
   if (!childProcess.pid) throw new Error("PDF child has no process ID")
-  const processStatus = await readFile(`/proc/${childProcess.pid}/status`, {
-    encoding: "utf8",
-    signal,
-  })
-  const startupDataKiB = Number(VM_DATA_PATTERN.exec(processStatus)?.groups?.vmDataKiB)
-  const footprintAvailable = Number.isSafeInteger(startupDataKiB) && startupDataKiB > 0
+  const startupDataKiB = await readVmDataKiB(childProcess.pid, signal)
 
-  if (!footprintAvailable) throw new Error("PDF child data footprint is unavailable")
+  if (!startupDataKiB) throw new Error("PDF child data footprint is unavailable")
 
   const dataLimitKiB = startupDataKiB + LINUX_DATA_BUDGET_MIB * 1024
   const dataLimitBytes = dataLimitKiB * 1024
@@ -338,6 +350,7 @@ const applyLinuxDataLimit = async (
     startupDataKiB,
     dataLimitKiB,
   })
+  return startupDataKiB
 }
 
 /** Waits for the child's `ready` message, then on Linux applies its memory limit. */
@@ -360,7 +373,7 @@ const waitUntilReady = async (
   }
   if (process.platform === "linux") {
     try {
-      await applyLinuxDataLimit(child.process, signal, logger)
+      child.startupDataKiB = await applyLinuxDataLimit(child.process, signal, logger)
     } catch (error) {
       // A deadline or close() that killed the child meanwhile has already settled the request,
       // so this value is never read.
@@ -645,7 +658,7 @@ export const createPdfExtractor = (params: {
     }
   }
 
-  /** Answers the caller, then keeps a child that replied and reaps one that did not. */
+  /** Answers the caller, then keeps a child that replied within its data use and reaps the rest. */
   const settleRequest = async (
     params: { queued: QueuedRequest; child: ExtractionChild; outcome: RequestOutcome },
     logger: Logger,
@@ -660,6 +673,7 @@ export const createPdfExtractor = (params: {
       } else {
         queued.reply.resolve(outcome.reply)
       }
+      await retireIfOverDataUse(child, logger)
       return
     }
 
@@ -697,6 +711,37 @@ export const createPdfExtractor = (params: {
       exitCode: child.process.exitCode,
       signal: child.process.signalCode,
     })
+  }
+
+  /** After a reply, replaces a child whose data use is over RETIRE_DATA_USE_MIB, or cannot be
+   *  read, so the next request starts with the whole budget. A child with no Linux data limit
+   *  is kept. */
+  const retireIfOverDataUse = async (child: ExtractionChild, logger: Logger): Promise<void> => {
+    const { startupDataKiB } = child
+    const childPid = child.process.pid
+
+    if (startupDataKiB === undefined || !childPid) return
+    try {
+      const currentDataKiB = await readVmDataKiB(childPid)
+      const dataUseKiB = currentDataKiB === undefined ? undefined : currentDataKiB - startupDataKiB
+      const isWithinRetireLimit =
+        dataUseKiB !== undefined && dataUseKiB <= RETIRE_DATA_USE_MIB * 1024
+
+      if (isWithinRetireLimit) return
+      logger.info("PDF child retired", {
+        childPid,
+        dataUseKiB,
+        retireAboveKiB: RETIRE_DATA_USE_MIB * 1024,
+      })
+    } catch (error) {
+      logger.warn("PDF child data use could not be read", {
+        childPid,
+        ...describeErrorForLog(error),
+      })
+    }
+    // The queue waits for the old child to be gone, as after a failure, so the next request's
+    // child never overlaps it.
+    await stopChild()
   }
 
   /** Starts a fresh child, after clearing a current one that is no longer alive. */

@@ -502,6 +502,7 @@ While `FILE_TOOLS_ENABLED` is on, search indexes file content and gives every ot
 - **Environment:** the child receives a fixed allowlist of environment variables, so no token or vault setting reaches it. The limits bound memory and time, not code execution: the child runs as the server's user and reads the same files.
 - **Scheduling:** one request runs at a time. Tool reads go ahead of queued indexing in the order they arrive, and indexing waits until the server listens. Image fits therefore run one at a time, and a long read holds back the reads queued behind it.
 - **Failures:** when the child crashes or misses its deadline, the request it was serving fails with a message naming the kind of read, and the next request starts a new child.
+- **Replacement after a heavy read:** a child that a read leaves holding more than three quarters of its data limit is replaced before the next request, because memory a crafted file leaves held would fail every read after it.
 - **Visible limits:**
   - A PDF page whose images decode past the data limit fails the read, or can render partly white with no error.
   - Progressive JPEGs above roughly 80 to 100 megapixels fail with libvips' out-of-memory error.
